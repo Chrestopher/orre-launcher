@@ -42,18 +42,18 @@ import rom3ds
 VERSION = 2
 ARCHIVES = ('/a/0/8/7',)
 # The effects, in the file's order (the game asks for one by its number, host/gen6_mega.inc): each its parts, where
-# each part plays: (model, its first frame (of 60 a second), at the Pokemon's feet (0) or its middle (1), turned as
+# each part plays (and when the Pokemon is hidden, changes and shows again): (model, its first frame (of 60 a second), at the Pokemon's feet (0) or its middle (1), turned as
 # the battle has it (0) or to the camera (1), how long it plays (None: its motion's length; a part with no motion
 # shows still, a looping motion goes round), and the frame the model changes on, under the effect.
 #   0  Mega Evolution (em000, Sun / Moon's own)
 #   1  Primal Reversion, Kyogre's (ee027: the Blue Orb's jewel with the Alpha mark, which cracks and breaks)
 #   2  Primal Reversion, Groudon's (ee028: the Red Orb's, with the Omega mark)
 SETS = [
-    dict(name='Mega Evolution', guess=4646, swap=230, parts=[
+    dict(name='Mega Evolution', guess=4646, cover=150, swap=230, reveal=240, parts=[
         ('em000_c01_aurastart01_root', 0, 0, 0, None),
         ('em000_c02_lineroll01_in', 30, 0, 0, None),
         ('em000_c02_bg_wind01_in', 40, 1, 1, None),
-        ('em000_c03_ball_start01', 130, 1, 0, None),
+        ('em000_c03_ball_start01', 130, 1, 1, None),
         ('em000_c04_ball_break01', 200, 1, 1, None),
         ('em000_c02_bg_wind01_out', 262, 1, 1, None),
         ('em000_c06_megamark01', 262, 1, 1, None)]),
@@ -61,7 +61,7 @@ SETS = [
 for _code, _guess in (('027', 4305), ('028', 4317)):
     _jewel = 'jewel03' if _code == '027' else 'jewel02'
     _colour = 'blue' if _code == '027' else 'red'
-    SETS.append(dict(name='Primal Reversion ' + _code, guess=_guess, swap=250, parts=[
+    SETS.append(dict(name='Primal Reversion ' + _code, guess=_guess, cover=115, swap=250, reveal=275, parts=[
         ('ee%s_under02' % _code, 0, 0, 0, 400),
         ('ee%s_cyclon01' % _code, 0, 0, 0, None),
         ('ee%s_ghater01' % _code, 30, 1, 1, 150),
@@ -743,7 +743,8 @@ def write_part(part, start, anchor, facing):
 
 def make(rom_path):
     """The file: header 'MGFX', version, part count, parts offset, texture count, textures offset, effect count, effects
-    offset; each effect 16 bytes (u16 first part, u16 parts, u16 frame the model changes on, u16 last frame); then the
+    offset; each effect 16 bytes (u16 first part, u16 parts, u16 frame the model changes on, u16 last frame, u16 frame the
+    Pokemon is hidden from (the ball or the jewel covers it), u16 frame its new form shows from (it breaks)); then the
     parts (write_part) and the textures."""
     with rom3ds.Rom3DS(rom_path) as rom:
         found = find_parts(rom)
@@ -754,7 +755,8 @@ def make(rom_path):
             part = bake_part(name, parts[name][0], parts[name][1], textures, warnings, length)
             baked.append((start, part, anchor, facing))
         baked.sort(key=lambda b: b[0])
-        sets.append((len(blobs), len(baked), effect['swap'], max(start + part['frames'] for start, part, _, _ in baked)))
+        sets.append((len(blobs), len(baked), effect['swap'], max(start + part['frames'] for start, part, _, _ in baked),
+                     effect['cover'], effect['reveal']))
         blobs += [write_part(part, start, anchor, facing) for start, part, anchor, facing in baked]
     out = bytearray(0x40)
     sets_off = len(out)
@@ -766,8 +768,8 @@ def make(rom_path):
     tex_off = len(out)
     out += bytes(16 * len(textures))
     align(out)
-    for i, (first, count, swap, end) in enumerate(sets):
-        struct.pack_into('>4H', out, sets_off + 16 * i, first, count, swap, end)
+    for i, (first, count, swap, end, cover, reveal) in enumerate(sets):
+        struct.pack_into('>6H', out, sets_off + 16 * i, first, count, swap, end, cover, reveal)
     for i, blob in enumerate(blobs):
         struct.pack_into('>I', out, parts_off + 4 * i, len(out))
         out += blob
