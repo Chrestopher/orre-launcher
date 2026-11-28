@@ -51,7 +51,9 @@
     { id: 'hiddenAbilities', bit: 15, generation: 5, engine: true, name: 'Hidden abilities',
       note: 'A Pokémon can have its hidden ability, where it\'s one the game has (Ninetales\' Drought), in the team builder and online.' },
     { id: 'megaEvolution', bit: 16, generation: 6, engine: true, name: 'Mega Evolution',
-      note: 'A Pokémon holding its Mega Stone can Mega Evolve once a battle, as it uses a move: press R in the move window. Groudon holding the Red Orb and Kyogre holding the Blue Orb undergo Primal Reversion as they come out, and Rayquaza knowing Dragon Ascent Mega Evolves too. The Mega Stones and orbs can be held in the team builder and online.' }
+      note: 'A Pokémon holding its Mega Stone can Mega Evolve once a battle, as it uses a move: press R in the move window. Groudon holding the Red Orb and Kyogre holding the Blue Orb undergo Primal Reversion as they come out, and Rayquaza knowing Dragon Ascent Mega Evolves too. The Mega Stones and orbs can be held in the team builder and online.' },
+    { id: 'zMoves', bit: 17, generation: 7, engine: true, name: 'Z-Moves',
+      note: 'Generation 7\'s Z-Moves: a Pokémon holding a Z-Crystal can turn a move of its type into a Z-Move once a battle (press R in the move window), a status move gaining its Z-Power. Pikachu, Eevee, Snorlax and Mew have their own: Catastropika, Extreme Evoboost, Pulverizing Pancake and Genesis Supernova. Not part of any generation\'s rules: turn it on here.' }
   ];
   const byId = new Map(MECHANICS.map(each => [each.id, each]));
   // The generations whose battle rules there are, the last first: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6)

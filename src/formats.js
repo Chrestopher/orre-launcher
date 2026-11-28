@@ -59,7 +59,7 @@
   const PLATINUM_RULES = 'Diamond and Pearl battle rules';
   const RULES_NAMES = { 4: PLATINUM_RULES, 6: 'X and Y battle rules' };
   // Generations 5 and 6's held items, by the game's numbers (host/gen6_items.h): Assault Vest to Sachet
-  const GEN6_ITEMS = [0x28A, 0x2D5];
+  const GEN6_ITEMS = [0x28A, 0x2EB];
   const gen6Item = id => id >= GEN6_ITEMS[0] && id <= GEN6_ITEMS[1];
   const FAIRY_RULES = 'Gen 6 types';
   // The Fairy type's moves, by the game's numbers (3 past theirs: src/generations.js): Disarming Voice, Draining Kiss,

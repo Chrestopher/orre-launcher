@@ -1,6 +1,6 @@
 {
   "generation": 6,
-  "source": "the game's host/gen4_items.h (pret's decompilation of Pokémon Platinum, res/items); Assault Vest to Sachet: generations 5 and 6 (the game port's host/gen6_items.h); the Mega Stones and the Red and Blue Orbs: the game port's host/gen6_megas.h",
+  "source": "the game's host/gen4_items.h (pret's decompilation of Pokémon Platinum, res/items); Assault Vest to Sachet: generations 5 and 6 (the game port's host/gen6_items.h); the Mega Stones and the Red and Blue Orbs: the game port's host/gen6_megas.h; the Z-Crystals: host/gen6_zmoves.h",
   "items": [
     {
       "id": 175,
@@ -895,6 +895,160 @@
       "name": "Diancite",
       "doc": "One of the mysterious Mega Stones. Held by Diancie, it lets it Mega Evolve during battle.",
       "megaStone": 719
+    },
+    {
+      "id": 726,
+      "name": "Normalium Z",
+      "doc": "A crystal that turns a Normal-type move into a Normal-type Z-Move, once a battle.",
+      "zCrystal": "Normal",
+      "zMove": "Breakneck Blitz"
+    },
+    {
+      "id": 727,
+      "name": "Fightinium Z",
+      "doc": "A crystal that turns a Fighting-type move into a Fighting-type Z-Move, once a battle.",
+      "zCrystal": "Fighting",
+      "zMove": "All-Out Pummeling"
+    },
+    {
+      "id": 728,
+      "name": "Flyinium Z",
+      "doc": "A crystal that turns a Flying-type move into a Flying-type Z-Move, once a battle.",
+      "zCrystal": "Flying",
+      "zMove": "Supersonic Skystrike"
+    },
+    {
+      "id": 729,
+      "name": "Poisonium Z",
+      "doc": "A crystal that turns a Poison-type move into a Poison-type Z-Move, once a battle.",
+      "zCrystal": "Poison",
+      "zMove": "Acid Downpour"
+    },
+    {
+      "id": 730,
+      "name": "Groundium Z",
+      "doc": "A crystal that turns a Ground-type move into a Ground-type Z-Move, once a battle.",
+      "zCrystal": "Ground",
+      "zMove": "Tectonic Rage"
+    },
+    {
+      "id": 731,
+      "name": "Rockium Z",
+      "doc": "A crystal that turns a Rock-type move into a Rock-type Z-Move, once a battle.",
+      "zCrystal": "Rock",
+      "zMove": "Continental Crush"
+    },
+    {
+      "id": 732,
+      "name": "Buginium Z",
+      "doc": "A crystal that turns a Bug-type move into a Bug-type Z-Move, once a battle.",
+      "zCrystal": "Bug",
+      "zMove": "Savage Spin-Out"
+    },
+    {
+      "id": 733,
+      "name": "Ghostium Z",
+      "doc": "A crystal that turns a Ghost-type move into a Ghost-type Z-Move, once a battle.",
+      "zCrystal": "Ghost",
+      "zMove": "Never-Ending Nightmare"
+    },
+    {
+      "id": 734,
+      "name": "Steelium Z",
+      "doc": "A crystal that turns a Steel-type move into a Steel-type Z-Move, once a battle.",
+      "zCrystal": "Steel",
+      "zMove": "Corkscrew Crash"
+    },
+    {
+      "id": 735,
+      "name": "Firium Z",
+      "doc": "A crystal that turns a Fire-type move into a Fire-type Z-Move, once a battle.",
+      "zCrystal": "Fire",
+      "zMove": "Inferno Overdrive"
+    },
+    {
+      "id": 736,
+      "name": "Waterium Z",
+      "doc": "A crystal that turns a Water-type move into a Water-type Z-Move, once a battle.",
+      "zCrystal": "Water",
+      "zMove": "Hydro Vortex"
+    },
+    {
+      "id": 737,
+      "name": "Grassium Z",
+      "doc": "A crystal that turns a Grass-type move into a Grass-type Z-Move, once a battle.",
+      "zCrystal": "Grass",
+      "zMove": "Bloom Doom"
+    },
+    {
+      "id": 738,
+      "name": "Electrium Z",
+      "doc": "A crystal that turns a Electric-type move into a Electric-type Z-Move, once a battle.",
+      "zCrystal": "Electric",
+      "zMove": "Gigavolt Havoc"
+    },
+    {
+      "id": 739,
+      "name": "Psychium Z",
+      "doc": "A crystal that turns a Psychic-type move into a Psychic-type Z-Move, once a battle.",
+      "zCrystal": "Psychic",
+      "zMove": "Shattered Psyche"
+    },
+    {
+      "id": 740,
+      "name": "Icium Z",
+      "doc": "A crystal that turns a Ice-type move into a Ice-type Z-Move, once a battle.",
+      "zCrystal": "Ice",
+      "zMove": "Subzero Slammer"
+    },
+    {
+      "id": 741,
+      "name": "Dragonium Z",
+      "doc": "A crystal that turns a Dragon-type move into a Dragon-type Z-Move, once a battle.",
+      "zCrystal": "Dragon",
+      "zMove": "Devastating Drake"
+    },
+    {
+      "id": 742,
+      "name": "Darkinium Z",
+      "doc": "A crystal that turns a Dark-type move into a Dark-type Z-Move, once a battle.",
+      "zCrystal": "Dark",
+      "zMove": "Black Hole Eclipse"
+    },
+    {
+      "id": 743,
+      "name": "Fairium Z",
+      "doc": "A crystal that turns a Fairy-type move into a Fairy-type Z-Move, once a battle.",
+      "zCrystal": "Fairy",
+      "zMove": "Twinkle Tackle"
+    },
+    {
+      "id": 744,
+      "name": "Pikanium Z",
+      "doc": "A crystal for Pikachu: its Volt Tackle becomes Catastropika, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Catastropika"
+    },
+    {
+      "id": 745,
+      "name": "Eevium Z",
+      "doc": "A crystal for Eevee: its Last Resort becomes Extreme Evoboost, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Extreme Evoboost"
+    },
+    {
+      "id": 746,
+      "name": "Snorlium Z",
+      "doc": "A crystal for Snorlax: its Giga Impact becomes Pulverizing Pancake, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Pulverizing Pancake"
+    },
+    {
+      "id": 747,
+      "name": "Mewnium Z",
+      "doc": "A crystal for Mew: its Psychic becomes Genesis Supernova, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Genesis Supernova"
     }
   ]
 }

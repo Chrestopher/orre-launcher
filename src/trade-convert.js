@@ -19,7 +19,7 @@ const LATER_MOVES = [358, 470];               // Colosseum's numbers (national +
 const GEN6_MOVES = [471, 624];                // Colosseum's fifth and sixth generation moves (national + 3)
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];   // the Fairy type's, in Colosseum's numbers too
 const LATER_ITEMS = [0x224, 0x289];           // Colosseum's; XD's are 0x2E more
-const GEN6_ITEMS = [0x28a, 0x2d5];            // Colosseum's fifth and sixth generation items (Assault Vest to Sachet, then the Mega Stones and the Red and Blue Orbs)
+const GEN6_ITEMS = [0x28a, 0x2eb];            // Colosseum's fifth and sixth generation items (Assault Vest to Sachet, then the Mega Stones and the Red and Blue Orbs)
 const KEY_ITEMS = { colosseum: [0x1f4, 0x223], xd: [0x1f4, 0x251] };
 // the third generation's held items both games have alike (src/crossplay.js, host/crossplay.c ITEMS)
 const HOLDABLE = [[1, 51], [63, 71], [73, 81], [83, 86], [93, 98], [103, 104], [106, 111], [133, 174], [179, 225], [254, 258]];

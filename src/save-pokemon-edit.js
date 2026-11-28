@@ -32,7 +32,7 @@ const LATER_MOVES = [358, 470];
 const GEN6_MOVES = [471, 624];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
 const LATER_ITEMS = [0x224, 0x289];
-const GEN6_ITEMS = [0x28a, 0x2d5];
+const GEN6_ITEMS = [0x28a, 0x2eb];
 const XD_BONSLY_COLO = 464, XD_MUNCHLAX_COLO = 472;
 // A Pokémon's forced variant (the game's host/pokemonlook.c): 'F' 'V' then its form (its number in the 3DS games, bits
 // 0-6; 0x80 the female model) in the last three bytes of the Pokémon, which the games keep and never use (Colosseum's

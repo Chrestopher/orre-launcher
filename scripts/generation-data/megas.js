@@ -34,6 +34,20 @@ function read(game) {
     items.push({ id, name, doc: doc.replace(/\{00\}/g, ' ').replace(/’/g, '\'').replace(/\s+/g, ' ').trim(), megaStone: forWhom[0] });
   }
   if (!forms.length || !items.length) throw new Error('host/gen6_megas.h has no Mega Evolutions.');
+  // the Z-Crystals (host/gen6_zmoves.h, its tools/gen6/make_zmoves.js): after the Mega Stones
+  const z = fs.readFileSync(path.join(game, 'host', 'gen6_zmoves.h'), 'utf8');
+  const zTexts = new Map();
+  for (const [, index, value] of z.matchAll(/\{ 0x500 \+ G6_Z_ROW \+ (\d+), "((?:[^"\\]|\\.)*)" \}/g)) zTexts.set(Number(index), value);
+  const zNames = new Map();
+  for (const [, index, value] of z.matchAll(/\{ M6Z_NAME \+ (\d+), "([^"]+)" \}/g)) zNames.set(Number(index), value);
+  let k = 0;
+  for (const [, number, type, name] of z.matchAll(/\{ (0x[0-9A-F]+), G6_Z_ROW \+ \d+, G6_HOLD_Z_CRYSTAL, (\d+),[^}]*\},\s*\/\* (.*?) \*\//g)) {
+    const doc = zTexts.get(k);
+    items.push({ id: Number(number), name, doc: doc.replace(/\{00\}/g, ' ').replace(/’/g, '\'').replace(/\s+/g, ' ').trim(),
+      zCrystal: Number(type) === 0xff ? 'own' : TYPES[Number(type)], zMove: title(zNames.get(k)) });
+    k++;
+  }
+  if (!k) throw new Error('host/gen6_zmoves.h has no Z-Crystals.');
   return { forms, items };
 }
 
@@ -45,10 +59,11 @@ function main() {
   fs.writeFileSync(path.join(dir, 'megas.json'), `${JSON.stringify({ generation: 6,
     source: 'the game port\'s host/gen6_megas.h (Pokémon Showdown\'s generation 6 data, MIT)', forms }, null, 2)}\n`);
   const file = path.join(dir, 'gen6-items.json'), data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  data.items = [...data.items.filter(item => !item.megaStone), ...items];
+  data.items = [...data.items.filter(item => !item.megaStone && !item.zCrystal), ...items];
   if (!/Mega Stones/.test(data.source)) data.source += '; the Mega Stones and the Red and Blue Orbs: the game port\'s host/gen6_megas.h';
+  if (!/Z-Crystals/.test(data.source)) data.source += '; the Z-Crystals: host/gen6_zmoves.h';
   fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
-  console.log(`${forms.length} forms, ${items.length} items`);
+  console.log(`${forms.length} forms, ${items.length} items (Mega Stones, orbs, Z-Crystals)`);
 }
 
 if (require.main === module) main();
