@@ -1,6 +1,8 @@
 {
   "beta": {
     "launcher": [
+      "Mega Stones and the Red and Blue Orbs can be held in the team builder and online under X and Y battle rules. Mega Evolution is a mechanic of its own under Settings → Gameplay → Mechanics.",
+      "With your 3DS ROM chosen, the game gets every Mega Evolution, Primal Reversion, battle form, female model and other form the 3DS converter makes, so a Mega Evolved Pokémon looks the part.",
       "Apply randomizer settings to your active save: under Settings → Gameplay → Randomizer, you can now enable randomization on a normal save, update a randomized save's generations, seed or options (such as adding Gen 5 and 6 mid-run), or revert a randomized save back to normal without losing progress. Your save is backed up first, Pokémon you already have stay untouched, and already-snagged Shadow Pokémon keep their names in the Snag List and Shadow Monitor.",
       "Fixed Online Trades refusing to offer a Generation 5 or 6 Pokémon, or one that knows a Generation 5, 6 or Fairy move or holds a Generation 5 or 6 item, saying the other player's game didn't have them turned on. The other player's launcher now says whether their game can take it.",
       "Updated Generation 4, 5, 6 and Fairy move animations to match their move types while keeping their exact battle effects, including Charge Beam, Grass Knot, Power Gem, Leaf Storm, Dazzling Gleam, Energy Ball, Focus Blast, Flash Cannon, Draco Meteor, Dragon Pulse, Bug Buzz and more.",
@@ -44,6 +46,10 @@
       "e-Reader cards on the Pokémon page (Colosseum): import your e-Reader card dumps or use a folder of them, see which levels of each card your save has won, and pick the card your next scan in the game gives, to replay a fight you lost or play one you skipped."
     ],
     "game": [
+      "Mega Evolution in Colosseum and XD: under X and Y battle rules, a Pokémon holding its Mega Stone can Mega Evolve once a battle. Press R in the move window to switch it on, and it Mega Evolves before the turn's first move with its Mega form's stats, types, ability and model. Groudon and Kyogre holding the Red and Blue Orbs undergo Primal Reversion as they come out, Rayquaza knowing Dragon Ascent Mega Evolves, and the game's own trainers Mega Evolve too.",
+      "Desolate Land, Primordial Sea, Delta Stream and Parental Bond now work: extremely harsh sunlight stops Water moves, heavy rain stops Fire moves, strong winds take away the Flying type's weaknesses, and Mega Kangaskhan hits twice.",
+      "Female Pokémon now look female in battle where the 3DS games give them a model of their own, such as Pikachu, Hippowdon and Meowstic.",
+      "Fixed Dark moves doing full damage to Fairy types, though the battle said they weren't very effective.",
       "Fixed online co-op battles in XD after the first one or two showing as won at once on the joining player's screen while the host chose for both Pokémon.",
       "Fixed online co-op undoing the host's story when both players set off the same event at once, such as purifying at the same time at Agate, which sent the host back to Eagun's house for the same scene.",
       "Storm Drain and Lightning Rod now follow generation-accurate redirection rules: Hidden Power is no longer redirected under Diamond and Pearl rules, while Electrify, Ion Deluge, Techno Blast drives and Pledge combos are redirected under X and Y rules.",

@@ -22,13 +22,13 @@ test('a player\'s changes go on top of the preset, and come back as the same cha
 });
 
 test('the game\'s features are a bit for each of its mechanics, as host/mechanics.h numbers them', () => {
-  assert.equal(mechanics.features(mechanics.preset(6)), 0xFFFF);
+  assert.equal(mechanics.features(mechanics.preset(6)), 0x1FFFF);
   assert.equal(mechanics.features(['physicalSpecialSplit', 'gen6Types', 'gen6Stats']), 1);
   const bits = mechanics.MECHANICS.filter(each => each.bit !== undefined).map(each => each.bit);
   assert.equal(new Set(bits).size, bits.length);
 });
 
-test('the game\'s bits run 0 to 15 with none missing (host/mechanics.h numbers them the same)', () => {
+test('the game\'s bits run 0 to 16 with none missing (host/mechanics.h numbers them the same)', () => {
   const bits = mechanics.MECHANICS.filter(each => each.bit !== undefined).sort((a, b) => a.bit - b.bit).map(each => each.bit);
-  assert.deepEqual(bits, [...Array(16).keys()]);
+  assert.deepEqual(bits, [...Array(17).keys()]);
 });

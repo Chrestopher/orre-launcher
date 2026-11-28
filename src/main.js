@@ -1489,10 +1489,12 @@ function preparePokemonPacks(rom, folder) {
   // with the Fairy type (Gardevoir's Moonblast).
   const relearner = supports('moveRelearner') && config.settings.moveRelearner !== false;
   const ownLooks = pbrOwnModels(loaded.tables);
-  if (!pokemon.length && !moves.length && !rules && !ownRows.length && !ownLooks.length && !relearner && !types && !speciesChanges.length) return { file: null, own: 0 };
+  if (!pokemon.length && !moves.length && !rules && !ownRows.length && !ownLooks.length && !relearner && !types && !speciesChanges.length && !formModelsFor(loaded.tables, pokemon).length) return { file: null, own: 0 };
   if (loaded.registryChanged) pokemonPacks.writeRegistry(currentSaveDirectory(), loaded.registry);
   const file = path.join(folder, 'pokemon-packs.bin');
-  logOwnModels(writePacksFile(file, { pokemon, moves, rules, ownRows, relearner, looks: ownLooks, types, speciesChanges }));
+  const forms = formModelsFor(loaded.tables, pokemon);
+  logOwnModels(writePacksFile(file, { pokemon, moves, rules, ownRows, relearner, looks: ownLooks, types, speciesChanges, forms }));
+  logFormModels(forms);
   if (loaded.pokemon.length) log(`Pokémon packs: ${loaded.pokemon.map(each => `${pokedexNames.displayName(each.name)}${each.form ? ` (${each.form})` : ''} from ${each.key}`).join(', ')}.`);
   if (config.settings.generationPokemon.length) log(`Later generations: ${generationCounts(config.settings.generationPokemon, loaded.generationPokemon)}, and ${moves.length} new moves.`);
   if (rules) log(`Battle rules: generation ${rules.generation}${mechanicsLogText(generations.normalize(withFairyType(config.settings)).battleRules, loaded.built.mechanics)}.`);
@@ -1512,7 +1514,9 @@ function prepareBattleRules(rom, folder, battleRules, fairyType = false, mechani
   const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels() } });
   for (const problem of problems) log(`Generation ${battleRules} Pokémon ${packLabel(problem)}: ${problem.message}`);
   const file = path.join(folder, 'online-rules.bin');
-  const looks = writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, looks: pbrOwnModels(packTables.tables), types: built.types, speciesChanges: built.speciesChanges });
+  const forms = formModelsFor(packTables.tables, pokemon);
+  const looks = writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, looks: pbrOwnModels(packTables.tables), types: built.types, speciesChanges: built.speciesChanges, forms });
+  logFormModels(forms);
   log(`Battle rules: generation ${battleRules}, the room's, with its ${pokemon.length} Pokémon${built.types ? ', with Gen 6 types' : ''}${mechanicsLogText(battleRules, built.mechanics)}.`);
   logOwnModels(looks);
   return file;
@@ -1541,6 +1545,24 @@ function prepareOwnModels(rom, folder) {
 // "107 Generation 4 Pokémon and 254 Generation 6 Pokémon", for the log: each generation chosen, with its Pokémon
 function generationCounts(chosen, pokemon) {
   return chosen.map(generation => `${pokemon.filter(each => each.generation === generation).length} Generation ${generation} Pokémon`).join(' and ');
+}
+
+// Every form's model the 3DS conversion made (pokemonPacks.formModels): Mega Evolutions, Primal Reversion, battle and
+// cosmetic forms and female models, of the game's own Pokémon and the later generations' loaded. Read once a game: the
+// same tables and Pokémon give the same models.
+let formModelsCache = null;
+function formModelsFor(tables, pokemon) {
+  if (!supports('pbrAssets')) return [];
+  const key = `${usumModels()}\0${pokemon.map(each => `${each.id}:${each.national}`).join(',')}`;
+  if (formModelsCache?.key === key && formModelsCache.tables === tables) return formModelsCache.forms;
+  const forms = pokemonPacks.formModels(tables, usumModels(), pokemon);
+  formModelsCache = { key, tables, forms };
+  return forms;
+}
+function logFormModels(forms) {
+  if (!forms.length) return;
+  const count = kind => forms.filter(each => each.kind === kind).length;
+  log(`3DS forms: ${count('mega')} Mega Evolution and Primal Reversion models, ${count('battle')} battle forms, ${count('form')} other forms and ${count('female')} female models.`);
 }
 
 function logOwnModels(looks) {

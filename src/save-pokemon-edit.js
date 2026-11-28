@@ -32,7 +32,7 @@ const LATER_MOVES = [358, 470];
 const GEN6_MOVES = [471, 624];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
 const LATER_ITEMS = [0x224, 0x289];
-const GEN6_ITEMS = [0x28a, 0x2a4];
+const GEN6_ITEMS = [0x28a, 0x2d5];
 const XD_BONSLY_COLO = 464, XD_MUNCHLAX_COLO = 472;
 const SHEDINJA = 303;
 const GROWTH = ['mediumFast', 'erratic', 'fluctuating', 'mediumSlow', 'fast', 'slow'];

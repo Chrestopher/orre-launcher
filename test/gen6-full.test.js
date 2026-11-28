@@ -79,8 +79,14 @@ test('generations 5 and 6\'s held items are there, by the engine\'s numbers', ()
     assert.equal(Boolean(item.berry), name.endsWith('Berry'), name);
   });
   assert.equal(formats.gen6Item(676), true);
-  assert.equal(formats.gen6Item(677), false);
+  // then the Mega Stones and the Red and Blue Orbs (the game's host/gen6_megas.h: Venusaurite to Diancite)
+  assert.equal(byId.get(677)?.name, 'Venusaurite');
+  assert.equal(byId.get(725)?.name, 'Diancite');
+  assert.equal(items.filter(item => item.megaStone).length, 49);
+  assert.equal(formats.gen6Item(725), true);
+  assert.equal(formats.gen6Item(726), false);
   assert.equal(teamSets.itemGeneration(676), 6);
+  assert.equal(teamSets.itemGeneration(725), 6);
   // Prism Scale, Whipped Dream and Sachet are real trade-holding-item evolutions (kind 6)
   const data = generations.load(6);
   assert.deepEqual(generations.evolutionOf(data, { into: 685, trade: 'Whipped Dream' }, n => n), { into: 'generation:685', trade: 'Whipped Dream' });

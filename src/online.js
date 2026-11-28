@@ -54,7 +54,9 @@ const formats = require('./formats');
 //    would start its game by other rules.
 // 12: under X and Y's rules a room's games have generations 5 and 6's Pokémon, moves, abilities and held items, which
 //    a Generation 6 party may have: a launcher before 12 would start its game without them.
-const PROTOCOL = 12;
+// 13: under X and Y's rules a room may have Mega Evolution (megaEvolution, src/mechanics.js), and a party may hold the
+//    Mega Stones and the Red and Blue Orbs: a launcher before 13 would start its game without them.
+const PROTOCOL = 13;
 const STAGES = 6;              // the game's stadiums a room can use
 const PING_EVERY = 30000;      // ms between WebSocket keepalives
 const STATUS_EVERY = 30000;    // ms between a host's refreshes of its row on the room list
