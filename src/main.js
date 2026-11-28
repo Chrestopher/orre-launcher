@@ -2949,6 +2949,9 @@ function editFormsCatalog(dex) {
       if (!fs.existsSync(path.join(usumModels(), String(national), 'forms', String(each.folder), pokemonPacks.FILES.model))) continue;
       if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model' });
       else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || each.folder) });
+      // a Mega Evolution's, a Primal Reversion's or a battle form's (Zen Mode, Blade Forme) as a look only: its model,
+      // with the Pokémon's own stats, types and ability, as a Pokémon really in that form shows it in battle anyway
+      else if (!each.female && (each.kind === 'mega' || each.kind === 'battle')) looks.push({ value: each.form, label: `${each.name || each.folder} (look only)` });
     }
     if (looks.length) variants[national] = [{ value: 0, label: 'Standard look' }, ...looks];
   }
