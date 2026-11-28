@@ -2131,8 +2131,9 @@ async function playGame(installation = null, battle = null) {
     ...(!battle && playingTogether ? together.environment(playingTogether) : {}),
     ...(config.settings.discordPresence && supports('discordPresence') ? { COLO_PRESENCE: '1' } : {}),
     ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}),
-    // the player's own music in place of the game's songs (soundtrack.js); not in an online battle, whose music is the game's
-    ...(!battle && games.supports(chosen.id, 'soundtrack') ? soundtrack.environment(soundtrackDirectory(chosen.id)) : {}) };
+    // the player's own music in place of the game's songs (soundtrack.js), online battles too: each game plays it only on its own
+    // speakers, and the battle's sync (its random draws and its state's digest, the port's host/onlinedigest.c) has no sound in it
+    ...(games.supports(chosen.id, 'soundtrack') ? soundtrack.environment(soundtrackDirectory(chosen.id)) : {}) };
   // an online battle's players in their colours: the HD images made for them, read before the HD pack's
   if (battle?.looks?.length && playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0') playEnv.SMS_TEXTURE_PACKS = [...battle.looks, playEnv.SMS_TEXTURE_PACKS].join(';');
   // the story's heroes in their colours: their repainted textures, read before any other pack's (with no HD pack too)

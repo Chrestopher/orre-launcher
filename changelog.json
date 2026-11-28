@@ -42,7 +42,7 @@
       "Generation 6 moves whose names were cut off mid-word in battle have names that fit, such as PHANTOMFORCE, LIGHTOFRUIN and THOUS.ARROWS.",
       "Choosing the Story party online with a Generation 5 or 6 Pokémon in it switches the room to X and Y battle rules, as one with a Generation 4 Pokémon switches to Diamond and Pearl rules.",
       "e-Reader cards on the Pokémon page (Colosseum): import your e-Reader card dumps or use a folder of them, see which levels of each card your save has won, and pick the card your next scan in the game gives, to replay a fight you lost or play one you skipped.",
-      "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in."
+      "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in."
     ],
     "game": [
       "Storm Drain and Lightning Rod now follow generation-accurate redirection rules: Hidden Power is no longer redirected under Diamond and Pearl rules, while Electrify, Ion Deluge, Techno Blast drives and Pledge combos are redirected under X and Y rules.",
@@ -91,7 +91,7 @@
       "Fixed e-Reader card battles writing over their own saved data, which showed a difficulty tab's name as a white box.",
       "Fixed Shadow Pokémon added by More Shadow Pokémon in XD losing their heart gauge and showing ???? for every move, with no move to use in battle, after loading a save at Mt. Battle or turning the option down. Once you've been somewhere in the story with this update, they keep both everywhere.",
       "In-game Quit menu: pressing Start in the field in Colosseum and XD now includes QUIT above EXIT, opening a confirmation pop-up with options to Close Game, return to the Main Menu, or Reload Save.",
-      "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, and its original song wherever you haven't chosen one."
+      "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), and its original song wherever you haven't chosen one."
     ]
   },
   "releases": [
