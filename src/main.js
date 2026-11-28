@@ -1361,6 +1361,7 @@ function usumState() {
   return { rom: config.usumRom || null, romFound: Boolean(config.usumRom && fs.existsSync(config.usumRom)),
     romProblem: usumRomProblem(), choice: usumRomChoice,
     wanted: wanted.length, made: present.length - outdated.size - noCry, outdated: outdated.size, noCry, cries: true,
+    megaEffect: Boolean(port.megaEffectFile(usumModels())),
     textures: { installed: usumTexturesInstalled(), size: port.USUM_TEXTURE_PACK.size, wanted: usumTexturesWanted() },
     supported: fs.existsSync(port.usumModelsScript()) };
 }
@@ -1450,8 +1451,9 @@ async function ensureModelAssets() {
     try { await makePbrModels(); }
     catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Gameplay.`); }
   }
-  const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}`;
-  if (usum.supported && usum.wanted > usum.made && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
+  const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}`;
+  // (and once for the Mega Evolution effect, which models made before it came don't have yet)
+  if (usum.supported && (usum.wanted > usum.made || (usum.wanted && !usum.megaEffect)) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
     modelAssetsTried.usum = usumKey;
     try { await makeUsumModels(); }
     catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Gameplay.`); }
@@ -2121,7 +2123,9 @@ async function playGame(installation = null, battle = null) {
     // online co-op (src/together.js): hosting or joining the story, for this play only
     ...(!battle && playingTogether ? together.environment(playingTogether) : {}),
     ...(config.settings.discordPresence && supports('discordPresence') ? { COLO_PRESENCE: '1' } : {}),
-    ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}) };
+    ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}),
+    // the 3DS games' Mega Evolution effect, made with the 3DS models (without it a Pokémon Mega Evolves as Castform changes)
+    ...(supports('pbrAssets') && port.megaEffectFile(usumModels()) ? { COLO_MEGA_EFFECT: port.megaEffectFile(usumModels()) } : {}) };
   // an online battle's players in their colours: the HD images made for them, read before the HD pack's
   if (battle?.looks?.length && playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0') playEnv.SMS_TEXTURE_PACKS = [...battle.looks, playEnv.SMS_TEXTURE_PACKS].join(';');
   // the story's heroes in their colours: their repainted textures, read before any other pack's (with no HD pack too)

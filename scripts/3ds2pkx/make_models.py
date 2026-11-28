@@ -9,6 +9,8 @@ WORK is the launcher's folder for it, where this keeps:
   models/N/  each Pokémon's pokemon.json, model.pkx, model-shiny.pkx, icons and cry.wav, and its other forms in forms/
              (make_pack.py); and models/N/forms/ for each Pokémon below 494 the ROM has other models of (Megas, Primal
              Reversion, Alola forms, female models), which the disc's or Battle Revolution's model is the base of
+  models/mega-evolution.bin   the 3DS games' Mega Evolution effect, which the game plays as a Pokemon Mega Evolves
+             (megafx.py)
 """
 import hashlib
 import json
@@ -20,6 +22,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import megafx  # noqa: E402
 import rom3ds  # noqa: E402
 
 
@@ -101,6 +104,14 @@ def main():
             raise SystemExit("That 3DS ROM (%s) isn't Pokémon Ultra Sun, Ultra Moon, Sun, or Moon." % rom.product_code)
         earlier = [n for n in range(1, 494) if n not in numbers and rom.variations(n)]
     numbers = earlier + numbers
+    effect = os.path.join(work, 'models', megafx.FILE)
+    if not megafx.made(effect):
+        os.makedirs(os.path.dirname(effect), exist_ok=True)
+        try:
+            megafx.write(rom_path, effect)
+            say('Made the Mega Evolution effect')
+        except Exception as error:   # (the models don't need it: Mega Evolution shows as it did without)
+            say("The Mega Evolution effect couldn't be made: %s" % error)
     say('Making models for %d Pokémon' % len(numbers))
     sys.argv = [sys.argv[0], '--by-number', '--keep', rom_path, os.path.join(work, 'models'), 'Ultra Sun / Ultra Moon'] + [str(n) for n in numbers]
     import make_pack
