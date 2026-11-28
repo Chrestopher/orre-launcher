@@ -9,8 +9,8 @@ WORK is the launcher's folder for it, where this keeps:
   models/N/  each Pokémon's pokemon.json, model.pkx, model-shiny.pkx, icons and cry.wav, and its other forms in forms/
              (make_pack.py); and models/N/forms/ for each Pokémon below 494 the ROM has other models of (Megas, Primal
              Reversion, Alola forms, female models), which the disc's or Battle Revolution's model is the base of
-  models/mega-evolution.bin   the 3DS games' Mega Evolution effect, which the game plays as a Pokemon Mega Evolves
-             (megafx.py)
+  models/mega-evolution.bin   the 3DS games' Mega Evolution and Primal Reversion effects, which the game plays as a
+             Pokemon Mega Evolves or undergoes Primal Reversion (megafx.py)
 """
 import hashlib
 import json

@@ -778,10 +778,10 @@ function usumOutdated(models, numbers) {
   }
   return outdated;
 }
-// The 3DS games' Mega Evolution effect, which the 3DS model converter makes from the ROM beside the models
-// (scripts/3ds2pkx/megafx.py) and the game plays as a Pokémon Mega Evolves (COLO_MEGA_EFFECT): its file, and whether
+// The 3DS games' Mega Evolution and Primal Reversion effects, which the 3DS model converter makes from the ROM beside the models
+// (scripts/3ds2pkx/megafx.py) and the game plays as a Pokémon Mega Evolves or undergoes Primal Reversion (COLO_MEGA_EFFECT): its file, and whether
 // the one there is the converter's version (header 'MGFX' then the version, big-endian).
-const MEGA_EFFECT = { file: 'mega-evolution.bin', version: 1 };
+const MEGA_EFFECT = { file: 'mega-evolution.bin', version: 2 };
 function megaEffectFile(models) {
   const file = path.join(models, MEGA_EFFECT.file);
   try {

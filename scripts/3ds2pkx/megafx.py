@@ -1,4 +1,4 @@
-"""The 3DS games' Mega Evolution effect (em000), from a decrypted Sun / Moon / Ultra Sun / Ultra Moon ROM, as one file
+"""The 3DS games' Mega Evolution effect (em000) and Primal Reversion effects (ee027, ee028), from a decrypted Sun / Moon / Ultra Sun / Ultra Moon ROM, as one file
 the game plays when a Pokemon Mega Evolves (port_src/megafx_core.inc in the game has the player).
 
 usage: megafx.py ROM_3DS OUT_FILE   (make_models.py makes it as models/mega-evolution.bin)
@@ -16,7 +16,7 @@ The effect's models sit in the battle effect archive (/a/0/8/7 in Ultra Sun and 
   c06 megamark01         the Mega Evolution mark, with lines behind it
 
 The 3DS's own cut-scene (its camera and its particles, em000's SPBD files) is not here: each part plays where the battle's
-camera already looks, at the Pokemon, at the times of TIMELINE, which follow the cut numbers.
+camera already looks, at the Pokemon, at the times of SETS, which follow the cut numbers.
 
 Each frame of each part is baked at 60 frames a second (the motions are 30): every bone's skinning matrix, every
 material's six constant colours and every texture unit's coordinate matrix. A material's PICA200 combiner (its shader's
@@ -39,22 +39,35 @@ import gftexture
 import mat4
 import rom3ds
 
-VERSION = 1
+VERSION = 2
 ARCHIVES = ('/a/0/8/7',)
-PARTS = ('em000_c01_aurastart01_root', 'em000_c02_bg_wind01_in', 'em000_c02_bg_wind01_out', 'em000_c02_lineroll01_in',
-         'em000_c03_ball_start01', 'em000_c04_ball_break01', 'em000_c06_megamark01')
-# where each part plays: its first frame (of 60 a second), at the Pokemon's feet (0) or its middle (1), turned as the
-# battle has it (0) or to the camera (1). The model changes at SWAP_AT_FRAME, under the shell; the effect ends at END.
-TIMELINE = {
-    'em000_c01_aurastart01_root': (0, 0, 0),
-    'em000_c02_lineroll01_in': (30, 0, 0),
-    'em000_c02_bg_wind01_in': (40, 1, 1),
-    'em000_c03_ball_start01': (130, 1, 0),
-    'em000_c04_ball_break01': (200, 1, 1),
-    'em000_c02_bg_wind01_out': (262, 1, 1),
-    'em000_c06_megamark01': (262, 1, 1),
-}
-SWAP_AT_FRAME = 230
+# The effects, in the file's order (the game asks for one by its number, host/gen6_mega.inc): each its parts, where
+# each part plays: (model, its first frame (of 60 a second), at the Pokemon's feet (0) or its middle (1), turned as
+# the battle has it (0) or to the camera (1), how long it plays (None: its motion's length; a part with no motion
+# shows still, a looping motion goes round), and the frame the model changes on, under the effect.
+#   0  Mega Evolution (em000, Sun / Moon's own)
+#   1  Primal Reversion, Kyogre's (ee027: the Blue Orb's jewel with the Alpha mark, which cracks and breaks)
+#   2  Primal Reversion, Groudon's (ee028: the Red Orb's, with the Omega mark)
+SETS = [
+    dict(name='Mega Evolution', guess=4646, swap=230, parts=[
+        ('em000_c01_aurastart01_root', 0, 0, 0, None),
+        ('em000_c02_lineroll01_in', 30, 0, 0, None),
+        ('em000_c02_bg_wind01_in', 40, 1, 1, None),
+        ('em000_c03_ball_start01', 130, 1, 0, None),
+        ('em000_c04_ball_break01', 200, 1, 1, None),
+        ('em000_c02_bg_wind01_out', 262, 1, 1, None),
+        ('em000_c06_megamark01', 262, 1, 1, None)]),
+]
+for _code, _guess in (('027', 4305), ('028', 4317)):
+    _jewel = 'jewel03' if _code == '027' else 'jewel02'
+    _colour = 'blue' if _code == '027' else 'red'
+    SETS.append(dict(name='Primal Reversion ' + _code, guess=_guess, swap=250, parts=[
+        ('ee%s_under02' % _code, 0, 0, 0, 400),
+        ('ee%s_cyclon01' % _code, 0, 0, 0, None),
+        ('ee%s_ghater01' % _code, 30, 1, 1, 150),
+        ('ee%s_%s_%s' % (_code, _jewel, _colour), 90, 1, 1, None),
+        ('ee%s_%s_black' % (_code, _jewel), 200, 1, 1, None),
+        ('ee%s_splash01' % _code, 260, 1, 1, None)]))
 UNIT = 0.1   # 3DS centimetres to GameCube units (decimetres)
 
 
@@ -74,43 +87,74 @@ def model_pack(d):
     return out
 
 
+def motion_names(mo):
+    return set(mo['bones']) | set(mo['uv']) | set(mo['constants']) | set(mo['visibility'])
+
+
+def model_names(gf):
+    return set(b['name'] for b in gf['skeleton']) | set(m['name'] for m in gf['materials']) | set(m['name'] for m in gf['meshes'])
+
+
+def find_set(g, effect):
+    """{part name: (model pack bytes, motion bytes or None)} for one effect: its packs by their models' names, and each
+    one's motion (GFMotion 0x00060000, after the packs) by the bones, materials and meshes it moves."""
+    wanted = [p[0] for p in effect['parts']]
+    names = {}
+    guess = effect['guess']
+    for start, stop in ((guess, guess + len(wanted) + 2), (0, g.entry_cnt)):
+        if start >= g.entry_cnt:
+            continue
+        for i in range(start, min(stop, g.entry_cnt)):
+            try:
+                d = g.get_entry(i)
+            except Exception:
+                continue
+            if len(d) < 0x20 or struct.unpack_from('<I', d, 0)[0] != 0x00010000:
+                continue
+            try:
+                models = model_pack(d)[0]
+            except Exception:
+                continue
+            if models and models[0][0] in wanted:
+                names[models[0][0]] = (i, d)
+        if len(names) == len(wanted):
+            break
+    if len(names) != len(wanted):
+        raise ValueError('no %s effect (%s)' % (effect['name'], ', '.join(n for n in wanted if n not in names)))
+    gfs = {n: gfmodel.read_gfmodel(d[model_pack(d)[0][0][1]:]) for n, (_, d) in names.items()}
+    motions = []
+    for i in range(max(i for i, _ in names.values()) + 1, g.entry_cnt):
+        d = g.get_entry(i)
+        if len(d) < 8 or struct.unpack_from('<I', d, 0)[0] != 0x00060000:
+            break
+        mo = gfmotion.read_gfmotion(d)
+        if mo:
+            motions.append((d, motion_names(mo)))
+    out = {n: (d, None) for n, (_, d) in names.items()}
+    order = sorted(names, key=lambda n: names[n][0])
+    if len(motions) == len(order) and all(moved & model_names(gfs[n]) for n, (_, moved) in zip(order, motions)):
+        for n, (d, _) in zip(order, motions):   # one each, in the packs' order (Mega Evolution's)
+            out[n] = (out[n][0], d)
+        return out
+    # fewer: each to the pack whose bones, materials and meshes it moves most, of those with none yet (Primal
+    # Reversion's: its backboard and ground circle stand still)
+    for d, moved in sorted(motions, key=lambda m: -max(len(m[1] & model_names(g)) for g in gfs.values())):
+        free = [n for n in order if out[n][1] is None and moved & model_names(gfs[n])]
+        if free:
+            best = max(free, key=lambda n: len(moved & model_names(gfs[n])))
+            out[best] = (out[best][0], d)
+    return out
+
+
 def find_parts(rom):
-    """{part name: (model pack bytes, motion bytes)} from the ROM's battle effect archive."""
+    """For each effect of SETS, {part name: (model pack bytes, motion bytes or None)}, from the ROM's battle effect
+    archive."""
     for path in ARCHIVES:
         if path not in rom.files:
             continue
         g = rom.garc(path)
-        names = {}
-        guesses = [4646] if g.entry_cnt > 4660 else []   # Ultra Sun / Ultra Moon's place, read first
-        for start in guesses + [0]:
-            stop = start + len(PARTS) if start else g.entry_cnt
-            for i in range(start, stop):
-                try:
-                    d = g.get_entry(i)
-                except Exception:
-                    continue
-                if len(d) < 0x20 or struct.unpack_from('<I', d, 0)[0] != 0x00010000:
-                    continue
-                try:
-                    models = model_pack(d)[0]
-                except Exception:
-                    continue
-                if models and models[0][0] in PARTS:
-                    names[models[0][0]] = i
-            if len(names) == len(PARTS):
-                break
-        if len(names) != len(PARTS):
-            continue
-        last = max(names.values())
-        order = sorted(names, key=names.get)
-        out = {}
-        for k, name in enumerate(order):
-            motion = g.get_entry(last + 1 + k)
-            if struct.unpack_from('<I', motion, 0)[0] != 0x00060000:
-                raise ValueError('no motion after the Mega Evolution models')
-            out[name] = (g.get_entry(names[name]), motion)
-        return out
-    raise ValueError('This ROM has no Mega Evolution effect (em000)')
+        return [find_set(g, effect) for effect in SETS]
+    raise ValueError('This ROM has no battle effect archive')
 
 
 # ---- PICA200 combiner -> GX TEV ----
@@ -467,6 +511,8 @@ def skeleton(bones):
     parent before its children)."""
     by_name = {b['name']: i for i, b in enumerate(bones)}
     parents, world = [], []
+    if not bones:   # (a model of one mesh may have none: it stands at the origin)
+        return [None], [mat4.eye()]
     for i, b in enumerate(bones):
         p = by_name.get(b['parent']) if b['parent'] else None
         p = p if p is not None and p < i else None
@@ -480,6 +526,8 @@ def posed(bones, parents, inverse, motion, frame):
     """Each bone's skinning matrix (posed world x inverse bind) at a frame of a parsed GFMotion, in centimetres."""
     tracks = motion.get('bones', {}) if motion else {}
     world, skin = [], []
+    if not bones:
+        return [mat4.eye()]
     for i, b in enumerate(bones):
         t, r, sc = b['translation'], b['rotation'], b['scale']
         mb = tracks.get(b['name'])
@@ -516,7 +564,7 @@ def uv_matrix(tc, track, frame):
             sy * s, sy * c, sy * (-0.5 * s - 0.5 * c + 0.5 - ty))
 
 
-def bake_part(name, pack_bytes, motion_bytes, textures, warnings):
+def bake_part(name, pack_bytes, motion_bytes, textures, warnings, length=None):
     secs = model_pack(pack_bytes)
     gf = gfmodel.read_gfmodel(pack_bytes[secs[0][0][1]:])
     ends = sorted([o for s in secs for _, o in s] + [len(pack_bytes)])
@@ -526,12 +574,18 @@ def bake_part(name, pack_bytes, motion_bytes, textures, warnings):
         t = gftexture.read_gftexture(pack_bytes[o:])
         if t:
             texs[t['name'].lower()] = t
-    motion = gfmotion.read_gfmotion(motion_bytes)
-    frames = motion['frames'] if motion else 1
+    motion = gfmotion.read_gfmotion(motion_bytes) if motion_bytes else None
+    frames = motion['frames'] if motion else 0
+    n60 = length or frames * 2 + 1
+
+    def at(f):   # the motion's frame for frame f of 60 a second: round again when it loops, else held at its end
+        t = f / 2.0
+        if frames and t > frames:
+            t = t % frames if motion['loop'] else frames
+        return t
 
     parents, inverse = skeleton(gf['skeleton'])
-    n60 = frames * 2 + 1
-    skins = [posed(gf['skeleton'], parents, inverse, motion, f / 2.0) for f in range(n60)]
+    skins = [posed(gf['skeleton'], parents, inverse, motion, at(f)) for f in range(n60)]
 
     mats = []
     for m in gf['materials']:
@@ -556,10 +610,10 @@ def bake_part(name, pack_bytes, motion_bytes, textures, warnings):
             for ci in range(6):
                 base = m['constants'][ci]
                 ch = consts.get(ci) or consts.get(str(ci))
-                vals = [gfmotion.evaluate_track(ch[k], f / 2.0, base[k]) if ch else base[k] for k in range(4)]
+                vals = [gfmotion.evaluate_track(ch[k], at(f), base[k]) if ch else base[k] for k in range(4)]
                 row.append(bytes(max(0, min(255, int(round(v * 255)))) for v in vals))
             konst_frames.append(b''.join(row))
-            uv_frames.append([uv_matrix(tc, uvs.get(tc['unit']) or uvs.get(str(tc['unit'])), f / 2.0) for _, tc in units])
+            uv_frames.append([uv_matrix(tc, uvs.get(tc['unit']) or uvs.get(str(tc['unit'])), at(f)) for _, tc in units])
         mats.append(dict(m=m, tev=tev, buf=buf, units=units, konst=konst_frames, uv=uv_frames))
 
     batches = []
@@ -688,21 +742,32 @@ def write_part(part, start, anchor, facing):
 
 
 def make(rom_path):
+    """The file: header 'MGFX', version, part count, parts offset, texture count, textures offset, effect count, effects
+    offset; each effect 16 bytes (u16 first part, u16 parts, u16 frame the model changes on, u16 last frame); then the
+    parts (write_part) and the textures."""
     with rom3ds.Rom3DS(rom_path) as rom:
         found = find_parts(rom)
-    textures, warnings, parts = {}, [], []
-    for name in PARTS:
-        parts.append(bake_part(name, found[name][0], found[name][1], textures, warnings))
-    order = sorted(parts, key=lambda p: TIMELINE[p['name']][0])
-    end = max(TIMELINE[p['name']][0] + p['frames'] for p in parts)
-    blobs = [write_part(p, *TIMELINE[p['name']]) for p in order]
+    textures, warnings, blobs, sets = {}, [], [], []
+    for effect, parts in zip(SETS, found):
+        baked = []
+        for name, start, anchor, facing, length in effect['parts']:
+            part = bake_part(name, parts[name][0], parts[name][1], textures, warnings, length)
+            baked.append((start, part, anchor, facing))
+        baked.sort(key=lambda b: b[0])
+        sets.append((len(blobs), len(baked), effect['swap'], max(start + part['frames'] for start, part, _, _ in baked)))
+        blobs += [write_part(part, start, anchor, facing) for start, part, anchor, facing in baked]
     out = bytearray(0x40)
+    sets_off = len(out)
+    out += bytes(16 * len(sets))
+    align(out)
     parts_off = len(out)
     out += bytes(4 * len(blobs))
     align(out)
     tex_off = len(out)
     out += bytes(16 * len(textures))
     align(out)
+    for i, (first, count, swap, end) in enumerate(sets):
+        struct.pack_into('>4H', out, sets_off + 16 * i, first, count, swap, end)
     for i, blob in enumerate(blobs):
         struct.pack_into('>I', out, parts_off + 4 * i, len(out))
         out += blob
@@ -711,7 +776,7 @@ def make(rom_path):
         align(out)
         struct.pack_into('>HHIBBHI', out, tex_off + 16 * i, w, h, 6, ws, wt, 0, len(out))
         out += data
-    struct.pack_into('>4s7I', out, 0, b'MGFX', VERSION, len(blobs), parts_off, len(textures), tex_off, SWAP_AT_FRAME, end)
+    struct.pack_into('>4s7I', out, 0, b'MGFX', VERSION, len(blobs), parts_off, len(textures), tex_off, len(sets), sets_off)
     return bytes(align(out)), warnings
 
 
