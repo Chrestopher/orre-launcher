@@ -907,9 +907,11 @@ function compileWithin(contents, limit) {
 
 // Every form's model the 3DS conversion made (scripts/3ds2pkx make_pack.py's forms/NAME, listed in forms/forms.json),
 // for the species the game has: its own (Bulbasaur to Deoxys, by tables) and the later generations' rows loaded
-// (`pokemon`, generationPokemon's, with their national numbers). A form that is a Pokémon of its own in the game
-// (Deoxys' Formes, Rotom's appliances: generation 6's rows 722 on, its own stats or types) isn't one of these. Each:
-// { id, national, form (the 3DS games' number, FORM_FEMALE for a female model), kind, name, model, modelShiny }.
+// (`pokemon`, generationPokemon's, with their national numbers): Mega Evolutions, Primal Reversion, battle forms, the
+// forms the game gives a Pokémon by what it holds or knows (Arceus' types, Genesect's Drives, Giratina's Origin Forme,
+// Keldeo's Resolute Form) or once (Vivillon's patterns...), the rest a player can choose as a Pokémon's look (an Alola
+// form's), and female models (not a form's own female model). Each: { id, national, form (the 3DS games' number,
+// FORM_FEMALE for a female model), kind, name, model, modelShiny }.
 const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]);
 function formModels(tables, modelsDirectory, pokemon = []) {
   if (!modelsDirectory) return [];
@@ -928,8 +930,6 @@ function formModels(tables, modelsDirectory, pokemon = []) {
     for (const each of listed) {
       if (!FORM_FOLDER.test(String(each?.folder)) || !Number.isInteger(each.form) || each.form < 0 || each.form > 0x7F) continue;
       const kind = each.female ? 'female' : each.kind;
-      // a form with stats or types of its own is a Pokémon of its own (or a later generation's: an Alola form)
-      if (kind === 'form' && (Array.isArray(each.stats) || Array.isArray(each.types))) continue;
       if (kind === 'female' && each.form) continue;   /* (a form's female model: the form's own is enough) */
       const dir = path.join(folder, 'forms', each.folder), model = read(path.join(dir, FILES.model));
       if (!model) continue;

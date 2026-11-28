@@ -2931,7 +2931,7 @@ function editFormsCatalog(dex) {
     grouped.get(spec.formOf).push(id);
   }
   for (const [base, forms] of grouped) if (byNational.has(base)) families.push([byNational.get(base), ...forms]);
-  const variants = {};
+  const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
   for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
     let listed;
@@ -2941,7 +2941,7 @@ function editFormsCatalog(dex) {
       if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
       if (!fs.existsSync(path.join(usumModels(), String(national), 'forms', String(each.folder), pokemonPacks.FILES.model))) continue;
       if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model' });
-      else if (!each.female && each.kind === 'form' && !Array.isArray(each.stats) && !Array.isArray(each.types)) looks.push({ value: each.form, label: String(each.name || each.folder) });
+      else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || each.folder) });
     }
     if (looks.length) variants[national] = [{ value: 0, label: 'Standard look' }, ...looks];
   }
