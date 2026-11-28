@@ -59,6 +59,7 @@ const pokemonCries = require('./pokemon-cries');
 const pokedexCries = pokemonCries.create();
 const jukeboxSongs = require('./jukebox-songs');
 const jukeboxPlaylists = require('./jukebox-playlists');
+const soundtrack = require('./soundtrack');
 const { Disc } = require('./disc');
 const fsysFile = require('./fsys');
 const xdDiscModule = require('./xd-disc');
@@ -1164,6 +1165,8 @@ function customTextureDirectory() { return port.customTextureDirectory(app.getPa
 
 // --- Pokémon packs (src/pokemon-packs.js): read from their folder for each play and for the Pokédex.
 function pokemonPacksDirectory() { return pokemonPacks.packsDirectory(app.getPath('userData')); }
+// The chosen game's custom soundtrack (soundtrack.js): <userData>/mods/music/<game>.
+function soundtrackDirectory(game = config.game) { return soundtrack.directory(app.getPath('userData'), games.normalizeId(game)); }
 
 let packTables = null;   // { rom, tables }: what the disc has, read once for each disc
 
@@ -1941,6 +1944,34 @@ function readJukeboxPlaylists() {
   return jukeboxPlaylists.normalizeAll(saved, games.ids());
 }
 // The chosen game's playlists, as the page has changed them; saved, and returned as kept.
+// The custom soundtrack, from the Jukebox: which of the chosen game's songs play a file of the player's ({ file: song's file name -> the
+// file's name }), and a song's file chosen, or taken away (to the trash) so that the game's own plays again. A song is named by its track's
+// id; its file name is the track's own, as the disc names the song.
+function soundtrackState() {
+  requireFeature('soundtrack', 'The custom soundtrack');
+  return { folder: soundtrackDirectory(), files: Object.fromEntries(soundtrack.list(soundtrackDirectory())) };
+}
+function soundtrackSong(id) {
+  const track = jukeboxTracks().find(each => each.id === String(id));
+  if (!track?.file || track.kind === 'sfx') throw new Error('That song cannot be replaced.');
+  return track;
+}
+const toTrash = file => shell.trashItem(file).catch(() => fs.promises.rm(file, { force: true }));
+async function replaceSong(id, owner) {
+  const track = soundtrackSong(id);
+  const chosen = await dialog.showOpenDialog(owner || window, { title: `Your music for ${track.name}`, properties: ['openFile'],
+    filters: [{ name: 'Music (Ogg Vorbis, MP3, FLAC, WAV)', extensions: soundtrack.EXTENSIONS.map(each => each.slice(1)) }] });
+  if (chosen.canceled || !chosen.filePaths[0]) return soundtrackState();
+  const name = await soundtrack.install(soundtrackDirectory(), track.file, chosen.filePaths[0], toTrash);
+  log(`Custom soundtrack: ${name} plays for ${track.name}.`);
+  return soundtrackState();
+}
+async function restoreSong(id) {
+  const track = soundtrackSong(id);
+  if (await soundtrack.remove(soundtrackDirectory(), track.file, toTrash)) log(`Custom soundtrack: the game's own ${track.name} plays again.`);
+  return soundtrackState();
+}
+
 function saveJukeboxPlaylists(list) {
   requireFeature('jukebox', 'The Jukebox');
   const all = { ...readJukeboxPlaylists(), [config.game]: jukeboxPlaylists.normalize(list) };
@@ -2099,7 +2130,9 @@ async function playGame(installation = null, battle = null) {
     // online co-op (src/together.js): hosting or joining the story, for this play only
     ...(!battle && playingTogether ? together.environment(playingTogether) : {}),
     ...(config.settings.discordPresence && supports('discordPresence') ? { COLO_PRESENCE: '1' } : {}),
-    ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}) };
+    ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}),
+    // the player's own music in place of the game's songs (soundtrack.js); not in an online battle, whose music is the game's
+    ...(!battle && games.supports(chosen.id, 'soundtrack') ? soundtrack.environment(soundtrackDirectory(chosen.id)) : {}) };
   // an online battle's players in their colours: the HD images made for them, read before the HD pack's
   if (battle?.looks?.length && playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0') playEnv.SMS_TEXTURE_PACKS = [...battle.looks, playEnv.SMS_TEXTURE_PACKS].join(';');
   // the story's heroes in their colours: their repainted textures, read before any other pack's (with no HD pack too)
@@ -4453,6 +4486,14 @@ function registerHandlers() {
   ipcMain.handle('jukebox-window-state', () => jukeboxWindowOpen());
   ipcMain.handle('jukebox-playlists', () => { requireFeature('jukebox', 'The Jukebox'); return readJukeboxPlaylists()[config.game] ?? []; });
   ipcMain.handle('jukebox-playlists-save', (_event, list) => saveJukeboxPlaylists(list));
+  ipcMain.handle('soundtrack-state', () => soundtrackState());
+  ipcMain.handle('soundtrack-replace', (event, id) => replaceSong(id, BrowserWindow.fromWebContents(event.sender)));
+  ipcMain.handle('soundtrack-restore', (_event, id) => restoreSong(id));
+  ipcMain.handle('soundtrack-open', () => {
+    requireFeature('soundtrack', 'The custom soundtrack');
+    fs.mkdirSync(soundtrackDirectory(), { recursive: true });
+    return shell.openPath(soundtrackDirectory());
+  });
   ipcMain.handle('pokedex-clip', (_event, key, form, index) => {
     const look = pokedexLook(key, String(form));
     return look.pkx ? hsdModel.parseClip(look.pkx, Number(index)) : pokedexData.clip(port.validateRom(config.rom, config.game), look.national, String(form), Number(index));
