@@ -90,7 +90,8 @@
       "Fixed e-Reader card battles writing over their own saved data, which showed a difficulty tab's name as a white box.",
       "Fixed Shadow Pokémon added by More Shadow Pokémon in XD losing their heart gauge and showing ???? for every move, with no move to use in battle, after loading a save at Mt. Battle or turning the option down. Once you've been somewhere in the story with this update, they keep both everywhere.",
       "In-game Quit menu: pressing Start in the field in Colosseum and XD now includes QUIT above EXIT, opening a confirmation pop-up with options to Close Game, return to the Main Menu, or Reload Save.",
-      "Fixed player 2's controller not working in split-screen co-op when a Game Boy Advance save is linked on socket 2: the GBA now only takes over socket 2 while the game is linking with it, and hands it back to controller 2 afterwards."
+      "Fixed player 2's controller not working in split-screen co-op when a Game Boy Advance save is linked on socket 2: the GBA now only takes over socket 2 while the game is linking with it, and hands it back to controller 2 afterwards.",
+      "Exp All: when a Pokémon levels up in Colosseum or XD, a stat card now opens beside the party panel showing its old and new stats and how much each one grew, before any move-learning prompt."
     ]
   },
   "releases": [
