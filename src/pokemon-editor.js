@@ -261,7 +261,8 @@
     // Gracidea, Rotom's appliances...), and Variant: how it looks (its other forms' looks, its female model), forced
     const family = (session.catalog.formFamilies || []).find(list => list.includes(draft.species)) || null;
     const form = el('select');
-    if (family) for (const id of family) form.append(el('option', { value: id, textContent: session.byId.get(id)?.name || speciesName(id) }));
+    const formName = id => session.catalog.formNames?.[id] || session.byId.get(id)?.name || speciesName(id);
+    if (family) for (const id of family) form.append(el('option', { value: id, textContent: formName(id) }));
     else form.append(el('option', { value: draft.species, textContent: 'Only one' }));
     form.value = String(draft.species);
     form.disabled = !family || draft.shadow;
@@ -293,7 +294,7 @@
       portrait,
       el('div', { className: 'tb-identity-main' },
         el('div', { className: 'tb-species' },
-          el('h2', { textContent: entry?.name || speciesName(draft.species) }),
+          el('h2', { textContent: session.catalog.formNames?.[draft.species] || entry?.name || speciesName(draft.species) }),
           el('span', { className: 'pokedex-number', textContent: entry ? (entry.pack ? 'Pack' : entry.national > 721 ? 'Form' : number(entry.national)) : '' }),
           el('span', { className: 'pokedex-types' }, ...(entry?.types || []).map(typeChip)),
           draft.shadow ? el('span', { className: 'badge shadow-badge', textContent: 'Shadow Pokémon' }) : null,

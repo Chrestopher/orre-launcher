@@ -2926,11 +2926,14 @@ function editFormsCatalog(dex) {
   for (const entry of dex) if (entry.national && entry.national <= 721 && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
   const families = [];
   const g6 = generations.load(6);
-  const grouped = new Map();
+  const grouped = new Map(), formNames = {};
   for (const [number, spec] of Object.entries(g6.species)) {
     if (Number(number) < generations.FIRST_FORM || !spec.formOf) continue;
     const id = generations.speciesId(Number(number));
     if (!ids.has(id)) continue;
+    /* its name in the Form list: Showdown's "Rotom-Heat" as "Rotom (Heat)", as each form's row is named the Pokémon's */
+    const [base, ...forme] = String(spec.name || '').split('-');
+    if (forme.length) formNames[id] = `${base} (${forme.join(' ')})`;
     if (!grouped.has(spec.formOf)) grouped.set(spec.formOf, []);
     grouped.get(spec.formOf).push(id);
   }
@@ -2949,7 +2952,7 @@ function editFormsCatalog(dex) {
     }
     if (looks.length) variants[national] = [{ value: 0, label: 'Standard look' }, ...looks];
   }
-  return { formFamilies: families, variants };
+  return { formFamilies: families, formNames, variants };
 }
 
 function editOptionsFor(catalog) {
