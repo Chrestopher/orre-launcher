@@ -91,6 +91,7 @@
       "Fixed e-Reader card battles writing over their own saved data, which showed a difficulty tab's name as a white box.",
       "Fixed Shadow Pokémon added by More Shadow Pokémon in XD losing their heart gauge and showing ???? for every move, with no move to use in battle, after loading a save at Mt. Battle or turning the option down. Once you've been somewhere in the story with this update, they keep both everywhere.",
       "In-game Quit menu: pressing Start in the field in Colosseum and XD now includes QUIT above EXIT, opening a confirmation pop-up with options to Close Game, return to the Main Menu, or Reload Save.",
+      "Fixed player 2's controller not working in split-screen co-op when a Game Boy Advance save is linked on socket 2: the GBA now only takes over socket 2 while the game is linking with it, and hands it back to controller 2 afterwards.",
       "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), and its original song wherever you haven't chosen one."
     ]
   },
