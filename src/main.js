@@ -3472,7 +3472,9 @@ function battleParty(size, { cross = false, platinum = false, rules = ownRoomRul
       members = kept;
     }
     members = members.slice(0, parties.PARTY_SIZE);
-    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember) };
+    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants)
+    const variants = storyParty.wireVariants(members);
+    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}) };
   }
   // A built party's sets go to the game as a Story party's Pokémon do. A game from before those takes the species only.
   const party = parties.selectedParty(config.online);

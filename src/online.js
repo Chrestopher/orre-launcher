@@ -133,8 +133,10 @@ function configLine({ side, rules, code }) {
 function startLines({ seed, players }, looks = []) {
   const party = player => Array.from({ length: storyParty.PARTY_SIZE }, (_, i) => player.party[i] || 0);
   // a member that isn't a party member's shape stays out, and the game makes that Pokemon from its species, as the other game does
+  // (with the look its save forces on it, where the room passed the players' variants on)
   const members = players.flatMap((player, side) => (Array.isArray(player.members) ? player.members : []).slice(0, storyParty.PARTY_SIZE)
-    .flatMap((member, slot) => storyParty.validWireMember(member, player.party[slot]) ? [storyParty.memberLine(side, slot, member)] : []));
+    .flatMap((member, slot) => storyParty.validWireMember(member, player.party[slot])
+      ? [storyParty.memberLine(side, slot, member, Array.isArray(player.variants) ? player.variants[slot] : null)] : []));
   return [...members, ...looks, `start ${seed} ${lineName(players[0].name)} ${lineName(players[1].name)} ${[...party(players[0]), ...party(players[1])].join(' ')}`];
 }
 
@@ -252,22 +254,22 @@ class Session extends EventEmitter {
   get watcher() { return this.role === 'watcher'; }
 
   // A host's room: resolves with the code once the server has made it.
-  async host({ name, build, version, launcher, party, members, look, rules, bestOf, listed }) {
+  async host({ name, build, version, launcher, party, members, variants, look, rules, bestOf, listed }) {
     this.role = 'host';
     this.rules = { ...rules, stage: Number.isInteger(rules.stage) ? rules.stage : Math.floor(Math.random() * STAGES) };
     await this.connect(`${socketUrl(this.url)}/v1/rooms/new`);
     this.ws.send(JSON.stringify({ type: 'hello', name, build, version, launcher, protocol: PROTOCOL,
-      rules: this.rules, bestOf: bestOf || 1, party, ...(members ? { members } : {}), ...(look ? { look } : {}), public: listed !== false,
+      rules: this.rules, bestOf: bestOf || 1, party, ...(members ? { members } : {}), ...(members && variants ? { variants } : {}), ...(look ? { look } : {}), public: listed !== false,
       ...(this.features.picks ? { gamePicks: true } : {}) }));
     return this.answer('room', () => this.code);
   }
 
   // Into a host's room: resolves with the room's first message (its team preview, or the start), or rejects when refused.
-  async join({ code, name, build, version, launcher, party, members, look }) {
+  async join({ code, name, build, version, launcher, party, members, variants, look }) {
     this.role = 'joiner';
     this.code = code;
     await this.connect(`${socketUrl(this.url)}/v1/rooms/${code}/join`);
-    this.ws.send(JSON.stringify({ type: 'hello', name, build, version, launcher, protocol: PROTOCOL, party, ...(members ? { members } : {}), ...(look ? { look } : {}) }));
+    this.ws.send(JSON.stringify({ type: 'hello', name, build, version, launcher, protocol: PROTOCOL, party, ...(members ? { members } : {}), ...(members && variants ? { variants } : {}), ...(look ? { look } : {}) }));
     return this.answer(['start', 'preview'], message => message);
   }
 

@@ -64,9 +64,12 @@ function readMember(plain, at) {
     level: plain[at + AT.level],
     // A Shadow Pokémon has its Shadow data's number, and a heart gauge that isn't spent (pokemonBiosGetDarkFlag).
     shadow: plain.readUInt16BE(at + AT.shadow) !== 0 && plain.readInt32BE(at + AT.heart) >= 0,
-    egg: plain[at + AT.egg] !== 0
+    egg: plain[at + AT.egg] !== 0,
+    // the look the Pokémon editor forced on it (src/save-pokemon-edit.js: 'F' 'V' and the form in its last bytes), or null
+    variant: forcedVariant(plain, at + 0x135)
   };
 }
+function forcedVariant(bytes, at) { return bytes[at] === 0x46 && bytes[at + 1] === 0x56 ? bytes[at + 2] : null; }
 
 // Personality and trainer ID together: the game's own test for a shiny (pokemonCheckRare).
 const isShiny = member => ((member.trainer >>> 16) ^ (member.trainer & 0xffff) ^ (member.rnd >>> 16) ^ (member.rnd & 0xffff)) < 8;
@@ -169,9 +172,17 @@ function validWireMember(member, species) {
     && /^(-|([0-9a-f]{4}){1,10})$/.test(member[WIRE_NUMBERS]);
 }
 
-// The game's line for one member of side's party.
-function memberLine(side, slot, member) {
-  return `member ${side} ${slot} ${member.join(' ')}`;
+// The game's line for one member of side's party, and the look its save forces on it (variant 0-255, or none): a game
+// from before forced looks reads the line up to the nickname.
+function memberLine(side, slot, member, variant = null) {
+  return `member ${side} ${slot} ${member.join(' ')}${Number.isInteger(variant) && variant >= 0 && variant <= 0xff ? ` look=${variant}` : ''}`;
 }
 
-module.exports = { PARTY_SIZE, SAVE, XD_SAVE, readStoryParty, readMember, xdMove, xdItem, isShiny, wireMember, validWireMember, memberLine, WIRE_NUMBERS };
+// The party's forced looks for the room (src/save-pokemon-edit.js's variants), one for each member, -1 for none; or
+// undefined when none is forced, so that a party without any says nothing new.
+function wireVariants(members) {
+  const looks = members.map(member => (Number.isInteger(member.variant) ? member.variant : -1));
+  return looks.some(look => look >= 0) ? looks : undefined;
+}
+
+module.exports = { PARTY_SIZE, SAVE, XD_SAVE, readStoryParty, readMember, xdMove, xdItem, isShiny, wireMember, wireVariants, validWireMember, memberLine, WIRE_NUMBERS };
