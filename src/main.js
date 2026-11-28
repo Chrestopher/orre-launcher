@@ -2910,7 +2910,42 @@ function saveEditCatalog(game) {
     }
   }
 
-  return { game, receiver, battleRules, battle, dex: [...dexByColosseum.values()], packSpecies };
+  return { game, receiver, battleRules, battle, dex: [...dexByColosseum.values()], packSpecies, ...editFormsCatalog([...dexByColosseum.values()]) };
+}
+
+// The editor's Form and Variant: families of a Pokémon and its forms that are Pokémon of their own (generation 6's
+// rows 722 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
+// each Pokémon's looks the 3DS conversion made (src/pokemon-packs.js formModels' kinds: its other forms, its female
+// model), by National number: [{ value, label }], value as the game's forced variant (save-pokemon-edit.js).
+function editFormsCatalog(dex) {
+  const byNational = new Map(), ids = new Set(dex.map(entry => entry.id));
+  for (const entry of dex) if (entry.national && entry.national <= 721 && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
+  const families = [];
+  const g6 = generations.load(6);
+  const grouped = new Map();
+  for (const [number, spec] of Object.entries(g6.species)) {
+    if (Number(number) < generations.FIRST_FORM || !spec.formOf) continue;
+    const id = generations.speciesId(Number(number));
+    if (!ids.has(id)) continue;
+    if (!grouped.has(spec.formOf)) grouped.set(spec.formOf, []);
+    grouped.get(spec.formOf).push(id);
+  }
+  for (const [base, forms] of grouped) if (byNational.has(base)) families.push([byNational.get(base), ...forms]);
+  const variants = {};
+  for (const national of byNational.keys()) {
+    if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
+    let listed;
+    try { listed = JSON.parse(fs.readFileSync(path.join(usumModels(), String(national), 'forms', 'forms.json'), 'utf8')); } catch { continue; }
+    const looks = [];
+    for (const each of Array.isArray(listed) ? listed : []) {
+      if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
+      if (!fs.existsSync(path.join(usumModels(), String(national), 'forms', String(each.folder), pokemonPacks.FILES.model))) continue;
+      if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model' });
+      else if (!each.female && each.kind === 'form' && !Array.isArray(each.stats) && !Array.isArray(each.types)) looks.push({ value: each.form, label: String(each.name || each.folder) });
+    }
+    if (looks.length) variants[national] = [{ value: 0, label: 'Standard look' }, ...looks];
+  }
+  return { formFamilies: families, variants };
 }
 
 function editOptionsFor(catalog) {

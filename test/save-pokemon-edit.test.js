@@ -704,3 +704,28 @@ test('assertCanEditSave allows editing when trade managers are idle and blocks a
   st.busy = null;
   assert.doesNotThrow(() => main.assertCanEditSave('colosseum'));
 });
+
+test('a forced variant (the editor\'s Variant) goes in the Pokémon\'s last bytes, and back to its natural look', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ species: 25, nickname: 'PIKACHU' })] }]);
+  let { copies } = sp.cardCopies(dir, 'colosseum');
+  let opened = edit.readSlot(copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.variant, null);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { variant: 0x80 }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.variant, 0x80);
+  const bytes = sp.slotAt(copies[0].ctx, opened.place).bytes;
+  assert.deepEqual([...bytes.subarray(0x135, 0x138)], [0x46, 0x56, 0x80]);   // 'F' 'V', the female model (host/pokemonlook.c)
+  assert.equal(opened.pokemon.edited, true);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { variant: null }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.variant, null);
+  // XD keeps it at 0xC1 of its 0xC4
+  const x = Buffer.alloc(0xc4);
+  edit.writeVariant(x, 'xd', 3);
+  assert.deepEqual([...x.subarray(0xc1, 0xc4)], [0x46, 0x56, 3]);
+  assert.equal(edit.variantOf(x, 'xd'), 3);
+  assert.equal(edit.variantOf(Buffer.alloc(0x138), 'colosseum'), null);
+});

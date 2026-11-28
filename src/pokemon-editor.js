@@ -257,6 +257,30 @@
       friendship.value = draft.friendship;
     });
 
+    // Form: the Pokémon's other forms that are Pokémon of their own (as the 3DS games' items change them: Reveal Glass,
+    // Gracidea, Rotom's appliances...), and Variant: how it looks (its other forms' looks, its female model), forced
+    const family = (session.catalog.formFamilies || []).find(list => list.includes(draft.species)) || null;
+    const form = el('select');
+    if (family) for (const id of family) form.append(el('option', { value: id, textContent: session.byId.get(id)?.name || speciesName(id) }));
+    else form.append(el('option', { value: draft.species, textContent: 'Only one' }));
+    form.value = String(draft.species);
+    form.disabled = !family || draft.shadow;
+    form.addEventListener('change', () => pickSpecies(Number(form.value)));
+    const national = entry?.national > 721 ? session.byId.get(family?.[0])?.national : entry?.national;
+    const looks = (session.catalog.variants || {})[national] || [];
+    const variant = el('select');
+    variant.append(el('option', { value: '', textContent: 'Natural' }));
+    for (const look of looks) variant.append(el('option', { value: look.value, textContent: look.label }));
+    variant.value = draft.variant === null || draft.variant === undefined ? '' : String(draft.variant);
+    if (variant.value === '' && draft.variant !== null && draft.variant !== undefined) {
+      variant.append(el('option', { value: draft.variant, textContent: `Form ${draft.variant & 0x7f}${draft.variant & 0x80 ? ' (female)' : ''}` }));
+      variant.value = String(draft.variant);
+    }
+    variant.disabled = !looks.length && (draft.variant === null || draft.variant === undefined);
+    variant.title = looks.length ? 'How it looks in the game: its natural look (a female Pokémon\'s female model), or one of its forms\' looks, kept whatever its gender'
+      : 'Choose your 3DS ROM under Settings → Gameplay for the looks of this Pokémon\'s forms.';
+    variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); });
+
     const changeBtn = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Change Pokémon' });
     if (draft.shadow) {
       changeBtn.disabled = true;
@@ -323,7 +347,10 @@
     const traits = el('div', { className: 'tb-row tb-row-traits' },
       field('Held item', itemWrap, itemDoc, 'tb-wide'),
       field('Ability', ability, abilityDoc, 'tb-wide'));
-    identity.querySelector('.tb-identity-main').append(traits);
+    const looksRow = el('div', { className: 'tb-row tb-row-traits pe-row-forms' },
+      field('Form', form, el('small', { className: 'tb-doc', textContent: family ? 'A form with stats of its own: its stats are worked out again.' : '' }), 'tb-wide'),
+      field('Variant', variant, el('small', { className: 'tb-doc', textContent: looks.length ? 'Its look in the game, kept whatever its gender.' : '' }), 'tb-wide'));
+    identity.querySelector('.tb-identity-main').append(traits, looksRow);
 
     // Moves
     const moves = el('div', { className: 'tb-moves' });
@@ -702,7 +729,8 @@
           nature: draft.nature,
           evs: draft.evs,
           ivs: draft.ivs,
-          moves: draft.moves.map(m => (m.shadow ? { shadow: true, rawId: m.rawId } : { id: m.id, ppUps: m.ppUps || 0 }))
+          moves: draft.moves.map(m => (m.shadow ? { shadow: true, rawId: m.rawId } : { id: m.id, ppUps: m.ppUps || 0 })),
+          variant: draft.variant
         }
       });
       saving = false;
@@ -763,7 +791,8 @@
       moves: pokemon.moves.map(m => ({ ...m })),
       shadow: pokemon.shadow,
       shadowId: pokemon.shadowId,
-      edited: Boolean(pokemon.edited)
+      edited: Boolean(pokemon.edited),
+      variant: pokemon.variant ?? null
     };
     session = { game: data.game, boxName: data.boxName, place: data.place, identity: data.identity, draft, catalog, byId, packById, moveById, itemById, onSaved };
     view = 'set';

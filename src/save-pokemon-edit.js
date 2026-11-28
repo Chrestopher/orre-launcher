@@ -34,6 +34,19 @@ const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
 const LATER_ITEMS = [0x224, 0x289];
 const GEN6_ITEMS = [0x28a, 0x2d5];
 const XD_BONSLY_COLO = 464, XD_MUNCHLAX_COLO = 472;
+// A Pokémon's forced variant (the game's host/pokemonlook.c): 'F' 'V' then its form (its number in the 3DS games, bits
+// 0-6; 0x80 the female model) in the last three bytes of the Pokémon, which the games keep and never use (Colosseum's
+// 0x135 of its 0x138, XD's 0xC1 of its 0xC4). Without them it looks as it naturally does (a female one, female).
+const VARIANT_AT = { colosseum: 0x135, xd: 0xc1 }, VARIANT_MARK = [0x46, 0x56];
+function variantOf(bytes, game) {
+  const at = VARIANT_AT[game];
+  return bytes[at] === VARIANT_MARK[0] && bytes[at + 1] === VARIANT_MARK[1] ? bytes[at + 2] : null;
+}
+function writeVariant(bytes, game, variant) {
+  const at = VARIANT_AT[game];
+  if (variant === null) bytes.fill(0, at, at + 3);
+  else { bytes[at] = VARIANT_MARK[0]; bytes[at + 1] = VARIANT_MARK[1]; bytes[at + 2] = variant & 0xff; }
+}
 const SHEDINJA = 303;
 const GROWTH = ['mediumFast', 'erratic', 'fluctuating', 'mediumSlow', 'fast', 'slow'];
 
@@ -268,7 +281,8 @@ function readSlot(ctx, place, { speciesInfo = defaultSpeciesInfo } = {}) {
       edited: Boolean(b[x ? 0x1a : 0xce] & savePokemon.EDITED_FLAG),
       otId,
       otName: readUtf16(b, x ? 0x38 : 0x18, 10),
-      rnd
+      rnd,
+      variant: variantOf(b, game)
     }
   };
 }
@@ -437,7 +451,11 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
 
   const movesChanged = nextMoves.length !== current.moves.length || nextMoves.some((m, i) =>
     m.rawId !== current.moves[i].rawId || m.ppUps !== current.moves[i].ppUps);
-  const changed = speciesChanged || storedNick !== current.rawNickname || level !== current.level
+  // the forced variant: undefined leaves it, null its natural look, else the form (0-255)
+  const variant = changes.variant === undefined ? current.variant
+    : changes.variant === null ? null : int(Number(changes.variant), 0, 255, current.variant);
+  const variantChanged = variant !== current.variant;
+  const changed = variantChanged || speciesChanged || storedNick !== current.rawNickname || level !== current.level
     || (nextRnd >>> 0) !== (origRnd >>> 0) || ball !== current.ball || friendship !== current.friendship
     || nextRawItem !== current.rawItem || ability !== current.ability || movesChanged
     || evs.some((v, i) => v !== current.evs[i]) || ivs.some((v, i) => v !== current.ivs[i]);
@@ -485,6 +503,7 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
   b.writeUInt16BE(friendship, x ? 0x06 : 0xb0);
   if (x) b[0x1d] = ability === 2 ? ((b[0x1d] & ~0x40) | 0x10) : ((b[0x1d] & ~0x50) | (ability ? 0x40 : 0));
   else b[0xcc] = ability;
+  if (variantChanged) writeVariant(b, game, variant);
 
   // Mark the Pokémon as edited whenever any field changed (bit 7 of flagAmari; never cleared once set).
   b[flagAt] |= savePokemon.EDITED_FLAG;
@@ -632,6 +651,7 @@ function fallbackBattleData() {
 }
 
 module.exports = {
+  variantOf, writeVariant, VARIANT_AT,
   BALLS, GROWTH, SHADOW_MOVES, SHADOW_MOVE_NAMES,
   isShadowMove, shadowMoveName, isShiny, statsOf, genderRatioOf, defaultSpeciesInfo, defaultMovePp,
   personalityFor, readSlot, applyEdit, fallbackBattleData
