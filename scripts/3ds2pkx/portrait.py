@@ -67,11 +67,15 @@ def _sampler(image, wrap):
     return sample
 
 
-def _masked(sample, mask, adds=False):
+def _masked(sample, mask, adds=False, over=False):
     """`sample` with its alpha times `mask`'s, read at a second pair of coordinates: an iris seen only where
-    the eye is open, as the 3DS draws it. `adds`: plus `mask`'s instead (a flame's core cut out by two textures)."""
+    the eye is open, as the 3DS draws it. `adds`: plus `mask`'s instead (a flame's core cut out by two textures).
+    `over`: `mask`'s colour drawn over the sample's by its alpha (Alolan Muk's lines over its stripes)."""
     def both(u, v, mu, mv, *rest):
         r, g, b, a = sample(u, v, *rest)
+        if over:
+            mr, mg, mb, m = mask(mu, mv)
+            return ((r * (255 - m) + mr * m) // 255, (g * (255 - m) + mg * m) // 255, (b * (255 - m) + mb * m) // 255, a)
         m = mask(mu, mv)[3]
         return r, g, b, min(255, a + m) if adds else a * m // 255
     return both
@@ -100,7 +104,7 @@ def _draw(parts, size, window):
             sample = lambda *_, c=part['flat']: c
         uvs = part['uvs']
         if part.get('mask'):
-            sample = _masked(sample, _sampler(*part['mask']), part.get('mask_adds'))
+            sample = _masked(sample, _sampler(*part['mask']), part.get('mask_adds'), part.get('mask_over'))
             uvs = [tuple(t) + tuple(m) for t, m in zip(uvs, part['mask_uvs'])]
         if part.get('tint'):
             sample = _tinted(sample)
@@ -121,7 +125,7 @@ def _draw(parts, size, window):
             a, b, c = f[0], f[1], f[2]
             tri = (scr[a], scr[b], scr[c], nrm[corner:corner + 3], uvs[corner:corner + 3], part, sample)
             corner += len(f)
-            if part['kind'] in ('blend', 'add', 'through'):
+            if part['kind'] in ('blend', 'add', 'mul', 'through'):
                 late.append(((scr[a][2] + scr[b][2] + scr[c][2]) / 3.0 + (1e9 if part['kind'] == 'through' else 0.0), tri))
             else:
                 _raster(tri, size, depth, color, True)
@@ -181,7 +185,9 @@ def _raster(tri, size, depth, color, solid):
                 color[i] = (r, g, b, 255)
                 continue
             under = color[i] or (0, 0, 0, 0)
-            if kind == 'add':
+            if kind == 'mul':   # multiplied onto what is behind (Alolan Grimer's goo)
+                color[i] = (under[0] * r // 255, under[1] * g // 255, under[2] * b // 255, under[3])
+            elif kind == 'add':
                 k = a / 255.0
                 color[i] = (min(255, under[0] + int(r * k)), min(255, under[1] + int(g * k)),
                             min(255, under[2] + int(b * k)), max(under[3], a))

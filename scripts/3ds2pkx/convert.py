@@ -253,6 +253,29 @@ def trs_matrix(t, r, s, unit=1.0):
     return mat4.mul(mat4.translation([t[0] * unit, t[1] * unit, t[2] * unit]), mat4.euler(r), mat4.scaling(s))
 
 
+def _compensates_scale(bone):
+    """A 3DS bone with flag 1 compensates its parent's scale (Maya's segment scale compensate, on every joint the
+    games animate): it isn't scaled with its parent, though where it sits still is. The games squash a Pokémon's
+    body by scaling its spine (the Pikachu in caps: 0.8 on each spine bone); passed on, that flattened the head and
+    the cap on it to two-thirds of their height."""
+    return bool(bone.get('flags', 0) & 1)
+
+
+def _own_scale(gf_skel, orig, motion_bones, frame):
+    """A bone's own scale at a frame of a motion (its rest scale where the motion leaves it)."""
+    b = gf_skel[orig]
+    mb = motion_bones.get(b['name']) if motion_bones else None
+    if not mb:
+        return tuple(b['scale'])
+    return tuple(gfmotion.evaluate_track(mb['tracks'][k], frame, b['scale'][k]) for k in range(3))
+
+
+def _uncompensated(scale, parent_scale):
+    """The scale a bone that compensates its parent's (`parent_scale`, the parent's own) is given in the game, whose
+    joints pass their scale on to their children: its own over its parent's, so it ends up the size the 3DS draws."""
+    return tuple(s / p if abs(p) > 1e-4 else s for s, p in zip(scale, parent_scale))
+
+
 def thin(values, tolerance):
     """Keep only keyframes needed so linear interpolation stays within `tolerance`."""
     n = len(values)
@@ -711,6 +734,132 @@ def _special_material(gf_mat, tex_dict=None, images=None, max_size=256):
     return None
 
 
+def _outlined(gf_mat, tex_dict):
+    """A body coloured by its second texture with lines of one colour drawn over it where its first texture's alpha
+    is (Alolan Muk's pm_AbetbetonALW: its stripes, BodyA2, read at its second coordinates, under dark blue lines,
+    BodyA1, which is white lines in alpha on black): ((stripes' unit, texture), (lines' unit, texture), the lines'
+    colour), or None. The lines' texture was taken for the colour, so Muk was black with white streaks."""
+    if not gf_mat or 'pm_abetbeton' not in gf_mat['shader'].lower() or not gf_mat.get('constants'):
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2:
+        return None
+    lines, stripes = (tex_dict.get(u['name'].lower()) for u in units[:2])
+    if not lines or not stripes:
+        return None
+    return (units[1], stripes), (units[0], lines), _stage_constant(gf_mat, 0)[:3]
+
+
+def _outlined_material(outlined, images, max_size):
+    """_outlined's material: the stripes (first coordinates), then the lines' colour over them by the lines' alpha
+    (second coordinates)."""
+    (stc, stex), (ltc, ltex), colour = outlined
+    key = stex['name'].lower()
+    if key not in images:
+        images[key] = _make_ir_image(stex, 0x7000 + len(images), max_size)
+    lkey = ltex['name'].lower() + '#lines'
+    if lkey not in images:
+        px = bytearray(ltex['rgba_flipped'])
+        for k in range(3):
+            px[k::4] = bytes([int(round(colour[k] * 255))]) * (len(px) // 4)
+        images[lkey] = _make_ir_image(dict(ltex, name=ltex['name'][:-4] + 'Lines.tga', rgba_flipped=px),
+                                      0x7000 + len(images), max_size)
+    layers = [
+        IRTextureLayer(
+            image=img, coord_type=CoordType.UV, uv_index=k,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=blend,
+            alpha_blend=LayerBlendMode.NONE if k == 0 else LayerBlendMode.PASS,
+            blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        )
+        for k, (img, tc, blend) in enumerate(((images[key], stc, LayerBlendMode.MIX),
+                                              (images[lkey], ltc, LayerBlendMode.ALPHA_MASK)))
+    ]
+    return IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(0.5, 0.5, 0.5, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.LIT, enable_specular=False, is_translucent=False, texture_layers=layers,
+        fragment_blending=None,
+    )
+
+
+def _multiplied(gf_mat):
+    """The 3DS draws the material multiplied onto what is behind it (blended DST_COLOR, ZERO): Alolan Grimer's
+    goo, a pale sheet with darker streaks over its body. Drawn solid, it hid the green body under a white one."""
+    return bool(gf_mat and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (4, 0))
+
+
+def _multiplied_material(gf_mat, tex_dict, images, max_size):
+    """_multiplied's material, unlit and multiplied onto what is behind it. Alolan Grimer's goo (pm_betbeton_Beto):
+    its streaks (unit 1's red, s) give s + K (1 - s), K stage 4's constant (a pale green), and white where its
+    mask's red is (unit 2): two layers, the streaks' colours, then white over them by the mask. Any other: its
+    texture as it is."""
+    units = gf_mat.get('tex_coords') or []
+    layers = []
+
+    def layer(img, tc, k, blend):
+        layers.append(IRTextureLayer(
+            image=img, coord_type=CoordType.UV, uv_index=k,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=blend,
+            alpha_blend=LayerBlendMode.NONE if k == 0 else LayerBlendMode.PASS,
+            blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        ))
+
+    streaks = _goo_units(gf_mat, tex_dict)
+    if streaks:
+        (stc, stex), (mtc, mtex) = streaks
+        konst = _stage_constant(gf_mat, 4)
+        key = stex['name'].lower() + '#goo'
+        if key not in images:
+            src = stex['rgba_flipped']
+            px = bytearray(len(src))
+            for k in range(3):
+                px[k::4] = bytes(int(round(s + konst[k] * (255 - s))) for s in src[0::4])
+            px[3::4] = b'\xff' * (len(px) // 4)
+            images[key] = _make_ir_image(dict(stex, name=stex['name'][:-4] + 'Goo.tga', rgba_flipped=px),
+                                         0x7000 + len(images), max_size)
+        layer(images[key], stc, 0, LayerBlendMode.MIX)
+        mkey = mtex['name'].lower() + '#white'
+        if mkey not in images:
+            px = bytearray(mtex['rgba_flipped'])
+            px[3::4] = px[0::4]
+            px[0::4] = px[1::4] = px[2::4] = b'\xff' * (len(px) // 4)
+            images[mkey] = _make_ir_image(dict(mtex, name=mtex['name'][:-4] + 'White.tga', rgba_flipped=px),
+                                          0x7000 + len(images), max_size)
+        layer(images[mkey], mtc, 1, LayerBlendMode.ALPHA_MASK)
+    else:
+        tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
+        if tex:
+            key = tex['name'].lower()
+            if key not in images:
+                images[key] = _make_ir_image(tex, 0x7000 + len(images), max_size)
+            layer(images[key], tc, 0, LayerBlendMode.MIX)
+    fb = FragmentBlending(effect=OutputBlendEffect.MULTIPLY, source_factor=BlendFactor.ZERO,
+                          dest_factor=BlendFactor.SRC_COLOR, alpha_test_threshold_0=7, alpha_test_threshold_1=7,
+                          alpha_test_op=0, depth_compare=3)
+    fb.no_depth_update = True
+    mat = IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(1.0, 1.0, 1.0, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.UNLIT, enable_specular=False, is_translucent=True, texture_layers=layers,
+        fragment_blending=fb,
+    )
+    mat.no_depth_update = True
+    return mat
+
+
+def _goo_units(gf_mat, tex_dict):
+    """Alolan Grimer's goo (pm_betbeton_Beto): ((its streaks' unit, texture), (its mask's unit, texture)), or None."""
+    if not gf_mat or 'pm_betbeton_beto' not in gf_mat['shader'].lower() or not gf_mat.get('constants'):
+        return None
+    units = gf_mat.get('tex_coords') or []
+    found = [(u, tex_dict.get(u['name'].lower())) for u in units[1:3]]
+    return tuple(found) if len(found) == 2 and all(t for _, t in found) else None
+
+
 def _draws_nothing(gf_mat):
     """The material is one _special_material draws as nothing."""
     special = _special_material(gf_mat)
@@ -723,6 +872,11 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
     special = _special_material(gf_mat, tex_dict, images, max_size)
     if special is not None:
         return special
+    outlined = _outlined(gf_mat, tex_dict)
+    if outlined:
+        return _outlined_material(outlined, images, max_size)
+    if _multiplied(gf_mat):
+        return _multiplied_material(gf_mat, tex_dict, images, max_size)
     tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
     layers = []
     alpha = 'opaque'
@@ -943,10 +1097,10 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
     for pos, orig in enumerate(order):
         b = gf_skel[orig]
         mb = mot_bones.get(b['name'])
-        t, r, sc = b['translation'], b['rotation'], b['scale']
+        t, r = b['translation'], b['rotation']
+        sc = _own_scale(gf_skel, orig, mot_bones, frame)
         if mb:
             tr = mb['tracks']
-            sc = tuple(gfmotion.evaluate_track(tr[k], frame, sc[k]) for k in range(3))
             if any(tr[3 + k] for k in range(3)):
                 if mb['is_axis_angle']:
                     r = gfmotion.axis_angle_to_euler_xyz(*(gfmotion.evaluate_track(tr[3 + k], frame, 0.0) for k in range(3)))
@@ -955,6 +1109,10 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
             t = tuple(gfmotion.evaluate_track(tr[6 + k], frame, t[k]) for k in range(3))
         local = trs_matrix(t, r, sc, UNIT)
         parent = bone_fields[pos]['parent_index']
+        if parent is not None and _compensates_scale(b):   # (its parent's scale undone after where it sits)
+            ps = _own_scale(gf_skel, order[parent], mot_bones, frame)
+            local = mat4.mul(mat4.translation([t[0] * UNIT, t[1] * UNIT, t[2] * UNIT]),
+                             mat4.scaling([1.0 / p if abs(p) > 1e-4 else 1.0 for p in ps]), mat4.euler(r), mat4.scaling(sc))
         w = mat4.mul(world[parent], local) if parent is not None else local
         world.append(w)
         skin.append(mat4.mul(w, bone_fields[pos]['inverse_bind_matrix']))
@@ -1016,7 +1174,10 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
             kind, flat = 'through', tuple(int(c * 255) for c in mat.diffuse_color[:3]) + (int(mat.alpha * 255),)
         elif fb is not None and fb.effect == OutputBlendEffect.ADDITIVE_ALPHA:
             kind = 'add'
-        elif (layer is not None and layer.alpha_blend != LayerBlendMode.NONE) or mat.alpha < 0.999 or len(mat.texture_layers) > 1:
+        elif fb is not None and fb.effect == OutputBlendEffect.MULTIPLY:
+            kind = 'mul'
+        elif ((layer is not None and layer.alpha_blend != LayerBlendMode.NONE) or mat.alpha < 0.999
+              or (len(mat.texture_layers) > 1 and mat.texture_layers[1].color_blend != LayerBlendMode.ALPHA_MASK)):
             kind = 'cut' if fb is not None else 'blend'
         else:
             kind = 'opaque'
@@ -1030,6 +1191,7 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                           mask=(seen.image, (seen.wrap_s.value, seen.wrap_t.value)) if seen else None,
                           mask_uvs=m.uv_layers[1].uvs if seen else None,
                           mask_adds=bool(seen and seen.alpha_blend == LayerBlendMode.ADD),
+                          mask_over=bool(seen and seen.color_blend == LayerBlendMode.ALPHA_MASK),
                           tint=m.color_layers[0].colors if m.color_layers else None, flat=flat,
                           mat_color=mat.diffuse_color[:3], mat_alpha=mat.alpha))
     return portrait.render(parts, has_head=bool(head))
@@ -1080,8 +1242,17 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
         for pos, orig in enumerate(order):
             b = gf_skel[orig]
             mb = mot_bones.get(b['name'])
-            if not mb:
+            parent = bone_fields[pos]['parent_index']
+            # a bone that compensates its parent's scale: the parent's, whenever the motion scales it
+            undo = None
+            if parent is not None and _compensates_scale(b):
+                pb = mot_bones.get(gf_skel[order[parent]]['name'])
+                if pb and any(pb['tracks'][k] for k in range(3)):
+                    undo = order[parent]
+            if not mb and undo is None:
                 continue
+            if not mb:
+                mb = {'is_axis_angle': False, 'tracks': [[] for _ in range(9)]}
             tracks = mb['tracks']
             is_aa = mb['is_axis_angle']
             rx0, ry0, rz0 = b['rotation']
@@ -1095,6 +1266,8 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
                 sx = gfmotion.evaluate_track(tracks[0], f, sx0)
                 sy = gfmotion.evaluate_track(tracks[1], f, sy0)
                 sz = gfmotion.evaluate_track(tracks[2], f, sz0)
+                if undo is not None:
+                    sx, sy, sz = _uncompensated((sx, sy, sz), _own_scale(gf_skel, undo, mot_bones, f))
                 if has_rot:
                     if is_aa:
                         ax = gfmotion.evaluate_track(tracks[3], f, 0.0)
@@ -1348,12 +1521,21 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 if glow:   # a flame's core: its second texture's coordinates, and its colours (no normals: unlit)
                     tc = gf_mat['tex_coords'][0]
                     mask = (gf_mat['tex_coords'][1], None) if len(gf_mat['tex_coords']) > 1 else None
+                outlined = _outlined(gf_mat, tex_dict)
+                if outlined:   # the stripes at the second coordinates (texture unit 1 reads them), the lines at the first
+                    tc, mask = outlined[0][0], outlined[1]
+                goo = _goo_units(gf_mat, tex_dict) if _multiplied(gf_mat) else None
+                if goo:
+                    tc, mask = goo[0][0], goo[1]
                 colours = []
                 mask_uvs = []
                 n_verts = len(sm['positions'])
                 vertices = [(float(x) * UNIT, float(y) * UNIT, float(z) * UNIT) for x, y, z in sm['positions']]
                 raw_norms = sm['normals']
                 raw_uv0 = sm['uv0']
+                raw_mask_uv = raw_uv0
+                if outlined and len(sm.get('uv1') or []) == n_verts:
+                    raw_uv0, raw_mask_uv = sm['uv1'], sm['uv0']
                 faces = []
                 normals = []
                 uvs = []
@@ -1368,7 +1550,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                         u, v = raw_uv0[vi] if vi < len(raw_uv0) else (0.0, 0.0)
                         uvs.append(_apply_uv_transform(u, v, tc))
                         if mask:
-                            mask_uvs.append(_apply_uv_transform(u, v, mask[0]))
+                            mu, mv = raw_mask_uv[vi] if vi < len(raw_mask_uv) else (0.0, 0.0)
+                            mask_uvs.append(_apply_uv_transform(mu, mv, mask[0]))
                         if glow:
                             colours.append(glow[vi])
                 if not faces:
