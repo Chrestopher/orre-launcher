@@ -1687,7 +1687,20 @@ function withHdSprites(rom, species) {
 function hdSpriteResponse(request) {
   const missing = () => new Response(null, { status: 404 });
   try {
-    const url = new URL(request.url), national = Number(url.pathname.slice(1));
+    const url = new URL(request.url);
+    if (url.hostname === 'form') {
+      const [, natText, folder, kind] = url.pathname.split('/');
+      const national = Number(natText);
+      if (!Number.isInteger(national) || national < 1 || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(folder || '')) return missing();
+      const dir = path.join(usumModels(), String(national), 'forms', folder);
+      const wantShiny = kind === 'shiny';
+      const files = wantShiny
+        ? [pokemonPacks.FILES.bodyShiny, pokemonPacks.FILES.body, pokemonPacks.FILES.faceShiny, pokemonPacks.FILES.face]
+        : [pokemonPacks.FILES.body, pokemonPacks.FILES.face];
+      const found = files.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
+      return found ? net.fetch(pathToFileURL(found).toString()) : missing();
+    }
+    const national = Number(url.pathname.slice(1));
     if (url.hostname !== 'sprite' || !Number.isInteger(national)) return missing();
     const rom = port.validateRom(config.rom, config.game), entry = pokedexData.list(rom).find(item => item.national === national);
     const found = entry && texturePackLookup.findReplacement(pokedexTextureIndex(), pokedexData.spriteTexture(rom, national));
@@ -1706,7 +1719,19 @@ const generationDexCache = new Map();
 function generationDex(rom, generation = 4) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   const dirOf = n => (n >= 494 ? usumModels() : pbrModels());
-  const made = n => fs.existsSync(path.join(dirOf(n), String(n), pokemonPacks.FILES.model)) && fs.existsSync(path.join(dirOf(n), String(n), pokemonPacks.FILES.body));
+  const g6Species = generations.load(6)?.species || {};
+  const folderOf = n => {
+    const form = n >= generations.FIRST_FORM ? g6Species[n] : null;
+    if (form?.formOf) {
+      for (const base of [usumModels(), dirOf(form.formOf)]) {
+        const sub = form.folder && path.join(base, String(form.formOf), 'forms', form.folder);
+        if (sub && fs.existsSync(path.join(sub, pokemonPacks.FILES.body))) return sub;
+      }
+      return path.join(dirOf(form.formOf), String(form.formOf));
+    }
+    return path.join(dirOf(n), String(n));
+  };
+  const made = n => { const f = folderOf(n); return fs.existsSync(path.join(f, pokemonPacks.FILES.model)) && fs.existsSync(path.join(f, pokemonPacks.FILES.body)); };
   const fairyType = Boolean(generations.normalize(withFairyType(config.settings || {})).fairyType);
   // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's
   const built = generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType });
@@ -1715,11 +1740,11 @@ function generationDex(rom, generation = 4) {
   if (generationDexCache.get(generation)?.stamp === stamp) return generationDexCache.get(generation).list;
   const disc = withHdSprites(rom, pokedexData.list(rom));
   const list = pokemonPacks.pokedexEntries(pokemon, packTables.tables).map((entry, i) => {
-    const each = pokemon[i];
-    const sprite = made(each.national) ? `data:image/png;base64,${fs.readFileSync(path.join(dirOf(each.national), String(each.national), pokemonPacks.FILES.body)).toString('base64')}`
+    const each = pokemon[i], folder = folderOf(each.national), ok = made(each.national);
+    const sprite = ok ? `data:image/png;base64,${fs.readFileSync(path.join(folder, pokemonPacks.FILES.body)).toString('base64')}`
       : disc.find(item => item.national === each.base.national)?.sprite || null;
-    const shinyFile = path.join(dirOf(each.national), String(each.national), pokemonPacks.FILES.bodyShiny);
-    const spriteShiny = made(each.national) && fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null;
+    const shinyFile = path.join(folder, pokemonPacks.FILES.bodyShiny);
+    const spriteShiny = ok && fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null;
     return { id: each.id, name: entry.name, national: each.national, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite, spriteShiny, generation };
   });
   generationDexCache.set(generation, { stamp, list });
@@ -2948,12 +2973,16 @@ function editFormsCatalog(dex) {
     const looks = [];
     for (const each of Array.isArray(listed) ? listed : []) {
       if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
-      if (!fs.existsSync(path.join(usumModels(), String(national), 'forms', String(each.folder), pokemonPacks.FILES.model))) continue;
-      if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model' });
-      else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || each.folder) });
+      const folder = String(each.folder || ''), dir = path.join(usumModels(), String(national), 'forms', folder);
+      if (!fs.existsSync(path.join(dir, pokemonPacks.FILES.model))) continue;
+      const hasBody = fs.existsSync(path.join(dir, pokemonPacks.FILES.body)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.face));
+      const hasShiny = fs.existsSync(path.join(dir, pokemonPacks.FILES.bodyShiny)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.faceShiny));
+      const art = hasBody ? { sprite: `${TEXTURE_SCHEME}://form/${national}/${folder}/normal`, ...(hasShiny ? { spriteShiny: `${TEXTURE_SCHEME}://form/${national}/${folder}/shiny` } : {}) } : {};
+      if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model', ...art });
+      else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || folder), ...art });
       // a Mega Evolution's, a Primal Reversion's or a battle form's (Zen Mode, Blade Forme) as a look only: its model,
       // with the Pokémon's own stats, types and ability, as a Pokémon really in that form shows it in battle anyway
-      else if (!each.female && (each.kind === 'mega' || each.kind === 'battle')) looks.push({ value: each.form, label: `${each.name || each.folder} (look only)` });
+      else if (!each.female && (each.kind === 'mega' || each.kind === 'battle')) looks.push({ value: each.form, label: `${each.name || folder} (look only)`, ...art });
     }
     if (looks.length) variants[national] = [{ value: 0, label: 'Standard look' }, ...looks];
   }

@@ -44,7 +44,8 @@
       "Importing from a DS or 3DS save brings a Pokémon's form along (Wash Rotom, Therian Landorus, Black Kyurem, a female Meowstic) with Generation 5 and 6 Pokémon.",
       "Generation 6 moves whose names were cut off mid-word in battle have names that fit, such as PHANTOMFORCE, LIGHTOFRUIN and THOUS.ARROWS.",
       "Choosing the Story party online with a Generation 5 or 6 Pokémon in it switches the room to X and Y battle rules, as one with a Generation 4 Pokémon switches to Diamond and Pearl rules.",
-      "e-Reader cards on the Pokémon page (Colosseum): import your e-Reader card dumps or use a folder of them, see which levels of each card your save has won, and pick the card your next scan in the game gives, to replay a fight you lost or play one you skipped."
+      "e-Reader cards on the Pokémon page (Colosseum): import your e-Reader card dumps or use a folder of them, see which levels of each card your save has won, and pick the card your next scan in the game gives, to replay a fight you lost or play one you skipped.",
+      "Pokémon editor: Variant shows a picture of the look you choose, and with your 3DS ROM chosen the game gets each form's own battle face and name."
     ],
     "game": [
       "Mega Evolution in Colosseum and XD: under X and Y battle rules, a Pokémon holding its Mega Stone can Mega Evolve once a battle. Switch it on from the MEGA EVOLUTION tab in the move window (or press R), and it Mega Evolves before the turn's first move with its Mega form's stats, types, ability and model. Groudon and Kyogre holding the Red and Blue Orbs undergo Primal Reversion as they come out, Rayquaza knowing Dragon Ascent Mega Evolves, and the game's own trainers Mega Evolve too.",
@@ -106,7 +107,8 @@
       "In-game Quit menu: pressing Start in the field in Colosseum and XD now includes QUIT above EXIT, opening a confirmation pop-up with options to Close Game, return to the Main Menu, or Reload Save.",
       "Fixed player 2's controller not working in split-screen co-op when a Game Boy Advance save is linked on socket 2: the GBA now only takes over socket 2 while the game is linking with it, and hands it back to controller 2 afterwards.",
       "Exp All: when a Pokémon levels up in Colosseum or XD, a stat card now opens beside the party panel showing its old and new stats and how much each one grew, before any move-learning prompt.",
-      "Quick Claw says so when it lets a Pokémon move first under Diamond and Pearl or X and Y battle rules: \"Camerupt can act faster than normal, thanks to its Quick Claw!\""
+      "Quick Claw says so when it lets a Pokémon move first under Diamond and Pearl or X and Y battle rules: \"Camerupt can act faster than normal, thanks to its Quick Claw!\"",
+      "A Mega Evolved Pokémon, a Primal Groudon or Kyogre and a Pokémon in another form (Alola Vulpix, Heat Rotom, Zen Mode...) now show that form's name and face in battle, on the VS and team pick screens and on the party screen, in both games. A Pokémon with a nickname keeps it."
     ]
   },
   "releases": [

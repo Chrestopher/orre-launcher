@@ -242,10 +242,26 @@
     gender.disabled = genderOptions.length < 2;
     gender.addEventListener('change', () => { draft.gender = gender.value; });
 
+    // Form: the Pokémon's other forms that are Pokémon of their own (as the 3DS games' items change them: Reveal Glass,
+    // Gracidea, Rotom's appliances...), and Variant: how it looks (its other forms' looks, its female model), forced
+    const family = (session.catalog.formFamilies || []).find(list => list.includes(draft.species)) || null;
+    const form = el('select');
+    const formName = id => session.catalog.formNames?.[id] || session.byId.get(id)?.name || speciesName(id);
+    if (family) for (const id of family) form.append(el('option', { value: id, textContent: formName(id) }));
+    else form.append(el('option', { value: draft.species, textContent: 'Only one' }));
+    form.value = String(draft.species);
+    form.disabled = !family || draft.shadow;
+    form.addEventListener('change', () => pickSpecies(Number(form.value)));
+    const national = entry?.national > 721 ? session.byId.get(family?.[0])?.national : entry?.national;
+    const looks = (session.catalog.variants || {})[national] || [];
+
     const shiny = el('input', { type: 'checkbox', checked: draft.shiny });
     const portrait = el('div', { className: 'tb-portrait' });
     const drawPortrait = () => {
-      portrait.replaceChildren(...[sprite(draft.species, 96, '', draft.shiny), draft.shiny ? el('span', { className: 'tb-shiny-mark', title: 'Shiny', textContent: '★' }) : null].filter(Boolean));
+      const look = draft.variant !== null && draft.variant !== undefined ? looks.find(each => each.value === draft.variant) : null;
+      const src = look ? ((draft.shiny && look.spriteShiny) || look.sprite) : null;
+      const img = src ? Object.assign(el('img', { src, alt: '', width: 96, height: 96 }), { loading: 'lazy' }) : sprite(draft.species, 96, '', draft.shiny);
+      portrait.replaceChildren(...[img, draft.shiny ? el('span', { className: 'tb-shiny-mark', title: 'Shiny', textContent: '★' }) : null].filter(Boolean));
     };
     drawPortrait();
     shiny.addEventListener('change', () => { draft.shiny = shiny.checked; drawPortrait(); });
@@ -261,18 +277,6 @@
       friendship.value = draft.friendship;
     });
 
-    // Form: the Pokémon's other forms that are Pokémon of their own (as the 3DS games' items change them: Reveal Glass,
-    // Gracidea, Rotom's appliances...), and Variant: how it looks (its other forms' looks, its female model), forced
-    const family = (session.catalog.formFamilies || []).find(list => list.includes(draft.species)) || null;
-    const form = el('select');
-    const formName = id => session.catalog.formNames?.[id] || session.byId.get(id)?.name || speciesName(id);
-    if (family) for (const id of family) form.append(el('option', { value: id, textContent: formName(id) }));
-    else form.append(el('option', { value: draft.species, textContent: 'Only one' }));
-    form.value = String(draft.species);
-    form.disabled = !family || draft.shadow;
-    form.addEventListener('change', () => pickSpecies(Number(form.value)));
-    const national = entry?.national > 721 ? session.byId.get(family?.[0])?.national : entry?.national;
-    const looks = (session.catalog.variants || {})[national] || [];
     const variant = el('select');
     variant.append(el('option', { value: '', textContent: 'Natural' }));
     for (const look of looks) variant.append(el('option', { value: look.value, textContent: look.label }));
@@ -284,7 +288,7 @@
     variant.disabled = !looks.length && (draft.variant === null || draft.variant === undefined);
     variant.title = looks.length ? 'How it looks in the game: its natural look (a female Pokémon\'s female model), or one of its forms\' looks, kept whatever its gender'
       : 'Choose your 3DS ROM under Settings → Gameplay for the looks of this Pokémon\'s forms.';
-    variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); });
+    variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); drawPortrait(); });
 
     const changeBtn = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Change Pokémon' });
     if (draft.shadow) {
