@@ -44,6 +44,8 @@
       "e-Reader cards on the Pokémon page (Colosseum): import your e-Reader card dumps or use a folder of them, see which levels of each card your save has won, and pick the card your next scan in the game gives, to replay a fight you lost or play one you skipped."
     ],
     "game": [
+      "Fixed online co-op battles in XD after the first one or two showing as won at once on the joining player's screen while the host chose for both Pokémon.",
+      "Fixed online co-op undoing the host's story when both players set off the same event at once, such as purifying at the same time at Agate, which sent the host back to Eagun's house for the same scene.",
       "Storm Drain and Lightning Rod now follow generation-accurate redirection rules: Hidden Power is no longer redirected under Diamond and Pearl rules, while Electrify, Ion Deluge, Techno Blast drives and Pledge combos are redirected under X and Y rules.",
       "Fixed textures and shadows randomly disappearing or glitching out during battles in Pokémon XD when using detailed Generation 4, 5 or 6 Pokémon models (such as Skiddo or Thundurus Therian).",
       "Already-snagged Shadow Pokémon now lock their species in your save so updating or removing randomizer settings mid-run keeps their names in the Snag List and Shadow Monitor, future Shadow Pokémon and gifts avoid repeating families you already snagged or own when No repeats is on, and randomizer runs using only Generation 5 or 6 Pokémon now save properly on a New Game.",
