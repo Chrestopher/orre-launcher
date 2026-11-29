@@ -62,3 +62,23 @@ test('a truncated .3ds past RomFS header is kept with a warning', () => withFile
   assert.match(cut.warning, /may be incomplete/);
   assert.match(usumRom.describe(cut), /may be incomplete/);
 }));
+
+test('the Mega Evolution effect is named to the game only when it is this version', () => {
+  const port = require('../src/port');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mega-effect-'));
+  try {
+    const file = path.join(root, port.MEGA_EFFECT.file), head = Buffer.alloc(0x40);
+    assert.equal(port.megaEffectFile(root), null);
+    head.write('MGFX', 0, 'latin1');
+    head.writeUInt32BE(port.MEGA_EFFECT.version + 1, 4);
+    fs.writeFileSync(file, head);
+    assert.equal(port.megaEffectFile(root), null);
+    head.writeUInt32BE(port.MEGA_EFFECT.version, 4);
+    fs.writeFileSync(file, head);
+    assert.equal(port.megaEffectFile(root), file);
+    fs.writeFileSync(file, Buffer.from('MGF'));
+    assert.equal(port.megaEffectFile(root), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

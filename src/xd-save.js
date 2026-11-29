@@ -141,7 +141,8 @@ function party(plain) {
   for (let i = 0; i < PARTY_SIZE; i++) {
     const at = hero + PARTY + i * POKEMON;
     if (at + POKEMON > plain.length || !plain.readUInt16BE(at)) continue;
-    members.push(readPokemon(plain, at, darkPokemon));
+    // (and the look the Pokémon editor forced on it: 'F' 'V' and the form at 0xC1, src/save-pokemon-edit.js)
+    members.push({ ...readPokemon(plain, at, darkPokemon), variant: plain[at + 0xC1] === 0x46 && plain[at + 0xC2] === 0x56 ? plain[at + 0xC3] : null });
   }
   return { trainer: String.fromCharCode(...text(plain, hero + HERO_NAME)), trainerId: plain.readUInt32BE(hero + HERO_ID), party: members };
 }

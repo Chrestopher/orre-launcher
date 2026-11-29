@@ -59,7 +59,7 @@ const formMissing = (national, form) => Boolean(form) && FORM_SPECIES.has(nation
   (!ONLY_FORMS.has(national) || ONLY_FORMS.get(national).includes(form));
 const DS_GAME = 12;   // an attest game the games don't know: a DS game (they show it as from a trade)
 const LAST_NATIONAL = 721;
-const GEN6_SPECIES = [494 + LATER_OFFSET, LAST_NATIONAL + LATER_OFFSET], GEN6_MOVES = [471, 624], GEN6_ITEMS = [0x28A, 0x2A4];
+const GEN6_SPECIES = [494 + LATER_OFFSET, LAST_NATIONAL + LATER_OFFSET], GEN6_MOVES = [471, 624], GEN6_ITEMS = [0x28A, 0x2EB];
 const within = (range, n) => n >= range[0] && n <= range[1];
 // The Generation 5 and 6 held items the game has rows for (src/generations/gen6-items.json, Assault Vest to Sachet), by
 // their Generation 5 and 6 numbers (PKHeX's item list); the older items keep their Generation 4 numbers there.

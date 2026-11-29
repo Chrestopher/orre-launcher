@@ -1,6 +1,6 @@
 {
   "generation": 6,
-  "source": "the game's host/gen4_items.h (pret's decompilation of Pokémon Platinum, res/items); Assault Vest to Sachet: generations 5 and 6 (the game port's host/gen6_items.h)",
+  "source": "the game's host/gen4_items.h (pret's decompilation of Pokémon Platinum, res/items); Assault Vest to Sachet: generations 5 and 6 (the game port's host/gen6_items.h); the Mega Stones and the Red and Blue Orbs: the game port's host/gen6_megas.h; the Z-Crystals: host/gen6_zmoves.h",
   "items": [
     {
       "id": 175,
@@ -601,6 +601,454 @@
       "id": 676,
       "name": "Sachet",
       "doc": "A sachet of fragrant perfume that makes a certain Pokémon evolve when it is traded holding it."
+    },
+    {
+      "id": 677,
+      "name": "Venusaurite",
+      "doc": "One of the mysterious Mega Stones. Held by Venusaur, it lets it Mega Evolve during battle.",
+      "megaStone": 3
+    },
+    {
+      "id": 678,
+      "name": "Charizardite X",
+      "doc": "One of the mysterious Mega Stones. Held by Charizard, it lets it Mega Evolve during battle.",
+      "megaStone": 6
+    },
+    {
+      "id": 679,
+      "name": "Charizardite Y",
+      "doc": "One of the mysterious Mega Stones. Held by Charizard, it lets it Mega Evolve during battle.",
+      "megaStone": 6
+    },
+    {
+      "id": 680,
+      "name": "Blastoisinite",
+      "doc": "One of the mysterious Mega Stones. Held by Blastoise, it lets it Mega Evolve during battle.",
+      "megaStone": 9
+    },
+    {
+      "id": 681,
+      "name": "Beedrillite",
+      "doc": "One of the mysterious Mega Stones. Held by Beedrill, it lets it Mega Evolve during battle.",
+      "megaStone": 15
+    },
+    {
+      "id": 682,
+      "name": "Pidgeotite",
+      "doc": "One of the mysterious Mega Stones. Held by Pidgeot, it lets it Mega Evolve during battle.",
+      "megaStone": 18
+    },
+    {
+      "id": 683,
+      "name": "Alakazite",
+      "doc": "One of the mysterious Mega Stones. Held by Alakazam, it lets it Mega Evolve during battle.",
+      "megaStone": 65
+    },
+    {
+      "id": 684,
+      "name": "Slowbronite",
+      "doc": "One of the mysterious Mega Stones. Held by Slowbro, it lets it Mega Evolve during battle.",
+      "megaStone": 80
+    },
+    {
+      "id": 685,
+      "name": "Gengarite",
+      "doc": "One of the mysterious Mega Stones. Held by Gengar, it lets it Mega Evolve during battle.",
+      "megaStone": 94
+    },
+    {
+      "id": 686,
+      "name": "Kangaskhanite",
+      "doc": "One of the mysterious Mega Stones. Held by Kangaskhan, it lets it Mega Evolve during battle.",
+      "megaStone": 115
+    },
+    {
+      "id": 687,
+      "name": "Pinsirite",
+      "doc": "One of the mysterious Mega Stones. Held by Pinsir, it lets it Mega Evolve during battle.",
+      "megaStone": 127
+    },
+    {
+      "id": 688,
+      "name": "Gyaradosite",
+      "doc": "One of the mysterious Mega Stones. Held by Gyarados, it lets it Mega Evolve during battle.",
+      "megaStone": 130
+    },
+    {
+      "id": 689,
+      "name": "Aerodactylite",
+      "doc": "One of the mysterious Mega Stones. Held by Aerodactyl, it lets it Mega Evolve during battle.",
+      "megaStone": 142
+    },
+    {
+      "id": 690,
+      "name": "Mewtwonite X",
+      "doc": "One of the mysterious Mega Stones. Held by Mewtwo, it lets it Mega Evolve during battle.",
+      "megaStone": 150
+    },
+    {
+      "id": 691,
+      "name": "Mewtwonite Y",
+      "doc": "One of the mysterious Mega Stones. Held by Mewtwo, it lets it Mega Evolve during battle.",
+      "megaStone": 150
+    },
+    {
+      "id": 692,
+      "name": "Ampharosite",
+      "doc": "One of the mysterious Mega Stones. Held by Ampharos, it lets it Mega Evolve during battle.",
+      "megaStone": 181
+    },
+    {
+      "id": 693,
+      "name": "Steelixite",
+      "doc": "One of the mysterious Mega Stones. Held by Steelix, it lets it Mega Evolve during battle.",
+      "megaStone": 208
+    },
+    {
+      "id": 694,
+      "name": "Scizorite",
+      "doc": "One of the mysterious Mega Stones. Held by Scizor, it lets it Mega Evolve during battle.",
+      "megaStone": 212
+    },
+    {
+      "id": 695,
+      "name": "Heracronite",
+      "doc": "One of the mysterious Mega Stones. Held by Heracross, it lets it Mega Evolve during battle.",
+      "megaStone": 214
+    },
+    {
+      "id": 696,
+      "name": "Houndoominite",
+      "doc": "One of the mysterious Mega Stones. Held by Houndoom, it lets it Mega Evolve during battle.",
+      "megaStone": 229
+    },
+    {
+      "id": 697,
+      "name": "Tyranitarite",
+      "doc": "One of the mysterious Mega Stones. Held by Tyranitar, it lets it Mega Evolve during battle.",
+      "megaStone": 248
+    },
+    {
+      "id": 698,
+      "name": "Sceptilite",
+      "doc": "One of the mysterious Mega Stones. Held by Sceptile, it lets it Mega Evolve during battle.",
+      "megaStone": 254
+    },
+    {
+      "id": 699,
+      "name": "Blazikenite",
+      "doc": "One of the mysterious Mega Stones. Held by Blaziken, it lets it Mega Evolve during battle.",
+      "megaStone": 257
+    },
+    {
+      "id": 700,
+      "name": "Swampertite",
+      "doc": "One of the mysterious Mega Stones. Held by Swampert, it lets it Mega Evolve during battle.",
+      "megaStone": 260
+    },
+    {
+      "id": 701,
+      "name": "Gardevoirite",
+      "doc": "One of the mysterious Mega Stones. Held by Gardevoir, it lets it Mega Evolve during battle.",
+      "megaStone": 282
+    },
+    {
+      "id": 702,
+      "name": "Sablenite",
+      "doc": "One of the mysterious Mega Stones. Held by Sableye, it lets it Mega Evolve during battle.",
+      "megaStone": 302
+    },
+    {
+      "id": 703,
+      "name": "Mawilite",
+      "doc": "One of the mysterious Mega Stones. Held by Mawile, it lets it Mega Evolve during battle.",
+      "megaStone": 303
+    },
+    {
+      "id": 704,
+      "name": "Aggronite",
+      "doc": "One of the mysterious Mega Stones. Held by Aggron, it lets it Mega Evolve during battle.",
+      "megaStone": 306
+    },
+    {
+      "id": 705,
+      "name": "Medichamite",
+      "doc": "One of the mysterious Mega Stones. Held by Medicham, it lets it Mega Evolve during battle.",
+      "megaStone": 308
+    },
+    {
+      "id": 706,
+      "name": "Manectite",
+      "doc": "One of the mysterious Mega Stones. Held by Manectric, it lets it Mega Evolve during battle.",
+      "megaStone": 310
+    },
+    {
+      "id": 707,
+      "name": "Sharpedonite",
+      "doc": "One of the mysterious Mega Stones. Held by Sharpedo, it lets it Mega Evolve during battle.",
+      "megaStone": 319
+    },
+    {
+      "id": 708,
+      "name": "Cameruptite",
+      "doc": "One of the mysterious Mega Stones. Held by Camerupt, it lets it Mega Evolve during battle.",
+      "megaStone": 323
+    },
+    {
+      "id": 709,
+      "name": "Altarianite",
+      "doc": "One of the mysterious Mega Stones. Held by Altaria, it lets it Mega Evolve during battle.",
+      "megaStone": 334
+    },
+    {
+      "id": 710,
+      "name": "Banettite",
+      "doc": "One of the mysterious Mega Stones. Held by Banette, it lets it Mega Evolve during battle.",
+      "megaStone": 354
+    },
+    {
+      "id": 711,
+      "name": "Absolite",
+      "doc": "One of the mysterious Mega Stones. Held by Absol, it lets it Mega Evolve during battle.",
+      "megaStone": 359
+    },
+    {
+      "id": 712,
+      "name": "Glalitite",
+      "doc": "One of the mysterious Mega Stones. Held by Glalie, it lets it Mega Evolve during battle.",
+      "megaStone": 362
+    },
+    {
+      "id": 713,
+      "name": "Salamencite",
+      "doc": "One of the mysterious Mega Stones. Held by Salamence, it lets it Mega Evolve during battle.",
+      "megaStone": 373
+    },
+    {
+      "id": 714,
+      "name": "Metagrossite",
+      "doc": "One of the mysterious Mega Stones. Held by Metagross, it lets it Mega Evolve during battle.",
+      "megaStone": 376
+    },
+    {
+      "id": 715,
+      "name": "Latiasite",
+      "doc": "One of the mysterious Mega Stones. Held by Latias, it lets it Mega Evolve during battle.",
+      "megaStone": 380
+    },
+    {
+      "id": 716,
+      "name": "Latiosite",
+      "doc": "One of the mysterious Mega Stones. Held by Latios, it lets it Mega Evolve during battle.",
+      "megaStone": 381
+    },
+    {
+      "id": 717,
+      "name": "Blue Orb",
+      "doc": "A shiny blue orb tied to a legend of Hoenn. Held by Kyogre, it brings back its primal form.",
+      "megaStone": 382
+    },
+    {
+      "id": 718,
+      "name": "Red Orb",
+      "doc": "A shiny red orb tied to a legend of Hoenn. Held by Groudon, it brings back its primal form.",
+      "megaStone": 383
+    },
+    {
+      "id": 719,
+      "name": "Lopunnite",
+      "doc": "One of the mysterious Mega Stones. Held by Lopunny, it lets it Mega Evolve during battle.",
+      "megaStone": 428
+    },
+    {
+      "id": 720,
+      "name": "Garchompite",
+      "doc": "One of the mysterious Mega Stones. Held by Garchomp, it lets it Mega Evolve during battle.",
+      "megaStone": 445
+    },
+    {
+      "id": 721,
+      "name": "Lucarionite",
+      "doc": "One of the mysterious Mega Stones. Held by Lucario, it lets it Mega Evolve during battle.",
+      "megaStone": 448
+    },
+    {
+      "id": 722,
+      "name": "Abomasite",
+      "doc": "One of the mysterious Mega Stones. Held by Abomasnow, it lets it Mega Evolve during battle.",
+      "megaStone": 460
+    },
+    {
+      "id": 723,
+      "name": "Galladite",
+      "doc": "One of the mysterious Mega Stones. Held by Gallade, it lets it Mega Evolve during battle.",
+      "megaStone": 475
+    },
+    {
+      "id": 724,
+      "name": "Audinite",
+      "doc": "One of the mysterious Mega Stones. Held by Audino, it lets it Mega Evolve during battle.",
+      "megaStone": 531
+    },
+    {
+      "id": 725,
+      "name": "Diancite",
+      "doc": "One of the mysterious Mega Stones. Held by Diancie, it lets it Mega Evolve during battle.",
+      "megaStone": 719
+    },
+    {
+      "id": 726,
+      "name": "Normalium Z",
+      "doc": "A crystal that turns a Normal-type move into a Normal-type Z-Move, once a battle.",
+      "zCrystal": "Normal",
+      "zMove": "Breakneck Blitz"
+    },
+    {
+      "id": 727,
+      "name": "Fightinium Z",
+      "doc": "A crystal that turns a Fighting-type move into a Fighting-type Z-Move, once a battle.",
+      "zCrystal": "Fighting",
+      "zMove": "All-Out Pummeling"
+    },
+    {
+      "id": 728,
+      "name": "Flyinium Z",
+      "doc": "A crystal that turns a Flying-type move into a Flying-type Z-Move, once a battle.",
+      "zCrystal": "Flying",
+      "zMove": "Supersonic Skystrike"
+    },
+    {
+      "id": 729,
+      "name": "Poisonium Z",
+      "doc": "A crystal that turns a Poison-type move into a Poison-type Z-Move, once a battle.",
+      "zCrystal": "Poison",
+      "zMove": "Acid Downpour"
+    },
+    {
+      "id": 730,
+      "name": "Groundium Z",
+      "doc": "A crystal that turns a Ground-type move into a Ground-type Z-Move, once a battle.",
+      "zCrystal": "Ground",
+      "zMove": "Tectonic Rage"
+    },
+    {
+      "id": 731,
+      "name": "Rockium Z",
+      "doc": "A crystal that turns a Rock-type move into a Rock-type Z-Move, once a battle.",
+      "zCrystal": "Rock",
+      "zMove": "Continental Crush"
+    },
+    {
+      "id": 732,
+      "name": "Buginium Z",
+      "doc": "A crystal that turns a Bug-type move into a Bug-type Z-Move, once a battle.",
+      "zCrystal": "Bug",
+      "zMove": "Savage Spin-Out"
+    },
+    {
+      "id": 733,
+      "name": "Ghostium Z",
+      "doc": "A crystal that turns a Ghost-type move into a Ghost-type Z-Move, once a battle.",
+      "zCrystal": "Ghost",
+      "zMove": "Never-Ending Nightmare"
+    },
+    {
+      "id": 734,
+      "name": "Steelium Z",
+      "doc": "A crystal that turns a Steel-type move into a Steel-type Z-Move, once a battle.",
+      "zCrystal": "Steel",
+      "zMove": "Corkscrew Crash"
+    },
+    {
+      "id": 735,
+      "name": "Firium Z",
+      "doc": "A crystal that turns a Fire-type move into a Fire-type Z-Move, once a battle.",
+      "zCrystal": "Fire",
+      "zMove": "Inferno Overdrive"
+    },
+    {
+      "id": 736,
+      "name": "Waterium Z",
+      "doc": "A crystal that turns a Water-type move into a Water-type Z-Move, once a battle.",
+      "zCrystal": "Water",
+      "zMove": "Hydro Vortex"
+    },
+    {
+      "id": 737,
+      "name": "Grassium Z",
+      "doc": "A crystal that turns a Grass-type move into a Grass-type Z-Move, once a battle.",
+      "zCrystal": "Grass",
+      "zMove": "Bloom Doom"
+    },
+    {
+      "id": 738,
+      "name": "Electrium Z",
+      "doc": "A crystal that turns a Electric-type move into a Electric-type Z-Move, once a battle.",
+      "zCrystal": "Electric",
+      "zMove": "Gigavolt Havoc"
+    },
+    {
+      "id": 739,
+      "name": "Psychium Z",
+      "doc": "A crystal that turns a Psychic-type move into a Psychic-type Z-Move, once a battle.",
+      "zCrystal": "Psychic",
+      "zMove": "Shattered Psyche"
+    },
+    {
+      "id": 740,
+      "name": "Icium Z",
+      "doc": "A crystal that turns a Ice-type move into a Ice-type Z-Move, once a battle.",
+      "zCrystal": "Ice",
+      "zMove": "Subzero Slammer"
+    },
+    {
+      "id": 741,
+      "name": "Dragonium Z",
+      "doc": "A crystal that turns a Dragon-type move into a Dragon-type Z-Move, once a battle.",
+      "zCrystal": "Dragon",
+      "zMove": "Devastating Drake"
+    },
+    {
+      "id": 742,
+      "name": "Darkinium Z",
+      "doc": "A crystal that turns a Dark-type move into a Dark-type Z-Move, once a battle.",
+      "zCrystal": "Dark",
+      "zMove": "Black Hole Eclipse"
+    },
+    {
+      "id": 743,
+      "name": "Fairium Z",
+      "doc": "A crystal that turns a Fairy-type move into a Fairy-type Z-Move, once a battle.",
+      "zCrystal": "Fairy",
+      "zMove": "Twinkle Tackle"
+    },
+    {
+      "id": 744,
+      "name": "Pikanium Z",
+      "doc": "A crystal for Pikachu: its Volt Tackle becomes Catastropika, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Catastropika"
+    },
+    {
+      "id": 745,
+      "name": "Eevium Z",
+      "doc": "A crystal for Eevee: its Last Resort becomes Extreme Evoboost, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Extreme Evoboost"
+    },
+    {
+      "id": 746,
+      "name": "Snorlium Z",
+      "doc": "A crystal for Snorlax: its Giga Impact becomes Pulverizing Pancake, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Pulverizing Pancake"
+    },
+    {
+      "id": 747,
+      "name": "Mewnium Z",
+      "doc": "A crystal for Mew: its Psychic becomes Genesis Supernova, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Genesis Supernova"
     }
   ]
 }
