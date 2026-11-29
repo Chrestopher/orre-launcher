@@ -45,7 +45,9 @@
       "Generation 6 moves whose names were cut off mid-word in battle have names that fit, such as PHANTOMFORCE, LIGHTOFRUIN and THOUS.ARROWS.",
       "Choosing the Story party online with a Generation 5 or 6 Pokémon in it switches the room to X and Y battle rules, as one with a Generation 4 Pokémon switches to Diamond and Pearl rules.",
       "e-Reader cards on the Pokémon page (Colosseum): import your e-Reader card dumps or use a folder of them, see which levels of each card your save has won, and pick the card your next scan in the game gives, to replay a fight you lost or play one you skipped.",
-      "Pokémon editor: Variant shows a picture of the look you choose, and with your 3DS ROM chosen the game gets each form's own battle face and name."
+      "Pokémon editor: Variant shows a picture of the look you choose, and with your 3DS ROM chosen the game gets each form's own battle face and name.",
+      "Fixed Alolan Muk drawing black with white streaks and Alolan Grimer drawing white, from your 3DS ROM: they have their colours again. The launcher remakes them by itself.",
+      "Fixed 3DS models squashing the head along with the body: Pikachu in a cap had a flattened head with its cap sunk over its eyes, and other Pokémon's heads and limbs squashed with their bodies. The launcher remakes the Pokémon it changes by itself."
     ],
     "game": [
       "Mega Evolution in Colosseum and XD: under X and Y battle rules, a Pokémon holding its Mega Stone can Mega Evolve once a battle. Switch it on from the MEGA EVOLUTION tab in the move window (or press R), and it Mega Evolves before the turn's first move with its Mega form's stats, types, ability and model. Groudon and Kyogre holding the Red and Blue Orbs undergo Primal Reversion as they come out, Rayquaza knowing Dragon Ascent Mega Evolves, and the game's own trainers Mega Evolve too.",
