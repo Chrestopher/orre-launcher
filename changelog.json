@@ -110,7 +110,8 @@
       "Fixed player 2's controller not working in split-screen co-op when a Game Boy Advance save is linked on socket 2: the GBA now only takes over socket 2 while the game is linking with it, and hands it back to controller 2 afterwards.",
       "Exp All: when a Pokémon levels up in Colosseum or XD, a stat card now opens beside the party panel showing its old and new stats and how much each one grew, before any move-learning prompt.",
       "Quick Claw says so when it lets a Pokémon move first under Diamond and Pearl or X and Y battle rules: \"Camerupt can act faster than normal, thanks to its Quick Claw!\"",
-      "A Mega Evolved Pokémon, a Primal Groudon or Kyogre and a Pokémon in another form (Alola Vulpix, Heat Rotom, Zen Mode...) now show that form's name and face in battle, on the VS and team pick screens and on the party screen, in both games. A Pokémon with a nickname keeps it."
+      "A Mega Evolved Pokémon, a Primal Groudon or Kyogre and a Pokémon in another form (Alola Vulpix, Heat Rotom, Zen Mode...) now show that form's name and face in battle, on the VS and team pick screens and on the party screen, in both games. A Pokémon with a nickname keeps it.",
+      "Fixed XD crashing when you opened the POKéMON menu in a battle where a Battle Revolution Pokémon's fire, gas or sparkles were showing."
     ]
   },
   "releases": [
