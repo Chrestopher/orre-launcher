@@ -49,7 +49,11 @@
     { id: 'items', bit: 14, generation: 6, engine: true, name: 'Gen 6 items',
       note: 'The held items of generations 5 and 6 can be held, in the team builder and online: Assault Vest, Eviolite, Rocky Helmet, Weakness Policy, Air Balloon, Red Card, Eject Button, Safety Goggles, the Roseli, Kee and Maranga Berries and the rest. Mental Herb also cures Taunt, Encore, Torment and Disable.' },
     { id: 'hiddenAbilities', bit: 15, generation: 5, engine: true, name: 'Hidden abilities',
-      note: 'A Pokémon can have its hidden ability, where it\'s one the game has (Ninetales\' Drought), in the team builder and online.' }
+      note: 'A Pokémon can have its hidden ability, where it\'s one the game has (Ninetales\' Drought), in the team builder and online.' },
+    { id: 'megaEvolution', bit: 16, generation: 6, engine: true, name: 'Mega Evolution',
+      note: 'A Pokémon holding its Mega Stone can Mega Evolve once a battle, as it uses a move: in the move window, press Up to the MEGA EVOLUTION tab beside its name and A to switch it on (or press R). Groudon holding the Red Orb and Kyogre holding the Blue Orb undergo Primal Reversion as they come out, and Rayquaza knowing Dragon Ascent Mega Evolves too. The Mega Stones and orbs can be held in the team builder and online.' },
+    { id: 'zMoves', bit: 17, generation: 7, engine: true, name: 'Z-Moves',
+      note: 'Generation 7\'s Z-Moves: a Pokémon holding a Z-Crystal can turn a move of its type into a Z-Move once a battle (in the move window, press Up to the Z-MOVE tab beside its name and A, or press R), a status move gaining its Z-Power. Pikachu, Eevee, Snorlax and Mew have their own: Catastropika, Extreme Evoboost, Pulverizing Pancake and Genesis Supernova. Not part of any generation\'s rules: turn it on here.' }
   ];
   const byId = new Map(MECHANICS.map(each => [each.id, each]));
   // The generations whose battle rules there are, the last first: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6)

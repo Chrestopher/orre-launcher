@@ -1,0 +1,1196 @@
+{
+  "generation": 6,
+  "source": "the game port's host/gen6_megas.h (Pokémon Showdown's generation 6 data, MIT)",
+  "forms": [
+    {
+      "national": 3,
+      "item": 677,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Venusaur",
+      "showdown": "Venusaur-Mega",
+      "stats": [
+        80,
+        100,
+        123,
+        122,
+        120,
+        80
+      ],
+      "types": [
+        "Grass",
+        "Poison"
+      ],
+      "ability": "Thick Fat",
+      "abilityId": 47,
+      "weight": 155.5
+    },
+    {
+      "national": 6,
+      "item": 678,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Charizard X",
+      "showdown": "Charizard-Mega-X",
+      "stats": [
+        78,
+        130,
+        111,
+        130,
+        85,
+        100
+      ],
+      "types": [
+        "Fire",
+        "Dragon"
+      ],
+      "ability": "Tough Claws",
+      "abilityId": 182,
+      "weight": 110.5
+    },
+    {
+      "national": 6,
+      "item": 679,
+      "move": null,
+      "form": 2,
+      "primal": false,
+      "name": "Mega Charizard Y",
+      "showdown": "Charizard-Mega-Y",
+      "stats": [
+        78,
+        104,
+        78,
+        159,
+        115,
+        100
+      ],
+      "types": [
+        "Fire",
+        "Flying"
+      ],
+      "ability": "Drought",
+      "abilityId": 70,
+      "weight": 100.5
+    },
+    {
+      "national": 9,
+      "item": 680,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Blastoise",
+      "showdown": "Blastoise-Mega",
+      "stats": [
+        79,
+        103,
+        120,
+        135,
+        115,
+        78
+      ],
+      "types": [
+        "Water"
+      ],
+      "ability": "Mega Launcher",
+      "abilityId": 179,
+      "weight": 101.1
+    },
+    {
+      "national": 15,
+      "item": 681,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Beedrill",
+      "showdown": "Beedrill-Mega",
+      "stats": [
+        65,
+        150,
+        40,
+        15,
+        80,
+        145
+      ],
+      "types": [
+        "Bug",
+        "Poison"
+      ],
+      "ability": "Adaptability",
+      "abilityId": 91,
+      "weight": 40.5
+    },
+    {
+      "national": 18,
+      "item": 682,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Pidgeot",
+      "showdown": "Pidgeot-Mega",
+      "stats": [
+        83,
+        80,
+        80,
+        135,
+        80,
+        121
+      ],
+      "types": [
+        "Normal",
+        "Flying"
+      ],
+      "ability": "No Guard",
+      "abilityId": 99,
+      "weight": 50.5
+    },
+    {
+      "national": 65,
+      "item": 683,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Alakazam",
+      "showdown": "Alakazam-Mega",
+      "stats": [
+        55,
+        50,
+        65,
+        175,
+        95,
+        150
+      ],
+      "types": [
+        "Psychic"
+      ],
+      "ability": "Trace",
+      "abilityId": 36,
+      "weight": 48
+    },
+    {
+      "national": 80,
+      "item": 684,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Slowbro",
+      "showdown": "Slowbro-Mega",
+      "stats": [
+        95,
+        75,
+        180,
+        130,
+        80,
+        30
+      ],
+      "types": [
+        "Water",
+        "Psychic"
+      ],
+      "ability": "Shell Armor",
+      "abilityId": 75,
+      "weight": 120
+    },
+    {
+      "national": 94,
+      "item": 685,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Gengar",
+      "showdown": "Gengar-Mega",
+      "stats": [
+        60,
+        65,
+        80,
+        170,
+        95,
+        130
+      ],
+      "types": [
+        "Ghost",
+        "Poison"
+      ],
+      "ability": "Shadow Tag",
+      "abilityId": 23,
+      "weight": 40.5
+    },
+    {
+      "national": 115,
+      "item": 686,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Kangaskhan",
+      "showdown": "Kangaskhan-Mega",
+      "stats": [
+        105,
+        125,
+        100,
+        60,
+        100,
+        100
+      ],
+      "types": [
+        "Normal"
+      ],
+      "ability": "Parental Bond",
+      "abilityId": 186,
+      "weight": 100
+    },
+    {
+      "national": 127,
+      "item": 687,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Pinsir",
+      "showdown": "Pinsir-Mega",
+      "stats": [
+        65,
+        155,
+        120,
+        65,
+        90,
+        105
+      ],
+      "types": [
+        "Bug",
+        "Flying"
+      ],
+      "ability": "Aerilate",
+      "abilityId": 185,
+      "weight": 59
+    },
+    {
+      "national": 130,
+      "item": 688,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Gyarados",
+      "showdown": "Gyarados-Mega",
+      "stats": [
+        95,
+        155,
+        109,
+        70,
+        130,
+        81
+      ],
+      "types": [
+        "Water",
+        "Dark"
+      ],
+      "ability": "Mold Breaker",
+      "abilityId": 104,
+      "weight": 305
+    },
+    {
+      "national": 142,
+      "item": 689,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Aerodactyl",
+      "showdown": "Aerodactyl-Mega",
+      "stats": [
+        80,
+        135,
+        85,
+        70,
+        95,
+        150
+      ],
+      "types": [
+        "Rock",
+        "Flying"
+      ],
+      "ability": "Tough Claws",
+      "abilityId": 182,
+      "weight": 79
+    },
+    {
+      "national": 150,
+      "item": 690,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Mewtwo X",
+      "showdown": "Mewtwo-Mega-X",
+      "stats": [
+        106,
+        190,
+        100,
+        154,
+        100,
+        130
+      ],
+      "types": [
+        "Psychic",
+        "Fighting"
+      ],
+      "ability": "Steadfast",
+      "abilityId": 80,
+      "weight": 127
+    },
+    {
+      "national": 150,
+      "item": 691,
+      "move": null,
+      "form": 2,
+      "primal": false,
+      "name": "Mega Mewtwo Y",
+      "showdown": "Mewtwo-Mega-Y",
+      "stats": [
+        106,
+        150,
+        70,
+        194,
+        120,
+        140
+      ],
+      "types": [
+        "Psychic"
+      ],
+      "ability": "Insomnia",
+      "abilityId": 15,
+      "weight": 33
+    },
+    {
+      "national": 181,
+      "item": 692,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Ampharos",
+      "showdown": "Ampharos-Mega",
+      "stats": [
+        90,
+        95,
+        105,
+        165,
+        110,
+        45
+      ],
+      "types": [
+        "Electric",
+        "Dragon"
+      ],
+      "ability": "Mold Breaker",
+      "abilityId": 104,
+      "weight": 61.5
+    },
+    {
+      "national": 208,
+      "item": 693,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Steelix",
+      "showdown": "Steelix-Mega",
+      "stats": [
+        75,
+        125,
+        230,
+        55,
+        95,
+        30
+      ],
+      "types": [
+        "Steel",
+        "Ground"
+      ],
+      "ability": "Sand Force",
+      "abilityId": 160,
+      "weight": 740
+    },
+    {
+      "national": 212,
+      "item": 694,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Scizor",
+      "showdown": "Scizor-Mega",
+      "stats": [
+        70,
+        150,
+        140,
+        65,
+        100,
+        75
+      ],
+      "types": [
+        "Bug",
+        "Steel"
+      ],
+      "ability": "Technician",
+      "abilityId": 101,
+      "weight": 125
+    },
+    {
+      "national": 214,
+      "item": 695,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Heracross",
+      "showdown": "Heracross-Mega",
+      "stats": [
+        80,
+        185,
+        115,
+        40,
+        105,
+        75
+      ],
+      "types": [
+        "Bug",
+        "Fighting"
+      ],
+      "ability": "Skill Link",
+      "abilityId": 92,
+      "weight": 62.5
+    },
+    {
+      "national": 229,
+      "item": 696,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Houndoom",
+      "showdown": "Houndoom-Mega",
+      "stats": [
+        75,
+        90,
+        90,
+        140,
+        90,
+        115
+      ],
+      "types": [
+        "Dark",
+        "Fire"
+      ],
+      "ability": "Solar Power",
+      "abilityId": 94,
+      "weight": 49.5
+    },
+    {
+      "national": 248,
+      "item": 697,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Tyranitar",
+      "showdown": "Tyranitar-Mega",
+      "stats": [
+        100,
+        164,
+        150,
+        95,
+        120,
+        71
+      ],
+      "types": [
+        "Rock",
+        "Dark"
+      ],
+      "ability": "Sand Stream",
+      "abilityId": 45,
+      "weight": 255
+    },
+    {
+      "national": 254,
+      "item": 698,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Sceptile",
+      "showdown": "Sceptile-Mega",
+      "stats": [
+        70,
+        110,
+        75,
+        145,
+        85,
+        145
+      ],
+      "types": [
+        "Grass",
+        "Dragon"
+      ],
+      "ability": "Lightning Rod",
+      "abilityId": 31,
+      "weight": 55.2
+    },
+    {
+      "national": 257,
+      "item": 699,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Blaziken",
+      "showdown": "Blaziken-Mega",
+      "stats": [
+        80,
+        160,
+        80,
+        130,
+        80,
+        100
+      ],
+      "types": [
+        "Fire",
+        "Fighting"
+      ],
+      "ability": "Speed Boost",
+      "abilityId": 3,
+      "weight": 52
+    },
+    {
+      "national": 260,
+      "item": 700,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Swampert",
+      "showdown": "Swampert-Mega",
+      "stats": [
+        100,
+        150,
+        110,
+        95,
+        110,
+        70
+      ],
+      "types": [
+        "Water",
+        "Ground"
+      ],
+      "ability": "Swift Swim",
+      "abilityId": 33,
+      "weight": 102
+    },
+    {
+      "national": 282,
+      "item": 701,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Gardevoir",
+      "showdown": "Gardevoir-Mega",
+      "stats": [
+        68,
+        85,
+        65,
+        165,
+        135,
+        100
+      ],
+      "types": [
+        "Psychic",
+        "Fairy"
+      ],
+      "ability": "Pixilate",
+      "abilityId": 183,
+      "weight": 48.4
+    },
+    {
+      "national": 302,
+      "item": 702,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Sableye",
+      "showdown": "Sableye-Mega",
+      "stats": [
+        50,
+        85,
+        125,
+        85,
+        115,
+        20
+      ],
+      "types": [
+        "Dark",
+        "Ghost"
+      ],
+      "ability": "Magic Bounce",
+      "abilityId": 157,
+      "weight": 161
+    },
+    {
+      "national": 303,
+      "item": 703,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Mawile",
+      "showdown": "Mawile-Mega",
+      "stats": [
+        50,
+        105,
+        125,
+        55,
+        95,
+        50
+      ],
+      "types": [
+        "Steel",
+        "Fairy"
+      ],
+      "ability": "Huge Power",
+      "abilityId": 37,
+      "weight": 23.5
+    },
+    {
+      "national": 306,
+      "item": 704,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Aggron",
+      "showdown": "Aggron-Mega",
+      "stats": [
+        70,
+        140,
+        230,
+        60,
+        80,
+        50
+      ],
+      "types": [
+        "Steel"
+      ],
+      "ability": "Filter",
+      "abilityId": 111,
+      "weight": 395
+    },
+    {
+      "national": 308,
+      "item": 705,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Medicham",
+      "showdown": "Medicham-Mega",
+      "stats": [
+        60,
+        100,
+        85,
+        80,
+        85,
+        100
+      ],
+      "types": [
+        "Fighting",
+        "Psychic"
+      ],
+      "ability": "Pure Power",
+      "abilityId": 74,
+      "weight": 31.5
+    },
+    {
+      "national": 310,
+      "item": 706,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Manectric",
+      "showdown": "Manectric-Mega",
+      "stats": [
+        70,
+        75,
+        80,
+        135,
+        80,
+        135
+      ],
+      "types": [
+        "Electric"
+      ],
+      "ability": "Intimidate",
+      "abilityId": 22,
+      "weight": 44
+    },
+    {
+      "national": 319,
+      "item": 707,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Sharpedo",
+      "showdown": "Sharpedo-Mega",
+      "stats": [
+        70,
+        140,
+        70,
+        110,
+        65,
+        105
+      ],
+      "types": [
+        "Water",
+        "Dark"
+      ],
+      "ability": "Strong Jaw",
+      "abilityId": 174,
+      "weight": 130.3
+    },
+    {
+      "national": 323,
+      "item": 708,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Camerupt",
+      "showdown": "Camerupt-Mega",
+      "stats": [
+        70,
+        120,
+        100,
+        145,
+        105,
+        20
+      ],
+      "types": [
+        "Fire",
+        "Ground"
+      ],
+      "ability": "Sheer Force",
+      "abilityId": 126,
+      "weight": 320.5
+    },
+    {
+      "national": 334,
+      "item": 709,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Altaria",
+      "showdown": "Altaria-Mega",
+      "stats": [
+        75,
+        110,
+        110,
+        110,
+        105,
+        80
+      ],
+      "types": [
+        "Dragon",
+        "Fairy"
+      ],
+      "ability": "Pixilate",
+      "abilityId": 183,
+      "weight": 20.6
+    },
+    {
+      "national": 354,
+      "item": 710,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Banette",
+      "showdown": "Banette-Mega",
+      "stats": [
+        64,
+        165,
+        75,
+        93,
+        83,
+        75
+      ],
+      "types": [
+        "Ghost"
+      ],
+      "ability": "Prankster",
+      "abilityId": 159,
+      "weight": 13
+    },
+    {
+      "national": 359,
+      "item": 711,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Absol",
+      "showdown": "Absol-Mega",
+      "stats": [
+        65,
+        150,
+        60,
+        115,
+        60,
+        115
+      ],
+      "types": [
+        "Dark"
+      ],
+      "ability": "Magic Bounce",
+      "abilityId": 157,
+      "weight": 49
+    },
+    {
+      "national": 362,
+      "item": 712,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Glalie",
+      "showdown": "Glalie-Mega",
+      "stats": [
+        80,
+        120,
+        80,
+        120,
+        80,
+        100
+      ],
+      "types": [
+        "Ice"
+      ],
+      "ability": "Refrigerate",
+      "abilityId": 175,
+      "weight": 350.2
+    },
+    {
+      "national": 373,
+      "item": 713,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Salamence",
+      "showdown": "Salamence-Mega",
+      "stats": [
+        95,
+        145,
+        130,
+        120,
+        90,
+        120
+      ],
+      "types": [
+        "Dragon",
+        "Flying"
+      ],
+      "ability": "Aerilate",
+      "abilityId": 185,
+      "weight": 112.6
+    },
+    {
+      "national": 376,
+      "item": 714,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Metagross",
+      "showdown": "Metagross-Mega",
+      "stats": [
+        80,
+        145,
+        150,
+        105,
+        110,
+        110
+      ],
+      "types": [
+        "Steel",
+        "Psychic"
+      ],
+      "ability": "Tough Claws",
+      "abilityId": 182,
+      "weight": 942.9
+    },
+    {
+      "national": 380,
+      "item": 715,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Latias",
+      "showdown": "Latias-Mega",
+      "stats": [
+        80,
+        100,
+        120,
+        140,
+        150,
+        110
+      ],
+      "types": [
+        "Dragon",
+        "Psychic"
+      ],
+      "ability": "Levitate",
+      "abilityId": 26,
+      "weight": 52
+    },
+    {
+      "national": 381,
+      "item": 716,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Latios",
+      "showdown": "Latios-Mega",
+      "stats": [
+        80,
+        130,
+        100,
+        160,
+        120,
+        110
+      ],
+      "types": [
+        "Dragon",
+        "Psychic"
+      ],
+      "ability": "Levitate",
+      "abilityId": 26,
+      "weight": 70
+    },
+    {
+      "national": 382,
+      "item": 717,
+      "move": null,
+      "form": 1,
+      "primal": true,
+      "name": "Primal Kyogre",
+      "showdown": "Kyogre-Primal",
+      "stats": [
+        100,
+        150,
+        90,
+        180,
+        160,
+        90
+      ],
+      "types": [
+        "Water"
+      ],
+      "ability": "Primordial Sea",
+      "abilityId": 190,
+      "weight": 430
+    },
+    {
+      "national": 383,
+      "item": 718,
+      "move": null,
+      "form": 1,
+      "primal": true,
+      "name": "Primal Groudon",
+      "showdown": "Groudon-Primal",
+      "stats": [
+        100,
+        180,
+        160,
+        150,
+        90,
+        90
+      ],
+      "types": [
+        "Ground",
+        "Fire"
+      ],
+      "ability": "Desolate Land",
+      "abilityId": 191,
+      "weight": 999.7
+    },
+    {
+      "national": 384,
+      "item": null,
+      "move": "Dragon Ascent",
+      "form": 1,
+      "primal": false,
+      "name": "Mega Rayquaza",
+      "showdown": "Rayquaza-Mega",
+      "stats": [
+        105,
+        180,
+        100,
+        180,
+        100,
+        115
+      ],
+      "types": [
+        "Dragon",
+        "Flying"
+      ],
+      "ability": "Delta Stream",
+      "abilityId": 192,
+      "weight": 392
+    },
+    {
+      "national": 428,
+      "item": 719,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Lopunny",
+      "showdown": "Lopunny-Mega",
+      "stats": [
+        65,
+        136,
+        94,
+        54,
+        96,
+        135
+      ],
+      "types": [
+        "Normal",
+        "Fighting"
+      ],
+      "ability": "Scrappy",
+      "abilityId": 113,
+      "weight": 28.3
+    },
+    {
+      "national": 445,
+      "item": 720,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Garchomp",
+      "showdown": "Garchomp-Mega",
+      "stats": [
+        108,
+        170,
+        115,
+        120,
+        95,
+        92
+      ],
+      "types": [
+        "Dragon",
+        "Ground"
+      ],
+      "ability": "Sand Force",
+      "abilityId": 160,
+      "weight": 95
+    },
+    {
+      "national": 448,
+      "item": 721,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Lucario",
+      "showdown": "Lucario-Mega",
+      "stats": [
+        70,
+        145,
+        88,
+        140,
+        70,
+        112
+      ],
+      "types": [
+        "Fighting",
+        "Steel"
+      ],
+      "ability": "Adaptability",
+      "abilityId": 91,
+      "weight": 57.5
+    },
+    {
+      "national": 460,
+      "item": 722,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Abomasnow",
+      "showdown": "Abomasnow-Mega",
+      "stats": [
+        90,
+        132,
+        105,
+        132,
+        105,
+        30
+      ],
+      "types": [
+        "Grass",
+        "Ice"
+      ],
+      "ability": "Snow Warning",
+      "abilityId": 117,
+      "weight": 185
+    },
+    {
+      "national": 475,
+      "item": 723,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Gallade",
+      "showdown": "Gallade-Mega",
+      "stats": [
+        68,
+        165,
+        95,
+        65,
+        115,
+        110
+      ],
+      "types": [
+        "Psychic",
+        "Fighting"
+      ],
+      "ability": "Inner Focus",
+      "abilityId": 39,
+      "weight": 56.4
+    },
+    {
+      "national": 531,
+      "item": 724,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Audino",
+      "showdown": "Audino-Mega",
+      "stats": [
+        103,
+        60,
+        126,
+        80,
+        126,
+        50
+      ],
+      "types": [
+        "Normal",
+        "Fairy"
+      ],
+      "ability": "Healer",
+      "abilityId": 132,
+      "weight": 32
+    },
+    {
+      "national": 719,
+      "item": 725,
+      "move": null,
+      "form": 1,
+      "primal": false,
+      "name": "Mega Diancie",
+      "showdown": "Diancie-Mega",
+      "stats": [
+        50,
+        160,
+        110,
+        160,
+        110,
+        110
+      ],
+      "types": [
+        "Rock",
+        "Fairy"
+      ],
+      "ability": "Magic Bounce",
+      "abilityId": 157,
+      "weight": 27.8
+    }
+  ]
+}

@@ -778,6 +778,18 @@ function usumOutdated(models, numbers) {
   }
   return outdated;
 }
+// The 3DS games' Mega Evolution and Primal Reversion effects, which the 3DS model converter makes from the ROM beside the models
+// (scripts/3ds2pkx/megafx.py) and the game plays as a Pokémon Mega Evolves or undergoes Primal Reversion (COLO_MEGA_EFFECT): its file, and whether
+// the one there is the converter's version (header 'MGFX' then the version, big-endian).
+const MEGA_EFFECT = { file: 'mega-evolution.bin', version: 4 };
+function megaEffectFile(models) {
+  const file = path.join(models, MEGA_EFFECT.file);
+  try {
+    const head = Buffer.alloc(8), fd = fs.openSync(file, 'r');
+    try { if (fs.readSync(fd, head, 0, 8, 0) < 8) return null; } finally { fs.closeSync(fd); }
+    return head.toString('latin1', 0, 4) === 'MGFX' && head.readUInt32BE(4) === MEGA_EFFECT.version ? file : null;
+  } catch { return null; }
+}
 function usumModelsCommand(rom, work, numbers, platform = process.platform, environment = process.env) {
   const args = [usumModelsScript(), rom, work, ...numbers.map(String)];
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
@@ -850,4 +862,4 @@ module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, 
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
   gameBuildEnvironment, buildCommand, buildJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
-  usumModelsScript, usumModelsCommand, usumOutdated, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
+  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
