@@ -523,6 +523,13 @@ test('Gen 5 and Gen 6: editing species, forms, moves, items and hidden abilities
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 588, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false, fairyType: false } }), /Gen 6 types/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /X and Y battle rules/);
 
+  // a Mega Stone needs Gen 6 items or Mega Evolution, a Z-Crystal Gen 6 items or Z-Moves
+  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /Mega Evolution/);
+  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2d6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } }), /Z-Moves/);
+  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true, zItems: true } }), /X and Y battle rules/);
+  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } });   // Charizardite X
+  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0 }, { receiver: { game: 'colosseum', laterItems: true } });
+
   // Fairy move (Moonblast, Colosseum 588) is allowed when fairyType is on even without gen6Moves
   edit.applyEdit(ctx, opened.place, opened.identity, {
     moves: [{ id: 588, ppUps: 1 }]

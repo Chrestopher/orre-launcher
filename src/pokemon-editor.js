@@ -57,7 +57,11 @@
   function itemsOf() {
     const b = battle(), r = receiver();
     if (r.gen6Items) return b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [];
-    return r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
+    const items = r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
+    // the Mega Stones and orbs with Mega Evolution on by itself, the Z-Crystals with Z-Moves
+    const more = (r.megaItems || r.zItems) ? (b.generations?.[6]?.items || []).filter(item =>
+      (r.megaItems && item.id >= 0x2a5 && item.id <= 0x2d5) || (r.zItems && item.id >= 0x2d6 && item.id <= 0x2eb)) : [];
+    return more.length ? [...items, ...more.filter(item => !items.some(each => each.id === item.id))].sort((a, b) => a.name.localeCompare(b.name)) : items;
   }
 
   function pickable() {

@@ -2838,6 +2838,8 @@ function saveEditCatalog(game) {
   const receiver = {
     ...baseReceiver,
     gen6Items: baseReceiver.gen6Items || chosen.mechanics.includes('items'),
+    // (the Mega Stones and orbs, the Z-Crystals: the game has them with Mega Evolution or Z-Moves on by themselves too)
+    megaItems: chosen.mechanics.includes('megaEvolution'), zItems: chosen.mechanics.includes('zMoves'),
     fairyType: Boolean(chosen.fairyType),
     hiddenAbilities: chosen.mechanics.includes('hiddenAbilities'),
     gen6Stats: chosen.mechanics.includes('gen6Stats'),
@@ -3512,7 +3514,8 @@ function crossLater(rules) {
   try { species = battleData(teamDisc()).generations[gen]?.species || {}; } catch (error) { log(`Team builder: couldn't read abilities from the disc (${error.message}).`); }
   const chosen = formats.chosenMechanics(rules);
   return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, fairy: Boolean(rules.fairy),
-    gen6Items: mechanics.has(chosen, 'items'), hiddenAbilities: mechanics.has(chosen, 'hiddenAbilities'),
+    gen6Items: mechanics.has(chosen, 'items'), megaItems: mechanics.has(chosen, 'megaEvolution'), zItems: mechanics.has(chosen, 'zMoves'),
+    hiddenAbilities: mechanics.has(chosen, 'hiddenAbilities'),
     secondAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 1)),
     hiddenAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 2)) };
 }

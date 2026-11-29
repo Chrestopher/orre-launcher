@@ -33,6 +33,7 @@ const GEN6_MOVES = [471, 624];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
 const LATER_ITEMS = [0x224, 0x289];
 const GEN6_ITEMS = [0x28a, 0x2eb];
+const MEGA_ITEMS = [0x2a5, 0x2d5], Z_ITEMS = [0x2d6, 0x2eb];   // among them: the Mega Stones and orbs, the Z-Crystals
 const XD_BONSLY_COLO = 464, XD_MUNCHLAX_COLO = 472;
 // A Pokémon's forced variant (the game's host/pokemonlook.c): 'F' 'V' then its form (its number in the 3DS games, bits
 // 0-6; 0x80 the female model) in the last three bytes of the Pokémon, which the games keep and never use (Colosseum's
@@ -380,7 +381,11 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
       if (!Number.isInteger(wantedItem) || wantedItem < 0 || wantedItem > 0xffff) throw new Error('Invalid held item.');
       if (wantedItem > 0 && within(LATER_ITEMS, wantedItem) && !receiver.laterItems)
         throw new Error('Turn on Generation 4 battle rules under Settings → Gameplay to hold a Generation 4 item.');
-      if (wantedItem > 0 && within(GEN6_ITEMS, wantedItem) && !receiver.gen6Items)
+      if (wantedItem > 0 && within(MEGA_ITEMS, wantedItem) && !receiver.gen6Items && !receiver.megaItems)
+        throw new Error('Turn on X and Y battle rules (or Mega Evolution) under Settings → Gameplay to hold a Mega Stone or orb.');
+      if (wantedItem > 0 && within(Z_ITEMS, wantedItem) && !receiver.gen6Items && !receiver.zItems)
+        throw new Error('Turn on Z-Moves under Settings → Gameplay to hold a Z-Crystal.');
+      if (wantedItem > 0 && within(GEN6_ITEMS, wantedItem) && !within(MEGA_ITEMS, wantedItem) && !within(Z_ITEMS, wantedItem) && !receiver.gen6Items)
         throw new Error('Turn on X and Y battle rules (or Gen 6 items) under Settings → Gameplay to hold a Generation 5 or 6 item.');
       nextRawItem = wantedItem ? convert.itemFromColosseum(game, wantedItem) : 0;
     }

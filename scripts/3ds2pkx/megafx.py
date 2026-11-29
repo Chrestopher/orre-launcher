@@ -23,9 +23,19 @@ material's six constant colours and every texture unit's coordinate matrix. A ma
 texture environment, registers 0xC0-0xFF) is turned into GameCube TEV stages (pica_to_tev); fragment lighting, which
 the effect uses only for the shell's toon shading, is taken as full on.
 
+The file also has what the game's move window draws its Mega Evolution and Z-Move switch with (host/movecategory.c: a tab
+of the window's own beside the Pokemon's name): the 3DS's Mega Evolution symbol as its button draws it (dark, with
+rainbow stripes, in a white outline: drawn from the shape of BG_Logo_Mega, in the battle menu's layout archive, an ALYT
+holding a SARC of BFLIM pictures), the
+Z-Power button's emblem (Grpfont_Battle_Zenryoku, cut from its gold), and the two surfaces the tab takes switched on:
+the Mega Evolution button's pearly rainbow and the Z-Power button's gold.
+
 The file is big-endian, as the game reads it:
-  header  'MGFX', version, part count, parts offset, texture count, textures offset, swap frame, end frame
+  header  'MGFX', version, part count, parts offset, texture count, textures offset, effect count, effects offset,
+          picture count, pictures offset
   texture u16 width, u16 height, u32 GX format (RGBA8), u8 wrap s, u8 wrap t, u16 0, u32 data offset (32-aligned)
+  picture u16 width, u16 height, u16 x, y, width, height of what's drawn in it, u32 data offset (GX RGBA8,
+          32-aligned): UI_PICTURES' order
   part    see write_part
 """
 import math
@@ -39,7 +49,7 @@ import gftexture
 import mat4
 import rom3ds
 
-VERSION = 2
+VERSION = 4
 ARCHIVES = ('/a/0/8/7',)
 # The effects, in the file's order (the game asks for one by its number, host/gen6_mega.inc): each its parts, where
 # each part plays (and when the Pokemon is hidden, changes and shows again): (model, its first frame (of 60 a second), at the Pokemon's feet (0) or its middle (1), turned as
@@ -741,6 +751,259 @@ def write_part(part, start, anchor, facing):
     return bytes(align(body))
 
 
+# ---- the battle menu's buttons ----
+UI_LAYOUTS = (('/a/0/6/7', 8),)   # (archive, entry) of the battle menu's touch-screen layout in Ultra Sun and Ultra Moon
+UI_ART = ('timg/BG_Logo_Mega.bflim', 'timg/Grpfont_Battle_Zenryoku.bflim')
+UI_PICTURES = ('mega symbol', 'z symbol', 'pearl', 'gold')   # the file's pictures, in order
+SYMBOL, SURFACE_W, SURFACE_H = 128, 128, 32
+Z_EMBLEM = (14, 70, 118, 142)   # the Z-Power button's emblem in its picture (above its words)
+# BFLIM formats -> PICA200 GFTexture formats (gftexture's)
+FLIM_FORMAT = {0: gftexture.FMT_L8, 1: gftexture.FMT_A8, 2: gftexture.FMT_LA4, 3: gftexture.FMT_LA8, 4: gftexture.FMT_HILO8,
+               5: gftexture.FMT_RGB565, 6: gftexture.FMT_RGB8, 7: gftexture.FMT_RGBA5551, 8: gftexture.FMT_RGBA4,
+               9: gftexture.FMT_RGBA8, 10: gftexture.FMT_ETC1, 11: gftexture.FMT_ETC1A4, 12: gftexture.FMT_L4, 13: gftexture.FMT_A4}
+
+
+def sarc_files(d):
+    """{name: bytes} of the SARC inside an ALYT layout archive."""
+    at = d.find(b'SARC')
+    if d[:4] != b'ALYT' or at < 0:
+        return {}
+    head, _bom, _size, data = struct.unpack_from('<HHII', d, at + 4)
+    sfat = at + head
+    count = struct.unpack_from('<H', d, sfat + 6)[0]
+    names = sfat + 12 + 16 * count + 8
+    out = {}
+    for i in range(count):
+        _hash, attr, start, end = struct.unpack_from('<IIII', d, sfat + 12 + 16 * i)
+        if attr & 0x01000000:
+            o = names + (attr & 0xFFFF) * 4
+            out[d[o:d.index(b'\0', o)].decode('ascii', 'replace')] = d[at + data + start:at + data + end]
+    return out
+
+
+def flim_rgba(b):
+    """A BFLIM picture -> (width, height, RGBA rows top to bottom). Its texels are stored turned (the footer's swizzle
+    4 or 8: as the 3DS's screens are, sideways), in a texture of powers of two."""
+    f = len(b) - 0x28
+    if b[f:f + 4] != b'FLIM':
+        raise ValueError('not a BFLIM picture')
+    w, h, _align, fmt, turn, size = struct.unpack_from('<HHHBBI', b, f + 0x14 + 8)
+    pw, ph = 8, 8
+    while pw < w:
+        pw *= 2
+    while ph < h:
+        ph *= 2
+    if turn in (4, 8):
+        pw, ph = ph, pw
+    raw = gftexture.decode_pica_texture(b[:size], pw, ph, FLIM_FORMAT[fmt])
+    out = bytearray(w * h * 4)
+    for y in range(h):
+        for x in range(w):
+            sx, sy = (y, x) if turn in (4, 8) else (x, y)   # (transposed back)
+            o = (sy * pw + sx) * 4
+            out[(y * w + x) * 4:(y * w + x) * 4 + 4] = raw[o:o + 4]
+    return w, h, bytes(out)
+
+
+def find_ui(rom):
+    """The symbol's and the Z-Power button's BFLIM pictures, from the battle menu's layout archive (its usual place, else any ALYT that has
+    them)."""
+    places = [(p, e) for p, e in UI_LAYOUTS if p in rom.files]
+    places += [(p, None) for p in sorted(rom.files) if p.startswith('/a/0/') and len(p) == 8]
+    for path, entry in places:
+        try:
+            g = rom.garc(path)
+        except Exception:
+            continue
+        for i in ([entry] if entry is not None else range(min(g.entry_cnt, 64))):
+            try:
+                d = g.get_entry(i)
+            except Exception:
+                continue
+            if d[:4] != b'ALYT':
+                continue
+            files = sarc_files(d)
+            if all(n in files for n in UI_ART):
+                return [files[n] for n in UI_ART]
+    raise ValueError("This ROM's battle menu has no Mega Evolution symbol")
+
+
+def fill_holes(alpha, w, h):
+    """The alpha with its holes filled: what can't be reached from the edge through clear texels is solid."""
+    outside = bytearray(w * h)
+    todo = [i for i in range(w * h) if (i % w in (0, w - 1) or i // w in (0, h - 1)) and alpha[i] < 128]
+    for i in todo:
+        outside[i] = 1
+    while todo:
+        i = todo.pop()
+        x, y = i % w, i // w
+        for j in ((i - 1) if x else -1, (i + 1) if x < w - 1 else -1, (i - w) if y else -1, (i + w) if y < h - 1 else -1):
+            if j >= 0 and not outside[j] and alpha[j] < 128:
+                outside[j] = 1
+                todo.append(j)
+    return [255 if not outside[i] else alpha[i] for i in range(w * h)]
+
+
+def largest(alpha, w, h):
+    """The alpha with only its largest solid piece (the emblem, not bits of the button's edge or words)."""
+    seen = bytearray(w * h)
+    best = []
+    for start in range(w * h):
+        if seen[start] or alpha[start] < 128:
+            continue
+        piece, todo = [], [start]
+        seen[start] = 1
+        while todo:
+            i = todo.pop()
+            piece.append(i)
+            x, y = i % w, i // w
+            for j in ((i - 1) if x else -1, (i + 1) if x < w - 1 else -1, (i - w) if y else -1, (i + w) if y < h - 1 else -1):
+                if j >= 0 and not seen[j] and alpha[j] >= 128:
+                    seen[j] = 1
+                    todo.append(j)
+        if len(piece) > len(best):
+            best = piece
+    out = [0] * (w * h)
+    for i in best:
+        out[i] = alpha[i]
+    return out
+
+
+def grow(alpha, w, h, by):
+    """The alpha grown by `by` texels (a square max)."""
+    a = list(alpha)
+    for horizontal in (True, False):
+        b = [0] * (w * h)
+        for y in range(h):
+            for x in range(w):
+                lo, hi = (max(0, x - by), min(w - 1, x + by)) if horizontal else (max(0, y - by), min(h - 1, y + by))
+                b[y * w + x] = max(a[y * w + k] if horizontal else a[k * w + x] for k in range(lo, hi + 1))
+        a = b
+    return a
+
+
+def fit(rgba, w, h, size, margin):
+    """rgba (w x h) scaled into a size-square picture, `margin` texels clear about it, its aspect kept (box filter)."""
+    k = (size - 2 * margin) / max(w, h)
+    ow, oh = max(1, int(w * k)), max(1, int(h * k))
+    ox, oy = (size - ow) // 2, (size - oh) // 2
+    out = bytearray(size * size * 4)
+    for y in range(oh):
+        for x in range(ow):
+            x0, x1 = int(x / k), max(int(x / k) + 1, int((x + 1) / k))
+            y0, y1 = int(y / k), max(int(y / k) + 1, int((y + 1) / k))
+            acc = [0, 0, 0, 0]
+            n = 0
+            for sy in range(y0, min(y1, h)):
+                for sx in range(x0, min(x1, w)):
+                    o = (sy * w + sx) * 4
+                    a = rgba[o + 3]
+                    acc[0] += rgba[o] * a; acc[1] += rgba[o + 1] * a; acc[2] += rgba[o + 2] * a; acc[3] += a
+                    n += 1
+            if n and acc[3]:
+                o = ((oy + y) * size + ox + x) * 4
+                out[o:o + 4] = bytes((acc[0] // acc[3], acc[1] // acc[3], acc[2] // acc[3], acc[3] // n))
+    return bytes(out)
+
+
+def outlined(rgba, size, by, colour):
+    """A dark outline `by` texels wide about what rgba (size square) shows, behind it."""
+    alpha = [rgba[i * 4 + 3] for i in range(size * size)]
+    ring = grow(alpha, size, size, by)
+    out = bytearray(size * size * 4)
+    for i in range(size * size):
+        a, ra = rgba[i * 4 + 3], ring[i]
+        r, g, b = rgba[i * 4:i * 4 + 3]
+        t = a / 255.0
+        out[i * 4:i * 4 + 4] = bytes((int(r * t + colour[0] * (1 - t)), int(g * t + colour[1] * (1 - t)),
+                                      int(b * t + colour[2] * (1 - t)), max(a, ra)))
+    return bytes(out)
+
+
+def ui_pictures(rom_path):
+    """UI_PICTURES: each (x, y, width, height of what's drawn, width, height, RGBA rows top to bottom)."""
+    import colorsys
+    with rom3ds.Rom3DS(rom_path) as rom:
+        logo, zbutton = find_ui(rom)
+    out = []
+    # the Mega Evolution symbol as the 3DS's button draws it: a dark drop and its Key Stone in a white outline, the drop's
+    # stripes and triangles in a rainbow (orange at the top to violet at the bottom). Drawn from the shape of the 3DS's
+    # background logo (pastel, its stripes cut out of it, its edge soft), at twice its size so the edge comes out smooth
+    w, h, rgba = flim_rgba(logo)
+    k2 = 2
+    W, H = w * k2, h * k2
+
+    def alpha_at(x, y):   # (bilinear)
+        x0, y0 = min(int(x), w - 1), min(int(y), h - 1)
+        x1, y1 = min(x0 + 1, w - 1), min(y0 + 1, h - 1)
+        fx, fy = x - x0, y - y0
+        a = lambda xx, yy: rgba[(yy * w + xx) * 4 + 3]
+        return (a(x0, y0) * (1 - fx) + a(x1, y0) * fx) * (1 - fy) + (a(x0, y1) * (1 - fx) + a(x1, y1) * fx) * fy
+    body = [255 if alpha_at(max(0.0, (i % W + 0.5) / k2 - 0.5), max(0.0, (i // W + 0.5) / k2 - 0.5)) >= 150 else 0 for i in range(W * H)]
+    filled = fill_holes(body, W, H)
+    holes = [255 if filled[i] and not body[i] else 0 for i in range(W * H)]
+    rows = [any(filled[y * W:(y + 1) * W]) for y in range(H)]
+    solid = [y for y in range(H) if rows[y]]
+    top = solid[0]
+    gap = next((y for y in range(top + 20, solid[-1]) if not rows[y]), H)   # (the row between the drop and the stone)
+    holed = [y for y in range(gap) if any(holes[y * W:(y + 1) * W])]
+    hy0, hy1 = (holed[0], holed[-1]) if holed else (0, 1)
+    ring = grow(filled, W, H, 5)
+    big = bytearray(W * H * 4)
+    for y in range(H):
+        t = min(1.0, max(0.0, (y - hy0) / max(1, hy1 - hy0)))
+        rr, gg, bb = colorsys.hsv_to_rgb(0.09 + 0.66 * t, 0.85, 1.0)
+        stripe = (int(rr * 255), int(gg * 255), int(bb * 255)) if y < gap else (255, 255, 255)
+        for x in range(W):
+            i = y * W + x
+            if holes[i]:
+                c = stripe
+            elif filled[i]:
+                c = (30, 32, 38)
+            elif ring[i]:
+                c = (255, 255, 255)
+            else:
+                continue
+            big[i * 4:i * 4 + 4] = bytes(c) + b'\xff'
+    xs = [i % W for i in range(W * H) if big[i * 4 + 3]]
+    ys = [i // W for i in range(W * H) if big[i * 4 + 3]]
+    x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    crop = b''.join(bytes(big[(y * W + x0) * 4:(y * W + x1) * 4]) for y in range(y0, y1))
+    out.append((0, 0, SYMBOL, SYMBOL, SYMBOL, SYMBOL, fit(crop, x1 - x0, y1 - y0, SYMBOL, 4)))
+    # the Z-Power emblem: cut from the button's gold (its cream faces and dark lines kept, its holes filled)
+    w, h, rgba = flim_rgba(zbutton)
+    zx0, zy0, zx1, zy1 = Z_EMBLEM
+    cw, ch = zx1 - zx0, zy1 - zy0
+    cut = bytearray()
+    alpha = []
+    for y in range(zy0, zy1):
+        for x in range(zx0, zx1):
+            r, g, b, _a = rgba[(y * w + x) * 4:(y * w + x) * 4 + 4]
+            alpha.append(255 if (b > 150 or (r + g + b) / 3 < 95) else 0)
+            cut += bytes((r, g, b, 0))
+    alpha = fill_holes(largest(alpha, cw, ch), cw, ch)
+    for i in range(cw * ch):
+        cut[i * 4 + 3] = alpha[i]
+    pic = outlined(fit(bytes(cut), cw, ch, SYMBOL, 8), SYMBOL, 3, (70, 44, 10))
+    out.append((0, 0, SYMBOL, SYMBOL, SYMBOL, SYMBOL, pic))
+    # the surfaces: the Mega Evolution button's pearl (soft rainbow bands over silver-white, lighter at the top), and
+    # the Z-Power button's gold
+    pearl, gold = bytearray(SURFACE_W * SURFACE_H * 4), bytearray(SURFACE_W * SURFACE_H * 4)
+    for y in range(SURFACE_H):
+        top = 1.0 - 0.25 * y / (SURFACE_H - 1)
+        for x in range(SURFACE_W):
+            hue = ((x * 0.9 + y * 1.6) / 70.0) % 1.0
+            r, g, b = colorsys.hsv_to_rgb(hue, 0.42, 1.0)
+            k = 0.70 + 0.30 * top
+            o = (y * SURFACE_W + x) * 4
+            pearl[o:o + 4] = bytes(int(min(255, (c * 0.55 + 0.45) * 255 * k)) for c in (r, g, b)) + b'\xff'
+            shine = 0.18 * max(0.0, 1.0 - abs(((x + y * 2) % 96) - 48) / 14.0)   # (a band of light across it)
+            gold[o:o + 4] = bytes(int(min(255, c * (0.80 + 0.30 * top) + 255 * shine)) for c in (236, 178, 40)) + b'\xff'
+    out.append((0, 0, SURFACE_W, SURFACE_H, SURFACE_W, SURFACE_H, bytes(pearl)))
+    out.append((0, 0, SURFACE_W, SURFACE_H, SURFACE_W, SURFACE_H, bytes(gold)))
+    return out
+
+
 def make(rom_path):
     """The file: header 'MGFX', version, part count, parts offset, texture count, textures offset, effect count, effects
     offset; each effect 16 bytes (u16 first part, u16 parts, u16 frame the model changes on, u16 last frame, u16 frame the
@@ -778,7 +1041,16 @@ def make(rom_path):
         align(out)
         struct.pack_into('>HHIBBHI', out, tex_off + 16 * i, w, h, 6, ws, wt, 0, len(out))
         out += data
-    struct.pack_into('>4s7I', out, 0, b'MGFX', VERSION, len(blobs), parts_off, len(textures), tex_off, len(sets), sets_off)
+    pictures = ui_pictures(rom_path)
+    align(out)
+    ui_off = len(out)
+    out += bytes(16 * len(pictures))
+    for i, (x, y, w, h, tw, th, rgba) in enumerate(pictures):
+        align(out)
+        struct.pack_into('>6HI', out, ui_off + 16 * i, tw, th, x, y, w, h, len(out))
+        out += gx_rgba8(tw, th, rgba)
+    struct.pack_into('>4s9I', out, 0, b'MGFX', VERSION, len(blobs), parts_off, len(textures), tex_off, len(sets), sets_off,
+                     len(pictures), ui_off)
     return bytes(align(out)), warnings
 
 

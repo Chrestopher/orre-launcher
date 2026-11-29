@@ -58,8 +58,8 @@ const isLetter = code => (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code
 // Why one Pokémon can't battle as it is in a room for both games: [] when it can. `species` is its species, `wire` its
 // member numbers (or null for a species alone), `shadow` whether it's a Shadow Pokémon. `names` as formats.problems's.
 // options: `later` (Gen 4 rules), `gen6` (Gen 6 rules: Gen 5-6 species/moves/items), `fairy` (Fairy moves),
-// `gen6Items` (Gen 6 held items mechanic), `hiddenAbilities` (ability slot 2), `secondAbility`, `hiddenAbility`.
-function memberProblems(species, wire, names = {}, shadow = false, { later = false, gen6 = false, fairy = false, gen6Items = false, hiddenAbilities = false, secondAbility = null, hiddenAbility = null } = {}) {
+// `gen6Items` (Gen 6 held items mechanic), `megaItems` and `zItems` (the Mega Stones and orbs, the Z-Crystals: with Mega Evolution or Z-Moves on), `hiddenAbilities` (ability slot 2), `secondAbility`, `hiddenAbility`.
+function memberProblems(species, wire, names = {}, shadow = false, { later = false, gen6 = false, fairy = false, gen6Items = false, megaItems = false, zItems = false, hiddenAbilities = false, secondAbility = null, hiddenAbility = null } = {}) {
   const name = names.species?.(species) || `Pokémon #${species}`;
   const itemName = id => names.item?.(id) || `item #${id}`, moveName = id => names.move?.(id) || `move #${id}`;
   if (shadow) return [`${name} is a Shadow Pokémon: it stays home until it's purified.`];
@@ -78,7 +78,8 @@ function memberProblems(species, wire, names = {}, shadow = false, { later = fal
     else if (seen.has(move)) out.push(`${name} knows ${moveName(move)} twice.`);
     seen.add(move);
   }
-  if (item && !isItem(item) && !(later && isLaterItem(item)) && !((gen6 || gen6Items) && isGen6Item(item)))
+  if (item && !isItem(item) && !(later && isLaterItem(item)) && !((gen6 || gen6Items) && isGen6Item(item))
+    && !(megaItems && item >= 0x2a5 && item <= 0x2d5) && !(zItems && item >= 0x2d6 && item <= 0x2eb))
     out.push(`${name} holds ${itemName(item)}, which the other game doesn't have as a held item.`);
   const second = (later || gen6) && secondAbility ? secondAbility(species) : hasSecondAbility(species);
   const hidden = hiddenAbilities && hiddenAbility ? hiddenAbility(species) : false;
