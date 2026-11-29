@@ -45,6 +45,8 @@
       "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in."
     ],
     "game": [
+      "Fixed online co-op battles in XD after the first one or two showing as won at once on the joining player's screen while the host chose for both Pokémon.",
+      "Fixed online co-op undoing the host's story when both players set off the same event at once, such as purifying at the same time at Agate, which sent the host back to Eagun's house for the same scene.",
       "Storm Drain and Lightning Rod now follow generation-accurate redirection rules: Hidden Power is no longer redirected under Diamond and Pearl rules, while Electrify, Ion Deluge, Techno Blast drives and Pledge combos are redirected under X and Y rules.",
       "Fixed textures and shadows randomly disappearing or glitching out during battles in Pokémon XD when using detailed Generation 4, 5 or 6 Pokémon models (such as Skiddo or Thundurus Therian).",
       "Already-snagged Shadow Pokémon now lock their species in your save so updating or removing randomizer settings mid-run keeps their names in the Snag List and Shadow Monitor, future Shadow Pokémon and gifts avoid repeating families you already snagged or own when No repeats is on, and randomizer runs using only Generation 5 or 6 Pokémon now save properly on a New Game.",
@@ -76,7 +78,8 @@
       "X and Y battles: the end of each turn goes effect by effect as it does in X and Y, in both games and online between them: Wish and Future Sight land first, then every Pokémon's Shed Skin, Hydration or Healer and its Leftovers or Black Sludge, then Leech Seed, then poison and burns, with Reflect, Light Screen and the like wearing off after those.",
       "X and Y battles: Infiltrator gets past Safeguard and Mist, Crafty Shield also stops a partner's status moves and ones Protect lets through, such as Transform, Mean Look and Block, Imposter copies the foe across from it in double battles, Payback isn't doubled against a Pokémon that just came in, Liquid Ooze hurts a Pokémon using Dream Eater, Rototiller doesn't fail while a Pokémon is in the air, Mold Breaker gets past Telepathy and the auras, Electro Ball goes by each Pokémon's Speed at the time, and Eviolite and Assault Vest work with Platinum's damage too.",
       "Fixed the starter picker in XD leaving blank portraits on pages when later generations are enabled.",
-      "More Shadow Pokémon: the P★DA's Snag List (Shadow Monitor in XD) lists the story's Shadow Pokémon first and the extras after them, marked EXTRA in purple, and each one you met but didn't snag names its trainer, so you can tell which trainers still have a story Shadow Pokémon.",
+      "More Shadow Pokémon: the P★DA's Snag List (Shadow Monitor in XD) shows extra Shadow Pokémon in purple, in the order you met them among the story's own, and each one you met but didn't snag names its trainer, so you can tell which trainers still have a story Shadow Pokémon.",
+      "The Shadow Monitor in XD says under LOCATION where each Shadow Pokémon you haven't snagged yet was spotted, and after the story, for each one you haven't met yet, the town where its trainer is (Outskirt Stand for Togepi).",
       "Fixed a snagged extra Shadow Pokémon showing another Pokémon's name in Colosseum's Snag List.",
       "Illusion works: Zorua and Zoroark come out looking like the last Pokémon in your party, with its name, model and portrait, until a move's damage hits them and the illusion wears off.",
       "Co-op battles say who chooses when a player has no Pokémon out, such as XD's first Shadow battle with only Eevee in the party: the other player chooses for it, and the battle carries on for both.",
@@ -92,6 +95,7 @@
       "Fixed Shadow Pokémon added by More Shadow Pokémon in XD losing their heart gauge and showing ???? for every move, with no move to use in battle, after loading a save at Mt. Battle or turning the option down. Once you've been somewhere in the story with this update, they keep both everywhere.",
       "In-game Quit menu: pressing Start in the field in Colosseum and XD now includes QUIT above EXIT, opening a confirmation pop-up with options to Close Game, return to the Main Menu, or Reload Save.",
       "Fixed player 2's controller not working in split-screen co-op when a Game Boy Advance save is linked on socket 2: the GBA now only takes over socket 2 while the game is linking with it, and hands it back to controller 2 afterwards.",
+      "Exp All: when a Pokémon levels up in Colosseum or XD, a stat card now opens beside the party panel showing its old and new stats and how much each one grew, before any move-learning prompt.",
       "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), and its original song wherever you haven't chosen one."
     ]
   },
