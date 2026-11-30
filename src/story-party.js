@@ -8,17 +8,17 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { newestPlain } = require('./gci-save');
-const { isPackSpecies } = require('./pokemon-packs');
-const { isLaterSpecies } = require('./crossplay');
+const { FIRST_ID, LAST_ID, FIRST_PAST_GAP } = require('./pokemon-packs');
 const { speciesToColosseum } = require('./trade-convert');
 const xdSave = require('./xd-save');
 
 const SAVE = 'pokemon_colosseum.dat';
 const XD_SAVE = 'PokemonXD.dat';
-// A Pokémon of a Pokémon pack (src/pokemon-packs.js): the other player's game wouldn't have it. The fourth generation's
-// (Colosseum's 413 to 519) come along: every game has them under Pokémon Platinum's battle rules, and the room's rules
-// say whether they can battle (src/formats.js problems).
-const packSpecies = species => isPackSpecies(species) && !isLaterSpecies(species);
+// A Pokémon of a Pokémon pack's own (src/pokemon-packs.js: the game's empty rows 252 to 276, then 1100 on, past the rows
+// kept for later generations): the other player's game wouldn't have it. The later generations' (Colosseum's 413 to
+// 519 for the fourth, 520 on for the fifth and sixth and their forms with rows of their own) come along: every game has
+// them under their generation's battle rules, and the room's rules say whether they can battle (src/formats.js problems).
+const packSpecies = species => (species >= FIRST_ID && species <= LAST_ID) || species >= FIRST_PAST_GAP;
 // XD numbers the moves after Gen 3's 354 differently: its own Shadow moves first (355 to 374), then later generations'
 // 17 past Colosseum's (host/mechanics.c colo_xd_move). A member goes in Colosseum's numbers, which both games read.
 const XD_SHADOW_MOVES = [355, 374], XD_MOVE_SHIFT = 17;
