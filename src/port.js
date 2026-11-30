@@ -181,6 +181,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Fast-forward (L + R, or its own binding) runs while held, or a press turns it on and the next off; and how fast.
     fastForward: choiceSetting(input.fastForward, ['hold', 'toggle'], 'hold'),
     fastForwardSpeed: [2, 3, 4, 6, 8].includes(Number(input.fastForwardSpeed)) ? Number(input.fastForwardSpeed) : 4,
+    // Sound effects and cries speed up with fast-forward, so they end with what they go with; off unless turned on,
+    // as players like the game's sound playing as it does while it runs faster.
+    fastForwardSounds: input.fastForwardSounds === true,
     // A battle's animations skipped, or else played at battleSpeed: 1 is as on the disc.
     skipBattleAnimations: input.battleSpeed === 'skip' || Boolean(input.skipBattleAnimations),
     battleSpeed: battleSpeedSetting(input.battleSpeed),
@@ -427,7 +430,7 @@ const FEATURE_ENVIRONMENT = {
   widescreen: ['COLO_WIDESCREEN', 'COLO_WIDESCREEN_HUD'],
   hdTextures: ['SMS_TEXTURE_PACKS', 'SMS_TEXTURE_PACK_PRELOAD', 'SMS_TEXTURE_PACK_MB'],
   skipMovies: ['COLO_SKIP_MOVIES'],
-  fastForward: ['COLO_FAST_FORWARD', 'COLO_FAST_FORWARD_SPEED'],
+  fastForward: ['COLO_FAST_FORWARD', 'COLO_FAST_FORWARD_SPEED', 'COLO_FAST_FORWARD_SOUND'],
   randomizer: ['COLO_RANDOMIZER'],
   hdModels: ['COLO_HD_MODELS'],
   shiny: ['COLO_SHINY_SHADOW'],
@@ -498,6 +501,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Unset is hold at 4x, as in a game built before these settings.
   if (settings.fastForward === 'toggle') env.COLO_FAST_FORWARD = 'toggle';
   if (settings.fastForwardSpeed && settings.fastForwardSpeed !== 4) env.COLO_FAST_FORWARD_SPEED = String(settings.fastForwardSpeed);
+  if (settings.fastForwardSounds) env.COLO_FAST_FORWARD_SOUND = '1';
   const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, packPokemon, noRepeats, baseForms, spread });
   if (run) env.COLO_RANDOMIZER = run;
   if (settings.hdModels === false) env.COLO_HD_MODELS = '0';

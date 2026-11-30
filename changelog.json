@@ -142,7 +142,9 @@
       "Fixed Beldum, Metang and Metagross looking dark and dull with Replace all models, and Bonsly, Mudkip, Dusclops and a few others a little dark: Battle Revolution models are as bright as the game's own models of the same Pokémon, and metal and glossy ones such as Metagross, Gyarados and Grimer have Battle Revolution's shine. Models you've already made are made again by themselves.",
       "Fixed XD's Pokémon Storage in widescreen when turning a box page: the next box's Pokémon now slide in with it instead of appearing one by one at the old 4:3 edge, and no streaks show beside the box as it moves.",
       "Battle Revolution models now include the female models of Pokémon whose female one looks different, such as Shinx's shorter mane, Pikachu's tail and Hippowdon's colours, normal and shiny, and with Replace all models the cameras film her as they do a male one. Models you've already made are made again by themselves.",
-      "Fixed the randomizer's No repeats in both games when you choose your own starters in a New Game: a Shadow Pokémon could be one of their evolution families, such as a Shadow Lunatone after starting with Lunatone and Solrock. The Shadow Pokémon and randomized gifts now leave out the families of the starters you choose, in new games started after this update."
+      "Fixed the randomizer's No repeats in both games when you choose your own starters in a New Game: a Shadow Pokémon could be one of their evolution families, such as a Shadow Lunatone after starting with Lunatone and Solrock. The Shadow Pokémon and randomized gifts now leave out the families of the starters you choose, in new games started after this update.",
+      "Speed up sound effects: with fast-forward on, sound effects and cries can speed up with the game, in both games, so they end with the move or scene they go with instead of playing on for seconds after it. Music plays as before. Turn it on under Settings → Gameplay → Fast-forward.",
+      "Fixed Colosseum freezing for a moment just before the Continue screen when you play as a hero other than Wes."
     ]
   },
   "releases": [
