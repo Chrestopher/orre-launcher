@@ -137,7 +137,8 @@
       "Battle Revolution models are now as big to the camera as the game's own models of the same Pokémon, in both games: Gyarados, Onix, Lapras and other large Pokémon were filmed from close up in their moves and at the Relic Stone, and small ones from too far away.",
       "Fixed Fearow being small and sunk into its spot in XD's Purify Chamber with Battle Revolution models. Spearow, Pidgey, Wingull, Aipom and the few other Pokémon whose Battle Revolution model has another shape are now as big as the game's own.",
       "Generation 4, 5 and 6 abilities have short descriptions that fit the Pokémon's summary in both games: Normalize's and most others ran off the edge in Colosseum and below the box in XD.",
-      "Fixed Beldum, Metang and Metagross looking dark and dull with Replace all models, and Bonsly, Mudkip, Dusclops and a few others a little dark: Battle Revolution models are as bright as the game's own models of the same Pokémon, and metal and glossy ones such as Metagross, Gyarados and Grimer have Battle Revolution's shine. Models you've already made are made again by themselves."
+      "Fixed Beldum, Metang and Metagross looking dark and dull with Replace all models, and Bonsly, Mudkip, Dusclops and a few others a little dark: Battle Revolution models are as bright as the game's own models of the same Pokémon, and metal and glossy ones such as Metagross, Gyarados and Grimer have Battle Revolution's shine. Models you've already made are made again by themselves.",
+      "Fixed XD's Pokémon Storage in widescreen when turning a box page: the next box's Pokémon now slide in with it instead of appearing one by one at the old 4:3 edge, and no streaks show beside the box as it moves."
     ]
   },
   "releases": [
