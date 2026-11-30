@@ -122,7 +122,8 @@
       "Fixed Heat, Wash, Frost, Fan and Mow Rotom chosen as a starter not knowing their appliance's move (Overheat, Hydro Pump, Blizzard, Air Slash, Leaf Storm), in both games. It takes the place of their last move, as Change form on the Pokémon tab does.",
       "Fixed Drain Punch playing its punch twice: the punch now plays once and the HP drains back to the user. Parabolic Charge, Oblivion Wing and Draining Kiss had the same problem and are fixed too.",
       "Battle Revolution models: Charizard and other Pokémon no longer kick for every physical move. Moves that strike with the body, the arms or the legs each use the matching attack from Battle Revolution, so Charizard slashes with its claws for Slash and Wing Attack, as its Colosseum model does. Models you've already made are made again by themselves.",
-      "Fixed Castform's Battle Revolution model showing a grey square round each pupil, like a pair of glasses. Other Battle Revolution models with eye and face markings drawn the same way lose the same faint outlines."
+      "Fixed Castform's Battle Revolution model showing a grey square round each pupil, like a pair of glasses. Other Battle Revolution models with eye and face markings drawn the same way lose the same faint outlines.",
+      "Fixed a Pokémon knocked out by Flame Burst in a double battle staying on the field, with no faint and no return to its ball, when the flames also knocked out its partner. Both Pokémon now faint and are replaced as usual, in both games."
     ]
   },
   "releases": [
