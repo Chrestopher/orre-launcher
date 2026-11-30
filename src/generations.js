@@ -451,11 +451,13 @@ function speciesSpec(tables, data, number, moves, ownAbilities, learnData = null
   const usable = n => n < FIRST_NEW_MOVE ? n : playable.has(n) ? colosseumMove(n) : null;
   const abilities = [];
   // Under the generation's own rules its abilities are the game's too (host/gen4.c plays them: build's `abilities`);
-  // under Colosseum's, each becomes one the game has.
+  // under Colosseum's, each becomes one the game has. `ownAbilities` is true for all of them, or which of them the
+  // rules play: a generation 5 Pokémon under generation 4's rules keeps a generation 4 ability (Gothorita's Frisk).
   const numberOf = name => Number(Object.keys(data.abilities).find(n => data.abilities[n].name === name));
+  const played = name => typeof ownAbilities === 'function' ? ownAbilities(name) : Boolean(ownAbilities);
   for (const name of entry.abilities) {
     if (tables.abilities.has(key(name)) || (numberOf(name) >= 1 && numberOf(name) <= SAME_ABILITIES)) abilities.push(name);
-    else if (ownAbilities && numberOf(name) >= data.newAbilities[0]) abilities.push(name);
+    else if (numberOf(name) >= data.newAbilities[0] && played(name)) abilities.push(name);
   }
   if (!abilities.length) abilities.push(...entry.abilities.map(name => data.colosseum.abilities[name]).filter(Boolean));
   const moveList = levelUpMoves(learns, usable);
@@ -548,7 +550,9 @@ function build(tables, settings) {
     if (data.forms) for (let number = data.forms[0]; number <= data.forms[1]; number++) numbers.push(number);
     for (const number of numbers) {
       if (!data.species[number]) continue;
-      const spec = speciesSpec(tables, data, number, out.moves, chosen.battleRules >= generation, learnData);
+      // (its abilities that the rules play: all under its own generation's rules, else those of the generations before)
+      const spec = speciesSpec(tables, data, number, out.moves,
+        chosen.battleRules >= generation || (name => out.abilities.some(([each]) => key(each) === key(name))), learnData);
       const later = chosen.mechanics.includes('gen6Stats') && learnData?.generation >= 6 && learnData.species[number] ? learnData.species[number]
         : chosen.mechanics.includes('gen6Stats') && available().some(each => each.generation === 6) ? load(6).species[number] : null;
       // (generation 6's base stats, and generation 5 on's base experience)

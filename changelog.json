@@ -53,7 +53,8 @@
       "Fixed custom heroes in XD standing in a T-pose in story scenes where Michael reads, points or puts on the Snag Machine, such as the mayor's letter in Phenac City: they now move as Michael does.",
       "When Windows or antivirus won't let the game start, the launcher now says which file it tried to start and how to allow it or get it back, instead of only \"spawn UNKNOWN\"; with no saves yet, it says there is nothing to back up rather than sounding like an error.",
       "Fixed the Story party on the Online page leaving out Generation 5 and 6 Pokémon and their forms as if they came from Pokémon packs, in both Colosseum and XD saves.",
-      "The Pokédex 3D viewer shows Battle Revolution models' own fire, gas and sparkles as the game plays them: Ponyta's and Rapidash's manes, Moltres' wings, Charmander's tail flame and Koffing's gas."
+      "The Pokédex 3D viewer shows Battle Revolution models' own fire, gas and sparkles as the game plays them: Ponyta's and Rapidash's manes, Moltres' wings, Charmander's tail flame and Koffing's gas.",
+      "Fixed Generation 5 and 6 Pokémon losing their Generation 4 abilities under Diamond, Pearl and Platinum battle rules: Gothorita had Keen Eye in place of Frisk, so its accuracy couldn't be lowered, and Minccino had no Technician."
     ],
     "game": [
       "Fixed Quick status effects in Colosseum leaving the camera on whoever it showed last: a stat change or status condition now shows the Pokémon it happens to, as with the setting off (each foe Intimidate hits, the Pokémon Growl lowers, one confused by its own Petal Dance), and the battle still moves on as soon as the message closes.",

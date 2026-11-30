@@ -309,6 +309,24 @@ test("the team builder's categories under generation 4's rules are each move's o
   assert.equal(Object.keys(categories).length, generations.FIRST_NEW_MOVE - 1, 'moves 1 to 354, the numbers Colosseum shares with later games');
 });
 
+test("a later generation's Pokémon keeps the abilities the rules play (Gothorita's Frisk under generation 4's)", () => {
+  const data = generations.load(6);
+  // the abilities each rules setting plays, as build hands them over
+  assert.deepEqual(generations.speciesSpec(tables(), data, 575, [], true).abilities, ['Frisk', 'Competitive'], 'its own rules');
+  assert.deepEqual(generations.speciesSpec(tables(), data, 575, [], name => name === 'Frisk').abilities, ['Frisk'], 'generation 4: no Competitive');
+  assert.deepEqual(generations.speciesSpec(tables(), data, 575, [], false).abilities, ['Keen Eye'], "Colosseum's: Frisk's stand-in");
+  // and build: under generation 4's rules a generation 5 Pokémon keeps a generation 4 ability, not a stand-in for it
+  const game = tables();
+  for (const generation of [4, 6]) Object.values(generations.load(generation).colosseum.moves).filter(Boolean).forEach((how, i) => {
+    for (const as of [how.as, how.effectAs]) if (as && !game.moves.has(key(as))) game.moves.set(key(as), 1 + i % 300);
+  });
+  const abilitiesOf = (battleRules, number) => generations.build(game, { battleRules, generationPokemon: [4, 6] }).species.find(each => each.number === number).spec.abilities;
+  assert.deepEqual(abilitiesOf(4, 575), ['Frisk'], 'Gothorita');
+  assert.deepEqual(abilitiesOf(4, 572), ['Cute Charm', 'Technician'], 'Minccino');
+  assert.deepEqual(abilitiesOf(6, 575), ['Frisk', 'Competitive']);
+  assert.deepEqual(abilitiesOf(3, 575), ['Keen Eye'], "Colosseum's rules: as before");
+});
+
 test('item-evolution fallback levels stay above the pre-evolution level (Lampent, Doublade)', () => {
   const data = generations.load(6);
   const spec = generations.speciesSpec(tables(), data, 608, [], false);   // Lampent (evolves from Litwick at Lv 41)
