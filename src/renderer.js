@@ -1844,7 +1844,7 @@ function renderRandomizer(data) {
   const noRepeatsGame = data.randomizerNoRepeats !== false, baseFormsGame = data.randomizerBaseForms !== false;
   $('randomizerNoRepeats').disabled = !noRepeatsGame;
   $('randomizer-no-repeats-note').textContent = !noRepeatsGame ? 'Update your game to keep evolution families from repeating in a randomized run.'
-    : 'No evolution family comes up twice among the Pokémon you start with and the Shadow Pokémon: start with Raichu and no Pichu or Pikachu is a Shadow Pokémon. With Trainers\' Pokémon on, no trainer\'s team has two of one family either.';
+    : 'No evolution family comes up twice among the Pokémon you start with and the Shadow Pokémon: start with Raichu, whether the run picks it or you do, and no Pichu or Pikachu is a Shadow Pokémon. With Trainers\' Pokémon on, no trainer\'s team has two of one family either.';
   $('randomizerBaseForms').disabled = !baseFormsGame;
   $('randomizer-base-forms-note').textContent = !baseFormsGame ? 'Update your game to start from first forms in a randomized run.'
     : 'The Pokémon you start with and the Shadow Pokémon are only ones that don\'t evolve from another, such as Charmander or Tauros, so you can raise and evolve them. Trainers\' Pokémon and gifts are chosen as usual.';

@@ -304,6 +304,20 @@ test('writeStamp round-trips Gen 5/6-only runs and clears cleanly on null', () =
   assert.equal(plain.subarray(at, at + 0x20).every(byte => byte === 0), true);
 });
 
+test('writeStamp keeps the starters the game wrote as chosen in the stamp\'s second half', () => {
+  const plain = Buffer.alloc(0x1df80 + 8 + 0x20);
+  const at = 0x1df80 + 8;
+  randomizer.writeStamp(plain, at, { seed: '1234ABCD', options: 130, generations: 7 });
+  const chosen = Buffer.from('43535452' + '0019001a' + '57bb7e3f', 'hex');   // CSTR, Pikachu and Raichu, the game's check
+  chosen.copy(plain, at + 0x10);
+  randomizer.writeStamp(plain, at, { seed: 'C0FFEE11', options: 658, generations: 15 });
+  assert.deepEqual(randomizer.runOf(plain, at), { seed: 'C0FFEE11', options: 658, generations: 15 });
+  assert.deepEqual(plain.subarray(at + 0x10, at + 0x1c), chosen);
+  randomizer.writeStamp(plain, at, null);
+  assert.equal(randomizer.runOf(plain, at), null);
+  assert.deepEqual(plain.subarray(at + 0x10, at + 0x1c), chosen);
+});
+
 test('runSummary formats Normal game and active runs for Colosseum and XD', () => {
   assert.equal(randomizer.runSummary(null), 'Normal game');
   assert.equal(randomizer.runSummary({ seed: 'C0FFEE11', options: 531, generations: 63 }, 'colosseum'),
