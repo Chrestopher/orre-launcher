@@ -128,13 +128,13 @@ test("a generation's rules: categories by move, and the old moves it changed", (
   assert.ok(rules.changed.some(change => change.id === 19 && change.row.readUInt16BE(0x16) === 90), "Fly has generation 4's 90 power");
 });
 
-test('Acupressure is aimed, as Colosseum has no move for the user or its partner', () => {
+test("Acupressure is aimed at the user, as the move it plays as is (the game's target menu offers its partner too)", () => {
   const game = tables(), data = generations.load(4);
   game.moveRows[70][3] = 5;   // the move it plays as here is the user's own, as Focus Energy is on the disc
   const colosseum = { ...data.colosseum, moves: Object.fromEntries(Object.entries(data.colosseum.moves).map(([name, how]) =>
     [name, how && { ...how, as: 'Strength', ...(how.effectAs ? { effectAs: 'Strength' } : {}) }])) };
   const acupressure = generations.newMoves(game, { ...data, colosseum }).find(move => move.name === 'ACUPRESSURE');
-  assert.equal(acupressure.row[3], 0, 'a move a target is chosen for: the partner, or (aimed at a foe) the user');
+  assert.equal(acupressure.row[3], 5, "the user's own, which the game's double-battle menu turns into the user or its partner");
   assert.equal(acupressure.row.readUInt16BE(0x1a), 244);
 });
 

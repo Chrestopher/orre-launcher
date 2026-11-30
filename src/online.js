@@ -56,7 +56,9 @@ const formats = require('./formats');
 //    a Generation 6 party may have: a launcher before 12 would start its game without them.
 // 13: under X and Y's rules a room may have Mega Evolution (megaEvolution, src/mechanics.js), and a party may hold the
 //    Mega Stones and the Red and Blue Orbs: a launcher before 13 would start its game without them.
-const PROTOCOL = 13;
+// 14: under Platinum's and X and Y's rules Acupressure's row is aimed at the user (the game's target menu offers the user
+//    and its partner), where 13's was aimed at a chosen foe or partner, and both games must be given the same rows.
+const PROTOCOL = 14;
 const STAGES = 6;              // the game's stadiums a room can use
 const PING_EVERY = 30000;      // ms between WebSocket keepalives
 const STATUS_EVERY = 30000;    // ms between a host's refreshes of its row on the room list
