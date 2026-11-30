@@ -112,7 +112,8 @@
       "Quick Claw says so when it lets a Pokémon move first under Diamond and Pearl or X and Y battle rules: \"Camerupt can act faster than normal, thanks to its Quick Claw!\"",
       "A Mega Evolved Pokémon, a Primal Groudon or Kyogre and a Pokémon in another form (Alola Vulpix, Heat Rotom, Zen Mode...) now show that form's name and face in battle, on the VS and team pick screens and on the party screen, in both games. A Pokémon with a nickname keeps it.",
       "Fixed XD crashing when you opened the POKéMON menu in a battle where a Battle Revolution Pokémon's fire, gas or sparkles were showing.",
-      "Fixed XD sometimes freezing, with its music slowing down, as a trainer sent out a Pokémon when you have Generation 5 and 6 Pokémon or forms turned on. The launcher no longer freezes along with it."
+      "Fixed XD sometimes freezing, with its music slowing down, as a trainer sent out a Pokémon when you have Generation 5 and 6 Pokémon or forms turned on. The launcher no longer freezes along with it.",
+      "Fixed the moving platforms on Citadark Isle in XD going two or four times too fast at 60 and 120 fps, so they were hard to step onto. They now move at the original speed."
     ]
   },
   "releases": [
