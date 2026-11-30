@@ -68,6 +68,7 @@
       "Fixed Generation 4, 5 and 6 ability descriptions on Colosseum's Pokémon Summary screen showing garbled apostrophes and overlapping the STATS heading.",
       "Fixed Colosseum crashing at the end of a turn during Rain, Sandstorm or Hail under X and Y battle rules.",
       "Fixed online co-op doors staying closed for the other player when opened, and stopped the joining player from disconnecting during long cutscenes or having a finished battle restart on rejoin.",
+      "Fixed online co-op battles stopping after the first turn when one player went in later than the other, still reading a trainer's words, in a menu or in a scene: that player chose their first move and was then left with no menu while the battle stood still, in both Colosseum and XD.",
       "Fixed online co-op battles going out of step on turn one when the two games rolled different enemy Pokémon.",
       "Fixed the randomizer with No repeated families picking a gift Pokémon from the same family as a Shadow Pokémon or another gift, in both Colosseum and XD.",
       "Fixed the Relic Stone quest in Agate Village in Pokémon XD softlocking if your first purified Shadow Pokémon came from Shadowtrade or Extra Shadows.",
