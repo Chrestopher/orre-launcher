@@ -116,7 +116,9 @@
       "Fixed XD crashing when you opened the POKéMON menu in a battle where a Battle Revolution Pokémon's fire, gas or sparkles were showing.",
       "Fixed XD sometimes freezing, with its music slowing down, as a trainer sent out a Pokémon when you have Generation 5 and 6 Pokémon or forms turned on. The launcher no longer freezes along with it.",
       "Fixed the moving platforms on Citadark Isle in XD going two or four times too fast at 60 and 120 fps, so they were hard to step onto. They now move at the original speed.",
-      "Walk through Jovi: in XD, Michael walks straight through Jovi, or whoever is following him, instead of getting stuck behind her on narrow stairs. It is the same switch as Walk through Rui, under Gameplay."
+      "Walk through Jovi: in XD, Michael walks straight through Jovi, or whoever is following him, instead of getting stuck behind her on narrow stairs. It is the same switch as Walk through Rui, under Gameplay.",
+      "Fixed Acupressure in double battles offering your partner and the foes as targets, but not the user. It now offers the user and its partner, as in Platinum, in both games.",
+      "Fixed Heat, Wash, Frost, Fan and Mow Rotom chosen as a starter not knowing their appliance's move (Overheat, Hydro Pump, Blizzard, Air Slash, Leaf Storm), in both games. It takes the place of their last move, as Change form on the Pokémon tab does."
     ]
   },
   "releases": [

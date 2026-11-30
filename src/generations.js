@@ -224,7 +224,7 @@ function newMoves(tables, data) {
       if (!move.effectChance && !sameEffect) row[MV.chance] = effectRow[MV.chance];
     }
     if (how.effect !== undefined) row.writeUInt16BE(how.effect, MV.effect);
-    // Who it's aimed at, where no move of Colosseum's has its range (Acupressure: the user or its partner).
+    // Who it's aimed at, where it isn't the template's.
     if (how.target !== undefined) row[MV.target] = how.target;
     out.push({ id: colosseumMove(number), number, name: (how.name || move.name.toUpperCase()).slice(0, 12), description: move.description,
       row, exact: Boolean(how.exact), note: how.note || '', as: how.as, category: move.category, ai: moveAi(tables, number, row) });
