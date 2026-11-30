@@ -36,7 +36,7 @@ const retarget = require('./hero-retarget');
 const { colosseumPkx } = require('./xd-disc');
 
 // The models' version: made again when it changes (raise it whenever what buildFieldModel makes changes)
-const VERSION = 2;
+const VERSION = 3;
 const PKX_HEADER = 0x40;
 const CLIP_SLOTS = 155;
 // JObj: flags at +4, child +8, next +0x0C, constraints (RObj list) +0x3C. The flags that make a joint part of a leg the
@@ -703,13 +703,18 @@ function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more 
   })];
   const from = clipSources(lists), sources = [];
   // only a model a clip comes from is fitted
+  const snag = require('./hero-snag');
   for (const k of new Set(from.filter(k => k >= 0))) {
     const people = k ? more[k - 1] : michaelPeople, body = k ? hsd.parseModel(asPkx(people)) : michael;
-    sources[k] = { michael: body, slots: lists[k], rig: k ? rigFor(body, hero) : rig, longer: longerClips(people, lists[k]) };
+    sources[k] = { michael: body, slots: lists[k], rig: k ? rigFor(body, hero) : rig, longer: longerClips(people, lists[k]), limbs: snag.rigOf(asPkx(people)) };
   }
   const clips = from.map((k, index) => {
     if (k < 0) return null;
-    const source = sources[k], slot = source.slots[index], clip = michaelClip(source.longer, index);
+    const source = sources[k], slot = source.slots[index];
+    // the costumes without the Snag Machine (rinto_0100, rinto_1100, rinto_2100: the letter read in Phenac, the Snag
+    // Machine put on) bend their arms and legs themselves, as his battle models do: their clips move targets the limbs
+    // reach for, not the limbs, which as keyed stand in the T-pose; the limbs are put where the game draws them first
+    const clip = snag.withLimbsSet(source.michael, source.limbs, michaelClip(source.longer, index));
     if (clip.frames !== Math.ceil(slot.end) + 1) throw new Error('Michael\'s field model isn\'t as expected.');
     const moved = fieldClip(source.michael, hero, source.rig, clip);
     steadyTurns(moved.values, moved.samples, rest);

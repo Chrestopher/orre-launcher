@@ -2105,8 +2105,9 @@ async function playGame(installation = null, battle = null) {
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
   const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle);
-  // XD's story played as another hero: their field models, made once for the disc (hero-field.js)
-  const heroFields = chosen.id === 'xd' && supports('playAs') && !battle ? await makeFieldModels(rom) : null;
+  // XD's story played as another hero: their field models, made once for the disc (hero-field.js); Colosseum's: the
+  // Game Boy Advance heroes' battle models with Wes's Snag Machine motions (hero-snag.js)
+  const heroFields = supports('playAs') && !battle ? await makeFieldModels(rom, chosen.id) : null;
   // the Customize page's hero for the story, played whatever hero the save was made with
   const storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
   if (storyHero) log(`The story plays as ${heroColors.hero(storyHero).label} (Customize).`);
@@ -2136,7 +2137,7 @@ async function playGame(installation = null, battle = null) {
     // e-Reader cards (host/ecard.c): the player's folder, and the card the Pokémon page chose for the next scan
     ...(!battle && supports('ecard') && config.ecardFolder ? { COLO_ECARD: config.ecardFolder, COLO_ECARD_NEXT: ecardNextFile() } : {}),
     ...(supports('randomizer') ? { COLO_RANDOMIZER_LOG: spoilerFile() } : {}),
-    ...(heroFields ? { COLO_HERO_FIELD: heroFields } : {}),
+    ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
     ...(storyHero ? { COLO_PLAYER: storyHero } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
@@ -3651,16 +3652,18 @@ function saveHero() {
   catch (_) { return 'wes'; }
 }
 
-// XD's heroes' field models, made in a worker (hero-field-worker.js): their folder, or null (the story is then Michael's).
-function makeFieldModels(rom) {
-  const worker = new Worker(path.join(__dirname, 'hero-field-worker.js'), { workerData: { rom, root: path.join(app.getPath('userData'), 'hero-field') } });
+// XD's heroes' field models, or Colosseum's heroes' snag models, made in a worker (hero-field-worker.js): their folder,
+// or null (XD's story is then Michael's; Colosseum's heroes snag with their Poké Ball throw).
+function makeFieldModels(rom, game = 'xd') {
+  const worker = new Worker(path.join(__dirname, 'hero-field-worker.js'), { workerData: { rom, game, root: path.join(app.getPath('userData'), game === 'xd' ? 'hero-field' : 'hero-snag') } });
+  const what = game === 'xd' ? 'field models for XD' : 'Snag Machine motions';
   return new Promise(resolve => {
     const done = value => { resolve(value); worker.terminate(); };
     worker.once('message', ({ folder, error }) => {
-      if (error) log(`The heroes' field models for XD couldn't be made: ${error}`);
+      if (error) log(`The heroes' ${what} couldn't be made: ${error}`);
       done(folder || null);
     });
-    worker.once('error', error => { log(`The heroes' field models for XD couldn't be made: ${error.message}`); done(null); });
+    worker.once('error', error => { log(`The heroes' ${what} couldn't be made: ${error.message}`); done(null); });
   });
 }
 

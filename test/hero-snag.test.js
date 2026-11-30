@@ -132,3 +132,31 @@ test('the Snag Ball is held as far from the hero\'s wrist as Michael\'s palm is 
   for (let c = 0; c < 3; c++) { turned[c * 4] = -m[c * 4 + 1]; turned[c * 4 + 1] = m[c * 4]; }
   near(held([rest[0], turned]), [6.7, 12.4, 0]);
 });
+
+test('a Colosseum battle model read as XD\'s: its slots\' motions in use, timings in seconds, model and particles, and back', () => {
+  // a 0x40-byte header (model 0x20 bytes, particles 8, 17 slots, load mode 5), the model, the particles, the slots
+  const dat = Buffer.alloc(0x20, 0xaa), gpt = Buffer.alloc(8, 0xbb), slots = 0x40 + 0x20 + 0x20;
+  const pkx = Buffer.alloc(slots + 17 * 0xd0 + 0x14);
+  pkx.writeUInt32BE(0x20, 0); pkx.writeUInt32BE(8, 4); pkx.writeUInt32BE(17, 8); pkx.writeUInt32BE(5, 0x10);
+  dat.copy(pkx, 0x40); gpt.copy(pkx, 0x60);
+  for (let i = 0; i < 17; i++) {
+    const at = slots + i * 0xd0;
+    pkx.writeUInt32BE(1, at + 4);
+    for (let k = 0; k < 8; k++) pkx.writeUInt32BE(1, at + 0x8c + k * 8);   // none in use
+    for (let k = 0; k < 16; k++) pkx.writeInt32BE(-1, at + 0x4c + k * 4);
+  }
+  const seven = slots + 7 * 0xd0;
+  pkx.writeUInt32BE(0, seven + 0x8c); pkx.writeUInt32BE(10, seven + 0x8c + 4);   // in use: animation 10
+  pkx.writeUInt32BE(143, seven + 0x10); pkx.writeUInt32BE(192, seven + 0x18);
+  pkx.writeInt32BE(1, seven + 0x4c + 6 * 4);
+  const xd = snag.xdOf(pkx), layout = snag.xdLayout(xd);
+  assert.equal(layout.count, 17);
+  assert.equal(snag.slotClip(xd, 7), 10);
+  assert.equal(snag.slotClip(xd, 6), -1);
+  assert.equal(snag.slotJoints(xd, 7)[6], 1);
+  assert.ok(Math.abs(xd.readFloatBE(0x84 + 7 * 0xd0 + 0x10) - 143 / 60) < 1e-6);
+  assert.deepEqual(xd.subarray(layout.modelAt, layout.modelAt + layout.size), dat);
+  const back = Buffer.alloc(0xd0);
+  snag.slotAsColosseum(xd, 0x84 + 7 * 0xd0, 0, back);
+  assert.deepEqual(back, pkx.subarray(seven, seven + 0xd0));
+});
