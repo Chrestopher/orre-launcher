@@ -134,7 +134,8 @@
       "Fixed Brendan, May, Red and Leaf throwing the Snag Ball in Colosseum with their Poké Ball throw while the close-up showed the wall behind them: they now raise the Snag Machine and throw as Wes does, filmed at their own height.",
       "Fixed XD's Relic Stone purification aiming the camera at the ground with Battle Revolution models, so the Pokémon stood at the top of the picture and a floating one like Horsea was cut off. Moves and effects that aim at a Pokémon's middle find it too. Models you've already made are made again by themselves.",
       "Battle Revolution models are now as big to the camera as the game's own models of the same Pokémon, in both games: Gyarados, Onix, Lapras and other large Pokémon were filmed from close up in their moves and at the Relic Stone, and small ones from too far away.",
-      "Fixed Fearow being small and sunk into its spot in XD's Purify Chamber with Battle Revolution models. Spearow, Pidgey, Wingull, Aipom and the few other Pokémon whose Battle Revolution model has another shape are now as big as the game's own."
+      "Fixed Fearow being small and sunk into its spot in XD's Purify Chamber with Battle Revolution models. Spearow, Pidgey, Wingull, Aipom and the few other Pokémon whose Battle Revolution model has another shape are now as big as the game's own.",
+      "Generation 4, 5 and 6 abilities have short descriptions that fit the Pokémon's summary in both games: Normalize's and most others ran off the edge in Colosseum and below the box in XD."
     ]
   },
   "releases": [
