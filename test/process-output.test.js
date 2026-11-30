@@ -3,8 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { createActivityLog } = require('../src/activity-log');
-const { observeProcess, exitDescription, failureMessage, gameStopReason, codePageDecoder } = require('../src/process-output');
+const { observeProcess, exitDescription, failureMessage, gameStopReason, codePageDecoder, spawnFailed, inspectProgram, spawnDetails,
+  spawnFailureMessage } = require('../src/process-output');
 
 function start(script, output, options = {}, stdio = ['ignore', 'pipe', 'pipe']) {
   const child = spawn(process.execPath, ['-e', script], { stdio });
@@ -162,4 +166,79 @@ test('a game that stopped itself gives its reason, from the FATAL line of its cr
     'module homes exhausted.');
   // only the game's: a build's FATAL line is its own output
   assert.equal(failureMessage('Build', { code: 1, signal: null }, [], { platform: 'linux', stopReason: reason }), 'Build exited with code 1. See the activity log.');
+});
+
+// The Nov 30 report: the activity log said only "✕ spawn UNKNOWN" when Windows wouldn't start pokemon-xd.exe. Node throws that
+// from spawn() itself, with no file named (code UNKNOWN, errno -4094, syscall 'spawn').
+function windowsUnknown() {
+  return Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN', errno: -4094, syscall: 'spawn' });
+}
+
+test('a game Windows will not start says which file, that it did not start, and what to do', () => {
+  const error = windowsUnknown();
+  const command = 'C:\\Users\\Ash\\Orre\\pokemon-xd\\build\\pokemon-xd.exe';
+  assert.equal(spawnFailed(error), true);
+  const found = { exists: true, isFile: true, size: 31457280, readable: true, header: 'MZ' };
+  const message = spawnFailureMessage(error, { command, cwd: 'C:\\Users\\Ash\\Orre\\pokemon-xd', platform: 'win32', found });
+  assert.match(message, /^Windows wouldn't start C:\\Users\\Ash\\Orre\\pokemon-xd\\build\\pokemon-xd\.exe \(spawn UNKNOWN\)\./);
+  assert.match(message, /Antivirus or Windows Security/);
+  assert.match(message, /Protection history/);
+  assert.match(message, /add C:\\Users\\Ash\\Orre\\pokemon-xd\\build under Manage settings, Exclusions/);
+  assert.match(message, /Smart App Control/);
+  assert.match(message, /Rebuild game under Settings, Manage game/);
+  assert.doesNotMatch(message, /memory card/i);
+  // EPERM (access denied) and EACCES read the same
+  for (const code of ['EPERM', 'EACCES'])
+    assert.match(spawnFailureMessage({ code, syscall: 'spawn' }, { command, platform: 'win32', found }), new RegExp(`^Windows wouldn't start .+ \\(spawn ${code}\\)`));
+
+  const details = spawnDetails(error, { command, cwd: 'C:\\Users\\Ash\\Orre\\pokemon-xd', found });
+  assert.equal(details, "Couldn't start the program: code UNKNOWN, errno -4094, syscall spawn, file " +
+    'C:\\Users\\Ash\\Orre\\pokemon-xd\\build\\pokemon-xd.exe (31457280 bytes, starts as a Windows program), folder C:\\Users\\Ash\\Orre\\pokemon-xd.');
+});
+
+test('a quarantined, emptied or damaged game file says so', () => {
+  const command = 'C:\\Orre\\build\\pokemon-colosseum.exe';
+  const gone = spawnFailureMessage(windowsUnknown(), { command, platform: 'win32', found: { exists: false, error: 'ENOENT' } });
+  assert.match(gone, /^The game couldn't start: C:\\Orre\\build\\pokemon-colosseum\.exe isn't there \(spawn UNKNOWN\)\. Antivirus may have removed it/);
+  assert.match(gone, /Protection history/);
+  assert.match(gone, /Rebuild game/);
+  const empty = spawnFailureMessage(windowsUnknown(), { command, platform: 'win32', found: { exists: true, isFile: true, size: 0, readable: true, header: '' } });
+  assert.match(empty, /is damaged, so it isn't a program this computer can run \(spawn UNKNOWN\)/);
+  const notProgram = spawnFailureMessage({ code: 'EFTYPE', syscall: 'spawn' }, { command, platform: 'win32',
+    found: { exists: true, isFile: true, size: 4096, readable: true, header: '\0\0' } });
+  assert.match(notProgram, /is damaged/);
+  const folder = spawnFailureMessage({ code: 'ENOENT', syscall: 'spawn C:\\Orre\\build\\pokemon-colosseum.exe' },
+    { command, cwd: 'C:\\Orre', platform: 'win32', folderFound: false, found: { exists: false, error: 'ENOENT' } });
+  assert.match(folder, /its folder C:\\Orre isn't there/);
+});
+
+test('real spawn failures are recognised and explained; other errors are not', { timeout: 5000 }, async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'colo-spawn-'));
+  try {
+    // Missing: Node reports ENOENT as an 'error' event, syscall "spawn <file>"
+    const missingFile = path.join(folder, 'pokemon-xd');
+    const missing = await observeProcess(spawn(missingFile, [], { stdio: ['ignore', 'pipe', 'pipe'] }), { output: () => null });
+    assert.equal(spawnFailed(missing.error), true);
+    assert.match(spawnFailureMessage(missing.error, { command: missingFile, found: inspectProgram(missingFile) }), /pokemon-xd isn't there \(spawn ENOENT\)/);
+
+    if (process.platform !== 'win32') {
+      // Not allowed to run: EACCES
+      const damagedFile = path.join(folder, 'pokemon-colosseum');
+      fs.writeFileSync(damagedFile, Buffer.from([0, 1, 2, 3]), { mode: 0o644 });
+      let thrown = null;
+      try { thrown = (await observeProcess(spawn(damagedFile, [], { stdio: ['ignore', 'pipe', 'pipe'] }), { output: () => null })).error; }
+      catch (error) { thrown = error; }
+      assert.equal(spawnFailed(thrown), true, `got ${thrown?.code} ${thrown?.syscall}`);
+      assert.equal(thrown.code, 'EACCES');
+      const found = inspectProgram(damagedFile);
+      assert.deepEqual({ ...found }, { exists: true, isFile: true, size: 4, readable: true, header: '\0\x01' });
+      assert.match(spawnFailureMessage(thrown, { command: damagedFile, found, platform: 'linux' }), /couldn't start: the system wouldn't run .+pokemon-colosseum \(spawn EACCES\)/);
+    }
+    assert.equal(spawnFailed(Object.assign(new Error('open'), { code: 'ENOENT', syscall: 'open' })), false);
+    assert.equal(spawnFailed(Object.assign(new Error('x'), { code: 'EPIPE', syscall: 'spawn' })), false);
+    assert.equal(spawnFailed(null), false);
+    assert.deepEqual(inspectProgram(folder), { exists: true, isFile: false });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });

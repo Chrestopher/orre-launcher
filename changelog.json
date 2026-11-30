@@ -50,7 +50,8 @@
       "Fixed 3DS models squashing the head along with the body: Pikachu in a cap had a flattened head with its cap sunk over its eyes, and other Pokémon's heads and limbs squashed with their bodies. The launcher remakes the Pokémon it changes by itself.",
       "Fixed the Pokédex showing an error instead of the models of Onix, Seedot, Shedinja, Camerupt, Metagross and Deoxys, and drawing Sharpedo, Claydol, Regirock, Kyogre, Groudon, Rayquaza and a few other Pokémon with scrambled textures and shading.",
       "Fixed Generation 5 and 6 Pokémon from your 3DS ROM, such as Gothorita, Minccino and Servine, seeming not to react when hit: their quick flinch was over before the move's flash and dust cleared. They now recoil, hold it and recover, as the game's own Pokémon do. The launcher remakes them by itself.",
-      "Fixed custom heroes in XD standing in a T-pose in story scenes where Michael reads, points or puts on the Snag Machine, such as the mayor's letter in Phenac City: they now move as Michael does."
+      "Fixed custom heroes in XD standing in a T-pose in story scenes where Michael reads, points or puts on the Snag Machine, such as the mayor's letter in Phenac City: they now move as Michael does.",
+      "When Windows or antivirus won't let the game start, the launcher now says which file it tried to start and how to allow it or get it back, instead of only \"spawn UNKNOWN\"; with no saves yet, it says there is nothing to back up rather than sounding like an error."
     ],
     "game": [
       "Fixed Quick status effects in Colosseum leaving the camera on whoever it showed last: a stat change or status condition now shows the Pokémon it happens to, as with the setting off (each foe Intimidate hits, the Pokémon Growl lowers, one confused by its own Petal Dance), and the battle still moves on as soon as the message closes.",
