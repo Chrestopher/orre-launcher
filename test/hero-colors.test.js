@@ -18,13 +18,14 @@ function patches(list) {
 }
 
 test('every hero has its model file, regions with seeds, and presets of its own regions', () => {
-  assert.deepEqual(colors.HEROES.map(hero => hero.id), ['wes', 'brendan', 'may', 'red', 'leaf', 'michael']);
+  assert.deepEqual(colors.HEROES.map(hero => hero.id), ['wes', 'brendan', 'may', 'red', 'leaf', 'michael', 'rui', 'bike']);
   for (const hero of colors.HEROES) {
-    assert.match(hero.battle.file, /^pkx_\w+\.fsys$/);
+    assert.match(hero.battle.file, /^(pkx_\w+|people_archive)\.fsys$/);
+    if (!hero.battle.file.startsWith('pkx_')) assert.ok(Number.isInteger(hero.battle.entry));
     const ids = hero.regions.map(region => region.id);
     assert.equal(new Set(ids).size, ids.length, `${hero.id}'s regions are named once`);
-    assert.ok(hero.regions.every(region => region.seeds.length && region.seeds.every(seed => seed.length === 3)));
-    assert.ok(ids.includes('skin') && ids.includes('eyes'), `${hero.id} has skin and eyes for its face`);
+    assert.ok(hero.regions.every(region => (region.seeds.length || region.spatial) && region.seeds.every(seed => seed.length === 3)));
+    if (!hero.vehicle) assert.ok(ids.includes('skin') && ids.includes('eyes'), `${hero.id} has skin and eyes for its face`);
     for (const preset of hero.presets) for (const id of Object.keys(preset.colors)) assert.ok(ids.includes(id), `${hero.id}'s ${preset.id} colours ${id}`);
   }
 });
@@ -33,7 +34,7 @@ test('the looks keep only real heroes, real regions and #rrggbb colours', () => 
   const looks = colors.normalizeLooks({ shown: 'ash', colors: { wes: { coat: '#AA0000', cape: '#00ff00', trim: 'red' }, gary: { coat: '#000000' } } });
   assert.equal(looks.shown, 'wes');
   assert.deepEqual(looks.colors.wes, { coat: '#aa0000' });
-  assert.deepEqual(Object.keys(looks.colors), ['wes', 'brendan', 'may', 'red', 'leaf', 'michael']);
+  assert.deepEqual(Object.keys(looks.colors), ['wes', 'brendan', 'may', 'red', 'leaf', 'michael', 'rui', 'bike']);
   assert.deepEqual(colors.normalizeLooks(null).colors.leaf, {});
   assert.equal(colors.normalizeLooks({ shown: 'may' }).shown, 'may');
 });

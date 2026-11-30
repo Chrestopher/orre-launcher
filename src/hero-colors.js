@@ -109,6 +109,49 @@
       { id: 'sky', label: 'Sky', colors: { jacket: '#3a8ad8', jeans: '#e8e8f0' } },
       { id: 'shadow', label: 'Shadow', colors: { jacket: '#2a2a33', jeans: '#14141a', hair: '#d8d8e0' } },
     ] },
+    // Rui is a companion appearance, never a playable or online trainer.
+    { id: 'rui', label: 'Rui', from: 'Pokémon Colosseum · Companion', playable: false, companion: true, games: ['colosseum'],
+      stand: { file: 'people_archive.fsys', entry: 0x0d4e0400, idle: 0 },
+      battle: { file: 'people_archive.fsys', entry: 0x0d4e0400 }, regions: [
+      { id: 'jacket', label: 'Jacket', seeds: seeds(['23516b', '38647b', '527e94', '163c52']) },
+      { id: 'skirt', label: 'Skirt', seeds: seeds(['b4c5cb', 'cedbe0', 'e5edef', '96adb8']) },
+      { id: 'trim', label: 'Pink trim', seeds: seeds(['bc8bab', 'd4aec7', '9f7897', 'ebd0e0']) },
+      { id: 'shorts', label: 'Top', seeds: seeds(['481777', '63258d', '321057', '7b3f9e']) },
+      { id: 'boots', label: 'Boots', seeds: seeds(['cf368e', 'e34ca0', 'ad2875', 'f062ae']) },
+      { id: 'socks', label: 'Socks', body: false, spatial: true, seeds: [] },
+      { id: 'hair', label: 'Hair', seeds: seeds(['ab5122', 'c5682a', 'df7e31', '7f3618']) },
+      { id: 'skin', label: 'Skin', face: true, body: true, seeds: seeds(['e9ba8c', 'edc99b', 'd4a579', 'c68e61']) },
+      { id: 'eyebrows', label: 'Eyebrows', face: true, body: false,
+        at: [[0.19, 0.285, 0.21, 0.09], [0.81, 0.285, 0.21, 0.09]],
+        seeds: seeds(['ba582c', 'cf6b35', 'df7e40', '9c4728', 'e99656']) },
+      { id: 'eyes', label: 'Eyes', face: true, body: false, onePatch: true,
+        at: [[0.25, 0.46, 0.10, 0.16], [0.75, 0.46, 0.10, 0.16]], seeds: seeds(['3b6394', '303f75', '638ec7', '89c5e8']) },
+    ], keep: seeds(['ffffff', 'f1eff2', '151824', '342131', 'ba6255', 'dc8d79']), keepBody: [], presets: [
+      { id: 'ocean', label: 'Ocean', colors: { jacket: '#284f94', skirt: '#284f94', trim: '#c9eaff', shorts: '#182548', boots: '#315b9e' } },
+      { id: 'forest', label: 'Forest', colors: { jacket: '#386448', skirt: '#386448', trim: '#e6cf8e', shorts: '#243b31', boots: '#6b5139' } },
+      { id: 'night', label: 'Night', colors: { jacket: '#292535', skirt: '#292535', trim: '#a878d4', shorts: '#181322', boots: '#4c255f' } },
+    ] },
+    { id: 'bike', label: 'Motorcycle', from: 'Pokémon Colosseum · Vehicle', playable: false, vehicle: true, games: ['colosseum'],
+      stand: { file: 'people_archive.fsys', entry: 0x06af0400, idle: 0 },
+      battle: { file: 'people_archive.fsys', entry: 0x06af0400 },
+      previewTextures: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,27,28,29,30],
+      regions: [
+        { id: 'body', label: 'Bodywork', spatial: true, seeds: [] },
+        { id: 'decals', label: 'Decals and flames', spatial: true, seeds: [] },
+        { id: 'seat', label: 'Seat and black trim', spatial: true, seeds: [] },
+        { id: 'tires', label: 'Tyres', spatial: true, seeds: [] },
+        { id: 'engine', label: 'Engine', spatial: true, seeds: [] },
+        { id: 'grilles', label: 'Grilles', spatial: true, seeds: [] },
+        { id: 'exhaust', label: 'Exhausts', spatial: true, seeds: [] },
+        { id: 'metal', label: 'Light metal and details', spatial: true, seeds: [] },
+        { id: 'lamps', label: 'Lights', spatial: true, seeds: [] },
+        { id: 'chrome', label: 'Metallic reflections', spatial: true, seeds: [] },
+        { id: 'blueReflection', label: 'Blue reflections', spatial: true, seeds: [] },
+      ], keep: [], presets: [
+        { id: 'ice', label: 'Ice', colors: { body: '#eeeeee', decals: '#56dce8', seat: '#252a32', engine: '#52616b', metal: '#c4d2db', lamps: '#9defff' } },
+        { id: 'shadow', label: 'Shadow', colors: { body: '#252233', decals: '#9356e0', seat: '#14121c', metal: '#666479', lamps: '#bd84ff' } },
+        { id: 'gold', label: 'Gold', colors: { body: '#c29b38', decals: '#272c36', seat: '#302821', metal: '#dcc785', lamps: '#fff0ae' } },
+      ] },
   ];
   const hero = id => HEROES.find(each => each.id === id) || null;
   // The heroes a game's disc has, and a hero as that game has them (its `xd` changes applied)
@@ -135,9 +178,35 @@
     { id: 'turn', label: 'Quick turn', slot: 8 },
     { id: 'headDown', label: 'Head down', slot: 10 },
   ];
-  const motionsOf = id => MOTIONS.filter(motion => !motion.only || motion.only === id);
+  const motionsOf = id => hero(id)?.playable === false ? MOTIONS.filter(motion => motion.id === 'idle') : MOTIONS.filter(motion => !motion.only || motion.only === id);
   // Which model a motion is played on: the battle model, but for a hero's idle when they have a model to stand as
   const modelFor = (id, motion, game = 'colosseum') => (motion === 'idle' && heroIn(id, game)?.stand ? 'stand' : 'battle');
+
+  // Vehicle atlas regions are spatial as well as chromatic: red bodywork and purple decals
+  // share an atlas with tyres, radiator, engine, seat and pipes. Small reflection maps stay separate.
+  function classifyBike(rgba, width, height, disc) {
+    const mask = new Uint8Array(width * height).fill(255);
+    const regions = hero('bike').regions, ids = Object.fromEntries(regions.map((r, i) => [r.id, i]));
+    const atlas = disc.width === 256 && disc.height === 256;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, o = i * 4;
+      if (rgba[o + 3] < 8) continue;
+      const r = rgba[o], g = rgba[o + 1], b = rgba[o + 2], u = (x + 0.5) / width, v = (y + 0.5) / height;
+      let id;
+      if (!atlas) id = disc.width === 32 && disc.height === 16 ? 'chrome' : b > r + 3 && b > g ? 'blueReflection' : 'chrome';
+      else if (r > g * 1.22 + 8 && r > b * 1.10 + 5) id = 'body';
+      else if (b > g * 1.14 + 4 && b > r * 1.08 + 3) id = 'decals';
+      else if (v < 0.075 && u > 0.36 && u < 0.80) id = 'exhaust';
+      else if (u > 0.11 && u < 0.245 && v > 0.675 && v < 0.79) id = 'lamps';
+      else if (u > 0.51 && u < 0.9 && v > 0.70) id = 'tires';
+      else if ((u < 0.38 && v > 0.43 && v < 0.54 || u > 0.80 && u < 0.91 && v < 0.08) && Math.max(r, g, b) < 105) id = 'seat';
+      else if (u > 0.41 && u < 0.69 && v > 0.07 && v < 0.21 || u < 0.11 && v > 0.51 && v < 0.80 || u > 0.90 && v > 0.21 && v < 0.86) id = 'grilles';
+      else if (u < 0.40 && v > 0.50) id = 'engine';
+      else id = 'metal';
+      mask[i] = ids[id];
+    }
+    return { mask, face: false };
+  }
 
   // CIE Lab, with lightness counted at half weight so shading within a region matters less than its hue.
   const LINEAR = Float64Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
@@ -186,6 +255,7 @@
   // A texel's colour picks its region, then where it is settles what colour can't: eye colours count as the eyes only
   // where they're ringed by the eye (not skin), and a speck of one region inside another goes with what's around it.
   function classify(heroId, rgba, width, height, labOf = labCache(), disc = { width, height }) {
+    if (heroId === 'bike') return classifyBike(rgba, width, height, disc);
     const { regions, keep, keepBody = keep } = hero(heroId);
     const mask = new Uint8Array(width * height).fill(255);
     if (disc.width * disc.height <= SMALLEST) return { mask, face: false };
@@ -285,6 +355,24 @@
       }
     }
     tidy(mask, rgba, width, height);
+    if (heroId === 'rui' && !face) {
+      // The white mini-skirt is the upper-right panel of the body atlas. The blue
+      // long panels are part of the jacket; they must keep the Jacket control.
+      const skirt = regions.findIndex(region => region.id === 'skirt');
+      const socks = regions.findIndex(region => region.id === 'socks');
+      const otherBody = all.filter(i => i !== skirt && regions[i].body !== false);
+      const kept = keepBody.map(lab);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * width + x, o = i * 4, u = (x + 0.5) / width, v = (y + 0.5) / height;
+        if (rgba[o + 3] < 8) continue;
+        // Similar pale colours elsewhere (boot soles, trim) are not the skirt.
+        if (mask[i] === skirt && !(u >= 0.60 && v <= 0.41))
+          mask[i] = nearest(labOf(rgba[o], rgba[o + 1], rgba[o + 2]), otherBody, kept);
+        // The dark sock panel has the jacket's blue in its shading, but is separate.
+        if (u >= 0.895 && v >= 0.72 && v <= 0.88 && Math.max(rgba[o], rgba[o + 1], rgba[o + 2]) < 110)
+          mask[i] = socks;
+      }
+    }
     return { mask, face };
   }
 
@@ -484,8 +572,8 @@
   function normalizeLooks(saved) {
     const colors = {};
     for (const { id } of HEROES) colors[id] = normalizeColors(id, saved?.colors?.[id]);
-    return { colors, shown: hero(saved?.shown) ? saved.shown : HEROES[0].id, online: hero(saved?.online) ? saved.online : null,
-      story: hero(saved?.story) ? saved.story : null };
+    return { colors, shown: hero(saved?.shown) ? saved.shown : 'wes', online: hero(saved?.online) && hero(saved.online).playable !== false ? saved.online : null,
+      story: hero(saved?.story) && hero(saved.story).playable !== false ? saved.story : null };
   }
   // A colour preset to share: heroes' chosen colours ({ wes: { coat: '#…' }, … }) as text, for a file or the clipboard.
   const PRESET_TYPE = 'orre-hero-colors', PRESET_LIMIT = 64 * 1024;
@@ -510,7 +598,7 @@
 
   // The hero the story plays as in `game` whatever its save says, or null for the save's own: the looks' choice, when
   // that game has the hero (Michael is only XD's)
-  const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) ? looks.story : null);
+  const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false ? looks.story : null);
 
   return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
     PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };

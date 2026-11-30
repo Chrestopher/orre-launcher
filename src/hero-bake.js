@@ -31,7 +31,7 @@ const HERO_NUMBERS = { wes: 0, brendan: 1, may: 2, red: 3, leaf: 4, michael: 5 }
 // A look as it may travel between launchers: { hero, colors } with a real hero and only its real regions' colours, or
 // null for one that isn't.
 function normalizeLook(look) {
-  if (!look || typeof look !== 'object' || !colors.hero(look.hero)) return null;
+  if (!look || typeof look !== 'object' || (!colors.hero(look.hero) || colors.hero(look.hero).playable === false)) return null;
   return { hero: look.hero, colors: colors.normalizeColors(look.hero, look.colors) };
 }
 
@@ -199,7 +199,7 @@ function stampedHero(plain, { at = HERO_STAMP, none = 'wes' } = {}) {
 // The look a player battles online as, from the Customize page's looks: the hero chosen there for online battles when
 // this game has them (`available`, its heroes' ids), else their save's hero (`saveHero`), in that hero's colours.
 function onlineLook(looks, saveHero = 'wes', available = null) {
-  const has = id => colors.hero(id) && (!available || available.includes(id));
+  const has = id => colors.hero(id) && colors.hero(id).playable !== false && (!available || available.includes(id));
   const hero = has(looks?.online) ? looks.online : has(saveHero) ? saveHero : 'wes';
   return normalizeLook({ hero, colors: looks?.colors?.[hero] || {} });
 }
