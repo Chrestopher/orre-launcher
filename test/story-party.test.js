@@ -116,6 +116,15 @@ test('Generation 4 Pokemon come along: the room\'s rules say whether they can ba
   assert.deepEqual(party.members.map(member => member.species), [413, 444, 519, 197]);
 });
 
+test('Generation 5 and 6 Pokemon and their forms come along too; a pack\'s own past the gap stays home', t => {
+  const dir = saveFolder([{ species: 521, nickname: 'SNIVY' }, { species: 684, nickname: 'GRENINJA' }, { species: 773, nickname: 'LAST' },
+    { species: 1100, nickname: 'PACKMON' }, UMBREON]);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const party = story.readStoryParty(dir);
+  assert.equal(party.packsLeftOut, 1);
+  assert.deepEqual(party.members.map(member => member.species), [521, 684, 773, 197]);
+});
+
 test('no save, or one with no progress, is no Story party yet', t => {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'colo-story-'));
   t.after(() => fs.rmSync(empty, { recursive: true, force: true }));

@@ -31,7 +31,8 @@ const changelog = require('./changelog');
 const onlineVersions = require('./online-versions');
 const { cleanOutputLine, createActivityReader } = require('./progress');
 const { createActivityLog } = require('./activity-log');
-const { observeProcess, exitDescription, failureMessage, gameStopReason, taskEnvironment } = require('./process-output');
+const { observeProcess, exitDescription, failureMessage, gameStopReason, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
+  spawnFailureMessage } = require('./process-output');
 const { createSessionLog } = require('./session-log');
 const displayScale = require('./display-scale');
 const windowMode = require('./window-mode');
@@ -711,11 +712,22 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
     }
     log(`✓ ${label} finished`);
     return { ok: true };
-  } catch (error) {
+  } catch (caught) {
+    const error = isGame && spawnFailed(caught) ? explainSpawnFailure(caught, command, options.cwd) : caught;
     log(`✕ ${error.message}`);
     error.activityLogged = true;
     throw error;
   }
+}
+
+// The game didn't start at all: Node says only "spawn UNKNOWN" (or EACCES, EPERM, ENOENT...). The log gets everything the
+// error and the file say; the player gets which file, that it couldn't start, and what to do (process-output.js).
+function explainSpawnFailure(error, command, cwd) {
+  const found = inspectProgram(command);
+  const folderFound = !cwd || fs.existsSync(cwd);
+  log(spawnDetails(error, { command, cwd, found, folderFound }));
+  return Object.assign(new Error(spawnFailureMessage(error, { command, cwd, found, folderFound })),
+    { code: error.code, errno: error.errno, syscall: error.syscall, path: error.path || command, spawnFailed: true });
 }
 
 async function capture(command, args, cwd, env = process.env) {
