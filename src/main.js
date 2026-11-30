@@ -1798,12 +1798,20 @@ function fairyBattleData(rom) {
 // forms, each then its shiny one. None without Generation 5 and 6 Pokémon turned on, or before their models are made.
 function usumForms(national) {
   if (!Number.isInteger(national) || national < 1 || !usumWanted().length) return [];
-  return pokemonPacks.formLooks(path.join(usumModels(), String(national)));
+  // (a female one to Arceus has Battle Revolution's female model in the game, or looks like a male one: femaleForms)
+  return pokemonPacks.formLooks(path.join(usumModels(), String(national)), { female: national >= pokemonPacks.FIRST_3DS });
+}
+// A Pokémon's Battle Revolution female looks, as the game shows a female one (pokemonPacks.femaleLooks): ids `id` and
+// `shinyId`, where `files` has them
+function femaleForms(files, id, shinyId) {
+  if (!files?.model) return [];
+  const { title, note } = pokemonPacks.FEMALE_LOOK;
+  return [{ id, label: 'Female', title, note, info: {} }, ...(files.modelShiny ? [{ id: shinyId, label: 'Shiny Female', title, note, info: {} }] : [])];
 }
 // An entry with its 3DS forms after its own looks. A disc Pokémon that has other looks of its own (Unown's letters,
 // Castform's weather, XD's Deoxys) keeps just those: they're what the game shows.
 function withUsumForms(entry, national = entry.national) {
-  if ((entry.forms || []).length > 2) return entry;
+  if ((entry.forms || []).filter(form => form.title !== pokemonPacks.FEMALE_LOOK.title).length > 2) return entry;
   const more = usumForms(national);
   return more.length ? { ...entry, forms: [...(entry.forms || []), ...more] } : entry;
 }
@@ -1828,12 +1836,14 @@ function pokedexList(rom) {
       pokedexPacks = new Map();
       packs = entries.map((entry, i) => {
         const each = all[i], base = species.find(item => item.national === each.base.national);
+        const female = (each.forms || []).find(form => form.form === pokemonPacks.FORM_FEMALE) || null;
         pokedexPacks.set(entry.pack.key, { base: each.base.national, national: each.generation ? each.national : null,
-          files: { model: each.assets.model, modelShiny: each.assets.modelShiny },
+          files: { model: each.assets.model, modelShiny: each.assets.modelShiny, modelFemale: female?.model, modelFemaleShiny: female?.modelShiny },
           cry: own ? each.row.readUInt16BE(pokemonCries.VOICE) : pokedexCries.soundOf(rom, each.base.national), ownCry: ownCry(each) });
         const listed = { ...entry, key: `pack:${entry.pack.key}`,
           sprite: each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}` : base?.sprite || null,
-          forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : [])] : base?.forms || [] };
+          forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : []),
+            ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : base?.forms || [] };
         // a later generation's Pokémon's 3DS forms (a pack of the player's own is only its own looks)
         return each.generation ? withUsumForms(listed, each.national) : listed;
       });
@@ -1905,7 +1915,8 @@ function pokedexCry(rom, key) {
 }
 
 // A disc Pokémon's looks with Replace all models: its Battle Revolution models, as the game shows it (pokedexLook)
-const PBR_FORMS = { 'battle-revolution': pokemonPacks.FILES.model, 'battle-revolution-shiny': pokemonPacks.FILES.modelShiny };
+const PBR_FORMS = { 'battle-revolution': pokemonPacks.FILES.model, 'battle-revolution-shiny': pokemonPacks.FILES.modelShiny,
+  'battle-revolution-female': pokemonPacks.FILES.femaleModel, 'battle-revolution-female-shiny': pokemonPacks.FILES.femaleModelShiny };
 // The disc's Pokémon with their Battle Revolution models first, where Replace all models has made them: those take the
 // place of its own normal and shiny ones, and any other looks it has (Unown's letters, Castform's weather) stay.
 function withPbrForms(species) {
@@ -1914,7 +1925,9 @@ function withPbrForms(species) {
     const folder = path.join(pbrModels(), String(entry.national));
     if (!entry.national || !fs.existsSync(path.join(folder, pokemonPacks.FILES.model))) return entry;
     const own = [{ id: 'battle-revolution', label: 'Normal' },
-      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: 'battle-revolution-shiny', label: 'Shiny' }] : [])];
+      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: 'battle-revolution-shiny', label: 'Shiny' }] : []),
+      ...femaleForms({ model: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModel)), modelShiny: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModelShiny)) },
+        'battle-revolution-female', 'battle-revolution-female-shiny')];
     const forms = entry.forms || [], rest = forms[0]?.label === 'Normal' && forms[1]?.label === 'Shiny' ? forms.slice(2) : forms;
     return { ...entry, forms: [...own, ...rest] };
   });
@@ -1935,7 +1948,7 @@ function pokedexLook(key, form) {
   const entry = pokedexPacks.get(name.slice('pack:'.length));
   if (!entry) throw new Error('That Pokémon isn\'t in your packs any more.');
   if (form.startsWith(pokemonPacks.FORM_LOOK) && entry.national) return usumFormLook(entry.national, form);
-  if (form !== 'model' && form !== 'modelShiny') return { national: entry.base };
+  if (!['model', 'modelShiny', 'modelFemale', 'modelFemaleShiny'].includes(form)) return { national: entry.base };
   if (!entry.files[form]) throw new Error('That Pokémon has no such model.');
   return { pkx: entry.files[form] };
 }
@@ -2981,11 +2994,17 @@ function editFormsCatalog(dex) {
   const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
   for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
-    let listed;
-    try { listed = JSON.parse(fs.readFileSync(path.join(usumModels(), String(national), 'forms', 'forms.json'), 'utf8')); } catch { continue; }
+    let listed = [];
+    try { listed = JSON.parse(fs.readFileSync(path.join(usumModels(), String(national), 'forms', 'forms.json'), 'utf8')); } catch { /* none made */ }
     const looks = [];
+    // a female one's model to Arceus: Battle Revolution's, where the game shows it (a Generation 4 Pokémon's, or with
+    // Replace all models the game's own Pokémon's), as pokemonPacks.formModels leaves the 3DS games' out
+    const pbrFemale = national < pokemonPacks.FIRST_3DS && (national > pokemonPacks.OWN_NATIONALS.length || pbrReplacing())
+      && fs.existsSync(path.join(pbrModels(), String(national), pokemonPacks.FILES.femaleModel));
+    if (pbrFemale) looks.push({ value: 0x80, label: 'Female model' });
     for (const each of Array.isArray(listed) ? listed : []) {
       if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
+      if (each.female && national < pokemonPacks.FIRST_3DS) continue;
       const folder = String(each.folder || ''), dir = path.join(usumModels(), String(national), 'forms', folder);
       if (!fs.existsSync(path.join(dir, pokemonPacks.FILES.model))) continue;
       const hasBody = fs.existsSync(path.join(dir, pokemonPacks.FILES.body)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.face));

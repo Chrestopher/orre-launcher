@@ -2,7 +2,7 @@
   "beta": {
     "launcher": [
       "Mega Stones, the Red and Blue Orbs and the Z-Crystals can be held in the team builder, online, and in Edit Pokémon on the Pokémon tab, whenever Mega Evolution or Z-Moves is on. Mega Evolution is a mechanic of its own under Settings → Gameplay → Mechanics, on under X and Y battle rules, and so are Z-Moves, off unless you turn them on.",
-      "With your 3DS ROM chosen, the game gets every Mega Evolution, Primal Reversion, battle form, female model and other form the 3DS converter makes, so a Mega Evolved Pokémon looks the part.",
+      "With your 3DS ROM chosen, the game gets every Mega Evolution, Primal Reversion, battle form and other form the 3DS converter makes, and Generation 5 and 6 Pokémon's female models, so a Mega Evolved Pokémon looks the part.",
       "Pokémon editor: Form switches a Pokémon between its forms with stats of their own (Rotom's appliances, Deoxys' Formes, the Therian Formes and the rest), and Variant chooses how it looks in the game, from its other forms' looks (Vivillon's patterns, Furfrou's trims, Flabébé's colours...) and its female model, kept whatever its gender. A Mega Evolution's or a battle form's look can be chosen too, as a look only. Online, the other player sees that look too when you battle with your Story party.",
       "Apply randomizer settings to your active save: under Settings → Gameplay → Randomizer, you can now enable randomization on a normal save, update a randomized save's generations, seed or options (such as adding Gen 5 and 6 mid-run), or revert a randomized save back to normal without losing progress. Your save is backed up first, Pokémon you already have stay untouched, and already-snagged Shadow Pokémon keep their names in the Snag List and Shadow Monitor.",
       "Fixed Online Trades refusing to offer a Generation 5 or 6 Pokémon, or one that knows a Generation 5, 6 or Fairy move or holds a Generation 5 or 6 item, saying the other player's game didn't have them turned on. The other player's launcher now says whether their game can take it.",
@@ -54,7 +54,8 @@
       "When Windows or antivirus won't let the game start, the launcher now says which file it tried to start and how to allow it or get it back, instead of only \"spawn UNKNOWN\"; with no saves yet, it says there is nothing to back up rather than sounding like an error.",
       "Fixed the Story party on the Online page leaving out Generation 5 and 6 Pokémon and their forms as if they came from Pokémon packs, in both Colosseum and XD saves.",
       "The Pokédex 3D viewer shows Battle Revolution models' own fire, gas and sparkles as the game plays them: Ponyta's and Rapidash's manes, Moltres' wings, Charmander's tail flame and Koffing's gas.",
-      "Fixed Generation 5 and 6 Pokémon losing their Generation 4 abilities under Diamond, Pearl and Platinum battle rules: Gothorita had Keen Eye in place of Frisk, so its accuracy couldn't be lowered, and Minccino had no Technician."
+      "Fixed Generation 5 and 6 Pokémon losing their Generation 4 abilities under Diamond, Pearl and Platinum battle rules: Gothorita had Keen Eye in place of Frisk, so its accuracy couldn't be lowered, and Minccino had no Technician.",
+      "Fixed a female Shinx, Pikachu, Hippowdon or other Pokémon up to Arceus with a female look of its own showing a small 3DS model in battle: she now has Battle Revolution's female model where her species has Battle Revolution's, and otherwise looks like a male one, in both games and in the Pokédex."
     ],
     "game": [
       "Fixed Pokémon HQ in Pokémon XD playing the sad song from the meeting about Professor Krane every time you went back, after fast-forwarding through that scene; it now moves on to the next song as the game intends.",
@@ -138,7 +139,8 @@
       "Fixed Fearow being small and sunk into its spot in XD's Purify Chamber with Battle Revolution models. Spearow, Pidgey, Wingull, Aipom and the few other Pokémon whose Battle Revolution model has another shape are now as big as the game's own.",
       "Generation 4, 5 and 6 abilities have short descriptions that fit the Pokémon's summary in both games: Normalize's and most others ran off the edge in Colosseum and below the box in XD.",
       "Fixed Beldum, Metang and Metagross looking dark and dull with Replace all models, and Bonsly, Mudkip, Dusclops and a few others a little dark: Battle Revolution models are as bright as the game's own models of the same Pokémon, and metal and glossy ones such as Metagross, Gyarados and Grimer have Battle Revolution's shine. Models you've already made are made again by themselves.",
-      "Fixed XD's Pokémon Storage in widescreen when turning a box page: the next box's Pokémon now slide in with it instead of appearing one by one at the old 4:3 edge, and no streaks show beside the box as it moves."
+      "Fixed XD's Pokémon Storage in widescreen when turning a box page: the next box's Pokémon now slide in with it instead of appearing one by one at the old 4:3 edge, and no streaks show beside the box as it moves.",
+      "Battle Revolution models now include the female models of Pokémon whose female one looks different, such as Shinx's shorter mane, Pikachu's tail and Hippowdon's colours, normal and shiny, and with Replace all models the cameras film her as they do a male one. Models you've already made are made again by themselves."
     ]
   },
   "releases": [

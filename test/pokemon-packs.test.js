@@ -662,7 +662,7 @@ test('a 3DS Pokémon\'s forms are Pokédex looks, each then its shiny one, and o
       { folder: '../escape', name: 'Escape', form: 3, female: false }]));
     const mega = { title: 'Mega Evolution', note: 'Mega Evolution isn\'t in the game, so no Pokémon becomes this: its model from your 3DS ROM, to look at.',
       info: { types: ['Fire', 'Dragon'], stats: [78, 130, 111, 130, 85, 100], abilities: ['Tough Claws'], height: '5\'07"', weight: '243.6 lbs' } };
-    const female = { title: 'Female look', note: 'How a female one looks in the 3DS games. The game shows female and male ones alike, as the usual model.', info: {} };
+    const female = { title: 'Female look', note: 'How a female one looks. The game shows a female one with this model.', info: {} };
     assert.deepEqual(packs.formLooks(root), [
       { id: 'form:mega-charizard-x', label: 'Mega Charizard X', ...mega }, { id: 'form:mega-charizard-x:shiny', label: 'Shiny Mega Charizard X', ...mega },
       { id: 'form:female', label: 'Female', ...female }]);
@@ -671,9 +671,79 @@ test('a 3DS Pokémon\'s forms are Pokédex looks, each then its shiny one, and o
     for (const bad of ['form:../escape', 'form:female:other', 'model', 'form:a:shiny:more', 'form:'])
       assert.throws(() => packs.formModelFile(root, bad), /no such form/);
     assert.deepEqual(packs.formLooks(path.join(root, 'nowhere')), [], 'none before they are made');
+    assert.deepEqual(packs.formLooks(root, { female: false }).map(look => look.id), ['form:mega-charizard-x', 'form:mega-charizard-x:shiny'],
+      'a Pokémon to Arceus: not its 3DS female model');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// The FORM chunk's entries: [species, form, model's first byte, shiny model's size]
+function formEntries(bin) {
+  for (let at = 16; at < bin.length;) {
+    const tag = bin.toString('ascii', at, at + 4), len = bin.readUInt32BE(at + 4), body = bin.subarray(at + 8, at + 8 + len);
+    at += 8 + ((len + 3) & ~3);
+    if (tag !== 'FORM') continue;
+    const out = [];
+    for (let i = 0, p = 4; i < body.readUInt32BE(0); i++) {
+      const entry = [body.readUInt16BE(p), body.readUInt16BE(p + 2)];
+      p += 4;
+      const size = body.readUInt32BE(p);
+      entry.push(body[p + 4]);
+      p += 4 + ((size + 3) & ~3);
+      const shiny = body.readUInt32BE(p);
+      entry.push(shiny);
+      p += 4 + ((shiny + 3) & ~3);
+      out.push(entry);
+    }
+    return out;
+  }
+  return [];
+}
+
+test('a female Pokémon to Arceus has Battle Revolution\'s female model, never a 3DS one beside her species\' others', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'female-'));
+  try {
+    const put = (dir, files) => {
+      fs.mkdirSync(dir, { recursive: true });
+      for (const [name, byte] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), Buffer.alloc(0x140, byte));
+    };
+    // the 3DS conversion: female models of Pikachu (the game's own), Shinx (Battle Revolution's) and Unfezant (its own)
+    const usum = path.join(root, 'usum');
+    for (const national of [25, 403, 521]) {
+      put(path.join(usum, String(national), 'forms', 'female'), { 'model.pkx': 0x3d, 'model-shiny.pkx': 0x3e });
+      fs.writeFileSync(path.join(usum, String(national), 'forms', 'forms.json'), JSON.stringify([{ folder: 'female', name: 'Female', form: 0, female: true, kind: 'female' }]));
+    }
+    put(path.join(usum, '25', 'forms', 'cap'), { 'model.pkx': 0x3c });
+    const listed = JSON.parse(fs.readFileSync(path.join(usum, '25', 'forms', 'forms.json'), 'utf8'));
+    fs.writeFileSync(path.join(usum, '25', 'forms', 'forms.json'), JSON.stringify([...listed, { folder: 'cap', name: 'Original Cap', form: 1, female: false, kind: 'form' }]));
+    const forms = packs.formModels(tables(), usum, [{ id: 429, national: 403, name: 'Shinx' }, { id: 547, national: 521, name: 'Unfezant' }]);
+    assert.deepEqual(forms.map(form => [form.national, form.form, form.kind]), [[25, 1, 'form'], [521, packs.FORM_FEMALE, 'female']],
+      'Pikachu keeps its other forms, Unfezant (a 3DS Pokémon) its female model; Pikachu and Shinx have no 3DS female model');
+
+    // Battle Revolution's: Shinx with a female model, Luxio without (made by an older converter)
+    const pbr = path.join(root, 'pbr');
+    put(path.join(pbr, '403'), { 'model.pkx': 0xb0, 'model-shiny.pkx': 0xb1, 'model-female.pkx': 0xf0, 'model-female-shiny.pkx': 0xf1 });
+    put(path.join(pbr, '404'), { 'model.pkx': 0xb0, 'model-shiny.pkx': 0xb1 });
+    const spec = name => ({ base: 'Umbreon', name });
+    const built = { species: [{ id: 429, number: 403, generation: 4, spec: spec('Shinx') }, { id: 430, number: 404, generation: 4, spec: spec('Luxio') }], moves: [] };
+    const { pokemon } = packs.generationPokemon(tables(), built, { modelsDirectory: pbr });
+    assert.deepEqual(pokemon.map(each => (each.forms || []).map(form => [form.form, form.model[0], form.modelShiny[0]])), [[[packs.FORM_FEMALE, 0xf0, 0xf1]], []]);
+
+    // Replace all models: Pikachu's Battle Revolution female model, with its models
+    put(path.join(pbr, '25'), { 'model.pkx': 0xa0, 'model-female.pkx': 0xa2 });
+    put(path.join(pbr, '26'), { 'model.pkx': 0xa0 });
+    const looks = packs.ownModels(tables(), pbr, [25, 26]);
+    assert.deepEqual(looks.map(each => [each.national, each.female && each.female.model[0], each.female && each.female.modelShiny]), [[25, 0xa2, null], [26, null, null]]);
+
+    const contents = { pokemon, looks, forms };
+    assert.deepEqual(formEntries(packs.compile(contents)), [[429, packs.FORM_FEMALE, 0xf0, 0x140], [25, packs.FORM_FEMALE, 0xa2, 0], [25, 1, 0x3c, 0], [547, packs.FORM_FEMALE, 0x3d, 0x140]],
+      'the game gets Shinx\'s and Pikachu\'s from Battle Revolution, Unfezant\'s from the 3DS');
+    // over the game's limit: Pikachu's goes with Replace all models, then the female models and cosmetic forms
+    const full = packs.compile(contents).length, withoutLooks = packs.compile({ ...contents, looks: [] });
+    assert.deepEqual(formEntries(packs.compileWithin(contents, full - 1).bytes), [[429, packs.FORM_FEMALE, 0xf0, 0x140], [25, 1, 0x3c, 0], [547, packs.FORM_FEMALE, 0x3d, 0x140]]);
+    assert.deepEqual(formEntries(packs.compileWithin(contents, withoutLooks.length - 1).bytes), []);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('form display names and faces go into FFAC alongside FORM, keeping FORM unchanged', () => {
