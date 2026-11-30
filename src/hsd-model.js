@@ -212,9 +212,12 @@ function readAttributes(dat, at) {
       scale: 2 ** -dat.u8(item + 0x10), stride: dat.u16(item + 0x12), base: dat.pointer(item + 0x14) });
   // GX display lists always pack vertex attributes in hardware attribute order (POS, NRM, CLR0, TEX0...),
   // even when a DAT's vertex descriptor list puts CLR0 after TEX0 (3ds2pkx flame cores such as Braixen's).
-  attributes.sort((a, b) => a.name - b.name);
+  // Normals with binormals and tangents (NBT, numbered after the texture coordinates) take the normals' place.
+  attributes.sort((a, b) => hardwareOrder(a.name) - hardwareOrder(b.name));
   return attributes;
 }
+
+const hardwareOrder = name => name === VA_NBT ? VA_NRM : name;
 
 const COMPONENT_SIZE = [1, 1, 2, 2, 4];
 function component(data, at, type, scale) {

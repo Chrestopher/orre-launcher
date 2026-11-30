@@ -228,6 +228,45 @@ test('display list vertices read attributes in GX hardware order even when the d
   assert.deepEqual([...model.shapes[0].index], [0, 1, 2]);
 });
 
+test('normals with binormals and tangents (NBT) are read in the normals\' place in a display list vertex', () => {
+  // The disc's bump-mapped models (Onix, Seedot, Shedinja, Camerupt, Metagross, Deoxys) list NBT (25) after POS, and
+  // their display lists hold it before TEX0 (13), as GX does: read after TEX0, its index ran past the file's end.
+  function bumpedModel(data, pointer) {
+    const JOINT = 0x10, DOBJ = 0x60, POBJ = 0x80, ATTRS = 0xa0, LIST = 0x100, POSITIONS = 0x120, NBTS = 0x150, UVS = 0x1c0;
+    const SET = 0x1e0, MODELS = 0x1f0, ROOT = 0x1f8;
+    data.writeUInt32BE(1 << 1, JOINT + 4);
+    pointer(JOINT + 0x10, DOBJ);
+    for (const at of [0x20, 0x24, 0x28]) data.writeFloatBE(1, JOINT + at);
+    pointer(DOBJ + 0x0c, POBJ);
+    pointer(POBJ + 8, ATTRS);
+    data.writeUInt16BE(0x8000, POBJ + 0x0c);
+    data.writeUInt16BE(1, POBJ + 0x0e);
+    pointer(POBJ + 0x10, LIST);
+    // name, u16 index (3), components, float (4), stride, array
+    [[9, 1, 12, POSITIONS], [25, 1, 36, NBTS], [13, 1, 8, UVS]].forEach(([name, components, stride, base], i) => {
+      const at = ATTRS + i * 0x18;
+      data.writeUInt32BE(name, at); data.writeUInt32BE(3, at + 4); data.writeUInt32BE(components, at + 8);
+      data.writeUInt32BE(4, at + 12); data.writeUInt16BE(stride, at + 0x12); pointer(at + 0x14, base);
+    });
+    data.writeUInt32BE(0xff, ATTRS + 0x48);
+    // POS, NBT, TEX0 for each vertex: the normals of the triangle's vertices go 2, 1, 0, and TEX0's index is far out
+    data.set([0x90, 0, 3,
+      0, 0, 0, 2, 0, 0x40,
+      0, 1, 0, 1, 0, 0x40,
+      0, 2, 0, 0, 0, 0x40], LIST);
+    [[0, 0, 0], [1, 0, 0], [0, 1, 0]].flat().forEach((v, i) => data.writeFloatBE(v, POSITIONS + i * 4));
+    // each vertex's normal, binormal and tangent
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((normal, i) => normal.forEach((v, k) => data.writeFloatBE(v, NBTS + i * 36 + k * 4)));
+    pointer(SET, JOINT); pointer(MODELS, SET); pointer(ROOT, MODELS);
+    return ROOT;
+  }
+  const [shape] = hsd.parseModel(pkx(bumpedModel)).shapes;
+  // wound the other way round, the shape's vertices are the list's first, third and second, with normals 2, 0 and 1
+  assert.deepEqual([...shape.index], [0, 1, 2]);
+  assert.deepEqual([...shape.position], [0, 0, 0, 0, 1, 0, 1, 0, 0]);
+  assert.deepEqual([...shape.normal], [0, 0, 1, 1, 0, 0, 0, 1, 0]);
+});
+
 test('an animation holds the rest pose where it has no track, and moves where it has', () => {
   const clip = hsd.parseClip(pkx(triangleModel), 0);
   assert.equal(clip.frames, 3);
