@@ -288,7 +288,7 @@ test('the Move Relearner is on unless turned off', () => {
   assert.equal(port.normalizeSettings({ moveRelearner: false }).moveRelearner, false);
 });
 
-test('Walk through Rui is on unless turned off, and is Colosseum only', () => {
+test('Walk through Rui (Jovi in XD) is on unless turned off, in both games', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_PARTNER_PASS;
   delete process.env.COLO_PARTNER_PASS;
@@ -297,7 +297,8 @@ test('Walk through Rui is on unless turned off, and is Colosseum only', () => {
     assert.equal(env({}).COLO_PARTNER_PASS, undefined);
     assert.equal(env({ partnerPass: true }).COLO_PARTNER_PASS, undefined);
     assert.equal(env({ partnerPass: false }).COLO_PARTNER_PASS, '0');
-    assert.equal(env({ partnerPass: false }, { game: 'xd' }).COLO_PARTNER_PASS, undefined, 'XD has no partner');
+    assert.equal(env({ partnerPass: false }, { game: 'xd' }).COLO_PARTNER_PASS, '0', 'XD walks through Jovi');
+    assert.equal(env({}, { game: 'xd' }).COLO_PARTNER_PASS, undefined);
   } finally {
     if (saved !== undefined) process.env.COLO_PARTNER_PASS = saved;
   }

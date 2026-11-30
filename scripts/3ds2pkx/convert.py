@@ -14,6 +14,7 @@ Coordinate & unit conventions:
   - 3DS GFMotion animations run at 30 fps (matching HSD's 30 fps) with Axis-Angle or Euler XYZ
     rotations and per-mesh visibility bitmasks.
 """
+import bisect
 import copy
 import math
 import os
@@ -171,6 +172,26 @@ PHYSICAL_SLOTS = [8, 9, 10, 11, 12, 0]
 SPECIAL_SLOTS = [12, 13, 14, 15, 8, 0]
 DAMAGE_SLOTS = [16, 17, 0]
 FAINT_SLOTS = [17, 16, 0]
+
+# The 3DS hit reaction (motion 16) is a flinch of about 20 frames: recoil, then straight back. Colosseum starts a
+# Pokémon's hit animation as the move's hit lands, under the move's flash and dust, and goes back to the idle when it
+# ends, so the flinch was over before anything could be seen of it ("no animation when hit"). The game's own hit
+# animations recoil, linger hurt and then recover, over 84 frames or more for three Pokémon in four (102 the median),
+# and never stand still while they linger: their joints turn about twice as much each frame as in the Pokémon's idle.
+# So the converter draws the flinch out to HIT_FRAMES frames (_hit_timeline): it recoils at its own speed, lingers
+# near its strongest pose, rocking out of it and back as it creeps on, and recovers through the rest of the flinch at
+# HIT_RECOVER_SPEED, which it speeds up to smoothly over HIT_RAMP frames as the rocking ends. The rocking is measured
+# in how far the joints turn, not in frames of the flinch, so it moves as much where the flinch itself pauses: about
+# HIT_ROCK of what the recovery turns them each frame. Battles keep the pace they had with the hurt pose held still.
+HIT_MOTION = 16
+HIT_FRAMES = 84
+HIT_LINGER = 1.5           # frames of the flinch past its strongest pose that it creeps through as it lingers
+HIT_RECOVER_SPEED = 0.5    # of the flinch's own speed
+HIT_RAMP = 12              # frames the speed takes to rise from the linger's to the recovery's
+HIT_ROCK = 0.5             # how much the joints turn each frame as it rocks, of how much as it recovers
+HIT_ROCK_PERIOD = 20.0     # frames: out of the strongest pose and back
+HIT_ROCK_FADE = 90.0       # frames: how quickly the rocking dies away
+HIT_ROCK_FLOOR = 0.25      # the least a frame of the flinch counts for in the rocking's distances, of its average
 
 # The 3DS games' face tables, battle motions 19, 20 and 21 (both eyes, then each eye alone): 80 frames that walk the eye
 # sheet's eight expressions, ten frames each, with no joints. The games sample them to set a face, and blink with them
@@ -1229,14 +1250,96 @@ def _select_battle_motions(battle_blobs):
     return parsed, slot_actions, used_indices
 
 
-def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable):
-    """Sample all chosen GFMotion clips at 30 fps into IRBoneTrack & IRMaterialTrack lists."""
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _hit_timeline(mot):
+    """The motion's frame (fractional) for each frame of the hit reaction the game plays (HIT_MOTION, HIT_FRAMES): its
+    frames up to its strongest pose (the most rotation away from its first frame, summed over its joints, in its first
+    two thirds), at its own speed; then the rest of it: lingering, creeping on HIT_LINGER frames of it while rocking
+    out of that pose and back (HIT_ROCK), then recovering at HIT_RECOVER_SPEED (the speed rising smoothly over HIT_RAMP
+    frames), ending on its last frame. The recovery is faster where the flinch is too long to recover at that speed
+    and still linger for a third of the frames. None where the motion is already as long, or doesn't move."""
+    last = int(mot['frames'])
+    if last + 1 >= HIT_FRAMES or last < 3:
+        return None
+    tracks = [d['tracks'][k] for d in mot['bones'].values() for k in (3, 4, 5) if d['tracks'][k]]
+
+    def pose(f):
+        return [gfmotion.evaluate_track(t, f, 0.0) for t in tracks]
+    first = pose(0)
+    peak = max(range(1, last * 2 // 3 + 1), key=lambda f: sum(abs(a - b) for a, b in zip(pose(f), first)))
+    if sum(abs(a - b) for a, b in zip(pose(peak), first)) < 1e-3:
+        return None
+    steps, rest = HIT_FRAMES - 1 - peak, last - peak
+    # how far the joints have turned since the strongest pose, every quarter frame on, and the frame for a distance;
+    # each quarter frame counts for at least HIT_ROCK_FLOOR of the flinch's average turning, so where the flinch stands
+    # still (or only moves the Pokémon, not its joints) the distance still grows with the frames and maps back to them
+    grid = [peak + i / 4 for i in range(4 * rest + 1)]
+    steps_turned, before = [], pose(peak)
+    for f in grid[1:]:
+        now = pose(f)
+        steps_turned.append(sum(abs(a - b) for a, b in zip(now, before)))
+        before = now
+    floor = HIT_ROCK_FLOOR * (sum(steps_turned) / len(steps_turned) or 1.0)
+    turned = [0.0]
+    for t in steps_turned:
+        turned.append(turned[-1] + max(t, floor))
+
+    def frame_at(distance):
+        i = bisect.bisect_left(turned, distance)
+        if i <= 0:
+            return grid[0]
+        if i >= len(turned):
+            return grid[-1]
+        span = turned[i] - turned[i - 1]
+        return grid[i - 1] + (grid[i] - grid[i - 1]) * ((distance - turned[i - 1]) / span if span else 0.0)
+
+    def distance_at(f):
+        i = min(int((f - peak) * 4), len(grid) - 2)
+        return turned[i] + (turned[i + 1] - turned[i]) * ((f - grid[i]) * 4)
+    linger = min(HIT_LINGER, rest / 4)
+    recover = min(round((rest - linger) / HIT_RECOVER_SPEED + HIT_RAMP / 2), steps * 2 // 3)
+    lingering = steps - recover
+    creep = linger / lingering
+    # the recovery's speed is half up as the lingering ends
+    rise = [_smooth((s - (lingering - HIT_RAMP / 2)) / HIT_RAMP) for s in range(1, steps + 1)]
+    fast = creep + (rest - creep * steps) / sum(rise)
+    # the rocking: out of the strongest pose by `reach` of joint turning and back, about each HIT_ROCK_PERIOD frames,
+    # which turns them 2 * reach a period: HIT_ROCK of the recovery's turning a frame. It ends at its furthest, as the
+    # recovery picks up speed, and that last reach out is let go of over the recovery, so the one carries on the other.
+    recovery = (turned[-1] - distance_at(peak + linger)) / max(1, recover)
+    reach = min(HIT_ROCK * recovery * HIT_ROCK_PERIOD / 2, turned[-1] / 2)
+    period = lingering / (max(1, round(lingering / HIT_ROCK_PERIOD - 0.5)) + 0.5)
+    held = reach * math.exp(-lingering / HIT_ROCK_FADE)
+    timeline, at = [float(f) for f in range(peak + 1)], float(peak)
+    for s, h in zip(range(1, steps + 1), rise):
+        at += creep + (fast - creep) * h
+        if s <= lingering:
+            rock = reach * math.exp(-s / HIT_ROCK_FADE) * (1 - math.cos(2 * math.pi * s / period)) / 2
+        else:
+            rock = held * (1 - _smooth((s - lingering) / (steps - lingering)))
+        timeline.append(min(frame_at(distance_at(at) + rock), float(last)) if rock > 0 else at)
+    timeline[-1] = float(last)
+    return timeline
+
+
+def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
+                       hit_motion=None):
+    """Sample all chosen GFMotion clips at 30 fps into IRBoneTrack & IRMaterialTrack lists. `hit_motion`, the index of
+    the motion the hit reaction plays, is played drawn out (_hit_timeline)."""
     # Pre-check which bones/channels move across any animation
     curves = []  # (mot_idx, pos, series)
     lengths = {}
+    timelines = {}   # mot_idx: the motion's frame for each frame sampled
     for mot_idx in used_indices:
         mot = parsed_motions[mot_idx]
         frames = max(2, int(mot['frames']) + 1)
+        timeline = _hit_timeline(mot) if mot_idx == hit_motion else None
+        timelines[mot_idx] = timeline or [float(f) for f in range(frames)]
+        frames = len(timelines[mot_idx])
         lengths[mot_idx] = frames
         mot_bones = mot['bones']
         for pos, orig in enumerate(order):
@@ -1262,7 +1365,7 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
             has_rot = any(tracks[3 + k] for k in range(3))
             series = {'location': [[], [], []], 'rotation': [[], [], []], 'scale': [[], [], []]}
             prev_rot = bone_fields[pos]['rotation']
-            for f in range(frames):
+            for f in timelines[mot_idx]:
                 sx = gfmotion.evaluate_track(tracks[0], f, sx0)
                 sy = gfmotion.evaluate_track(tracks[1], f, sy0)
                 sz = gfmotion.evaluate_track(tracks[2], f, sz0)
@@ -1356,7 +1459,7 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
                 continue
             vis = vis_map.get(mesh_name)
             if vis:
-                vals = [1.0 if vis[min(f, len(vis) - 1)] else 0.0 for f in range(frames)]
+                vals = [1.0 if vis[min(int(f), len(vis) - 1)] else 0.0 for f in timelines[mot_idx]]
             else:
                 vals = [1.0] * frames
             alpha = [
@@ -1595,8 +1698,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 )
                 geometry.append((mn, sm['name'], fields))
 
+        hit = slot_actions[8][1][0] if slot_actions[8][1] else None
         sampled, mat_tracks, lengths = _sample_animations(
-            gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable
+            gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
+            hit_motion=hit if hit == HIT_MOTION else None
         )
 
     bones = [IRBone(**bf) for bf in bone_fields]

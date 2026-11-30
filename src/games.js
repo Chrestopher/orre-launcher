@@ -65,9 +65,10 @@ const GAMES = {
     // Split-screen co-op is host/xd/coop.c. Shiny odds are host/shiny.c's, for Eevee, the Poké Spots and Shadow Pokémon
     // Difficulty is host/randomizer.c's, on the story deck's trainers (series-xd/460 gives the deck room for more).
     // The custom soundtrack is host/music.c's, which follows XD's streams as it does Colosseum's sequences.
+    // Walking through the follower is host/partner.c's, for Jovi and anyone else the story has follow Michael.
     features: ['online', 'teamBuilder', 'generations', 'widescreen', 'hdText', 'hdTextures', 'fastForward', 'skipMovies', 'gciSaves', 'discordPresence', 'battleLighting',
       'battleSpeed', 'quickMoves', 'shiny', 'starters', 'pokemonPacks', 'pbrAssets', 'gbaLink', 'randomizer', 'storyParty', 'pokedex', 'jukebox', 'tmNames', 'playAs', 'customize',
-      'languagePacks', 'pokeSpots', 'infiniteTms', 'expAll', 'coop', 'shinyOdds', 'difficulty', 'shadowAura', 'soundtrack']
+      'languagePacks', 'pokeSpots', 'infiniteTms', 'expAll', 'coop', 'shinyOdds', 'difficulty', 'shadowAura', 'partnerPass', 'soundtrack']
   }
 };
 

@@ -90,7 +90,7 @@ function digest(file) {
 
 function backupSaves(saveDir, destination = backupRoot(), reason = 'manual') {
   const files = saveFiles(saveDir);
-  if (!files.length) return { empty: true, message: 'No memory card files to back up yet.' };
+  if (!files.length) return { empty: true, message: 'Nothing to back up yet: the game makes its memory card the first time it saves.' };
   fs.mkdirSync(destination, { recursive: true, mode: 0o700 });
   const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
   // Written in place, manifest last: a folder without a manifest isn't a backup (listBackups skips it).

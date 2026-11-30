@@ -1,6 +1,7 @@
 'use strict';
 
 const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { cleanOutputLine, failureReason } = require('./progress');
@@ -176,6 +177,78 @@ function failureMessage(label, result, recent, { game = false, platform = proces
   return `${exitDescription(label, result.code, result.signal, platform)}${reason ? `: ${reason}` : ''}. See the activity log.`;
 }
 
+// A program that couldn't be started at all fails in spawn() with one of these libuv codes, and no exit code. On Windows
+// UNKNOWN is a refusal libuv has no name for: ERROR_VIRUS_INFECTED (225) when antivirus flags the file, a group policy
+// (1260) or Smart App Control (4551). EPERM is ERROR_ACCESS_DENIED, often antivirus holding the file; EFTYPE is
+// ERROR_BAD_EXE_FORMAT, a file that isn't a program for this computer, as when it was cut short or emptied.
+const SPAWN_CODES = new Set(['UNKNOWN', 'EACCES', 'EPERM', 'ENOENT', 'EFTYPE', 'ENOEXEC', 'EISDIR', 'ENOTDIR']);
+
+function spawnFailed(error) {
+  return Boolean(error) && SPAWN_CODES.has(error.code) && /^spawn\b/.test(String(error.syscall || ''));
+}
+
+// What is at `file`, for saying why it didn't start: there or not, its size, and whether it opens and starts the way a
+// Windows program does ("MZ").
+function inspectProgram(file, fileSystem = fs) {
+  let stat;
+  try { stat = fileSystem.statSync(file); } catch (error) { return { exists: false, error: error.code || error.message }; }
+  if (!stat.isFile()) return { exists: true, isFile: false };
+  const found = { exists: true, isFile: true, size: stat.size, readable: true, header: '' };
+  try {
+    const handle = fileSystem.openSync(file, 'r');
+    try {
+      const bytes = Buffer.alloc(2);
+      found.header = bytes.subarray(0, fileSystem.readSync(handle, bytes, 0, 2, 0)).toString('latin1');
+    } finally { fileSystem.closeSync(handle); }
+  } catch (error) { Object.assign(found, { readable: false, error: error.code || error.message }); }
+  return found;
+}
+
+function describeProgram(found) {
+  if (!found) return '';
+  if (!found.exists) return `not there (${found.error})`;
+  if (!found.isFile) return 'not a file';
+  return `${found.size} bytes${found.readable ? (found.header === 'MZ' ? ', starts as a Windows program' : '') : `, can't be opened (${found.error})`}`;
+}
+
+// The activity log's line with everything the error and the file say, for a bug report.
+function spawnDetails(error, { command, cwd, found, folderFound = true } = {}) {
+  const parts = [`code ${error.code}`];
+  if (error.errno !== undefined) parts.push(`errno ${error.errno}`);
+  if (error.syscall) parts.push(`syscall ${error.syscall}`);
+  if (error.path && error.path !== command) parts.push(`path ${error.path}`);
+  if (command) parts.push(`file ${command}${found ? ` (${describeProgram(found)})` : ''}`);
+  if (cwd) parts.push(`folder ${cwd}${folderFound ? '' : ' (not there)'}`);
+  return `Couldn't start the program: ${parts.join(', ')}.`;
+}
+
+// What to tell the player when the game didn't start at all (spawnFailed): which file, that it didn't start, the likely
+// cause and what to do. `found` is inspectProgram(command); `folderFound`, whether the folder it starts in is there.
+function spawnFailureMessage(error, { command, cwd, label = 'The game', platform = process.platform, found = null, folderFound = true } = {}) {
+  const said = `spawn ${error.code}`;
+  const rebuild = 'choose Rebuild game under Settings, Manage game to build it again';
+  if (!folderFound && cwd) return `${label} couldn't start: its folder ${cwd} isn't there (${said}). Set the game up again from the main screen.`;
+  if (found ? !found.exists : error.code === 'ENOENT') {
+    return `${label} couldn't start: ${command} isn't there (${said}). Antivirus may have removed it: restore it from ` +
+      `your antivirus's quarantine${platform === 'win32' ? ' (Windows Security, Virus & threat protection, Protection history)' : ''} ` +
+      `and allow the game's folder there, or ${rebuild}.`;
+  }
+  const damaged = ['EFTYPE', 'ENOEXEC'].includes(error.code) || found?.isFile && (found.size === 0 || platform === 'win32' && found.readable && found.header !== 'MZ');
+  if (damaged) {
+    return `${label} couldn't start: ${command} is damaged, so it isn't a program this computer can run (${said}). ` +
+      `Antivirus can leave a file like this after taking out what it flagged: allow the game's folder in your antivirus, then ${rebuild}.`;
+  }
+  if (platform === 'win32') {
+    return `Windows wouldn't start ${command} (${said}). Antivirus or Windows Security usually causes this, by blocking ` +
+      'the game or putting it in quarantine. Open Windows Security, Virus & threat protection, Protection history: if it ' +
+      `blocked or quarantined the game, allow or restore it, and add ${path.win32.dirname(command)} under Manage settings, ` +
+      'Exclusions. Smart App Control (App & browser control) can also block a game built on your computer. Then play ' +
+      `again; if the file is gone, ${rebuild}.`;
+  }
+  return `${label} couldn't start: the system wouldn't run ${command} (${said}). Security software may be blocking it, or ` +
+    `the file isn't allowed to run, as on a drive mounted without permission to run programs: allow it, or ${rebuild}.`;
+}
+
 // What the launcher's tasks run with; the game gets LD_PRELOAD as it is. Started from Steam, it holds Steam's overlay,
 // which is for the game: in a build every program would load it, and its 32-bit copy makes each one print an error.
 // Those lines would fill the log and read as the reason a build failed.
@@ -184,4 +257,5 @@ function taskEnvironment(env) {
   return rest;
 }
 
-module.exports = { observeProcess, exitDescription, failureMessage, gameStopReason, codePageDecoder, taskEnvironment };
+module.exports = { observeProcess, exitDescription, failureMessage, gameStopReason, codePageDecoder, taskEnvironment,
+  spawnFailed, inspectProgram, spawnDetails, spawnFailureMessage };

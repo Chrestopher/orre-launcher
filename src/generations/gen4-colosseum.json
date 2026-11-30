@@ -13,7 +13,7 @@
     "Feint": { "as": "Quick Attack", "effect": 248, "exact": true },
     "Pluck": { "as": "Peck", "effect": 260, "exact": true },
     "Tailwind": { "as": "Gust", "effect": 226, "exact": true },
-    "Acupressure": { "as": "Focus Energy", "effect": 244, "target": 0, "exact": true, "note": "Aimed at your partner it raises your partner's stat; aimed at a foe, your own (Colosseum has no way to aim at yourself or your partner)." },
+    "Acupressure": { "as": "Focus Energy", "effect": 244, "exact": true, "note": "Aimed at the user, as Focus Energy is; in a double battle the game's target menu offers the user and its partner (Platinum's RANGE_USER_OR_ALLY), and the trainer AI uses it on itself." },
     "Metal Burst": { "as": "Meteor Mash", "effect": 249, "exact": true },
     "U-turn": { "as": "Fury Cutter", "effect": 252, "exact": true },
     "Close Combat": { "as": "Superpower", "effect": 221, "exact": true },
