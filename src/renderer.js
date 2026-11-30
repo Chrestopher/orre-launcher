@@ -883,7 +883,7 @@ const XD_RANDOMIZER_TEXT = {
   'randomizer-gifts-note': 'The Pokémon traded to you in the story, and Mt. Battle\'s Chikorita, Cyndaquil and Totodile. Poké Spot Pokémon stay as they are.'
 };
 function renderPokemonText(chosen) {
-  for (const id of ['shiny-shadow-note', 'shiny-odds-note', 'choose-starters-title', 'choose-starters-note', ...Object.keys(XD_RANDOMIZER_TEXT)]) POKEMON_TEXT[id] ??= $(id).textContent;
+  for (const id of ['shiny-shadow-note', 'shiny-odds-note', 'choose-starters-title', 'choose-starters-note', 'partner-pass-title', 'partner-pass-note', ...Object.keys(XD_RANDOMIZER_TEXT)]) POKEMON_TEXT[id] ??= $(id).textContent;
   const xd = chosen.id === 'xd';
   for (const [id, text] of Object.entries(XD_RANDOMIZER_TEXT)) $(id).textContent = xd ? text : POKEMON_TEXT[id];
   // XD's game has no Pokémon packs' own Pokémon to choose (host/randomizer.c ignores the option there)
@@ -898,6 +898,10 @@ function renderPokemonText(chosen) {
   $('choose-starters-note').textContent = xd
     ? 'After you enter your name for a New Game, the game asks whether to begin with Eevee. Say No to pick any Pokémon instead, at level 10. A randomized game that randomizes the starter doesn\'t ask.'
     : POKEMON_TEXT['choose-starters-note'];
+  $('partner-pass-title').textContent = xd ? 'Walk through Jovi' : POKEMON_TEXT['partner-pass-title'];
+  $('partner-pass-note').textContent = xd
+    ? 'Michael walks straight through Jovi, or whoever is following him, instead of getting stuck behind her, as on narrow stairs. She still follows him as before.'
+    : POKEMON_TEXT['partner-pass-note'];
 }
 
 // The line moves across as the game is chosen, before the launcher has switched to it; a failure puts it back.
