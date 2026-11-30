@@ -172,6 +172,15 @@ SPECIAL_SLOTS = [12, 13, 14, 15, 8, 0]
 DAMAGE_SLOTS = [16, 17, 0]
 FAINT_SLOTS = [17, 16, 0]
 
+# The 3DS hit reaction (motion 16) is a flinch of about 20 frames: recoil, then straight back. Colosseum starts a
+# Pokémon's hit animation as the move's hit lands, under the move's flash and dust, and goes back to the idle when it
+# ends, so the flinch was over before anything could be seen of it ("no animation when hit"). The game's own hit
+# animations recoil, hold the hurt pose and then recover, over 84 frames or more for three Pokémon in four (102 the
+# median). So the converter plays the flinch to its strongest pose, holds that pose, and plays the recovery at half
+# speed, HIT_FRAMES frames in all.
+HIT_MOTION = 16
+HIT_FRAMES = 84
+
 # The 3DS games' face tables, battle motions 19, 20 and 21 (both eyes, then each eye alone): 80 frames that walk the eye
 # sheet's eight expressions, ten frames each, with no joints. The games sample them to set a face, and blink with them
 # from code, so no idle animation has a blink in it. HALF_SHUT and SHUT are the frames of the half-closed and closed eyes.
@@ -1229,14 +1238,43 @@ def _select_battle_motions(battle_blobs):
     return parsed, slot_actions, used_indices
 
 
-def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable):
-    """Sample all chosen GFMotion clips at 30 fps into IRBoneTrack & IRMaterialTrack lists."""
+def _hit_timeline(mot):
+    """The motion's frame for each frame of the hit reaction the game plays (HIT_MOTION, HIT_FRAMES): its frames up to
+    its strongest pose (the most rotation away from its first frame, summed over its joints, in its first two
+    thirds), that pose held, then the rest at half speed. None where the motion is already as long, or doesn't move."""
+    last = int(mot['frames'])
+    if last + 1 >= HIT_FRAMES or last < 3:
+        return None
+
+    def away(f):
+        total = 0.0
+        for d in mot['bones'].values():
+            for k in (3, 4, 5):
+                if d['tracks'][k]:
+                    total += abs(gfmotion.evaluate_track(d['tracks'][k], f, 0.0) - gfmotion.evaluate_track(d['tracks'][k], 0, 0.0))
+        return total
+    peak = max(range(1, last * 2 // 3 + 1), key=away)
+    if away(peak) < 1e-3:
+        return None
+    back = [peak + i / 2 for i in range(1, 2 * (last - peak) + 1)]
+    hold = max(0, HIT_FRAMES - (peak + 1) - len(back))
+    return [float(f) for f in range(peak + 1)] + [float(peak)] * hold + back
+
+
+def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
+                       hit_motion=None):
+    """Sample all chosen GFMotion clips at 30 fps into IRBoneTrack & IRMaterialTrack lists. `hit_motion`, the index of
+    the motion the hit reaction plays, is played held (_hit_timeline)."""
     # Pre-check which bones/channels move across any animation
     curves = []  # (mot_idx, pos, series)
     lengths = {}
+    timelines = {}   # mot_idx: the motion's frame for each frame sampled
     for mot_idx in used_indices:
         mot = parsed_motions[mot_idx]
         frames = max(2, int(mot['frames']) + 1)
+        timeline = _hit_timeline(mot) if mot_idx == hit_motion else None
+        timelines[mot_idx] = timeline or [float(f) for f in range(frames)]
+        frames = len(timelines[mot_idx])
         lengths[mot_idx] = frames
         mot_bones = mot['bones']
         for pos, orig in enumerate(order):
@@ -1262,7 +1300,7 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
             has_rot = any(tracks[3 + k] for k in range(3))
             series = {'location': [[], [], []], 'rotation': [[], [], []], 'scale': [[], [], []]}
             prev_rot = bone_fields[pos]['rotation']
-            for f in range(frames):
+            for f in timelines[mot_idx]:
                 sx = gfmotion.evaluate_track(tracks[0], f, sx0)
                 sy = gfmotion.evaluate_track(tracks[1], f, sy0)
                 sz = gfmotion.evaluate_track(tracks[2], f, sz0)
@@ -1356,7 +1394,7 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
                 continue
             vis = vis_map.get(mesh_name)
             if vis:
-                vals = [1.0 if vis[min(f, len(vis) - 1)] else 0.0 for f in range(frames)]
+                vals = [1.0 if vis[min(int(f), len(vis) - 1)] else 0.0 for f in timelines[mot_idx]]
             else:
                 vals = [1.0] * frames
             alpha = [
@@ -1595,8 +1633,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 )
                 geometry.append((mn, sm['name'], fields))
 
+        hit = slot_actions[8][1][0] if slot_actions[8][1] else None
         sampled, mat_tracks, lengths = _sample_animations(
-            gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable
+            gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
+            hit_motion=hit if hit == HIT_MOTION else None
         )
 
     bones = [IRBone(**bf) for bf in bone_fields]
