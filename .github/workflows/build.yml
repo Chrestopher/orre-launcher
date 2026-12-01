@@ -20,6 +20,10 @@ on:
         description: Publish this build of main as the Beta channel
         type: boolean
         default: false
+      notes-since:
+        description: With beta, announce the changelog notes added since this launcher commit (empty for since the current Beta)
+        type: string
+        default: ''
   workflow_call:
     inputs:
       pr:
@@ -28,6 +32,9 @@ on:
       beta:
         type: boolean
         default: false
+      notes-since:
+        type: string
+        default: ''
 permissions:
   contents: read
 # A new push to a pull request cancels its older checks. Preview and Beta runs never share a group.
@@ -62,6 +69,7 @@ jobs:
           BETA: ${{ inputs.beta }}
           REF: ${{ github.ref }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          NOTES_SINCE: ${{ inputs.notes-since }}
         run: |
           out() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
           if [ -z "$PR" ] && [ "$BETA" != true ]; then
@@ -90,8 +98,15 @@ jobs:
             game=$(sed -n 's/^commit=//p' "$GITHUB_OUTPUT" | tail -1)
             out game "$game"; out game_version "$(date -u +%Y.%m.%d)-beta.${game:0:7}"
             echo "Beta game: ${game:0:7}"
-            # The launcher commit of the Beta this replaces, so Discord hears only what is new since.
-            out previous "$(gh release view beta --json body --jq .body 2>/dev/null | sed -n 's/.*<!-- beta launcher=\([0-9a-f]*\) .*/\1/p')"
+            # The launcher commit of the Beta this replaces, so Discord hears only what is new since,
+            # or the commit given to announce again everything since it.
+            if [ -n "$NOTES_SINCE" ]; then
+              since=$(gh api "repos/$GH_REPO/commits/$NOTES_SINCE" --jq .sha) || { echo "::error::\"$NOTES_SINCE\" is not a launcher commit."; exit 1; }
+              echo "Announcing the notes added since ${since:0:7}."
+              out previous "$since"
+            else
+              out previous "$(gh release view beta --json body --jq .body 2>/dev/null | sed -n 's/.*<!-- beta launcher=\([0-9a-f]*\) .*/\1/p')"
+            fi
           fi
   package:
     needs: plan
@@ -276,13 +291,16 @@ jobs:
           gh api "repos/$GH_REPO/commits/$SHA" --silent 2>/dev/null || target=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
           gh release delete "$CHANNEL" --cleanup-tag --yes 2>/dev/null || true
           gh release create "$CHANNEL" dist/* --prerelease --latest=false --target "$target" --title "$title" --notes "$notes"
-  # Tells a Discord channel about each new Beta through the webhook in the
+  # Puts Beta's notes on its release page, this build's new ones first, and
+  # tells a Discord channel about each new Beta through the webhook in the
   # DISCORD_BETA_WEBHOOK secret (Discord: channel settings > Integrations >
-  # Webhooks). Without the secret this does nothing.
+  # Webhooks). Without the secret only the release page gets the notes.
   discord:
     needs: [plan, publish]
     if: needs.plan.outputs.channel == 'beta'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -300,6 +318,21 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/contents/changelog.json?ref=$PREVIOUS" -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/previous-changelog.json" \
             || echo "::warning::Could not read changelog.json at ${PREVIOUS:0:7}, so Discord gets all of Beta's notes."
+      - name: Put Beta's notes on its release page
+        # The release is already published; its notes are a nicety.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_CHANGELOG: ${{ runner.temp }}/previous-changelog.json
+          LAUNCHER_VERSION: ${{ needs.publish.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          GAME: ${{ needs.plan.outputs.game }}
+        run: |
+          body=$(gh release view beta --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          # A newer Beta may have replaced this one since it was published; leave its page alone.
+          case "$body" in *"<!-- beta launcher=$SHA game=$GAME -->"*) ;; *) echo "::notice::A newer Beta replaced this one, so its release page was left alone."; exit 0 ;; esac
+          { node scripts/discord-beta.js --release-notes; printf '\n---\n\n%s\n' "$body"; } > "$RUNNER_TEMP/beta-notes.md"
+          gh release edit beta --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/beta-notes.md"
       - name: Announce the Beta on Discord
         env:
           PREVIOUS_CHANGELOG: ${{ runner.temp }}/previous-changelog.json
