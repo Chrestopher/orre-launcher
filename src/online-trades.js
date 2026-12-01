@@ -309,6 +309,7 @@ class OnlineTrades extends EventEmitter {
     entry.stage = 'taken';
     entry.message = null;
     this.save();
+    this.arrivals?.left(entry.game, mine.identity);
     this.log(`Online Trades: ${mine.summary.nickname} left the save for the trade.`);
     return entry;
   }
@@ -327,6 +328,7 @@ class OnlineTrades extends EventEmitter {
       }
       entry.stage = 'taken';
       this.save();
+      this.arrivals?.left(entry.game, entry.sent.identity);
     }
     if (entry.stage === 'taken') {
       let reply;
