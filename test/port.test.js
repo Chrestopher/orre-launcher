@@ -268,6 +268,22 @@ test('fast-forward is held at 4x unless chosen, and the default leaves it to the
   }
 });
 
+test('text speed is the game\'s own unless Fast or Instant is chosen, in both games', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_TEXT_SPEED;
+  delete process.env.COLO_TEXT_SPEED;
+  try {
+    assert.equal(port.normalizeSettings({}).textSpeed, 'normal');
+    assert.equal(env({}).COLO_TEXT_SPEED, undefined, 'normal leaves it to the game');
+    assert.equal(env({ textSpeed: 'normal' }).COLO_TEXT_SPEED, undefined);
+    assert.equal(env({ textSpeed: 'fast' }).COLO_TEXT_SPEED, 'fast');
+    assert.equal(env({ textSpeed: 'instant' }, { game: 'xd' }).COLO_TEXT_SPEED, 'instant');
+    for (const speed of ['slow', 2, null, true]) assert.equal(port.normalizeSettings({ textSpeed: speed }).textSpeed, 'normal', String(speed));
+  } finally {
+    if (saved !== undefined) process.env.COLO_TEXT_SPEED = saved;
+  }
+});
+
 test('sound effects speed up with fast-forward only when turned on', () => {
   const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
   const saved = process.env.COLO_FAST_FORWARD_SOUND;
