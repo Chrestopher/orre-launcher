@@ -66,7 +66,8 @@
       "Fixed the game build failing at its last step on Apple Silicon Macs with Command Line Tools 14 or older, with an error ending in \"__TEXT/__gcc_except_tab addr=...\": their linker can't link the game, so Mac setup now asks for Command Line Tools 15 or newer and gives the command that installs them.",
       "Battle Revolution HD textures: fixed Doduo looking shaved, flat orange cut by lines, because the upscaled images had lost its feathers. Doduo now draws Battle Revolution's own feathered textures on its body and heads, normal and shiny, and installed packs fix themselves before you play or open the Pokédex.",
       "Pokédex: Pause and a frame slider under the model hold a Pokémon's motion still and step through it, to look at or capture any frame.",
-      "Customize: share your hero's colours. Copy and Paste take them as a line of text to post anywhere, and Save file and Open file as a file, for every hero in both games."
+      "Customize: share your hero's colours. Copy and Paste take them as a line of text to post anywhere, and Save file and Open file as a file, for every hero in both games.",
+      "Drag a move by its handle onto another to swap them, in the team builder and in Edit Pokémon on the Pokémon tab, or press Alt+Up or Alt+Down on the handle. A Shadow Pokémon's Shadow moves stay where they are."
     ],
     "game": [
       "Fixed Shellos and Gastrodon always being the blue East Sea form in battle while their portrait showed the pink West Sea one: each now gets the West or East Sea form with the matching portrait, as in the DS games. Their Battle Revolution models are made again the next time you play.",

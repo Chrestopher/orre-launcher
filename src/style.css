@@ -1265,6 +1265,12 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .tb-move-line .online-input { padding-right: 30px; border-color: var(--tb-line); background: var(--tb-panel); font-weight: 650; }
 .tb-clear { position: absolute; top: 50%; right: 5px; width: 22px; height: 22px; padding: 0; transform: translateY(-50%); border-radius: 6px; background: transparent; color: var(--tb-muted); font-size: 15px; line-height: 1; opacity: 0; }
 .tb-move.filled .tb-clear { opacity: 1; }
+/* A move's handle, to drag it onto another move (team builder and Edit Pokémon) */
+.tb-move-grip { flex: none; width: 22px; margin-right: 4px; padding: 0; border-radius: 6px; background: transparent; color: var(--tb-muted); font-size: 15px; line-height: 1; cursor: grab; }
+.tb-move-grip:hover { background: var(--tb-hover); color: inherit; }
+.tb-move:not(.filled) .tb-move-grip, .tb-move.pe-shadow-move .tb-move-grip { visibility: hidden; }
+.tb-move.dragging { opacity: .5; }
+.tb-move.drop { border-color: var(--tb-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tb-accent) 25%, transparent); }
 .tb-clear:hover { background: var(--tb-hover); color: inherit; }
 .tb-move-facts { display: flex; align-items: center; gap: 8px; min-height: 18px; padding: 0 2px; color: var(--tb-muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tb-move-facts:empty { display: none; }

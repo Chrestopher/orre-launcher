@@ -458,11 +458,24 @@
       }
     });
 
-    const line = el('div', { className: 'pe-move-controls' }, el('div', { className: 'tb-move-line pe-move-input-wrap' }, input, clear), ppUps);
+    // Dragged onto another move, the two swap places (team-builder.js moveGrip); a Shadow move stays where it is
+    const normal = () => Boolean(draft.moves[slot]) && !draft.moves[slot].shadow;
+    const grip = window.coloMoveGrip(wrap, slot, { movable: normal, droppable: () => !draft.moves[slot]?.shadow, count: () => draft.moves.length,
+      reorder: (from, to) => placeMoves(draft, T.reorderMoves(draft.moves, from, to)) });
+    const line = el('div', { className: 'pe-move-controls' }, el('div', { className: 'tb-move-line pe-move-input-wrap' }, grip, input, clear), ppUps);
     wrap.append(line, facts);
     wrap.refresh = show;
     show();
     return wrap;
+  }
+
+  // The moves as they now stand (reordered), shown again.
+  function placeMoves(draft, moves) {
+    draft.moves = moves;
+    saveError = '';
+    for (const each of $('pe-set').querySelectorAll('.tb-move')) each.refresh?.();
+    refreshStats();
+    updateFooter();
   }
 
   function setMove(draft, slot, id) {
