@@ -182,7 +182,7 @@ class LocalTrades {
         if (!access) { entry.message = this.unavailable(side.game) || `Waiting for your ${label(side.game)} save.`; this.save(); return; }
         if (side.taking) {
           // a take that didn't say how it went: the save says
-          if (!access.has(side.identity)) { side.taken = true; side.taking = false; this.save(); continue; }
+          if (!access.has(side.identity)) { side.taken = true; side.taking = false; this.save(); this.arrivals?.left(side.game, side.identity); continue; }
           side.taking = false;
         }
         side.taking = true;
@@ -191,6 +191,7 @@ class LocalTrades {
         if (taken.ok) {
           side.taken = true; side.taking = false; entry.message = null;
           this.save();
+          this.arrivals?.left(side.game, side.identity);
           this.log(`Trades between your games: ${summary(side.game, unb64(side.data)).nickname} left your ${label(side.game)} save.`);
           continue;
         }
