@@ -160,7 +160,8 @@
       "When the Mac build fails at its last step, the error now says what Apple's linker reported, instead of a line from its list of sections.",
       "Pokémon XD in German or Italian: the title menu's two-line buttons (STORY-MODUS, KAMPF-MODUS, MODALITÀ VS) now sit centred on their buttons instead of hanging half a line low.",
       "Fixed an empty message box staying up for up to a second after you pressed past a battle message such as \"gained EXP. Points!\" with Battle animation speed above 1× or Skip battle animations on, so it seemed to need a second press; it now closes as soon as you press, in both games.",
-      "Fixed the PC box showing a Pokémon's plain looks when it has a form of its own, such as a female Pyroar or a Mega Pidgeot look chosen in the Pokémon editor: its picture in the box and its model and name in the POKéMON Data panel now match the party screen, in both games."
+      "Fixed the PC box showing a Pokémon's plain looks when it has a form of its own, such as a female Pyroar or a Mega Pidgeot look chosen in the Pokémon editor: its picture in the box and its model and name in the POKéMON Data panel now match the party screen, in both games.",
+      "Fixed hard black streaks beside a Shadow Pokémon's smoke, and black edges around the Pokémon, in Colosseum's PC and summary screens when it's a Battle Revolution model with gas, fire or sparkles of its own, such as Weezing."
     ]
   },
   "releases": [
