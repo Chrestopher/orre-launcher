@@ -477,6 +477,21 @@ test('prize money and Poké Coupons are the original game\'s unless a multiplier
   }
 });
 
+test('Premier Balls for any ten balls are on unless turned off, in both games; off is the original rule', () => {
+  const saved = process.env.COLO_PREMIER_BALLS;
+  delete process.env.COLO_PREMIER_BALLS;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).premierBalls, true);
+    assert.equal(env({}).COLO_PREMIER_BALLS, '1');
+    assert.equal(env({}, 'xd').COLO_PREMIER_BALLS, '1', 'XD too');
+    assert.equal(env({ premierBalls: false }).COLO_PREMIER_BALLS, undefined, 'off leaves the game as on the disc');
+    assert.equal(env({ premierBalls: false }, 'xd').COLO_PREMIER_BALLS, undefined);
+  } finally {
+    if (saved !== undefined) process.env.COLO_PREMIER_BALLS = saved;
+  }
+});
+
 test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned on; XD has the first two', () => {
   const keys = { infiniteTms: 'COLO_INFINITE_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
   const saved = Object.fromEntries([...Object.values(keys), 'COLO_EXP_ALL'].map(key => [key, process.env[key]]));

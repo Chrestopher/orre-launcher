@@ -221,6 +221,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     tmNames: input.tmNames !== false,
     // Teaching a TM leaves it in the bag, as in later games. Off unless turned on: it changes what TMs are worth.
     infiniteTms: Boolean(input.infiniteTms),
+    // A Premier Ball for every ten balls of any kind bought at once, as in later games. On unless turned off: it only adds.
+    premierBalls: input.premierBalls !== false,
     // Exp All: the Pokémon that battled get the game's own EXP from a knockout, and the rest of the party expAllShare of
     // what one of them gets, with a held EXP. SHARE still adding its own share. Off unless turned on.
     expAll: Boolean(input.expAll),
@@ -458,6 +460,7 @@ const FEATURE_ENVIRONMENT = {
   starters: ['COLO_CHOOSE_STARTERS'],
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
+  premierBalls: ['COLO_PREMIER_BALLS'],
   expAll: ['COLO_EXP_ALL'],
   skipMovePrompt: ['COLO_SKIP_MOVE_PROMPT'],
   healAfterBattle: ['COLO_HEAL_AFTER_BATTLE'],
@@ -543,6 +546,8 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
+  // Unset is the original games' rule: one Premier Ball for ten or more Poké Balls only.
+  if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
   if (settings.expAll) env.COLO_EXP_ALL = settings.expAllShare.toFixed(2);
   if (settings.skipMovePrompt) env.COLO_SKIP_MOVE_PROMPT = '1';
   if (settings.healAfterBattle) env.COLO_HEAL_AFTER_BATTLE = '1';
