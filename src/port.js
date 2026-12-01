@@ -169,7 +169,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     widescreen: choiceSetting(input.widescreen, ['auto', '16:9', '16:10', '21:9', '4:3'], 'auto'),
     // Battle status panels and title portraits at the screen's edges, or in the 4:3 middle.
     hudEdges: input.hudEdges !== false,
-    resolution: [1, 2, 3, 4].includes(Number(input.resolution)) ? Number(input.resolution) : 4,
+    resolution: [1, 2, 3, 4, 5, 6].includes(Number(input.resolution)) ? Number(input.resolution) : 4,
     frameRate: [30, 60, 120].includes(Number(input.frameRate)) ? Number(input.frameRate) : 60,
     fullscreen: Boolean(input.fullscreen),
     // Borderless (desktop) fullscreen, or exclusive, which switches the display to exclusiveResolution.

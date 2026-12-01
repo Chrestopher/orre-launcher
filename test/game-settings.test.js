@@ -24,6 +24,8 @@ test('the game screen\'s value names become the launcher\'s values', () => {
   // and the launcher keeps every one of them as it is
   const settings = port.normalizeSettings({ ...port.normalizeSettings({}, 'linux'), ...changes }, 'linux');
   for (const [key, value] of Object.entries(changes)) assert.deepEqual(settings[key], value, key);
+  assert.deepEqual(gameSettings.translate({ resolution: '5x' }), { resolution: 5 });
+  assert.deepEqual(gameSettings.translate({ resolution: '6x' }), { resolution: 6 });
   assert.deepEqual(gameSettings.translate({ frameRate: '30 fps' }), { frameRate: 30 });
   assert.deepEqual(gameSettings.translate({ frameRate: '60 fps' }), { frameRate: 60 });
 });
@@ -39,6 +41,7 @@ test('values the launcher has no setting for are left out', () => {
     brightness: 'bright',
     constructor: 'On'
   }), { display: 'primary' });
+  assert.deepEqual(gameSettings.translate({ resolution: '8x' }), {});  // past what the launcher offers
   assert.deepEqual(gameSettings.translate(null), {});
   assert.deepEqual(gameSettings.translate(['msaa']), {});
 });

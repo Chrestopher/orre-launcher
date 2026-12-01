@@ -137,6 +137,15 @@ test('settings reach the variables the game reads', () => {
   assert.equal(env.SMS_GAMMA, '1.50');
 });
 
+test('resolution goes up to 6x for 4K and larger screens, and past that falls back to 4x', () => {
+  for (const scale of [1, 2, 3, 4, 5, 6]) {
+    const settings = port.normalizeSettings({ resolution: scale });
+    assert.equal(settings.resolution, scale);
+    assert.equal(port.buildEnvironment(settings, '/disc.iso', '/port').SMS_GX_SCALE, String(scale));
+  }
+  for (const scale of [0, 7, 8, 2.5, '6x']) assert.equal(port.normalizeSettings({ resolution: scale }).resolution, 4, String(scale));
+});
+
 test('battle speed is 1.5x unless changed, in tenths from 1x to 5x, and 1x leaves it to the game', () => {
   const env = (battleSpeed, skipBattleAnimations) =>
     port.buildEnvironment(port.normalizeSettings({ battleSpeed, skipBattleAnimations }), 'disc', '/port').COLO_BATTLE_SPEED;
