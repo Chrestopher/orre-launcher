@@ -3,7 +3,9 @@
 // Lets a game controller drive the launcher: the left stick and d-pad move
 // focus to the nearest control on screen, A activates it (stepping through a
 // list's choices), left and right move a slider, and the remaining buttons
-// call actions supplied by the renderer.
+// call actions supplied by the renderer. A text field with a list of choices
+// (a combobox, like the team builder's moves and items) opens its list on A,
+// which then takes the d-pad, and X types in it.
 (function (root) {
   // Standard Gamepad mapping: https://w3c.github.io/gamepad/#remapping
   const BUTTONS = { confirm: 0, back: 1, alternate: 2, previous: 4, next: 5, view: 8, menu: 9, up: 12, down: 13, left: 14, right: 15 };
@@ -14,6 +16,15 @@
   // A field that takes typing. Focus alone on one opens Steam's on-screen keyboard on a Steam Deck.
   function typed(element) {
     return Boolean(element) && (element.tagName === 'TEXTAREA' || (element.tagName === 'INPUT' && TYPED.includes(element.type || 'text')));
+  }
+
+  // A text field with a list of choices (role combobox): the arrow keys open the list and step through it, Enter
+  // picks, Escape closes it, and aria-expanded says whether it's open.
+  function combobox(element) {
+    return typed(element) && element.getAttribute('role') === 'combobox';
+  }
+  function listed(element) {
+    return combobox(element) && element.getAttribute('aria-expanded') === 'true';
   }
 
   function pressed(gamepad, index) {
@@ -142,6 +153,8 @@
     const usable = element => !element.disabled && !element.closest('[inert]') &&
       element.checkVisibility({ visibilityProperty: true });
     const candidates = () => [...scope().querySelectorAll(FOCUSABLE)].filter(usable);
+    // The field whose list A entered: the d-pad moves through the list until A picks, B closes it or focus leaves.
+    let choosing = null;
 
     function setActive(active) { document.body.classList.toggle('gamepad-active', active); }
 
@@ -155,6 +168,7 @@
       element.addEventListener('blur', () => release(element), { once: true });
     }
     function release(element) {
+      if (choosing === element) choosing = null;
       if (!element || !('gamepadHeld' in element.dataset)) return false;
       delete element.dataset.gamepadHeld;
       element.readOnly = false;
@@ -165,6 +179,46 @@
 
     document.addEventListener('pointerdown', event => { setActive(false); release(event.target); }, true);
     document.addEventListener('mousemove', event => { if (event.movementX || event.movementY) setActive(false); }, true);
+
+    // The field's own keys, as a keyboard would press them.
+    function press(element, key) {
+      element.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    }
+
+    // A, or X in a field with a list: the field takes typing, and Steam's on-screen keyboard opens on a Steam Deck.
+    function type(element) {
+      if (!release(element)) return false;
+      // Focused afresh, so the on-screen keyboard sees a field to type in; typing lasts until focus leaves.
+      element.blur();
+      element.dataset.gamepadTyping = '';
+      element.addEventListener('blur', () => delete element.dataset.gamepadTyping, { once: true });
+      element.focus({ preventScroll: true });
+      return true;
+    }
+
+    // In a field being typed in, the d-pad stays: Steam's on-screen keyboard is chosen from with the same d-pad,
+    // and the launcher still reads it. B stops typing and the d-pad moves on again; the field keeps what was typed.
+    function typing(name, focused) {
+      if (DIRECTIONS.includes(name)) return true;
+      if (name !== 'back') return false;
+      delete focused.dataset.gamepadTyping;
+      hold(focused);
+      return true;
+    }
+
+    // In a list A entered: up and down move through it, A picks, B closes it; left and right leave it.
+    function choose(name, focused) {
+      if (name === 'up' || name === 'down') press(focused, name === 'up' ? 'ArrowUp' : 'ArrowDown');
+      else if (name === 'confirm' || name === 'back') {
+        choosing = null;
+        press(focused, name === 'confirm' ? 'Enter' : 'Escape');
+        // A pick leaves the field (blur), or draws it afresh; focus comes back to it, to move on from there.
+        const label = focused.getAttribute('aria-label');
+        const field = focused.isConnected ? focused : label && candidates().find(element => element.getAttribute('aria-label') === label);
+        if (field && document.activeElement !== field && candidates().includes(field)) focus(field);
+      } else return false;
+      return true;
+    }
 
     function focus(element) {
       hold(element);
@@ -215,6 +269,9 @@
       const available = candidates();
       const focused = available.includes(document.activeElement) ? document.activeElement : null;
       if (!focused && (DIRECTIONS.includes(name) || name === 'confirm')) return focusDefault(available);
+      if (choosing && (choosing !== focused || !listed(focused))) choosing = null;
+      if (choosing && choose(name, focused)) return settle();
+      if (focused && 'gamepadTyping' in focused.dataset && typing(name, focused)) return settle();
       if ((name === 'left' || name === 'right') && focused.type === 'range') slide(focused, name === 'right' ? 1 : -1);
       else if (DIRECTIONS.includes(name)) {
         const others = available.filter(element => region(element) !== region(focused));
@@ -223,17 +280,20 @@
         if (index >= 0) focus(others[index]);
       } else if (name === 'confirm') {
         if (focused.tagName === 'SELECT') cycle(focused, 1);
-        else if (release(focused)) {
-          // Focused afresh, so the on-screen keyboard sees a field to type in; typing lasts until focus leaves.
-          focused.blur();
-          focused.dataset.gamepadTyping = '';
-          focused.addEventListener('blur', () => delete focused.dataset.gamepadTyping, { once: true });
-          focused.focus({ preventScroll: true });
+        // A field with a list opens it and goes into it, read-only still, so no on-screen keyboard opens.
+        else if (combobox(focused) && 'gamepadHeld' in focused.dataset) {
+          if (!listed(focused)) press(focused, 'ArrowDown');
+          if (listed(focused)) choosing = focused;
         }
-        else focused.click();
+        else if (!type(focused)) focused.click();
       } else if (name === 'alternate' && focused?.tagName === 'SELECT') cycle(focused, -1);
+      else if (name === 'alternate' && combobox(focused)) type(focused);
       else actions[name]?.();
-      // An action that hides the focused control, like a setup step's Back, should not strand focus.
+      settle();
+    }
+
+    // An action that hides the focused control, like a setup step's Back, should not strand focus.
+    function settle() {
       const after = candidates();
       if (!after.includes(document.activeElement)) focusDefault(after);
     }
@@ -254,7 +314,7 @@
     wake();
   }
 
-  const api = { heldInputs, nintendoLetters, scrollAxis, createRestGate, createRepeater, nextInDirection, typed, start };
+  const api = { heldInputs, nintendoLetters, scrollAxis, createRestGate, createRepeater, nextInDirection, typed, combobox, listed, start };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.coloGamepadNav = api;
 })(typeof globalThis === 'object' ? globalThis : this);

@@ -695,6 +695,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .update-check { display: flex; align-items: center; gap: 8px; color: #59334f; font-size: 12.5px; }
 .update-check[hidden] { display: none; }
 .update-check input { width: 15px; height: 15px; accent-color: #84256d; }
+.update-both { margin-top: 12px; }
 .update-steps { display: grid; margin: 4px 0 0; padding: 0; list-style: none; }
 .update-steps[hidden] { display: none; }
 .update-step { position: relative; display: grid; grid-template-columns: 30px 1fr; gap: 13px; padding-bottom: 18px; }
@@ -907,6 +908,9 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .customize-region label { font-size: 12.5px; }
 .customize-region-reset { padding: 3px 8px; font-size: 11px; }
 .customize-reset { align-self: flex-start; margin-top: 6px; }
+.customize-share { display: flex; flex-wrap: wrap; gap: 6px; }
+.customize-share button { padding: 5px 10px; font-size: 12px; }
+.customize-share-note { margin: 0; }
 .customize-online-row { display: grid; gap: 4px; justify-items: start; }
 .customize-online { align-self: flex-start; }
 .customize-online:disabled { opacity: 1; border-color: var(--dex-accent); color: var(--dex-accent); cursor: default; }
@@ -1262,6 +1266,12 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .tb-move-line .online-input { padding-right: 30px; border-color: var(--tb-line); background: var(--tb-panel); font-weight: 650; }
 .tb-clear { position: absolute; top: 50%; right: 5px; width: 22px; height: 22px; padding: 0; transform: translateY(-50%); border-radius: 6px; background: transparent; color: var(--tb-muted); font-size: 15px; line-height: 1; opacity: 0; }
 .tb-move.filled .tb-clear { opacity: 1; }
+/* A move's handle, to drag it onto another move (team builder and Edit Pokémon) */
+.tb-move-grip { flex: none; width: 22px; margin-right: 4px; padding: 0; border-radius: 6px; background: transparent; color: var(--tb-muted); font-size: 15px; line-height: 1; cursor: grab; }
+.tb-move-grip:hover { background: var(--tb-hover); color: inherit; }
+.tb-move:not(.filled) .tb-move-grip, .tb-move.pe-shadow-move .tb-move-grip { visibility: hidden; }
+.tb-move.dragging { opacity: .5; }
+.tb-move.drop { border-color: var(--tb-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tb-accent) 25%, transparent); }
 .tb-clear:hover { background: var(--tb-hover); color: inherit; }
 .tb-move-facts { display: flex; align-items: center; gap: 8px; min-height: 18px; padding: 0 2px; color: var(--tb-muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tb-move-facts:empty { display: none; }
@@ -1320,6 +1330,8 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .tb-list-num { color: var(--tb-muted); font-variant-numeric: tabular-nums; text-align: right; }
 .tb-list-row .tb-how { margin: 0; }
 .tb-list-doc { overflow: hidden; color: var(--tb-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+/* with a controller: what its buttons do in the list (src/gamepad-nav.js) */
+.gamepad-active .tb-list::after { content: 'A  choose    B  close    X  type to search'; position: sticky; bottom: -4px; display: block; margin: 4px -4px -4px; padding: 6px 12px; border-top: 1px solid var(--tb-line); background: inherit; color: var(--tb-muted); font-size: 11px; font-weight: 700; white-space: pre; }
 .tb-list-group { margin: 6px 4px 2px; padding: 7px 6px 4px; border-top: 1px solid var(--tb-line); color: var(--tb-warn); font-size: 11px; font-weight: 750; }
 .tb-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--tb-line); background: var(--tb-panel); }
 .dark .tb-foot { background: #3a1427; }

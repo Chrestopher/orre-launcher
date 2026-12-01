@@ -23,7 +23,8 @@ const FIRST_PAST_GAP = 1100, LAST_ID_PAST_GAP = 4000;
 const REGISTRY_FILE = 'pokemon-packs.json';
 const ENTRY_FILE = 'pokemon.json', PACK_FILE = 'pack.json';
 const FILES = { model: 'model.pkx', modelShiny: 'model-shiny.pkx', body: 'body.png', bodyShiny: 'body-shiny.png', face: 'face.png', faceShiny: 'face-shiny.png',
-  cry: 'cry.wav', formModel: 'model-form1.pkx', formModelShiny: 'model-form1-shiny.pkx' };
+  cry: 'cry.wav', formModel: 'model-form1.pkx', formModelShiny: 'model-form1-shiny.pkx', formFace: 'face-form1.png', formFaceShiny: 'face-form1-shiny.png',
+  femaleModel: 'model-female.pkx', femaleModelShiny: 'model-female-shiny.pkx' };
 const ASSETS = ['model', 'modelShiny', 'body', 'bodyShiny', 'face', 'faceShiny'];
 const SPRITE_SIZE = { body: [64, 64], face: [42, 42] };
 const MAX_MODEL = 8 << 20, MAX_PNG = 4 << 20, MAX_JSON = 256 << 10, MAX_WAV = 2 << 20;
@@ -730,6 +731,15 @@ function compile(contents) {
   const u32 = value => { const out = Buffer.alloc(4); out.writeUInt32BE(value >>> 0, 0); return out; };
   const chunks = [];
   const chunk = (tag, parts) => { const body = Buffer.concat(parts); chunks.push(Buffer.from(tag, 'latin1'), u32(body.length), padded(body)); };
+  // a box icon's two images as ICON has them (normal, then shiny): u16 colours (0: none), u16 0, the colours (RGB5A3)
+  // padded to 4, then the pixels' colours (a byte each) padded to 4
+  const iconImages = icon => icon.images.map(image => {
+    if (!image) return Buffer.alloc(4);
+    const palette = Buffer.alloc(4 + image.palette.length * 2);
+    palette.writeUInt16BE(image.palette.length, 0);
+    image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
+    return Buffer.concat([padded(palette), padded(image.indexes)]);
+  });
   if (pokemon.length) {
     const parts = [u32(pokemon.length)];
     for (const each of pokemon) {
@@ -835,10 +845,12 @@ function compile(contents) {
     }
     chunk('CRYS', parts);
   }
-  // the forms' models: a pack Pokémon's battle form (Cherrim's Sunshine Form), and every form formModels found (Mega
-  // Evolutions, Primal Reversion, battle and cosmetic forms, female models), each once
+  // the forms' models: a pack Pokémon's battle form (Cherrim's Sunshine Form) and female model, the game's own
+  // Pokémon's female models with their models (Replace all models: left out with them), and every form formModels found
+  // (Mega Evolutions, Primal Reversion, battle and cosmetic forms, female models), each once
   const allForms = [], seen = new Set();
   for (const each of pokemon) for (const form of each.forms || []) allForms.push({ id: each.id, form: form.form, model: form.model, modelShiny: form.modelShiny, face: form.face, displayName: form.displayName });
+  for (const each of looks) if (each.female) allForms.push({ id: each.id, form: FORM_FEMALE, model: each.female.model, modelShiny: each.female.modelShiny });
   for (const form of formLooks) allForms.push(form);
   const forms = allForms.filter(form => { const k = `${form.id}:${form.form}`; if (seen.has(k) || !form.model) return false; seen.add(k); return true; });
   if (forms.length) {
@@ -880,6 +892,22 @@ function compile(contents) {
     }
     chunk('FFAC', parts);
   }
+  const formBoxes = forms.filter(form => form.body || form.icon);
+  if (formBoxes.length) {
+    // the forms' PC box pictures (host/packlooks.c colo_pack_form_boxes_read): u32 count, then each: u16 species, u16 form
+    // (as FORM's), its body sprite and its shiny body sprite as SPEC's blobs (Colosseum's box), then u8 width, u8 height
+    // (0: none), u16 0 and its icon's two images as ICON's (XD's box). A game from before skips the chunk.
+    const parts = [u32(formBoxes.length)];
+    for (const form of formBoxes) {
+      const head = Buffer.alloc(4), size = Buffer.alloc(4);
+      head.writeUInt16BE(form.id, 0); head.writeUInt16BE(form.form, 2);
+      parts.push(head);
+      for (const data of [form.body || Buffer.alloc(0), form.bodyShiny || Buffer.alloc(0)]) parts.push(u32(data.length), padded(data));
+      if (form.icon) { size[0] = form.icon.width; size[1] = form.icon.height; }
+      parts.push(size, ...(form.icon ? iconImages(form.icon) : []));
+    }
+    chunk('FBOX', parts);
+  }
   const icons = pokemon.filter(each => each.icon);
   if (icons.length) {
     // PC box icons, for XD's (host/xd/packs.c read_icons): u32 count, then each: u16 species, u8 width, u8 height, then
@@ -889,14 +917,7 @@ function compile(contents) {
     for (const each of icons) {
       const head = Buffer.alloc(4);
       head.writeUInt16BE(each.id, 0); head[2] = each.icon.width; head[3] = each.icon.height;
-      parts.push(head);
-      for (const image of each.icon.images) {
-        if (!image) { parts.push(Buffer.alloc(4)); continue; }
-        const palette = Buffer.alloc(4 + image.palette.length * 2);
-        palette.writeUInt16BE(image.palette.length, 0);
-        image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
-        parts.push(padded(palette), padded(image.indexes));
-      }
+      parts.push(head, ...iconImages(each.icon));
     }
     chunk('ICON', parts);
   }
@@ -922,14 +943,17 @@ function compile(contents) {
 // been with them (0 when they're in, or there are none). bytes can still be over the limit: the caller doesn't start the game.
 function compileWithin(contents, limit) {
   const bytes = compile(contents), looks = contents.looks || [], forms = contents.forms || [];
-  if (bytes.length <= limit || (!looks.length && !forms.length)) return { bytes, looks, withLooks: 0, withForms: 0 };
+  // (a later generation's Pokémon's female models: Battle Revolution's, ownLooks')
+  const pokemon = contents.pokemon || [], female = pokemon.some(each => (each.forms || []).some(form => form.form & FORM_FEMALE));
+  if (bytes.length <= limit || (!looks.length && !forms.length && !female)) return { bytes, looks, withLooks: 0, withForms: 0 };
   const withoutLooks = looks.length ? compile({ ...contents, looks: [] }) : bytes;
-  if (withoutLooks.length <= limit || !forms.length) return { bytes: withoutLooks, looks: [], withLooks: looks.length ? bytes.length : 0, withForms: 0 };
+  if (withoutLooks.length <= limit || (!forms.length && !female)) return { bytes: withoutLooks, looks: [], withLooks: looks.length ? bytes.length : 0, withForms: 0 };
   // still too big: the cosmetic forms and female models go next, then every form (a Mega Evolution keeps its base's model)
   const needed = forms.filter(form => form.kind === 'mega' || form.kind === 'battle');
-  const fewer = compile({ ...contents, looks: [], forms: needed });
+  const male = pokemon.map(each => (each.forms || []).some(form => form.form & FORM_FEMALE) ? { ...each, forms: each.forms.filter(form => !(form.form & FORM_FEMALE)) } : each);
+  const fewer = compile({ ...contents, pokemon: male, looks: [], forms: needed });
   if (fewer.length <= limit) return { bytes: fewer, looks: [], withLooks: looks.length ? bytes.length : 0, withForms: withoutLooks.length };
-  return { bytes: compile({ ...contents, looks: [], forms: [] }), looks: [], withLooks: looks.length ? bytes.length : 0, withForms: withoutLooks.length };
+  return { bytes: compile({ ...contents, pokemon: male, looks: [], forms: [] }), looks: [], withLooks: looks.length ? bytes.length : 0, withForms: withoutLooks.length };
 }
 
 // The ALL-CAPS display name a form shows in battle and preview (when the Pokémon has no custom nickname), or '' when
@@ -984,9 +1008,12 @@ function formRowDisplayName(showdownName) {
 // (`pokemon`, generationPokemon's, with their national numbers): Mega Evolutions, Primal Reversion, battle forms, the
 // forms the game gives a Pokémon by what it holds or knows (Arceus' types, Genesect's Drives, Giratina's Origin Forme,
 // Keldeo's Resolute Form) or once (Vivillon's patterns...), the rest a player can choose as a Pokémon's look (an Alola
-// form's), and female models (not a form's own female model). Each: { id, national, form (the 3DS games' number,
-// FORM_FEMALE for a female model), kind, name, displayName, model, modelShiny, face }.
-const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]);
+// form's), and female models (not a form's own female model) of the Pokémon whose own models are the 3DS games' (Victini
+// on): a female Pokémon to Arceus has Battle Revolution's female model (ownLooks, ownModels), or looks like a male one,
+// never a 3DS model beside her species' others. Each: { id, national, form (the 3DS games' number, FORM_FEMALE for a
+// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon } (body and bodyShiny its PC box
+// sprites for Colosseum, icon its box icon for XD, as boxIcon makes it; null without the conversion's body.png).
+const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]), FIRST_3DS = 494;
 function formModels(tables, modelsDirectory, pokemon = []) {
   if (!modelsDirectory) return [];
   const ids = new Map(), names = new Map();
@@ -994,7 +1021,7 @@ function formModels(tables, modelsDirectory, pokemon = []) {
   for (const each of pokemon) if (each.national && each.national <= 721 && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
   const read = file => { try { const size = fs.statSync(file).size; return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(file) : null; } catch { return null; } };
   const readPng = file => { try { return fs.existsSync(file) ? fs.readFileSync(file) : null; } catch { return null; } };
-  const faceHeader = tables?.headers?.face || null;
+  const faceHeader = tables?.headers?.face || null, bodyHeader = tables?.headers?.body || null;
   const out = [];
   for (const [national, id] of ids) {
     if (OWN_LOOKS.has(national)) continue;   /* (the disc's own forms are those Pokémon's: Unown's letters, Castform's weather, Deoxys) */
@@ -1007,6 +1034,7 @@ function formModels(tables, modelsDirectory, pokemon = []) {
       if (!FORM_FOLDER.test(String(each?.folder)) || !Number.isInteger(each.form) || each.form < 0 || each.form > 0x7F) continue;
       const kind = each.female ? 'female' : each.kind;
       if (kind === 'female' && each.form) continue;   /* (a form's female model: the form's own is enough) */
+      if (kind === 'female' && national < FIRST_3DS) continue;   /* (Battle Revolution's, or none: see above) */
       const dir = path.join(folder, 'forms', each.folder), model = read(path.join(dir, FILES.model));
       if (!model) continue;
       let face = null;
@@ -1016,8 +1044,19 @@ function formModels(tables, modelsDirectory, pokemon = []) {
           try { face = spriteFile('face', faceHeader, facePng, readPng(path.join(dir, FILES.faceShiny)), decodePng); } catch (_) { face = null; }
         }
       }
+      // its PC box pictures: Colosseum's body sprites, XD's icon (the game shows them for a Pokémon in this form)
+      let body = null, bodyShiny = null, icon = null;
+      const bodyPng = readPng(path.join(dir, FILES.body)), bodyShinyPng = bodyPng && readPng(path.join(dir, FILES.bodyShiny));
+      if (bodyPng) {
+        if (bodyHeader) {
+          try { body = spriteFile('body', bodyHeader, bodyPng); } catch (_) { body = null; }
+          try { bodyShiny = body && bodyShinyPng ? spriteFile('body', bodyHeader, bodyShinyPng) : null; } catch (_) { bodyShiny = null; }
+        }
+        icon = boxIconOrNone(bodyPng, bodyShinyPng);
+      }
       out.push({ id, national, form: (each.female ? FORM_FEMALE : 0) | each.form, kind, name: String(each.name || each.folder),
-        displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face });
+        displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face,
+        body, bodyShiny, icon });
     }
     void base;
   }
@@ -1034,9 +1073,15 @@ function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
   if (!model) return { assets: {}, images: {}, cry };
   const body = file(FILES.body), bodyShiny = file(FILES.bodyShiny), face = file(FILES.face), faceShiny = file(FILES.faceShiny);
   const sprite = make => { try { return make(); } catch (_) { return undefined; } };
-  // the form it changes into in battle (Cherrim's Sunshine Form: the game's host/gen4.c), where the conversion made it
-  const formModel = file(FILES.formModel), formModelShiny = file(FILES.formModelShiny);
-  const forms = formModel && formModel.length >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null }] : [];
+  // its form 1, where the conversion made it: the form it changes into in battle (Cherrim's Sunshine Form: the game's
+  // host/gen4.c), or the East Sea's Shellos and Gastrodon (host/pokemonlook.c gives a Pokémon its sea), with that sea's
+  // face (Battle Revolution's)
+  const formModel = file(FILES.formModel), formModelShiny = file(FILES.formModelShiny), formFace = file(FILES.formFace);
+  const forms = formModel && formModel.length >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null,
+    ...(formFace ? { face: sprite(() => spriteFile('face', tables.headers.face, formFace, file(FILES.formFaceShiny), faceReader)) } : {}) }] : [];
+  // a female one's model, where the conversion made one (Battle Revolution's: Shinx's mane, Pikachu's tail)
+  const female = femaleLooks(folder);
+  if (female) forms.push({ form: FORM_FEMALE, ...female });
   return {
     forms,
     assets: { model, modelShiny: file(FILES.modelShiny) || undefined,
@@ -1048,7 +1093,8 @@ function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
 }
 
 // The game's own Pokémon (Bulbasaur to Deoxys) whose Battle Revolution models are made, for the player who has them
-// replace every model: [{ id, national, model, modelShiny }] (modelShiny null without one), for compile's LOOK chunk.
+// replace every model: [{ id, national, model, modelShiny, female }] (modelShiny null without one; female its female
+// models, femaleLooks'), for compile's LOOK chunk (and FORM's, for the female ones).
 // modelsDirectory has a folder for each National Pokédex number, as generationPokemon's; a model that isn't there, or
 // can't be one, leaves that Pokémon looking as on the disc.
 function ownModels(tables, modelsDirectory, numbers = OWN_NATIONALS) {
@@ -1064,9 +1110,24 @@ function ownModels(tables, modelsDirectory, numbers = OWN_NATIONALS) {
     const species = tables.species.find(each => each.national === national);
     if (!species) continue;
     const folder = path.join(modelsDirectory, String(national)), model = read(folder, FILES.model);
-    if (model) looks.push({ id: species.id, national, model, modelShiny: read(folder, FILES.modelShiny) });
+    if (model) looks.push({ id: species.id, national, model, modelShiny: read(folder, FILES.modelShiny), female: femaleLooks(folder) });
   }
   return looks;
+}
+
+// A Battle Revolution Pokémon's female models in its folder (make_pack.py's model-female.pkx and its shiny one), as
+// { model, modelShiny }, or null where the conversion made none (a Pokémon whose female one looks like a male one, or
+// models made before the converter made them)
+function femaleLooks(folder) {
+  const read = name => {
+    const at = path.join(folder, name);
+    try {
+      const size = fs.statSync(at).size;
+      return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(at) : null;
+    } catch { return null; }
+  };
+  const model = read(FILES.femaleModel);
+  return model ? { model, modelShiny: read(FILES.femaleModelShiny) } : null;
 }
 
 // A later generation's Pokémon (src/generations.js build), as packs' Pokémon are: rows of their own, standing in
@@ -1098,6 +1159,7 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
         const base3ds = form.formOf >= 494, faceReader = base3ds ? decodePng : battleRevolutionFace;
         const baseDir = base3ds ? (modelsDirectories?.[6] ?? modelsDirectories?.[5]) : (modelsDirectories?.[4] ?? modelsDirectory);
         own = baseDir ? ownLooks(path.join(baseDir, String(form.formOf)), tables, { faceReader }) : { assets: {}, images: {}, cry: null };
+        own = { ...own, forms: (own.forms || []).filter(each => !(each.form & FORM_FEMALE)) };   /* (its base's female model isn't the form's) */
         for (const formDir of [modelsDirectories?.[6], baseDir].filter(Boolean)) {
           const folder = form.folder && path.join(formDir, String(form.formOf), 'forms', form.folder);
           if (!folder || !fs.existsSync(path.join(folder, FILES.model))) continue;
@@ -1426,9 +1488,12 @@ function applyBuiltToPokedex(species, packs, { tables, built } = {}) {
 // model, Megas, Primal Reversion, regional, battle and other forms. As Pokédex looks, each then its shiny one:
 // [{ id: 'form:<name>' or 'form:<name>:shiny', label, title, note, info }], `title` and `note` saying what the form is in the game and
 // `info` what it has of its own in the Pokédex's shape (types, stats, abilities, height and weight as the entries
-// show them). One whose model isn't there is left out.
+// show them). One whose model isn't there is left out, and with `female` false its female model (a Pokémon to Arceus:
+// its female one has Battle Revolution's, or looks like a male one).
+// (a female one's look: the 3DS games' for a Pokémon of theirs, Battle Revolution's to Arceus: main.js's Pokédex)
+const FEMALE_LOOK = { title: 'Female look', note: 'How a female one looks. The game shows a female one with this model.' };
 const FORM_NOTES = {
-  female: ['Female look', 'How a female one looks in the 3DS games. The game shows female and male ones alike, as the usual model.'],
+  female: [FEMALE_LOOK.title, FEMALE_LOOK.note],
   battle: ['Battle form', 'It changes into this form in battle, with these types and stats. The game shows its usual model while it\'s in this form.'],
   mega: [null, null],
   form: ['Other form', 'The game has no way to have this form: its model from your 3DS ROM, to look at.']
@@ -1454,13 +1519,13 @@ function formInfo(each) {
 }
 const FORM_LOOK = 'form:';
 const FORM_FOLDER = /^[a-z0-9][a-z0-9-]{0,47}$/;
-function formLooks(folder) {
+function formLooks(folder, { female = true } = {}) {
   let listed;
   try { listed = JSON.parse(fs.readFileSync(path.join(folder, 'forms', 'forms.json'), 'utf8')); } catch (_) { return []; }
   if (!Array.isArray(listed)) return [];
   const looks = [];
   for (const each of listed) {
-    if (!FORM_FOLDER.test(String(each?.folder))) continue;
+    if (!FORM_FOLDER.test(String(each?.folder)) || (each.female && !female)) continue;
     const dir = path.join(folder, 'forms', each.folder), label = String(each.name || each.folder);
     if (!fs.existsSync(path.join(dir, FILES.model))) continue;
     const [title, note] = formNote(each), info = formInfo(each);
@@ -1479,6 +1544,6 @@ function formModelFile(folder, look) {
 
 module.exports = { FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
   decodePng, resize, encodeRgba8, spriteFile, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
-  exportSpec, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE,
+  exportSpec, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };

@@ -32,6 +32,7 @@ const GEN4 = 8, GEN5 = 16, GEN6 = 32, GEN56 = GEN5 | GEN6;
 // The stamp, in a save's unscrambled slot: its place in the body, past where the body starts.
 const STAMP = 8 + 0x1df80;
 const STAMP_SIZE = 0x20;
+const CHOSEN = 0x10;   // the stamp's second half: the starters chosen in the game's picker (the game's own check)
 const STAMP_MAGIC = 0x43524e44;
 const STAMP_VERSION = 1;
 const CHECK = 0x5eedc01d;
@@ -134,10 +135,12 @@ function runOf(plain, at = STAMP) {
   return { seed: seed.toString(16).toUpperCase().padStart(8, '0'), options, generations };
 }
 
-// Writes a run's stamp at `at` (matching host/randomizer.c write_stamp_in), or clears it when `run` is null.
+// Writes a run's stamp at `at` (matching host/randomizer.c write_stamp_in), or clears it when `run` is null. The stamp's
+// second half (CHOSEN) is left as it is: the starters the player chose in the game's picker, which the game keeps there
+// so No repeats keeps their families from the Shadow Pokémon (host/randomizer.c write_chosen), whatever run the save has.
 function writeStamp(plain, at, run) {
   if (at < 0 || plain.length < at + STAMP_SIZE) throw new Error('Save buffer is too small for the randomizer stamp.');
-  plain.fill(0, at, at + STAMP_SIZE);
+  plain.fill(0, at, at + CHOSEN);
   if (!run) return;
   const seed = parseInt(normalizeSeed(run.seed), 16) >>> 0;
   const options = Number(run.options) & 0xffff;

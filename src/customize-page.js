@@ -214,6 +214,7 @@ async function show(id, motionId) {
 
 function showHero(id) {
   const hero = colors.hero(id);
+  shareNote('');
   looks.shown = id;
   save();
   markHero(id);
@@ -253,6 +254,54 @@ $('customize-motion').addEventListener('change', event => {
   if (looks) show(looks.shown, motion);
 });
 $('customize-reset').addEventListener('click', () => { if (shown) setColors({}); });
+
+// Sharing colours: the shown hero's as a preset (hero-colors.js presetText), copied as text or saved as a file, and a
+// preset pasted or opened, which may hold any heroes' colours. Each hero in it gets its colours; the shown one is
+// repainted, else the first of them this game has is shown. A hero this game hasn't (Michael in Colosseum) keeps them.
+function shareNote(text) {
+  $('customize-share-note').textContent = text;
+  $('customize-share-note').hidden = !text;
+}
+function usePreset(text) {
+  const { heroes } = colors.readPreset(text), ids = Object.keys(heroes);
+  for (const id of ids) looks.colors[id] = heroes[id];
+  save();
+  const here = ids.filter(id => looks.heroes.includes(id)), away = ids.filter(id => !here.includes(id));
+  if (shown && ids.includes(shown.id)) { paint(); renderRegions(); }
+  else if (here.length) showHero(here[0]);
+  const names = list => list.map(id => colors.hero(id).label).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return [here.length ? `${names(here)} now ${here.length > 1 ? 'have' : 'has'} the shared colours.` : '',
+    away.length ? `${names(away)} isn't in this game: the colours are kept for the other one.` : ''].filter(Boolean).join(' ');
+}
+const sharedPreset = () => colors.presetText({ [shown.id]: heroColors() });
+async function share(action) {
+  if (!looks || ((action === 'copy' || action === 'export') && !shown)) return;
+  try {
+    if (action === 'copy') {
+      await window.colo.heroPresetCopy(sharedPreset());
+      shareNote(`Copied ${colors.hero(shown.id).label}'s colours. Paste them anywhere to share, and Paste here takes them back in.`);
+    } else if (action === 'export') {
+      const file = await window.colo.heroPresetSave(colors.presetText({ [shown.id]: heroColors() }, { pretty: true }), colors.hero(shown.id).label);
+      if (file) shareNote(`Saved ${colors.hero(shown.id).label}'s colours as ${file}.`);
+    } else {
+      const text = action === 'paste' ? await window.colo.heroPresetPaste() : await window.colo.heroPresetOpen();
+      if (text !== null && text !== undefined) shareNote(usePreset(text));
+    }
+  } catch (error) { shareNote(message(error)); }
+}
+for (const action of ['copy', 'paste', 'export', 'import']) $(`customize-${action}`).addEventListener('click', () => share(action));
+// Save model…: the model shown (the battle model, or the field model a motion stands in), as the disc has it: the colours
+// chosen and the HD pack's images are the page's, not the file's.
+$('customize-save-model').addEventListener('click', async () => {
+  if (!shown) return;
+  const button = $('customize-save-model'), note = $('customize-model-note'), label = colors.hero(shown.id).label;
+  button.disabled = true;
+  try {
+    const file = await window.colo.heroSaveModel(shown.id, shown.kind);
+    if (file) { note.textContent = `Saved ${label}'s model as ${file}, with all its motions, in the disc's own colours.`; note.hidden = false; }
+  } catch (error) { note.textContent = message(error); note.hidden = false; }
+  finally { button.disabled = false; }
+});
 $('customize-online').addEventListener('click', () => {
   if (!looks) return;
   looks.online = looks.shown;

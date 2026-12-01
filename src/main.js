@@ -74,6 +74,7 @@ const mechanics = require('./mechanics');
 const evolutionWays = require('./evolution-ways');
 const forms = require('./forms');
 const hsdModel = require('./hsd-model');
+const modelFile = require('./model-file');
 const randomizer = require('./randomizer');
 const languagePacks = require('./language-packs');
 const titleLogo = require('./title-logo');
@@ -1494,7 +1495,8 @@ async function ensureItemIcons() {
 // Writes the game's file of Pokémon (pokemonPacks.compile's contents) no bigger than the game reads
 // (port.packsFileLimit): a game handed a bigger one stops rather than play without it, which would have every saved
 // Pokémon that knows a later generation's move forget it. Replace all models' models go first, as they change only how
-// the game's own Pokémon look; when the rest is still too big, the game isn't started. Returns the looks written.
+// the game's own Pokémon look; when the rest is still too big, the game isn't started. A file that can't be written
+// (a full drive) stops the game too, for the same reason. Returns the looks written.
 function writePacksFile(file, contents) {
   const limit = port.packsFileLimit(config.repo), mb = bytes => `${Math.ceil(bytes / 1e6)} MB`;
   const { bytes, looks, withLooks } = pokemonPacks.compileWithin(contents, limit);
@@ -1504,7 +1506,16 @@ function writePacksFile(file, contents) {
     error.stopsPlay = true;
     throw error;
   }
-  fs.writeFileSync(file, bytes);
+  try { fs.writeFileSync(file, bytes); }
+  catch (cause) {
+    // what was written of it goes, so it neither takes the drive's space nor is ever read cut short
+    try { fs.rmSync(file, { force: true }); } catch {}
+    const full = cause.code === 'ENOSPC';
+    const error = new Error(`The game's file of Pokémon couldn't be written to ${path.dirname(file)} (${full ? `the drive is full: it needs ${mb(bytes.length)}` : cause.message}), so the game wasn't started: without it, your saved Pokémon of later generations and packs would be missing from your party and forget their later generations' moves. ${full ? 'Free some space on that drive' : 'Check that the folder can be written to'}, then play again.`);
+    error.stopsPlay = true;
+    error.cause = cause;
+    throw error;
+  }
   return looks;
 }
 
@@ -1708,11 +1719,16 @@ function gameLogos() {
 // only the sprites on screen are read, and the browser decodes them. Each load looks the image up again, and gets the
 // disc's sprite once the HD textures are off.
 const TEXTURE_SCHEME = 'colo-texture';
+// (its shiny sprite likewise, from colo-texture://sprite/<number>/shiny)
 function withHdSprites(rom, species) {
   const index = pokedexTextureIndex(true);
   if (!index.size) return species;
-  return species.map(entry => texturePackLookup.findReplacement(index, pokedexData.spriteTexture(rom, entry.national))
-    ? { ...entry, sprite: `${TEXTURE_SCHEME}://sprite/${entry.national}` } : entry);
+  const hd = (national, shiny) => texturePackLookup.findReplacement(index, pokedexData.spriteTexture(rom, national, shiny));
+  return species.map(entry => {
+    const sprite = hd(entry.national, false), shiny = entry.spriteShiny && hd(entry.national, true);
+    return sprite || shiny ? { ...entry, ...(sprite ? { sprite: `${TEXTURE_SCHEME}://sprite/${entry.national}` } : {}),
+      ...(shiny ? { spriteShiny: `${TEXTURE_SCHEME}://sprite/${entry.national}/shiny` } : {}) } : entry;
+  });
 }
 
 function hdSpriteResponse(request) {
@@ -1731,13 +1747,14 @@ function hdSpriteResponse(request) {
       const found = files.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
       return found ? net.fetch(pathToFileURL(found).toString()) : missing();
     }
-    const national = Number(url.pathname.slice(1));
-    if (url.hostname !== 'sprite' || !Number.isInteger(national)) return missing();
+    const [, number, kind = ''] = url.pathname.split('/'), national = Number(number), shiny = kind === 'shiny';
+    if (url.hostname !== 'sprite' || !Number.isInteger(national) || (kind && !shiny)) return missing();
     const rom = port.validateRom(config.rom, config.game), entry = pokedexData.list(rom).find(item => item.national === national);
-    const found = entry && texturePackLookup.findReplacement(pokedexTextureIndex(), pokedexData.spriteTexture(rom, national));
+    const found = entry && texturePackLookup.findReplacement(pokedexTextureIndex(), pokedexData.spriteTexture(rom, national, shiny));
     if (found) return net.fetch(pathToFileURL(found.file).toString());
-    if (!entry?.sprite) return missing();
-    return new Response(Buffer.from(entry.sprite.slice(entry.sprite.indexOf(',') + 1), 'base64'), { headers: { 'Content-Type': 'image/png' } });
+    const own = shiny ? entry?.spriteShiny : entry?.sprite;
+    if (!own) return missing();
+    return new Response(Buffer.from(own.slice(own.indexOf(',') + 1), 'base64'), { headers: { 'Content-Type': 'image/png' } });
   } catch (_) { return missing(); }
 }
 
@@ -1775,7 +1792,8 @@ function generationDex(rom, generation = 4) {
     const sprite = ok ? `data:image/png;base64,${fs.readFileSync(path.join(folder, pokemonPacks.FILES.body)).toString('base64')}`
       : disc.find(item => item.national === each.base.national)?.sprite || null;
     const shinyFile = path.join(folder, pokemonPacks.FILES.bodyShiny);
-    const spriteShiny = ok && fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null;
+    const spriteShiny = ok ? (fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null)
+      : disc.find(item => item.national === each.base.national)?.spriteShiny || null;
     return { id: each.id, name: entry.name, national: each.national, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite, spriteShiny, generation };
   });
   generationDexCache.set(generation, { stamp, list });
@@ -1817,12 +1835,20 @@ function fairyBattleData(rom) {
 // forms, each then its shiny one. None without Generation 5 and 6 Pokémon turned on, or before their models are made.
 function usumForms(national) {
   if (!Number.isInteger(national) || national < 1 || !usumWanted().length) return [];
-  return pokemonPacks.formLooks(path.join(usumModels(), String(national)));
+  // (a female one to Arceus has Battle Revolution's female model in the game, or looks like a male one: femaleForms)
+  return pokemonPacks.formLooks(path.join(usumModels(), String(national)), { female: national >= pokemonPacks.FIRST_3DS });
+}
+// A Pokémon's Battle Revolution female looks, as the game shows a female one (pokemonPacks.femaleLooks): ids `id` and
+// `shinyId`, where `files` has them
+function femaleForms(files, id, shinyId) {
+  if (!files?.model) return [];
+  const { title, note } = pokemonPacks.FEMALE_LOOK;
+  return [{ id, label: 'Female', title, note, info: {} }, ...(files.modelShiny ? [{ id: shinyId, label: 'Shiny Female', title, note, info: {} }] : [])];
 }
 // An entry with its 3DS forms after its own looks. A disc Pokémon that has other looks of its own (Unown's letters,
 // Castform's weather, XD's Deoxys) keeps just those: they're what the game shows.
 function withUsumForms(entry, national = entry.national) {
-  if ((entry.forms || []).length > 2) return entry;
+  if ((entry.forms || []).filter(form => form.title !== pokemonPacks.FEMALE_LOOK.title).length > 2) return entry;
   const more = usumForms(national);
   return more.length ? { ...entry, forms: [...(entry.forms || []), ...more] } : entry;
 }
@@ -1847,12 +1873,15 @@ function pokedexList(rom) {
       pokedexPacks = new Map();
       packs = entries.map((entry, i) => {
         const each = all[i], base = species.find(item => item.national === each.base.national);
+        const female = (each.forms || []).find(form => form.form === pokemonPacks.FORM_FEMALE) || null;
         pokedexPacks.set(entry.pack.key, { base: each.base.national, national: each.generation ? each.national : null,
-          files: { model: each.assets.model, modelShiny: each.assets.modelShiny },
+          files: { model: each.assets.model, modelShiny: each.assets.modelShiny, modelFemale: female?.model, modelFemaleShiny: female?.modelShiny },
           cry: own ? each.row.readUInt16BE(pokemonCries.VOICE) : pokedexCries.soundOf(rom, each.base.national), ownCry: ownCry(each) });
         const listed = { ...entry, key: `pack:${entry.pack.key}`,
           sprite: each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}` : base?.sprite || null,
-          forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : [])] : base?.forms || [] };
+          spriteShiny: each.images.bodyShiny ? `data:image/png;base64,${each.images.bodyShiny.toString('base64')}` : each.images.body ? null : base?.spriteShiny || null,
+          forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : []),
+            ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : base?.forms || [] };
         // a later generation's Pokémon's 3DS forms (a pack of the player's own is only its own looks)
         return each.generation ? withUsumForms(listed, each.national) : listed;
       });
@@ -1924,7 +1953,8 @@ function pokedexCry(rom, key) {
 }
 
 // A disc Pokémon's looks with Replace all models: its Battle Revolution models, as the game shows it (pokedexLook)
-const PBR_FORMS = { 'battle-revolution': pokemonPacks.FILES.model, 'battle-revolution-shiny': pokemonPacks.FILES.modelShiny };
+const PBR_FORMS = { 'battle-revolution': pokemonPacks.FILES.model, 'battle-revolution-shiny': pokemonPacks.FILES.modelShiny,
+  'battle-revolution-female': pokemonPacks.FILES.femaleModel, 'battle-revolution-female-shiny': pokemonPacks.FILES.femaleModelShiny };
 // The disc's Pokémon with their Battle Revolution models first, where Replace all models has made them: those take the
 // place of its own normal and shiny ones, and any other looks it has (Unown's letters, Castform's weather) stay.
 function withPbrForms(species) {
@@ -1933,7 +1963,9 @@ function withPbrForms(species) {
     const folder = path.join(pbrModels(), String(entry.national));
     if (!entry.national || !fs.existsSync(path.join(folder, pokemonPacks.FILES.model))) return entry;
     const own = [{ id: 'battle-revolution', label: 'Normal' },
-      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: 'battle-revolution-shiny', label: 'Shiny' }] : [])];
+      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: 'battle-revolution-shiny', label: 'Shiny' }] : []),
+      ...femaleForms({ model: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModel)), modelShiny: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModelShiny)) },
+        'battle-revolution-female', 'battle-revolution-female-shiny')];
     const forms = entry.forms || [], rest = forms[0]?.label === 'Normal' && forms[1]?.label === 'Shiny' ? forms.slice(2) : forms;
     return { ...entry, forms: [...own, ...rest] };
   });
@@ -1954,7 +1986,7 @@ function pokedexLook(key, form) {
   const entry = pokedexPacks.get(name.slice('pack:'.length));
   if (!entry) throw new Error('That Pokémon isn\'t in your packs any more.');
   if (form.startsWith(pokemonPacks.FORM_LOOK) && entry.national) return usumFormLook(entry.national, form);
-  if (form !== 'model' && form !== 'modelShiny') return { national: entry.base };
+  if (!['model', 'modelShiny', 'modelFemale', 'modelFemaleShiny'].includes(form)) return { national: entry.base };
   if (!entry.files[form]) throw new Error('That Pokémon has no such model.');
   return { pkx: entry.files[form] };
 }
@@ -2930,7 +2962,7 @@ function saveEditCatalog(game) {
     const rom = port.validateRom(config.rom, game), list = pokedexList(rom);
     for (const entry of list.species) {
       const id = tradeConvert.speciesToColosseum(game, entry.id);
-      dexByColosseum.set(id, { id, national: entry.national, name: entry.name, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite: entry.sprite });
+      dexByColosseum.set(id, { id, national: entry.national, name: entry.name, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite: entry.sprite, spriteShiny: entry.spriteShiny || null });
     }
     const packSprite = new Map((list.packs || []).map(entry => [entry.pack?.key, entry]));
     if (game === games.DEFAULT || teamDiscReady()) {
@@ -2952,11 +2984,12 @@ function saveEditCatalog(game) {
           growthRate: savePokemonEdit.GROWTH[each.row[0x00]] || 'mediumFast',
           abilities: rawAbs.length ? rawAbs : [{ slot: 0, id: 0, name: listed?.abilities?.[0] || '—', doc: '' }],
           sprite: listed?.sprite || null,
+          spriteShiny: listed?.spriteShiny || null,
           pack: true
         };
         packSpecies.push(packEntry);
         dexByColosseum.set(each.id, { id: each.id, national: packEntry.national, name: packEntry.name, types: packEntry.types,
-          abilities: packEntry.abilities.map(a => a.name), stats: packEntry.stats, sprite: packEntry.sprite, pack: true });
+          abilities: packEntry.abilities.map(a => a.name), stats: packEntry.stats, sprite: packEntry.sprite, spriteShiny: packEntry.spriteShiny, pack: true });
       }
     }
   } catch (_) { /* without disc sprites/packs */ }
@@ -2965,7 +2998,7 @@ function saveEditCatalog(game) {
   if (battle.dex) {
     for (const entry of battle.dex) {
       const found = dexByColosseum.get(entry.id);
-      if (found) entry.sprite = found.sprite;
+      if (found) Object.assign(entry, { sprite: found.sprite, spriteShiny: found.spriteShiny || null });
       else dexByColosseum.set(entry.id, entry);
     }
   }
@@ -3004,11 +3037,17 @@ function editFormsCatalog(dex) {
   const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
   for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
-    let listed;
-    try { listed = JSON.parse(fs.readFileSync(path.join(usumModels(), String(national), 'forms', 'forms.json'), 'utf8')); } catch { continue; }
+    let listed = [];
+    try { listed = JSON.parse(fs.readFileSync(path.join(usumModels(), String(national), 'forms', 'forms.json'), 'utf8')); } catch { /* none made */ }
     const looks = [];
+    // a female one's model to Arceus: Battle Revolution's, where the game shows it (a Generation 4 Pokémon's, or with
+    // Replace all models the game's own Pokémon's), as pokemonPacks.formModels leaves the 3DS games' out
+    const pbrFemale = national < pokemonPacks.FIRST_3DS && (national > pokemonPacks.OWN_NATIONALS.length || pbrReplacing())
+      && fs.existsSync(path.join(pbrModels(), String(national), pokemonPacks.FILES.femaleModel));
+    if (pbrFemale) looks.push({ value: 0x80, label: 'Female model' });
     for (const each of Array.isArray(listed) ? listed : []) {
       if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
+      if (each.female && national < pokemonPacks.FIRST_3DS) continue;
       const folder = String(each.folder || ''), dir = path.join(usumModels(), String(national), 'forms', folder);
       if (!fs.existsSync(path.join(dir, pokemonPacks.FILES.model))) continue;
       const hasBody = fs.existsSync(path.join(dir, pokemonPacks.FILES.body)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.face));
@@ -4098,6 +4137,17 @@ function leaveRoom() {
   }
 }
 
+// The game not chosen on the Play page, when it's installed: its name and whether an update waits for it, so the
+// update window can update it too (renderer.js updateOtherGame).
+function otherGameState() {
+  const id = games.ids().find(each => each !== config.game), fields = id && games.allFields(config)[id];
+  if (!fields?.repo) return null;
+  try {
+    if (!binaryReady(fields.repo, id)) return null;
+    return { id, name: `Pokémon ${games.get(id).shortName}`, needsUpdate: !game.isCurrent(fields.repo, fields.gameSource?.resolved || games.get(id).release) };
+  } catch (_) { return null; }
+}
+
 function state() {
   const info = port.platformInfo();
   let romError = '';
@@ -4125,7 +4175,8 @@ function state() {
     texturesInstalled: repoReady && supports('hdTextures') && port.texturePackInstalled(config.repo, config.game),
     pbr: pbrState(),
     usum: usumState(),
-    texturePack: (pack => pack && { size: pack.size, unpacked: pack.unpacked })(port.texturePack(config.game)) || { size: 0, unpacked: 0 },
+    // (a fresh setup downloads the pack and its patch of fixed images)
+    texturePack: (pack => pack && { size: pack.size + (pack.patch?.size || 0), unpacked: pack.unpacked })(port.texturePack(config.game)) || { size: 0, unpacked: 0 },
     languages: languagePacks.choices(languageFolder(), languagePacks.catalogFor(config.game), config.settings.language),
     // Whether this game has packs the launcher downloads, or only ones put in its folder (fan translations)
     languageCatalog: languagePacks.catalogFor(config.game).packs.length > 0,
@@ -4139,6 +4190,7 @@ function state() {
       installedToolVersion: installedBuild?.toolVersion || null,
       toolVersion: buildTools.toolsetFor(), needsUpdate: repoReady && !game.isCurrent(config.repo, currentSource()),
       previousReady: Boolean(config.previousInstall && binaryReady(config.previousInstall.repo)) },
+    otherGame: otherGameState(),
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
@@ -4559,6 +4611,24 @@ function registerHandlers() {
     const look = pokedexLook(key, String(form));
     return withHdTextures(look.pkx ? hsdModel.parseModel(look.pkx) : pokedexData.model(port.validateRom(config.rom, config.game), look.national, String(form)));
   });
+  // Save model…: the model on screen saved where the player chooses (model-file.js), answered with the file's name, or
+  // null when they cancel. `files` are the ways it can be saved, the first offered first; the type chosen picks one.
+  const saveModel = async files => {
+    const chosen = await dialog.showSaveDialog(window, { title: 'Save model', defaultPath: path.join(app.getPath('downloads'), files[0].name),
+      filters: [...files.map(each => modelFile.kindOf(each.name)), { name: 'All files', extensions: ['*'] }] });
+    if (chosen.canceled || !chosen.filePath) return null;
+    fs.writeFileSync(chosen.filePath, modelFile.chosenFile(files, chosen.filePath).data);
+    return path.basename(chosen.filePath);
+  };
+  ipcMain.handle('pokedex-save-model', (_event, key, form, label) => {
+    const look = pokedexLook(key, String(form));
+    if (look.pkx) return saveModel([{ name: modelFile.madeModelName(label), data: look.pkx }]);
+    const rom = port.validateRom(config.rom, config.game), disc = new Disc(rom);
+    let files;
+    try { files = modelFile.discModelFiles(disc, String(label || 'That Pokémon'), { file: pokedexData.archive(rom, look.national, String(form)) }); }
+    finally { disc.close(); }
+    return saveModel(files);
+  });
   // The Customize page: a hero's model with its textures sorted into colour regions, and the colours chosen.
   ipcMain.handle('hero-model', (_event, id, kind) => {
     requireFeature('customize', 'Customize');
@@ -4569,11 +4639,43 @@ function registerHandlers() {
     return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), motion: String(motion), wesMoves: Boolean(wesMoves) });
   });
   ipcMain.handle('hero-close', () => heroStopWorker());
+  // A hero's model as the page shows it (`kind` 'stand' or 'battle', as hero-look.js reads it): the battle model's own
+  // archive (or the .pkx in it), or the field model's entry of the shared one it's in.
+  ipcMain.handle('hero-save-model', async (_event, id, kind) => {
+    requireFeature('customize', 'Customize');
+    const hero = heroColors.heroIn(String(id), config.game);
+    if (!hero) throw new Error('There\'s no such hero.');
+    const disc = new Disc(port.validateRom(config.rom, config.game));
+    let files;
+    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || hero.battle); }
+    finally { disc.close(); }
+    return saveModel(files);
+  });
   // with the hero the save plays as, whom the player battles online as until they choose one
   // and the game whose heroes the page shows (its disc's)
   ipcMain.handle('hero-looks', () => ({ ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game,
     heroes: heroColors.heroesFor(config.game).map(hero => hero.id) }));
   ipcMain.handle('save-hero-looks', (_event, looks) => heroLook.saveLooks(app.getPath('userData'), looks));
+  // Hero colour presets to share (hero-colors.js presetText): on the clipboard, or in a file of the player's choosing.
+  const sharedText = text => String(text ?? '').slice(0, heroColors.PRESET_LIMIT);
+  ipcMain.handle('hero-preset-copy', async (_event, text) => { await clipboard.writeText(sharedText(text)); return true; });
+  ipcMain.handle('hero-preset-paste', async () => sharedText(await clipboard.readText()));
+  ipcMain.handle('hero-preset-save', async (_event, text, name) => {
+    const file = `${String(name || 'hero').replace(/[^\w -]+/g, '').trim() || 'hero'} colours.json`;
+    const chosen = await dialog.showSaveDialog(window, { title: 'Save hero colours', defaultPath: path.join(app.getPath('downloads'), file),
+      filters: [{ name: 'Hero colours', extensions: ['json'] }] });
+    if (chosen.canceled || !chosen.filePath) return null;
+    fs.writeFileSync(chosen.filePath, `${sharedText(text)}\n`);
+    return path.basename(chosen.filePath);
+  });
+  ipcMain.handle('hero-preset-open', async () => {
+    const chosen = await dialog.showOpenDialog(window, { title: 'Open hero colours', properties: ['openFile'],
+      filters: [{ name: 'Hero colours', extensions: ['json', 'txt'] }, { name: 'All files', extensions: ['*'] }] });
+    const file = chosen.canceled ? null : chosen.filePaths?.[0];
+    if (!file) return null;
+    if (fs.statSync(file).size > heroColors.PRESET_LIMIT) throw new Error('That file is too big to be a hero colour preset.');
+    return fs.readFileSync(file, 'utf8');
+  });
   ipcMain.handle('pokedex-cry', (_event, key) => {
     const own = String(key).startsWith('pack:') ? pokedexPacks.get(String(key).slice('pack:'.length))?.ownCry : null;
     if (own) return own;

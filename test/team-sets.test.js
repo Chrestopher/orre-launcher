@@ -279,3 +279,15 @@ test('a Generation 4 party is offered that generation\'s Pokémon, moves and abi
   for (const [id, entry] of Object.entries(later.species)) for (const [moveId] of entry.learnset) assert.ok(gen4.learns(Number(id), moveId), `${id} ${moveId}`);
   assert.ok(gen4.learns(471, 447) && !gen3.learns(471, 447) && !gen4.learns(143, 440));
 });
+
+test('a move dragged onto another swaps the two; past the last it goes last; nothing else changes them', () => {
+  const moves = [10, 20, 30, 40];
+  assert.deepEqual(T.reorderMoves(moves, 0, 2), [30, 20, 10, 40]);
+  assert.deepEqual(T.reorderMoves(moves, 3, 0), [40, 20, 30, 10]);
+  assert.deepEqual(T.reorderMoves([10, 20], 0, 3), [20, 10]);       // onto an empty slot: last, no gap
+  assert.deepEqual(T.reorderMoves([10, 20, 30], 0, 3), [20, 30, 10]);
+  for (const [from, to] of [[1, 1], [2, 0], [-1, 0], [0, -1], [null, 0], [0.5, 1]]) assert.deepEqual(T.reorderMoves([10, 20], from, to), [10, 20]);
+  assert.deepEqual(moves, [10, 20, 30, 40], 'the list given stays as it was');
+  const entries = [{ id: 1, ppUps: 3 }, { id: 2, ppUps: 0 }];   // the save editor's moves carry their PP Ups along
+  assert.deepEqual(T.reorderMoves(entries, 1, 0), [{ id: 2, ppUps: 0 }, { id: 1, ppUps: 3 }]);
+});

@@ -168,3 +168,16 @@ test('a Colosseum Shadow Pokémon from Shadowtrade goes back as Shadowtrade give
   assert.deepEqual(game.given, [['shadow', 0x138, null]]);
   assert.equal(arrivals.pending().length, 0);
 });
+
+test('a Pokémon the launcher took out again before it was shown is let go, even after it evolved', () => {
+  const lines = [];
+  const arrivals = new Arrivals({ folder: folder(), trainerOf: () => 7, log: line => lines.push(line) });
+  arrivals.add({ game: 'colosseum', kind: 'shadowtrade', from: 'Moon', data: dratiniData, identity: DRATINI, tradeId: 'a' });
+  arrivals.add({ game: 'xd', kind: 'trade', from: 'Moon', data: dratiniData, identity: DRATINI, tradeId: 'b' });
+  arrivals.add({ game: 'colosseum', kind: 'trade', from: 'Abe', data: dratiniData, identity: { ...DRATINI, rnd: 1 }, tradeId: 'c' });
+  assert.equal(arrivals.left('colosseum', { ...DRATINI, species: 148 }), 1);
+  assert.deepEqual(arrivals.pending().map(each => each.tradeId), ['b', 'c'], 'the other game\'s and other Pokémon stay');
+  assert.equal(arrivals.left('colosseum', DRATINI), 0);
+  assert.equal(new Arrivals({ folder: arrivals.folder }).pending().length, 2, 'kept in the file');
+  assert.ok(lines.some(line => /left the save again/.test(line)));
+});

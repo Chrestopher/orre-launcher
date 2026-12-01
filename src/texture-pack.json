@@ -4,5 +4,11 @@
   "url": "https://github.com/chasem-dev/pokemon-colosseum-extras/releases/download/texture-pack-2026.11.11/colosseum-texture-pack-4x-2026-11-11.zip",
   "sha256": "0509bc10674b35565d83e3c19b875587ded88d130161fd2650f77f91a64046dc",
   "size": 1881956436,
-  "unpacked": 1880389531
+  "unpacked": 1880389531,
+  "patch": {
+    "version": "2026.11.30",
+    "url": "https://github.com/chasem-dev/pokemon-colosseum-extras/releases/download/texture-fixes-2026.11.30/colosseum-texture-fixes-2026-11-30.zip",
+    "sha256": "dddb3a355fde9278bf284dad1b1b1741ecaf9c5f177de9f532618a2dcdf0095f",
+    "size": 225364903
+  }
 }

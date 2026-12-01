@@ -295,6 +295,16 @@
     return { sets, problems };
   }
 
+  // A Pokémon's moves with one dragged onto another's place: the two swap, as the games' summary swaps them; dropped past
+  // the last, it goes last. Moves stay gap-free; a drag from an empty slot, or onto itself, changes nothing.
+  function reorderMoves(moves, from, to) {
+    const out = moves.slice();
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= out.length || from === to) return out;
+    if (to >= out.length) out.push(...out.splice(from, 1));
+    else [out[from], out[to]] = [out[to], out[from]];
+    return out;
+  }
+
   function formatShowdown(sets, dex, level) {
     const nameOf = (list, id) => list.find(entry => entry.id === id)?.name;
     return sets.map(set => {
@@ -320,7 +330,7 @@
 
   const api = { STATS, STAT_NAMES, EV_MAX, EV_TOTAL, IV_MAX, MOVE_LAST, GENERATIONS, LATER, HIDDEN_ABILITY, FAIRY_MOVES, generationOf, lastMove, speciesGeneration, moveGeneration, itemGeneration, NATURES, NICKNAME_LENGTH, HIDDEN_POWER, HIDDEN_POWER_TYPES, TRAINER, GENDER,
     PHYSICAL_TYPES, category, validSpecies, natureEffect, natureLabel, cleanNickname, cleanEvs, defaultSet, normalizeSet, genders, genderOf, stats, hiddenPower,
-    hiddenPowerIvs, personality, toWire, parseShowdown, formatShowdown };
+    hiddenPowerIvs, personality, toWire, parseShowdown, formatShowdown, reorderMoves };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.coloTeamSets = api;
 })(typeof globalThis === 'object' ? globalThis : this);

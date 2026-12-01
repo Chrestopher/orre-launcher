@@ -238,23 +238,32 @@ function png(width, height, rgba) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-// A Pokémon's body sprite: { url, disc } (the texture as the disc has it), or null.
+// A Pokémon's body sprite: { url, disc, name } (disc: the texture as the disc has it; name: its name in the archive), or null.
 function spritesOf(disc) {
   const sprites = new Map();
   for (const entry of fsys.entries(disc.file('poke_body.fsys'))) sprites.set(entry.id, entry).set(entry.name, entry);
   return (id, name) => {
     const sprite = sprites.get(id) || sprites.get(name), image = sprite ? gx.decodeStandalone(sprite.data()) : null;
-    return image ? { url: `data:image/png;base64,${png(image.width, image.height, image.rgba).toString('base64')}`, disc: image.disc } : null;
+    return image ? { url: `data:image/png;base64,${png(image.width, image.height, image.rgba).toString('base64')}`, disc: image.disc, name: sprite.name } : null;
   };
 }
 
-// The disc's Pokémon. `discSprites`, when given, gets each one's sprite texture by National Pokédex number.
-function readPokedex(rom, discSprites = null) {
+// A body sprite's shiny one, which both games' archives name after it with "_c" (body001_c, Unown's body201a_c): it's
+// set as the entry's spriteShiny, and its disc texture in `discShiny` by National Pokédex number, for its HD replacement.
+function withShinySprite(entry, image, sprite, discShiny) {
+  const shiny = image?.name ? sprite(null, `${image.name}_c`) : null;
+  entry.spriteShiny = shiny?.url || null;
+  if (shiny) discShiny?.set(entry.national, shiny.disc);
+}
+
+// The disc's Pokémon. `discSprites` and `discShiny`, when given, get each one's sprite texture and its shiny sprite's by
+// National Pokédex number.
+function readPokedex(rom, discSprites = null, discShiny = null) {
   const disc = new Disc(rom);
   try {
     // Pokémon XD's disc: its own tables, read with these same helpers (xd-disc.js)
     if (xdDisc.isXd(disc))
-      return xdDisc.readPokedex(disc, discSprites, { readMessages, displayName, TYPES, ABILITY_MESSAGES, readDol, dolOffset, modelFiles, spritesOf, formsOf, withShiny, nationalEvolutions });
+      return xdDisc.readPokedex(disc, discSprites, { readMessages, displayName, TYPES, ABILITY_MESSAGES, readDol, dolOffset, modelFiles, spritesOf, formsOf, withShiny, nationalEvolutions, withShinySprite }, discShiny);
     const rel = fsys.entries(disc.file('common.fsys')).find(entry => entry.name === 'common_rel');
     if (!rel) throw new Error('The game disc has no Pokémon data.');
     const data = relData(rel.data()), messages = readMessages(data), species = readSpecies(data, messages);
@@ -267,6 +276,7 @@ function readPokedex(rom, discSprites = null) {
       const image = sprite(entry.sprites[0], entry.national === NATIONAL_UNOWN ? UNOWN_SPRITE : null);
       entry.sprite = image?.url || null;
       if (image) discSprites?.set(entry.national, image.disc);
+      withShinySprite(entry, image, sprite, discShiny);
       delete entry.sprites;
       delete entry.model;
     }
@@ -318,18 +328,23 @@ function create() {
   let list = null, shown = null;
   const read = rom => {
     if (list?.rom !== rom) {
-      const sprites = new Map();
-      list = { rom, species: readPokedex(rom, sprites), sprites };
+      const sprites = new Map(), shinySprites = new Map();
+      list = { rom, species: readPokedex(rom, sprites, shinySprites), sprites, shinySprites };
     }
     return list.species;
   };
-  const pkxOf = (rom, national, form) => {
+  // A look's archive on the disc: pkx_<its model>.fsys, a shiny drawn with the filter being its normal one's
+  const archiveOf = (rom, national, form) => {
     const entry = read(rom).find(item => item.national === national);
     if (!entry?.forms.some(item => item.id === form)) throw new Error('That Pokémon has no such model on this disc.');
+    return `pkx_${form.startsWith(SHINY_FILTER) ? form.slice(SHINY_FILTER.length) : form}.fsys`;
+  };
+  const pkxOf = (rom, national, form) => {
+    const file = archiveOf(rom, national, form);
     if (shown?.rom === rom && shown.form === form) return shown;
-    const disc = new Disc(rom), file = form.startsWith(SHINY_FILTER) ? form.slice(SHINY_FILTER.length) : form;
+    const disc = new Disc(rom);
     try {
-      const pkx = Buffer.from(fsys.entries(disc.file(`pkx_${file}.fsys`))[0].data());
+      const pkx = Buffer.from(fsys.entries(disc.file(file))[0].data());
       // XD's models have XD's header in front: made Colosseum's, which hsd-model.js reads
       shown = { rom, form, pkx: xdDisc.isXd(disc) ? xdDisc.colosseumPkx(pkx) : pkx };
     } finally { disc.close(); }
@@ -338,12 +353,14 @@ function create() {
   return {
     list: read,
     // A Pokémon's sprite as the disc has it, for its HD replacement.
-    spriteTexture: (rom, national) => (read(rom), list.sprites.get(national) || null),
+    spriteTexture: (rom, national, shiny = false) => (read(rom), (shiny ? list.shinySprites : list.sprites).get(national) || null),
     // shinyFilter: drawn with its shiny filter, for a shiny look without a model of its own
+    // The disc's archive a look's model is in, for Save model…
+    archive: archiveOf,
     model: (rom, national, form) => ({ ...hsd.parseModel(pkxOf(rom, national, form).pkx), shinyFilter: form.startsWith(SHINY_FILTER) }),
     clip: (rom, national, form, index) => hsd.parseClip(pkxOf(rom, national, form).pkx, index)
   };
 }
 
-module.exports = { create, readPokedex, discLooks, classify, displayName, messageText, png, relData, readMessages, readDol, dolOffset, spritesOf,
+module.exports = { create, readPokedex, discLooks, classify, displayName, messageText, png, relData, readMessages, readDol, dolOffset, spritesOf, withShinySprite,
   SPECIES, TYPES, TYPE_NAMES, ABILITY_MESSAGES, GIFTS, BONUS_DISC_GIFTS };

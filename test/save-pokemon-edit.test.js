@@ -736,3 +736,32 @@ test('a forced variant (the editor\'s Variant) goes in the Pokémon\'s last byte
   assert.equal(edit.variantOf(x, 'xd'), 3);
   assert.equal(edit.variantOf(Buffer.alloc(0x138), 'colosseum'), null);
 });
+
+test('moves dragged into another order are saved in it, each with its own PP and PP Ups, in Colosseum and XD', t => {
+  // Colosseum: Confusion (25 PP, used down to 7) and Disable (1 PP Up, 13 left), then Disable first
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ moves: [[93, 7, 0], [50, 13, 1], [33, 35, 0]] })] }]);
+  const opened = edit.readSlot(sp.cardCopies(dir, 'colosseum').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  const moves = teamSets.reorderMoves(opened.pokemon.moves, 1, 0);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { moves }));
+  const after = edit.readSlot(sp.cardCopies(dir, 'colosseum').copies[0].ctx, opened.place).pokemon;
+  assert.deepEqual(after.moves.map(m => [m.id, m.pp, m.ppUps]), [[50, 13, 1], [93, 7, 0], [33, 35, 0]]);
+
+  // a Shadow Pokémon's ordinary moves swap round its Shadow move, which stays first
+  const shadowDir = folder(t);
+  makeColosseumCard(shadowDir, [{ party: [makeColosseumPokemon({ species: 296, rnd: 0x11223344, nickname: 'MAKUHITA', moves: [[356, 0, 0], [33, 30, 0], [93, 20, 0]], shadowId: 1, heart: 1500 })],
+    runtimePid: { 1: 0x11223344 } }]);
+  const shadow = edit.readSlot(sp.cardCopies(shadowDir, 'colosseum').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  sp.editCard(shadowDir, 'colosseum', ctx => edit.applyEdit(ctx, shadow.place, shadow.identity, { moves: teamSets.reorderMoves(shadow.pokemon.moves, 2, 1) }));
+  const shadowAfter = edit.readSlot(sp.cardCopies(shadowDir, 'colosseum').copies[0].ctx, shadow.place).pokemon;
+  assert.deepEqual(shadowAfter.moves.map(m => [m.shadow ? `shadow ${m.rawId}` : m.id, m.pp]), [['shadow 356', 0], [93, 20], [33, 30]]);
+
+  // XD: Tackle (35 PP, 30 left) and Tail Whip, then Tail Whip first
+  const xdDir = folder(t);
+  makeXdCard(xdDir, [{ party: [makeXdPokemon({ moves: [[33, 30, 0], [39, 12, 2]] })] }]);
+  const xd = edit.readSlot(sp.cardCopies(xdDir, 'xd').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  sp.editCard(xdDir, 'xd', ctx => edit.applyEdit(ctx, xd.place, xd.identity, { moves: teamSets.reorderMoves(xd.pokemon.moves, 0, 1) }));
+  assert.ok(xdSave.newestPack(fs.readFileSync(path.join(xdDir, 'PokemonXD.dat'))), 'XD save checksums are valid after the edit');
+  const xdAfter = edit.readSlot(sp.cardCopies(xdDir, 'xd').copies[0].ctx, xd.place).pokemon;
+  assert.deepEqual(xdAfter.moves.map(m => [m.id, m.pp, m.ppUps]), [[39, 12, 2], [33, 30, 0]]);
+});

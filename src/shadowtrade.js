@@ -378,13 +378,14 @@ class Shadowtrade {
       }
       entry.stage = 'taken';
       this.save();
+      this.arrivals?.left(entry.game, identity);
       this.log(`Shadowtrade: ${pokemon.nickname} left the save for the ${entry.pool} pool.`);
-      await this.send(entry);
+      const unsent = await this.send(entry);
       const returned = entry.received?.returned;
       if (entry.stage === 'received') await this.deliver(entry, access);
       if (returned) {
         const back = entry.stage === 'given' || !this.state.journal.includes(entry);
-        throw new Error(`${pokemon.nickname} couldn't be sent to Shadowtrade (${entry.recall || 'the server didn\'t confirm it'}), so the trade was called off${back ? ' and it\'s back in your save' : `: ${entry.message || 'it\'s coming back to your save'}`}.`);
+        throw new Error(`${pokemon.nickname} couldn't be sent to Shadowtrade (${unsent || entry.recall || 'the server didn\'t confirm it'}), so the trade was called off${back ? ' and it\'s back in your save' : `: ${entry.message || 'it\'s coming back to your save'}`}.`);
       }
       if (entry.stage === 'taken') throw new Error(entry.message);
       return this.view();
@@ -401,7 +402,8 @@ class Shadowtrade {
   }
 
   // Sends a taken Pokémon. It is sent only when the server answers for this trade that it's in the pool or already
-  // matched; anything else calls the trade off (recall).
+  // matched; anything else calls the trade off (recall). Returns why it wasn't sent (the server's own words when it
+  // refused it, such as a copy of a Pokémon it already gave another player), or undefined when it was.
   async send(entry) {
     let trade = null, problem;
     try {
@@ -410,12 +412,13 @@ class Shadowtrade {
         pokemon: { data: entry.sent.data, ...(entry.sent.record ? { record: entry.sent.record } : {}) } });
       if (reply?.trade?.tradeId === entry.tradeId && ['waiting', 'received'].includes(reply.trade.status)) trade = reply.trade;
       else problem = 'the server didn\'t confirm it';
-    } catch (error) { problem = error.message.replace(/\.$/, ''); }
-    if (trade) { this.apply(entry, trade); this.save(); return; }
+    } catch (error) { problem = error.message.replace(/\.$/, '').replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase()).replace(/Pokemon/g, 'Pokémon'); }
+    if (trade) { this.apply(entry, trade); this.save(); return undefined; }
     this.log(`Shadowtrade: ${entry.sent.summary?.nickname || 'the Pokémon'} wasn't sent (${problem}): calling the trade off.`);
     entry.recall = problem;
     this.save();
     await this.recall(entry);
+    return problem;
   }
 
   // Calls off a trade the server never confirmed. Afterwards the entry is 'received' (its own Pokémon on its way back,
@@ -561,6 +564,7 @@ class Shadowtrade {
           if (a.has(entry.sent.identity)) { this.state.journal = this.state.journal.filter(each => each !== entry); this.save(); continue; }
           entry.stage = 'taken';
           this.save();
+          this.arrivals?.left(entry.game, entry.sent.identity);
         }
         // never confirmed by the server (the launcher stopped, or it couldn't be sent): called off, never sent again
         if (entry.stage === 'taken') await this.recall(entry);

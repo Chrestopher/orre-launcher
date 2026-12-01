@@ -96,6 +96,29 @@ test("the launcher's scripts outlive the temporary folder a second start of the 
   assert.equal(port.textureCommand(repo, 'linux', {}).args[0], path.resolve(__dirname, '..', 'scripts', 'install-textures.py'));
 });
 
+test("a folder among the launcher's scripts doesn't leave an earlier start's scripts in the portable copy", t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sms portable script folders-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const resources = path.join(home, 'resources', 'scripts');
+  const base = path.join(home, 'Colosseum-Launcher-Portable');
+  const copy = path.join(base, 'launcher-scripts');
+  // A launcher from before the 3ds2pkx folder left its copy.
+  fs.mkdirSync(copy, { recursive: true });
+  fs.writeFileSync(path.join(copy, 'install-textures.py'), '# without --patch\n');
+  // This launcher's scripts: 3ds2pkx sorts first, as Windows lists it.
+  fs.mkdirSync(path.join(resources, '3ds2pkx', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(resources, '3ds2pkx', 'make_models.py'), '# make_models.py\n');
+  fs.writeFileSync(path.join(resources, '3ds2pkx', 'lib', 'gfmodel.py'), '# gfmodel.py\n');
+  fs.writeFileSync(path.join(resources, 'install-textures.py'), '# with --patch\n');
+  fs.writeFileSync(path.join(resources, 'build-colosseum.sh'), '# build\n');
+  assert.equal(portable.copyScripts(resources, base), copy);
+  assert.equal(fs.readFileSync(path.join(copy, 'install-textures.py'), 'utf8'), '# with --patch\n');
+  assert.equal(fs.readFileSync(path.join(copy, 'build-colosseum.sh'), 'utf8'), '# build\n');
+  assert.equal(fs.readFileSync(path.join(copy, '3ds2pkx', 'make_models.py'), 'utf8'), '# make_models.py\n');
+  assert.equal(fs.readFileSync(path.join(copy, '3ds2pkx', 'lib', 'gfmodel.py'), 'utf8'), '# gfmodel.py\n');
+  assert.deepEqual(fs.readdirSync(copy).filter(name => name.endsWith('.tmp')), []);
+});
+
 test('a disc left on the old computer is found in the portable folder or beside the exe', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sms portable disc-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

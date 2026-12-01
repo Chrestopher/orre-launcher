@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const port = require('../src/port');
+const games = require('../src/games');
 const { gcm, ciso } = require('./disc-fixture');
 
 function temporary(t) {
@@ -134,6 +135,15 @@ test('settings reach the variables the game reads', () => {
   assert.equal(env.COLO_SKIP_MOVIES, '1');
   assert.deepEqual([env.COLO_PADS, env.COLO_RUMBLE, env.COLO_STICK_DEADZONE, env.COLO_TRIGGER_CLICK, env.COLO_BACKGROUND_INPUT], ['single', '0', '20', '70', '1']);
   assert.equal(env.SMS_GAMMA, '1.50');
+});
+
+test('resolution goes up to 6x for 4K and larger screens, and past that falls back to 4x', () => {
+  for (const scale of [1, 2, 3, 4, 5, 6]) {
+    const settings = port.normalizeSettings({ resolution: scale });
+    assert.equal(settings.resolution, scale);
+    assert.equal(port.buildEnvironment(settings, '/disc.iso', '/port').SMS_GX_SCALE, String(scale));
+  }
+  for (const scale of [0, 7, 8, 2.5, '6x']) assert.equal(port.normalizeSettings({ resolution: scale }).resolution, 4, String(scale));
 });
 
 test('battle speed is 1.5x unless changed, in tenths from 1x to 5x, and 1x leaves it to the game', () => {
@@ -268,6 +278,54 @@ test('fast-forward is held at 4x unless chosen, and the default leaves it to the
   }
 });
 
+test('text speed is the game\'s own unless Fast or Instant is chosen, in both games', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_TEXT_SPEED;
+  delete process.env.COLO_TEXT_SPEED;
+  try {
+    assert.equal(port.normalizeSettings({}).textSpeed, 'normal');
+    assert.equal(env({}).COLO_TEXT_SPEED, undefined, 'normal leaves it to the game');
+    assert.equal(env({ textSpeed: 'normal' }).COLO_TEXT_SPEED, undefined);
+    assert.equal(env({ textSpeed: 'fast' }).COLO_TEXT_SPEED, 'fast');
+    assert.equal(env({ textSpeed: 'instant' }, { game: 'xd' }).COLO_TEXT_SPEED, 'instant');
+    for (const speed of ['slow', 2, null, true]) assert.equal(port.normalizeSettings({ textSpeed: speed }).textSpeed, 'normal', String(speed));
+  } finally {
+    if (saved !== undefined) process.env.COLO_TEXT_SPEED = saved;
+  }
+});
+
+test('sound effects speed up with fast-forward only when turned on', () => {
+  const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
+  const saved = process.env.COLO_FAST_FORWARD_SOUND;
+  delete process.env.COLO_FAST_FORWARD_SOUND;
+  try {
+    assert.equal(port.normalizeSettings({}).fastForwardSounds, false);
+    assert.equal(env({}).COLO_FAST_FORWARD_SOUND, undefined);
+    assert.equal(port.normalizeSettings({ fastForwardSounds: true }).fastForwardSounds, true);
+    assert.equal(env({ fastForwardSounds: true }).COLO_FAST_FORWARD_SOUND, '1');
+  } finally {
+    if (saved !== undefined) process.env.COLO_FAST_FORWARD_SOUND = saved;
+  }
+});
+
+test('the Shadow Pokémon Lab alarm is muted only when turned on, and only in Colosseum', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_MUTE_ALARM;
+  delete process.env.COLO_MUTE_ALARM;
+  try {
+    assert.equal(port.normalizeSettings({}).muteAlarm, false);
+    assert.equal(env({}).COLO_MUTE_ALARM, undefined, 'off leaves the game as it is');
+    assert.equal(port.normalizeSettings({ muteAlarm: true }).muteAlarm, true);
+    assert.equal(port.normalizeSettings({ muteAlarm: 'yes' }).muteAlarm, false);
+    assert.equal(env({ muteAlarm: true }).COLO_MUTE_ALARM, '1');
+    assert.equal(env({ muteAlarm: true }, { game: 'xd' }).COLO_MUTE_ALARM, undefined, 'XD has no such alarm');
+    assert.equal(games.supports('colosseum', 'muteAlarm'), true);
+    assert.equal(games.supports('xd', 'muteAlarm'), false);
+  } finally {
+    if (saved !== undefined) process.env.COLO_MUTE_ALARM = saved;
+  }
+});
+
 test('choosing starters is on unless turned off, and on leaves it to the game', () => {
   const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
   const saved = process.env.COLO_CHOOSE_STARTERS;
@@ -301,6 +359,22 @@ test('Walk through Rui (Jovi in XD) is on unless turned off, in both games', () 
     assert.equal(env({}, { game: 'xd' }).COLO_PARTNER_PASS, undefined);
   } finally {
     if (saved !== undefined) process.env.COLO_PARTNER_PASS = saved;
+  }
+});
+
+test('Mt. Battle\'s advance question is skipped only when turned on, and only in Colosseum', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_SKIP_MT_BATTLE_QUESTION;
+  delete process.env.COLO_SKIP_MT_BATTLE_QUESTION;
+  try {
+    assert.equal(port.normalizeSettings({}).skipMtBattleQuestion, false);
+    assert.equal(env({}).COLO_SKIP_MT_BATTLE_QUESTION, undefined, 'off leaves the question as it is');
+    assert.equal(port.normalizeSettings({ skipMtBattleQuestion: 'yes' }).skipMtBattleQuestion, false);
+    assert.equal(env({ skipMtBattleQuestion: true }).COLO_SKIP_MT_BATTLE_QUESTION, '1');
+    assert.equal(env({ skipMtBattleQuestion: true }, { game: 'xd' }).COLO_SKIP_MT_BATTLE_QUESTION, undefined, 'XD\'s Mt. Battle asks nothing');
+    assert.equal(require('../src/games').supports('xd', 'mtBattleQuestion'), false);
+  } finally {
+    if (saved !== undefined) process.env.COLO_SKIP_MT_BATTLE_QUESTION = saved;
   }
 });
 
@@ -407,6 +481,42 @@ test('Choose your hero is on unless turned off, in both games', () => {
   }
 });
 
+test('prize money and Poké Coupons are the original game\'s unless a multiplier is chosen, in both games', () => {
+  const keys = { prizeMoney: 'COLO_PRIZE_MONEY', pokeCoupons: 'COLO_POKE_COUPONS' };
+  const saved = Object.fromEntries(Object.values(keys).map(key => [key, process.env[key]]));
+  for (const key of Object.values(keys)) delete process.env[key];
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    for (const [setting, key] of Object.entries(keys)) {
+      assert.equal(port.normalizeSettings({})[setting], 1, setting);
+      assert.equal(env({})[key], undefined, `${setting}: x1 leaves it to the game`);
+      assert.equal(env({ [setting]: 1 })[key], undefined, setting);
+      assert.equal(env({ [setting]: '2' })[key], '2', `${setting}: the list saves a string`);
+      assert.equal(env({ [setting]: '1.5' })[key], '1.5', setting);
+      assert.equal(env({ [setting]: 5 }, 'xd')[key], '5', `${setting} in XD`);
+      for (const odd of [4, 0, -2, 10, 'lots', null]) assert.equal(port.normalizeSettings({ [setting]: odd })[setting], 1, `${setting} ${odd}`);
+    }
+    assert.deepEqual([env({ prizeMoney: 3 }).COLO_POKE_COUPONS, env({ pokeCoupons: 3 }).COLO_PRIZE_MONEY], [undefined, undefined], 'each on its own');
+  } finally {
+    for (const [key, value] of Object.entries(saved)) if (value !== undefined) process.env[key] = value;
+  }
+});
+
+test('Premier Balls for any ten balls are on unless turned off, in both games; off is the original rule', () => {
+  const saved = process.env.COLO_PREMIER_BALLS;
+  delete process.env.COLO_PREMIER_BALLS;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).premierBalls, true);
+    assert.equal(env({}).COLO_PREMIER_BALLS, '1');
+    assert.equal(env({}, 'xd').COLO_PREMIER_BALLS, '1', 'XD too');
+    assert.equal(env({ premierBalls: false }).COLO_PREMIER_BALLS, undefined, 'off leaves the game as on the disc');
+    assert.equal(env({ premierBalls: false }, 'xd').COLO_PREMIER_BALLS, undefined);
+  } finally {
+    if (saved !== undefined) process.env.COLO_PREMIER_BALLS = saved;
+  }
+});
+
 test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned on; XD has the first two', () => {
   const keys = { infiniteTms: 'COLO_INFINITE_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
   const saved = Object.fromEntries([...Object.values(keys), 'COLO_EXP_ALL'].map(key => [key, process.env[key]]));
@@ -445,6 +555,37 @@ test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned o
     assert.equal(port.normalizeSettings({ expAll: false }).expAllShare, 0.5);
   } finally {
     for (const [key, value] of Object.entries(saved)) if (value !== undefined) process.env[key] = value;
+  }
+});
+
+test('Skipping the level-up move prompt is off unless turned on, in both games', () => {
+  const saved = process.env.COLO_SKIP_MOVE_PROMPT;
+  delete process.env.COLO_SKIP_MOVE_PROMPT;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).skipMovePrompt, false);
+    assert.equal(env({}).COLO_SKIP_MOVE_PROMPT, undefined, 'off: the game asks, as on the disc');
+    assert.equal(env({ skipMovePrompt: false }).COLO_SKIP_MOVE_PROMPT, undefined);
+    assert.equal(env({ skipMovePrompt: true }).COLO_SKIP_MOVE_PROMPT, '1');
+    assert.equal(env({ skipMovePrompt: true }, 'xd').COLO_SKIP_MOVE_PROMPT, '1', 'XD too');
+    assert.equal(port.normalizeSettings({ skipMovePrompt: 'yes' }).skipMovePrompt, true);
+  } finally {
+    if (saved !== undefined) process.env.COLO_SKIP_MOVE_PROMPT = saved;
+  }
+});
+
+test('Healing after each battle is off unless turned on, in both games', () => {
+  const saved = process.env.COLO_HEAL_AFTER_BATTLE;
+  delete process.env.COLO_HEAL_AFTER_BATTLE;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).healAfterBattle, false);
+    assert.equal(env({}).COLO_HEAL_AFTER_BATTLE, undefined, 'off: the party stays as the battle left it, as on the disc');
+    assert.equal(env({ healAfterBattle: false }).COLO_HEAL_AFTER_BATTLE, undefined);
+    assert.equal(env({ healAfterBattle: true }).COLO_HEAL_AFTER_BATTLE, '1');
+    assert.equal(env({ healAfterBattle: true }, 'xd').COLO_HEAL_AFTER_BATTLE, '1', 'XD too');
+  } finally {
+    if (saved !== undefined) process.env.COLO_HEAL_AFTER_BATTLE = saved;
   }
 });
 
@@ -508,6 +649,10 @@ test('the HD pack counts once its marker names the pinned pack', t => {
   assert.equal(port.hdVisualsInstalled(root, { textures: true }), false);
   assert.equal(port.hdVisualsInstalled(root, { textures: false }), true);
   fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: port.TEXTURE_PACK.sha256 }));
+  assert.equal(port.texturePackInstalled(root), false, 'the pack, but not yet the patch of images fixed since');
+  fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: port.TEXTURE_PACK.sha256, patch: 'an older patch' }));
+  assert.equal(port.texturePackInstalled(root), false);
+  fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: port.TEXTURE_PACK.sha256, patch: port.TEXTURE_PACK.patch.sha256 }));
   assert.equal(port.texturePackInstalled(root), true);
 });
 
@@ -573,7 +718,8 @@ test('the texture installer gets the pinned pack', () => {
   const { args } = port.textureCommand('/game', 'linux', {});
   assert.equal(path.basename(args[0]), 'install-textures.py');
   assert.deepEqual(args.slice(1), [path.join('/game', 'mods', 'textures'), port.TEXTURE_PACK.url, port.TEXTURE_PACK.sha256,
-    String(port.TEXTURE_PACK.size), port.TEXTURE_PACK.folder]);
+    String(port.TEXTURE_PACK.size), port.TEXTURE_PACK.folder,
+    '--patch', port.TEXTURE_PACK.patch.url, port.TEXTURE_PACK.patch.sha256, String(port.TEXTURE_PACK.patch.size)]);
   assert.match(port.TEXTURE_PACK.sha256, /^[a-f0-9]{64}$/);
   assert.match(port.TEXTURE_PACK.url, /^https:\/\//);
 });
