@@ -72,7 +72,7 @@
       "Shiny Pokémon show their shiny picture on the Pokémon tab, in the party, the boxes and trades, and ticking Shiny in the team builder or Edit Pokémon shows it for every Pokémon, not only later generations', in both games.",
       "Update both games in one go: with both installed, tick Also update Pokémon XD (or Colosseum) in the update window, and the other game updates right after this one, after the launcher's restart too. The box stays ticked for next time.",
       "Resolution goes up to 5× and 6× under Settings → Graphics, for 4K and larger screens. They need a strong graphics card with plenty of memory, more so with anti-aliasing.",
-      "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in."
+      "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in. A change made while the game is running is heard from its next start."
     ],
     "game": [
       "Fixed Shellos and Gastrodon always being the blue East Sea form in battle while their portrait showed the pink West Sea one: each now gets the West or East Sea form with the matching portrait, as in the DS games. Their Battle Revolution models are made again the next time you play.",
@@ -185,7 +185,7 @@
       "Skip Mt. Battle's advance question: in Colosseum, walking on to the next trainer at Mt. Battle no longer stops you to ask \"Advance to the next ZONE?\"; it counts as Yes. You can still quit by walking back across the bridge, or in a BREAK ROOM. Turn it on under Settings → Gameplay.",
       "The game's own Settings screen lists Resolution 5x and 6x too, in both games, and a resolution too big for your graphics card now starts at the largest one it can draw instead of the game not opening.",
       "Item pictures in the bag and shops: the item under the cursor shows in a box above its description, in Colosseum and XD, with TMs as their move type's disc. They come from your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM, which you can now choose under Settings → Gameplay without turning on Generation 5 and 6 Pokémon; they're made the next time you play.",
-      "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), and its original song wherever you haven't chosen one."
+      "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), at the file's ReplayGain level when it has one, and its original song wherever you haven't chosen one."
     ]
   },
   "releases": [

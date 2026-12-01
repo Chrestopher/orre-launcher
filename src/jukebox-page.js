@@ -584,7 +584,13 @@
   const soundtrackChange = change => {
     const id = current;
     if (!id) return;
-    change(id).then(next => { yours = next; notice = ''; render(); })
+    change(id).then(next => {
+      // (the game reads the folder as it starts: a change while it runs is heard from its next start)
+      const changed = JSON.stringify(next?.files) !== JSON.stringify(yours?.files);
+      yours = next;
+      notice = changed && next?.playing ? 'The game plays your change from the next time you start it.' : '';
+      render();
+    })
       .catch(error => { notice = `Your music could not be changed: ${message(error)}`; render(); });
   };
   $('jukebox-replace').addEventListener('click', () => soundtrackChange(id => window.colo.soundtrackReplace(id)));

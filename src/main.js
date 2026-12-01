@@ -681,7 +681,7 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
         PYTHONUNBUFFERED: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
       windowsHide: !windowsGame, stdio: ['ignore', 'pipe', 'pipe'] });
     active = { label, child, detail: label.includes('build tools') ? 'Downloading and preparing tools…' : 'Starting…',
-      percent: null, startedAt: Date.now() };
+      percent: null, startedAt: Date.now(), game: isGame };
     broadcast('activity', activityState());
     const recent = [], readActivity = createActivityReader();
     // The crash report's FATAL line can be more than 80 lines back by the time the game has closed
@@ -2061,7 +2061,8 @@ function readJukeboxPlaylists() {
 // id; its file name is the track's own, as the disc names the song.
 function soundtrackState() {
   requireFeature('soundtrack', 'The custom soundtrack');
-  return { folder: soundtrackDirectory(), files: Object.fromEntries(soundtrack.list(soundtrackDirectory())) };
+  // playing: the game is running, and reads the folder only as it starts (the port's host/music.c)
+  return { folder: soundtrackDirectory(), files: Object.fromEntries(soundtrack.list(soundtrackDirectory())), playing: Boolean(active?.child && active.game) };
 }
 function soundtrackSong(id) {
   const track = jukeboxTracks().find(each => each.id === String(id));
