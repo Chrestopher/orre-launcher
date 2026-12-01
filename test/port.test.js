@@ -513,6 +513,21 @@ test('Skipping the level-up move prompt is off unless turned on, in both games',
   }
 });
 
+test('Healing after each battle is off unless turned on, in both games', () => {
+  const saved = process.env.COLO_HEAL_AFTER_BATTLE;
+  delete process.env.COLO_HEAL_AFTER_BATTLE;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).healAfterBattle, false);
+    assert.equal(env({}).COLO_HEAL_AFTER_BATTLE, undefined, 'off: the party stays as the battle left it, as on the disc');
+    assert.equal(env({ healAfterBattle: false }).COLO_HEAL_AFTER_BATTLE, undefined);
+    assert.equal(env({ healAfterBattle: true }).COLO_HEAL_AFTER_BATTLE, '1');
+    assert.equal(env({ healAfterBattle: true }, 'xd').COLO_HEAL_AFTER_BATTLE, '1', 'XD too');
+  } finally {
+    if (saved !== undefined) process.env.COLO_HEAL_AFTER_BATTLE = saved;
+  }
+});
+
 test('HD models are on unless turned off, and on leaves it to the game', () => {
   const env = hdModels => port.buildEnvironment(port.normalizeSettings({ hdModels }), 'disc', '/port').COLO_HD_MODELS;
   const saved = process.env.COLO_HD_MODELS;

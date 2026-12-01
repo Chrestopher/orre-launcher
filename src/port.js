@@ -223,6 +223,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A Pokémon with four moves isn't asked to learn a move at its new level, and doesn't learn it (host/levelmoves.c).
     // Off unless turned on.
     skipMovePrompt: Boolean(input.skipMovePrompt),
+    // The party is healed as at a Pokémon Center after each story battle won (host/healafter.c). Off unless turned on.
+    healAfterBattle: Boolean(input.healAfterBattle),
     // Colosseum: the C-Stick walks and moves menu cursors like the Control Stick, as in XD. Off unless turned on.
     cstickMove: Boolean(input.cstickMove),
     // Colosseum: Wes walks through Rui in the field instead of pushing her back. On unless turned off.
@@ -452,6 +454,7 @@ const FEATURE_ENVIRONMENT = {
   infiniteTms: ['COLO_INFINITE_TMS'],
   expAll: ['COLO_EXP_ALL'],
   skipMovePrompt: ['COLO_SKIP_MOVE_PROMPT'],
+  healAfterBattle: ['COLO_HEAL_AFTER_BATTLE'],
   ecard: ['COLO_ECARD', 'COLO_ECARD_NEXT'],
   cstickMove: ['COLO_CSTICK_MOVE'],
   partnerPass: ['COLO_PARTNER_PASS'],
@@ -533,6 +536,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
   if (settings.expAll) env.COLO_EXP_ALL = settings.expAllShare.toFixed(2);
   if (settings.skipMovePrompt) env.COLO_SKIP_MOVE_PROMPT = '1';
+  if (settings.healAfterBattle) env.COLO_HEAL_AFTER_BATTLE = '1';
   if (settings.cstickMove) env.COLO_CSTICK_MOVE = '1';
   if (settings.partnerPass === false) env.COLO_PARTNER_PASS = '0';
   // Unset is on in the game: the Trade Center opens before the story's end.

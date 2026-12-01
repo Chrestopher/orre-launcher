@@ -174,7 +174,8 @@
       "Text speed: conversations and other messages can print three times as fast or show each page at once, in both games. A message still waits for your button. Choose Fast or Instant under Settings → Gameplay.",
       "Mute the Shadow Pokémon Lab alarm: Colosseum's lab siren can play silent while its alarm is on, handy when streaming or recording. Turn it on under Settings → Sound.",
       "Hidden Power shows its own type in both games, the one your Pokémon's IVs give it, instead of always NORMAL: in the battle move window, the summary's moves and the other screens that list a Pokémon's moves. Battles are unchanged; it was already used as that type.",
-      "Skip the level-up move prompt: a Pokémon that already knows four moves no longer asks which move to forget when it would learn a new one by levelling up, in battle, with a Rare Candy, after purification or when it evolves; it keeps its moves, and you can teach it the skipped move later at the Move Relearner or Move Teacher. Turn it on under Settings → Gameplay, in both games."
+      "Skip the level-up move prompt: a Pokémon that already knows four moves no longer asks which move to forget when it would learn a new one by levelling up, in battle, with a Rare Candy, after purification or when it evolves; it keeps its moves, and you can teach it the skipped move later at the Move Relearner or Move Teacher. Turn it on under Settings → Gameplay, in both games.",
+      "Heal after each battle: after you win a story battle, your party is healed as at a Pokémon Center (HP, PP and status), and after wild and Poké Spot battles in XD; not between Mt. Battle's battles, a Colosseum's rounds or in online battles. Turn it on under Settings → Gameplay, in both games."
     ]
   },
   "releases": [
