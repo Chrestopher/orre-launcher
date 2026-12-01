@@ -4121,7 +4121,8 @@ function state() {
     texturesInstalled: repoReady && supports('hdTextures') && port.texturePackInstalled(config.repo, config.game),
     pbr: pbrState(),
     usum: usumState(),
-    texturePack: (pack => pack && { size: pack.size, unpacked: pack.unpacked })(port.texturePack(config.game)) || { size: 0, unpacked: 0 },
+    // (a fresh setup downloads the pack and its patch of fixed images)
+    texturePack: (pack => pack && { size: pack.size + (pack.patch?.size || 0), unpacked: pack.unpacked })(port.texturePack(config.game)) || { size: 0, unpacked: 0 },
     languages: languagePacks.choices(languageFolder(), languagePacks.catalogFor(config.game), config.settings.language),
     // Whether this game has packs the launcher downloads, or only ones put in its folder (fan translations)
     languageCatalog: languagePacks.catalogFor(config.game).packs.length > 0,

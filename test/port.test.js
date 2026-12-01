@@ -522,6 +522,10 @@ test('the HD pack counts once its marker names the pinned pack', t => {
   assert.equal(port.hdVisualsInstalled(root, { textures: true }), false);
   assert.equal(port.hdVisualsInstalled(root, { textures: false }), true);
   fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: port.TEXTURE_PACK.sha256 }));
+  assert.equal(port.texturePackInstalled(root), false, 'the pack, but not yet the patch of images fixed since');
+  fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: port.TEXTURE_PACK.sha256, patch: 'an older patch' }));
+  assert.equal(port.texturePackInstalled(root), false);
+  fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: port.TEXTURE_PACK.sha256, patch: port.TEXTURE_PACK.patch.sha256 }));
   assert.equal(port.texturePackInstalled(root), true);
 });
 
@@ -587,7 +591,8 @@ test('the texture installer gets the pinned pack', () => {
   const { args } = port.textureCommand('/game', 'linux', {});
   assert.equal(path.basename(args[0]), 'install-textures.py');
   assert.deepEqual(args.slice(1), [path.join('/game', 'mods', 'textures'), port.TEXTURE_PACK.url, port.TEXTURE_PACK.sha256,
-    String(port.TEXTURE_PACK.size), port.TEXTURE_PACK.folder]);
+    String(port.TEXTURE_PACK.size), port.TEXTURE_PACK.folder,
+    '--patch', port.TEXTURE_PACK.patch.url, port.TEXTURE_PACK.patch.sha256, String(port.TEXTURE_PACK.patch.size)]);
   assert.match(port.TEXTURE_PACK.sha256, /^[a-f0-9]{64}$/);
   assert.match(port.TEXTURE_PACK.url, /^https:\/\//);
 });

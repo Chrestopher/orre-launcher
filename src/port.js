@@ -337,13 +337,15 @@ function texturePackDirectory(root) { return path.join(root, 'mods', 'textures')
 // The HD texture pack a game's launcher pins (games.js texturePack): Colosseum's texture-pack.json, XD's its own.
 function texturePack(game = games.DEFAULT) { return games.get(game).texturePack || null; }
 
-// The pack this launcher pins, unpacked in full (install-textures.py writes the marker last).
+// The pack this launcher pins, unpacked in full (install-textures.py writes the marker last), with its `patch` over
+// it when the pin names one: the images fixed since the pack was published, one small zip, so a player who has the
+// pack downloads only those.
 function texturePackInstalled(root, game = games.DEFAULT) {
   const pack = texturePack(game);
   if (!pack) return false;
   try {
     const marker = JSON.parse(fs.readFileSync(path.join(texturePackDirectory(root), pack.folder, '.release'), 'utf8'));
-    return marker.sha256 === pack.sha256;
+    return marker.sha256 === pack.sha256 && (!pack.patch || marker.patch === pack.patch.sha256);
   } catch (_) { return false; }
 }
 
@@ -702,7 +704,8 @@ function buildJobs(cores, totalMemory) {
 }
 
 // install-textures.py: downloads the pinned pack, checks it and unpacks it, reporting as it goes. A pack too big for
-// one release file (XD's, xd-texture-pack.json) lists its zips in parts; the first part's SHA-256 is the pack's.
+// one release file (XD's, xd-texture-pack.json) lists its zips in parts; the first part's SHA-256 is the pack's. A
+// pack's `patch` (fixed images, unpacked over it) is all that downloads when the pack is there already.
 function textureCommand(root, platform = process.platform, environment = process.env, game = games.DEFAULT) {
   const pack = texturePack(game);
   if (!pack) throw new Error(`${games.get(game).name} has no HD texture pack yet.`);
@@ -716,7 +719,8 @@ function pbrTextureCommand(work, platform = process.platform, environment = proc
 function packCommand(pack, directory, cwd, platform, environment) {
   const [first, ...more] = pack.parts || [{ url: pack.url, sha256: pack.sha256, size: pack.size }];
   const args = [launcherScript('install-textures.py'), directory, first.url, first.sha256,
-    String(first.size), pack.folder, ...more.flatMap(part => [part.url, part.sha256, String(part.size)])];
+    String(first.size), pack.folder, ...more.flatMap(part => [part.url, part.sha256, String(part.size)]),
+    ...(pack.patch ? ['--patch', pack.patch.url, pack.patch.sha256, String(pack.patch.size)] : [])];
   if (platform !== 'win32') return { command: 'python3', args, cwd, env: environment };
   const { msys } = msysBash(environment);
   return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd, env: msysEnvironment(msys, environment) };

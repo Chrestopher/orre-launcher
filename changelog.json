@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "HD textures: fixed thin pale lines over Wooper's forehead, the bright white tip of Lapras's horn, white stripes on Hariyama's fists and other light or dark streaks the upscaled textures drew along the edges of Pokémon, people and their props, in both games. Only the fixed textures download, about 225 MB for Colosseum and 280 MB for XD, the next time you play with HD textures on.",
       "Fixed Pokémon received from Shadowtrade or a trade coming back as copies: one you sent on from the launcher before the game had shown it was put back into your save the next time the game ran.",
       "When Shadowtrade turns a Pokémon away, the message now says why, such as that it's a copy of one already traded to another player.",
       "Mega Stones, the Red and Blue Orbs and the Z-Crystals can be held in the team builder, online, and in Edit Pokémon on the Pokémon tab, whenever Mega Evolution or Z-Moves is on. Mega Evolution is a mechanic of its own under Settings → Gameplay → Mechanics, on under X and Y battle rules, and so are Z-Moves, off unless you turn them on.",
