@@ -1,0 +1,772 @@
+'use strict';
+
+// The Story editor: the Pokémon every trainer of the story battles with, and what each shop sells, changed by the
+// player and played in either game. Everything is read from the player's own disc: the trainers and their Pokémon,
+// the shops' lists, and the names of species, moves and items. The player keeps sets of edits (versions), picks the
+// one to play with, and shares them as files. The game takes the chosen set as a file of rows to write (the port's
+// host/storyedits.c, COLO_STORY_EDITS): this works out every byte of them from the disc, so the game only puts each
+// where it goes.
+//
+// Colosseum: common_rel's tables. A trainer is a 0x34-byte row (byte 3 its class, +4 its first Pokémon, +8 its name);
+// its team is the six rows of the trainers' Pokémon from its first (0x50 bytes each; species 0 is an empty place).
+// XD: the decks (deck_archive.fsys). A trainer is a DTNR row (0x38 bytes) whose six Pokémon are DPKM rows of its deck,
+// or Shadow ids (a bit each at +4) whose DDPK row (DeckData_DarkPokemon) names the story's DPKM row they battle with.
+// A Shadow Pokémon is one Pokémon wherever it is met (each rematch until it's snagged), so it's edited once, by its
+// Shadow id. The shops (both games) are the pocket_menu rel's: a 4-byte row each (messages, kind, where its list
+// starts) and the lists, item ids each ended by a 0.
+const { Disc } = require('./disc');
+const fsys = require('./fsys');
+const pokedex = require('./pokedex');
+const xdDisc = require('./xd-disc');
+
+const FORMAT = 'orre-story-edits';
+const FORMAT_VERSION = 1;
+const TEAM = 6;
+const MAX_LEVEL = 100;
+const MAX_SHOP_ITEMS = 100;
+const MAX_VERSIONS = 50;
+const NAME_LENGTH = 40;
+const STATS = ['HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed'];
+const NATURES = ['Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty', 'Bold', 'Docile', 'Relaxed', 'Impish', 'Lax', 'Timid', 'Hasty',
+  'Serious', 'Jolly', 'Naive', 'Modest', 'Mild', 'Quiet', 'Bashful', 'Rash', 'Calm', 'Gentle', 'Sassy', 'Careful', 'Quirky'];
+const GENDERS = ['Male', 'Female', 'Genderless'];
+const RANDOM = 0xff;
+
+// ---- Colosseum (GC6E01) ----
+const COLO = {
+  species: { offset: 0x121a04, count: 413, size: 0x11c },
+  moves: { offset: 0x11c7c4, size: 0x38, last: 0x164 },
+  trainers: { offset: 0x91684, count: 820, size: 0x34 },
+  rows: { offset: 0x9e5dc, count: 5510, size: 0x50 },
+  classes: { offset: 0x8f724, count: 41, size: 12 },
+  // main.dol: the item rows by a slot that a table of item ids gives
+  items: { rows: 0x80363ce8, size: 0x28, slots: 0x803681e8, count: 0x224 },
+  // the pocket_menu rel (module 2): its .data (section 3), the shops' rows and their lists in it
+  shops: { rows: 0x1d8, count: 14, lists: 0xe4 }
+};
+// A Colosseum Pokémon row
+const CR = { ability: 0x00, gender: 0x01, nature: 0x02, shadow: 0x03, level: 0x04, species: 0x0a, ball: 0x0d, item: 0x12, name: 0x14,
+  ivs: 0x1c, evs: 0x22, moves: 0x36, moveStep: 8 };
+// What each Colosseum shop is (its row's index), and where: the floors whose scripts open it (std 25, menuShopOpen)
+// (Outskirt Stand's three are its stock as the story goes on; nothing on the disc opens shop 9, a list of TMs)
+const COLO_SHOPS = [
+  'Outskirt Stand (start)', 'Outskirt Stand (later)', 'Outskirt Stand (end)', 'Phenac City Poké Mart', 'Phenac City Poké Mart (2F)',
+  'Pyrite Town Poké Mart', 'Agate Village Poké Mart', 'The Under Poké Mart', 'The Under herb shop', null,
+  'The Under vending machine', 'Poké Coupon exchange', 'Poké Coupon exchange (GBA link)', 'Mt. Battle Poké Coupon exchange'
+];
+const COLO_LOCKED_SHOPS = new Set([9]);
+
+// ---- XD (GXXE01) ----
+const XD = {
+  moves: { offset: 0xa0a60, size: 0x38, last: 374 },
+  // item_data_index (a u16 slot for each item id) and item_data_prime, its 0x28-byte rows
+  items: { index: 0x1dd90, count: 594, rows: 0x1e234, rowCount: 444, size: 0x28 },
+  shops: { rows: 0x000, count: 21, lists: 0x138 },
+  decks: [
+    { kind: 1, file: 'DeckData_Story.bin', label: 'Story' },
+    { kind: 2, file: 'DeckData_Hundred.bin', label: 'Mt. Battle' },
+    { kind: 6, file: 'DeckData_Colosseum.bin', label: 'Orre Colosseum' }
+  ]
+};
+// An XD DPKM row, a DTNR row and a DDPK row
+const XR = { species: 0x00, level: 0x02, item: 0x04, ivs: 0x08, evs: 0x0e, moves: 0x14, bits: 0x1e, random: 0x1f };
+const XT = { size: 0x38, darkFlags: 0x04, kind: 0x05, name: 0x06, pokemon: 0x1c };
+const XDD = { size: 0x18, level: 0x02, row: 0x06, moves: 0x0c };
+// Shadow ids whose species the game checks, so they keep it (host/randomizer.c): XD-001 Lugia, the Togepi a script gives
+const XD_FIXED_SHADOWS = { 73: 'XD-001 must stay a Lugia: the Purification Chamber only purifies it as one.', 81: 'This Togepi must stay a Togepi: a trade later in the story asks for it.' };
+// What each XD shop is, from the floors whose scripts open it (script class 40, function 0x27)
+const XD_SHOPS = [
+  'Realgam Tower shop', 'Phenac City Poké Mart', 'Phenac City Poké Mart (2F)', 'Pyrite Town Poké Mart', 'Pyrite Town vending machine',
+  'Agate Village Poké Mart', 'Gateon Port Poké Mart', 'Gateon Port herb shop', 'Outskirt Stand', 'Poké Coupon exchange (PC)',
+  'Poké Coupon exchange (GBA link)', 'Poké Coupon exchange (Mt. Battle)', 'Agate Village Poké Mart (later)', 'Pyrite Town Poké Mart (later)',
+  'Gateon Port Poké Mart (later)', 'Gateon Port Poké Mart (end of the story)', null, null, null, 'Agate Village Poké Mart (end of the story)',
+  'Gateon Port herb shop (later)'
+];
+// XD's Battle CD shops (16 to 18) sell what the tower's flags expect, by place: they aren't offered
+const XD_LOCKED_SHOPS = new Set([16, 17, 18]);
+
+const hex = bytes => Buffer.from(bytes).toString('hex');
+// The game's capitals as the launcher writes names: TM10, HP Up, PP Max, Poké Ball
+const clean = text => pokedex.displayName(String(text || '').replace(/\s+/g, ' ').trim())
+  .replace(/\b(Tm|Hm)(\d+)/g, (_, kind, n) => kind.toUpperCase() + n).replace(/\b(Hp|Pp)\b/g, word => word.toUpperCase());
+const latin = text => /^[\x20-\x7eÀ-ſ]+$/.test(text || '');
+
+// A species' level-up moves (20 rows of level, 0, move), as [level, move] pairs: what a Pokémon added to a team knows
+function learnset(data, at) {
+  const moves = [];
+  for (let i = 0; i < 20; i++) {
+    const level = data[at + i * 4], move = data.readUInt16BE(at + i * 4 + 2);
+    if (level && move) moves.push([level, move]);
+  }
+  return moves;
+}
+
+// A species' types (two bytes; the same type twice is one) and its body sprite as a PNG data URL, or null when the
+// disc has none (or this process can't make PNGs: the launcher's own can)
+const typesAt = (data, at) => [...new Set([pokedex.TYPES[data[at]], pokedex.TYPES[data[at + 1]]].filter(Boolean))];
+function spriteReader(disc) {
+  let read = null;
+  try { read = pokedex.spritesOf(disc); } catch { return () => null; }
+  return (id, name) => { try { return read(id, name)?.url || null; } catch { return null; } };
+}
+
+function relSection(rel, index) {
+  const sections = rel.readUInt32BE(0x10);
+  return rel.subarray(rel.readUInt32BE(sections + index * 8) & ~1);
+}
+
+// A shop table: [{ id, kind, items }] from the pocket_menu rel's .data
+function readShops(data, { rows, count, lists }, names, locked = new Set()) {
+  const shops = [];
+  for (let id = 0; id < count; id++) {
+    const at = rows + id * 4, start = lists + data.readUInt16BE(at + 2) * 2, items = [];
+    for (let p = start; p + 2 <= data.length && data.readUInt16BE(p); p += 2) items.push(data.readUInt16BE(p));
+    shops.push({ id, kind: data[at + 1], items, name: names[id] || `Shop ${id}`, locked: locked.has(id) });
+  }
+  return shops;
+}
+
+function pocketRel(disc) {
+  const entry = fsys.entries(disc.file('pocket_menu.fsys')).find(each => {
+    const bytes = each.data();
+    return bytes.length > 0x40 && bytes.length < 0x1000 && bytes.readUInt32BE(0x0c) === 9;
+  });
+  if (!entry) throw new Error('The shops on this disc aren\'t where they should be.');
+  return relSection(entry.data(), 3);
+}
+
+function colosseumMember(data, row) {
+  const at = COLO.rows.offset + row * COLO.rows.size, species = data.readUInt16BE(at + CR.species);
+  if (!species) return null;
+  const optional = value => value === RANDOM ? null : value;
+  const ivs = Array.from({ length: 6 }, (_, i) => data[at + CR.ivs + i]);
+  return {
+    row, shadow: data[at + CR.shadow], species, level: data[at + CR.level], item: data.readUInt16BE(at + CR.item),
+    moves: Array.from({ length: 4 }, (_, i) => data.readUInt16BE(at + CR.moves + i * CR.moveStep)),
+    ability: optional(data[at + CR.ability]), nature: optional(data[at + CR.nature]), gender: optional(data[at + CR.gender]),
+    ivs: ivs.every(value => value === RANDOM) ? null : ivs.map(value => Math.min(value, 31)),
+    evs: Array.from({ length: 6 }, (_, i) => data.readUInt16BE(at + CR.evs + i * 2))
+  };
+}
+
+function readColosseum(disc) {
+  const rel = fsys.entries(disc.file('common.fsys')).find(entry => entry.name === 'common_rel');
+  if (!rel) throw new Error('The game disc has no Pokémon data.');
+  const data = pokedex.relData(rel.data()), messages = pokedex.readMessages(data, 200), dol = pokedex.readDol(disc);
+  const species = [], sprite = spriteReader(disc);
+  for (let id = 1; id < COLO.species.count; id++) {
+    const at = COLO.species.offset + id * COLO.species.size, name = messages.get(data.readUInt32BE(at + 0x18));
+    if (!data.readUInt16BE(at + 0x12) || !name) continue;
+    const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability)) : '');
+    species.push({ id, name: clean(name), nameId: data.readUInt32BE(at + 0x18), abilities, learnset: learnset(data, at + 0xba),
+      types: typesAt(data, at + 0x30), sprite: sprite(data.readUInt32BE(at + 0x110)) });
+  }
+  if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
+  const moves = [];
+  for (let id = 1; id <= COLO.moves.last; id++) {
+    const at = COLO.moves.offset + id * COLO.moves.size, name = messages.get(data.readUInt32BE(at + 0x20));
+    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354 });
+  }
+  const rows = pokedex.dolOffset(dol, COLO.items.rows), slots = pokedex.dolOffset(dol, COLO.items.slots), items = [];
+  for (let id = 1; id < COLO.items.count; id++) {
+    const slot = dol.readUInt16BE(slots + id * 2);
+    if (!slot) continue;
+    const at = rows + slot * COLO.items.size, name = messages.get(dol.readUInt32BE(at + 0x10));
+    if (name && !/^\?+$/.test(name)) items.push({ id, name: clean(name), kind: dol[at], price: dol.readUInt16BE(at + 6), coupons: dol.readUInt16BE(at + 8) });
+  }
+  const classes = Array.from({ length: COLO.classes.count }, (_, i) => clean(messages.get(data.readUInt32BE(COLO.classes.offset + i * COLO.classes.size + 4)) || ''));
+  const trainers = [], raw = new Map();
+  for (let index = 0; index < COLO.trainers.count; index++) {
+    const at = COLO.trainers.offset + index * COLO.trainers.size, first = data.readUInt16BE(at + 4);
+    const name = messages.get(data.readUInt32BE(at + 8));
+    if (!latin(name) || first + TEAM > COLO.rows.count) continue;
+    const team = Array.from({ length: TEAM }, (_, k) => colosseumMember(data, first + k));
+    if (!team.some(Boolean)) continue;
+    for (let k = 0; k < TEAM; k++) raw.set(first + k, data.subarray(COLO.rows.offset + (first + k) * COLO.rows.size, COLO.rows.offset + (first + k + 1) * COLO.rows.size));
+    trainers.push({ key: `t${index}`, deck: 0, index, first, className: classes[data[at + 3]] || '', name: clean(name), group: 'Story', team });
+  }
+  // the Shadow Pokémon's rows (every row with its Shadow id), for a Shadow Pokémon met more than once
+  const shadowRows = {};
+  for (let row = 0; row < COLO.rows.count; row++) {
+    const at = COLO.rows.offset + row * COLO.rows.size, id = data[at + CR.shadow];
+    if (!id || !data.readUInt16BE(at + CR.species)) continue;
+    (shadowRows[id] ||= []).push(row);
+    raw.set(row, data.subarray(at, at + COLO.rows.size));
+  }
+  // its Pokémon as the story's trainers have it (the unused trainers at the table's start have it at Level 100)
+  const storyRows = new Set(trainers.filter(trainer => trainer.index >= 10).flatMap(trainer => trainer.team.filter(Boolean).map(member => member.row)));
+  const shadows = {};
+  for (const [id, list] of Object.entries(shadowRows))
+    shadows[id] = { id: Number(id), rows: list, member: colosseumMember(data, list.find(row => storyRows.has(row)) ?? list[0]) };
+  groupColosseum(trainers);
+  // trainers whose teams are the same rows (16 point at Rider Willie's two Zigzagoons): a change to one shows in each
+  const byFirst = new Map();
+  for (const trainer of trainers) byFirst.set(trainer.first, [...(byFirst.get(trainer.first) || []), trainer]);
+  for (const trainer of trainers)
+    trainer.sharedWith = byFirst.get(trainer.first).filter(other => other !== trainer).map(other => `${other.className} ${other.name}`);
+  const places = placeTrainers(trainers, readBattles(data, messages, BATTLES.colosseum, new Set(trainers.map(trainer => trainer.key))), 'colosseum');
+  return { game: 'colosseum', species, moves, items, trainers, places, shadows, shops: readShops(pocketRel(disc), COLO.shops, COLO_SHOPS, COLO_LOCKED_SHOPS),
+    natures: NATURES, stats: STATS, genders: GENDERS, evMax: 255, ivRandom: true, abilityRandom: true, raw };
+}
+
+// Colosseum's trainers come in runs: the story's, then Mt. Battle's areas and the Colosseums' rounds, all Level 50 or
+// 100 with full teams. A group is only a guide to find a trainer by.
+function groupColosseum(trainers) {
+  for (const trainer of trainers) {
+    const members = trainer.team.filter(Boolean), level = Math.max(...members.map(member => member.level));
+    const full = members.length === TEAM && members.every(member => member.level === level);
+    if (trainer.index < 10) trainer.group = 'Unused';
+    else if (full && level === 100) trainer.group = 'Colosseum battles (Level 100)';
+    else if (full && level === 50) trainer.group = 'Mt. Battle and Colosseum battles (Level 50)';
+    else trainer.group = 'Story';
+  }
+}
+
+function xdMember(rows, row, count) {
+  if (!row || row >= count) return null;
+  const at = row * 0x20, species = rows.readUInt16BE(at + XR.species);
+  if (!species) return null;
+  const bits = rows[at + XR.bits], random = Boolean(rows[at + XR.random] & 0x80);
+  return {
+    row, species, level: rows[at + XR.level], item: rows.readUInt16BE(at + XR.item),
+    moves: Array.from({ length: 4 }, (_, i) => rows.readUInt16BE(at + XR.moves + i * 2)),
+    ability: bits & 1, nature: random ? null : Math.min(bits >> 3, 24), gender: random ? null : (bits >> 1) & 3,
+    ivs: random ? null : Array.from({ length: 6 }, (_, i) => Math.min(rows[at + XR.ivs + i], 31)),
+    evs: Array.from({ length: 6 }, (_, i) => rows[at + XR.evs + i])
+  };
+}
+
+function deckSections(entry) {
+  const deck = Buffer.from(entry.data()), found = {};
+  for (let at = 0x10; at + 0x10 <= deck.length;) {
+    const tag = deck.toString('latin1', at, at + 4), size = deck.readUInt32BE(at + 4), count = deck.readUInt32BE(at + 8);
+    if (!/^D[A-Z]{3}$/.test(tag) || size < 0x10) break;
+    found[tag] = { rows: deck.subarray(at + 0x10, at + size), count };
+    at += size;
+  }
+  return found;
+}
+
+function readXd(disc) {
+  const data = xdDisc.relOf(disc), messages = pokedex.readMessages(data, 200, xdDisc.TABLES.messages);
+  const { offset, countAt, size } = xdDisc.TABLES.species, speciesCount = data.readUInt32BE(countAt);
+  const species = [], sprite = spriteReader(disc);
+  for (let id = 1; id < speciesCount; id++) {
+    const at = offset + id * size, name = messages.get(data.readUInt32BE(at + 0x18));
+    if (!data.readUInt16BE(at + 0x12) || !name) continue;
+    const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability) || '') : '');
+    const stem = `body${String(id).padStart(3, '0')}`;
+    species.push({ id, name: clean(name), abilities, learnset: learnset(data, at + 0xc4), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
+  }
+  if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
+  const moves = [];
+  for (let id = 1; id <= XD.moves.last; id++) {
+    const at = XD.moves.offset + id * XD.moves.size, name = messages.get(data.readUInt32BE(at + 0x20));
+    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354 });
+  }
+  const items = [];
+  for (let id = 1; id < XD.items.count; id++) {
+    const slot = data.readUInt16BE(XD.items.index + id * 2);
+    if (!slot || slot >= XD.items.rowCount) continue;
+    const at = XD.items.rows + slot * XD.items.size, name = messages.get(data.readUInt32BE(at + 0x10));
+    if (name && !/^\?+$/.test(name)) items.push({ id, name: clean(name), kind: data[at], price: data.readUInt16BE(at + 6), coupons: data.readUInt16BE(at + 8) });
+  }
+  const files = new Map(fsys.entries(disc.file('deck_archive.fsys')).map(entry => [entry.name, entry]));
+  const darkDeck = files.get('DeckData_DarkPokemon.bin') && deckSections(files.get('DeckData_DarkPokemon.bin')).DDPK;
+  if (!darkDeck) throw new Error('The trainers on this disc aren\'t where they should be.');
+  const trainers = [], raw = new Map(), decks = {};
+  const shadows = {};
+  for (const { kind, file, label } of XD.decks) {
+    const sections = files.get(file) && deckSections(files.get(file));
+    if (!sections?.DTNR || !sections.DPKM) continue;
+    const rows = sections.DPKM.rows, count = sections.DPKM.count, users = new Map();
+    decks[kind] = { kind, label, count, used: new Set([0]) };
+    for (let row = 1; row < count; row++) raw.set(`${kind}:${row}`, rows.subarray(row * 0x20, row * 0x20 + 0x20));
+    for (let index = 0; index < sections.DTNR.count; index++) {
+      const at = index * XT.size, tr = sections.DTNR.rows, flags = tr[at + XT.darkFlags], name = messages.get(tr.readUInt16BE(at + XT.name));
+      const team = [];
+      for (let k = 0; k < TEAM; k++) {
+        const ref = tr.readUInt16BE(at + XT.pokemon + k * 2);
+        if (flags & (1 << k)) {
+          const row = ref && ref < darkDeck.count ? darkDeck.rows.readUInt16BE(ref * XDD.size + XDD.row) : 0;
+          team.push(row ? { shadow: ref, row } : null);
+          continue;
+        }
+        if (ref) { decks[kind].used.add(ref); users.set(ref, (users.get(ref) || 0) + 1); }
+        team.push(xdMember(rows, ref, count));
+      }
+      if (!team.some(Boolean) || !latin(name)) continue;
+      trainers.push({ key: `${kind}:${index}`, deck: kind, index, className: '', name: clean(name), group: label, team, classId: tr[at + XT.kind] });
+    }
+    for (const trainer of trainers) if (trainer.deck === kind)
+      for (const member of trainer.team) if (member && !member.shadow) member.shared = users.get(member.row) > 1;
+    if (kind === 1) {
+      // the Shadow Pokémon: their story rows, levels and Shadow moves
+      for (let id = 1; id < darkDeck.count; id++) {
+        const at = id * XDD.size, row = darkDeck.rows.readUInt16BE(at + XDD.row), member = xdMember(rows, row, count);
+        if (!member) continue;
+        decks[kind].used.add(row);
+        member.level = darkDeck.rows[at + XDD.level] || member.level;
+        member.shadowMoves = Array.from({ length: 4 }, (_, i) => darkDeck.rows.readUInt16BE(at + XDD.moves + i * 2));
+        shadows[id] = { id, rows: [row], member: { ...member, shadow: id }, fixed: XD_FIXED_SHADOWS[id] || null };
+      }
+    }
+  }
+  // a Shadow Pokémon in a team is its own member, read from its story row
+  for (const trainer of trainers)
+    trainer.team = trainer.team.map(member => member?.shadow ? (shadows[member.shadow] ? { ...shadows[member.shadow].member } : null) : member);
+  const classNames = xdClassNames(data);
+  for (const trainer of trainers) trainer.className = classNames[trainer.classId] || '';
+  const places = placeTrainers(trainers, readBattles(data, messages, BATTLES.xd, new Set(trainers.map(trainer => trainer.key))), 'xd');
+  return { game: 'xd', species, moves, items, trainers, places, shadows, shops: readShops(pocketRel(disc), XD.shops, XD_SHOPS, XD_LOCKED_SHOPS),
+    natures: NATURES, stats: STATS, genders: GENDERS, evMax: 255, ivRandom: false, abilityRandom: false, raw,
+    decks: Object.fromEntries(Object.entries(decks).map(([kind, deck]) => [kind, { ...deck, used: [...deck.used] }])) };
+}
+
+// XD's trainer classes: fightTrainerKindData, 12-byte rows whose name is a message at +4 (row 0 names none). The rel's
+// prolog publishes it, so it's found by its rows: the one naming CIPHER PEON, and the rows around it. A class name starts
+// with a colour code (0xFFFF, 7 and its byte), which the launcher's message reader takes for the end of the text.
+function xdMessage(data, table, key) {
+  const count = data.readUInt16BE(table + 4);
+  for (let i = 0; i < count; i++) {
+    if (data.readUInt32BE(table + 0x10 + i * 8) !== key) continue;
+    let text = '';
+    for (let at = table + data.readUInt32BE(table + 0x14 + i * 8); at + 2 <= data.length && text.length < 60;) {
+      const unit = data.readUInt16BE(at);
+      at += 2;
+      if (unit === 0xffff) { const code = data[at]; at += code === 7 ? 2 : 1; continue; }
+      if (!unit) break;
+      text += String.fromCharCode(unit);
+    }
+    return text.trim();
+  }
+  return '';
+}
+
+const PEON_CLASS = 17;
+function xdClassNames(data) {
+  const table = xdDisc.TABLES.messages[0], count = data.readUInt16BE(table + 4);
+  let peon = 0;
+  for (let i = 0; i < count && !peon; i++) {
+    const key = data.readUInt32BE(table + 0x10 + i * 8);
+    if (key >= 7000 && key < 7200 && xdMessage(data, table, key) === 'CIPHER PEON') peon = key;
+  }
+  if (!peon) return [];
+  const names = (start) => {
+    const list = [];
+    for (let row = start; row + 12 <= data.length && list.length < 100; row += 12) {
+      const key = data.readUInt32BE(row + 4), name = key ? xdMessage(data, table, key) : '';
+      if (key && !name) break;
+      list.push(clean(name));
+    }
+    return list;
+  };
+  // the class table's rows name consecutive messages, CIPHER PEON being class 17's (the color-named peons': Resix, Blusix, ...)
+  for (let at = 4; at + 8 <= data.length; at += 4) {
+    if (data.readUInt32BE(at) !== peon || at - 4 - PEON_CLASS * 12 < 0) continue;
+    const list = names(at - 4 - PEON_CLASS * 12);
+    if (list.length > 20) return list;
+  }
+  return [];
+}
+
+// ---- where each trainer is battled ----
+// Both games list every battle (fightEncountData, in common_rel): its kind (byte 0), the floor it's fought on (a
+// fightFloorData row, whose +2 is a floor of the floor table) and its trainers. A floor names its place (the save
+// screen's name for it) and its area. The battles come in story order, so a town's place in the story is where its
+// first new trainer is met. A trainer who comes back (a rematch, or the same battle again until its Shadow Pokémon is
+// snagged) is one card in each place, with each battle; a battle the game plays once its Shadow Pokémon is snagged (the
+// same team with another Pokémon in the Shadow Pokémon's place) is paired with the one before it.
+const BATTLES = {
+  colosseum: { encounters: 0x109fbc, countAt: 0x14a6b8, size: 0x38, floor: 4, trainers: 0x18, wide: false,
+    fightFloors: 0x8f974, fightFloorCountAt: 0x14a68c, floors: 0x8bcf4, floorCountAt: 0x14a670, floorSize: 0x4c, floorId: 0xc, area: 1, place: 0x24, fieldKind: f => f >> 5 === 1 },
+  xd: { encounters: 0x2370, countAt: 0xa632c, size: 0x3c, floor: 6, trainers: 0x1c, wide: true,
+    fightFloors: 0x8b08, fightFloorCountAt: 0xa6330, floors: 0x10f1c, floorCountAt: 0xa6370, floorSize: 0x40, floorId: 2, area: 0, place: 0x18, fieldKind: (_, kind) => kind === 1 }
+};
+// Battle kinds: the story's (a trainer, an admin or a boss), a Colosseum's rounds, Mt. Battle's; the others are tests
+// and Battle Mode's
+const STORY_KINDS = new Set([1, 2, 16]), CHALLENGE_KINDS = new Set([3, 5, 6, 7]), MOUNTAIN_KINDS = new Set([8, 9]);
+// Colosseum's areas (a floor's byte at +1), as the story names them
+const COLO_AREAS = { 1: 'Outskirt Stand', 2: 'Phenac City', 3: 'Pyrite Town', 4: 'Agate Village', 5: 'The Under', 6: 'Cipher Lab',
+  7: 'Mt. Battle', 8: 'Realgam Tower', 9: 'Orre Colosseum', 10: 'Snagem Hideout' };
+const PLACE_WORDS = { REALGAMTWR: 'Realgam Tower', 'MT.BTL': 'Mt. Battle', BLDG: 'Building', HQ: 'HQ', OF: 'of' };
+// XD's Poké Spots are named by their ground alone
+const XD_SPOTS = { ROCK: 'Rock Poké Spot', OASIS: 'Oasis Poké Spot', CAVE: 'Cave Poké Spot' };
+
+// The game's capitals as a name: MAYOR'S HOUSE is Mayor's House
+function placeName(text) {
+  return String(text || '').trim().split(/\s+/).filter(Boolean).map((word, i) => PLACE_WORDS[word.toUpperCase()] && (i || word.toUpperCase() !== 'OF')
+    ? PLACE_WORDS[word.toUpperCase()] : /^\d+F$/i.test(word) ? word.toUpperCase()
+      : word.toLowerCase().replace(/(^|[.-])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase())).join(' ');
+}
+
+// [{ index, kind, place, area, keys }]: the battles whose trainers the editor has, in the table's order
+function readBattles(data, messages, layout, known) {
+  const count = data.readUInt32BE(layout.countAt), floorCount = data.readUInt32BE(layout.floorCountAt);
+  const fightFloorCount = data.readUInt32BE(layout.fightFloorCountAt);
+  if (count > 4096 || floorCount > 4096 || fightFloorCount > 4096) return [];
+  const floors = new Map(), fieldAreas = new Map();
+  for (let i = 0; i < floorCount; i++) {
+    const at = layout.floors + i * layout.floorSize, id = layout.floorId === 2 ? data.readUInt16BE(at + 2) : data.readUInt32BE(at + layout.floorId);
+    const place = messages.get(data.readUInt32BE(at + layout.place)) || '';
+    floors.set(id, { place, area: data[at + layout.area] });
+    if (place && layout.fieldKind(data[at], data[at + 1]) && !fieldAreas.has(place)) fieldAreas.set(place, data[at + layout.area]);
+  }
+  const battles = [];
+  for (let index = 0; index < count; index++) {
+    const at = layout.encounters + index * layout.size, kind = data[at];
+    if (!STORY_KINDS.has(kind) && !CHALLENGE_KINDS.has(kind) && !MOUNTAIN_KINDS.has(kind)) continue;
+    const fight = data.readUInt16BE(at + layout.floor);
+    const floor = fight < fightFloorCount ? floors.get(data.readUInt16BE(layout.fightFloors + fight * 0x18 + 2)) : null;
+    const keys = [];
+    for (let slot = 0; slot < 4; slot++) {
+      const value = layout.wide ? data.readUInt32BE(at + layout.trainers + slot * 8) : data.readUInt16BE(at + layout.trainers + slot * 8);
+      const key = layout.wide ? `${value >>> 16}:${value & 0xffff}` : `t${value}`;
+      if (value && known.has(key) && !keys.includes(key)) keys.push(key);
+    }
+    // a battle floor's place without a field of its own (REALGAM TOWER 2F) is in the area of the place it starts with
+    const area = !floor ? null : fieldAreas.get(floor.place) ?? [...fieldAreas].filter(([place]) => floor.place.startsWith(place))
+      .sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? null;
+    if (keys.length) battles.push({ index, kind, place: floor?.place || '', area, keys });
+  }
+  return battles;
+}
+
+// The same team but for the Shadow Pokémon's place: the battle the game plays once that Pokémon is snagged
+function snagPair(before, after) {
+  if (!before || !after || before.team.length !== after.team.length) return false;
+  const shadows = before.team.map(member => member?.shadow || 0);
+  if (!shadows.some(Boolean)) return false;
+  // or the team without it, the others moved up (Miror B.'s first battle)
+  const rest = before.team.filter(member => member && !member.shadow).map(member => member.species);
+  const left = after.team.filter(Boolean);
+  if (left.length === rest.length && left.every((member, i) => !member.shadow && member.species === rest[i])) return true;
+  let replaced = 0;
+  for (let k = 0; k < before.team.length; k++) {
+    const a = before.team[k], b = after.team[k];
+    if (shadows[k]) { if (b?.shadow === shadows[k]) return false; replaced++; continue; }
+    if ((a?.species || 0) !== (b?.species || 0) || Boolean(a?.shadow) !== Boolean(b?.shadow)) return false;
+  }
+  return replaced > 0;
+}
+
+// The places, in story order: [{ key, name, rooms: [{ key, name, cards: [{ key, name, className, stages: [{ keys, with }] }] }] }]
+// (an area of trainers no battle names, for the rest: Battle Mode's, and any the table doesn't reach)
+function placeTrainers(trainers, battles, game) {
+  const byKey = new Map(trainers.map(trainer => [trainer.key, trainer]));
+  const first = new Map(), met = new Map();   // a trainer's name: the first story battle with it, and the first battle of any kind
+  for (const battle of battles) for (const key of battle.keys) {
+    const name = byKey.get(key).name;
+    if (STORY_KINDS.has(battle.kind) && !first.has(name)) first.set(name, battle.index);
+    if (!met.has(name)) met.set(name, battle.index);
+  }
+  const areas = new Map(), placed = new Set();
+  const areaOf = battle => {
+    // XD's Orre Colosseum floor has no place name
+    const name = game === 'colosseum' ? COLO_AREAS[battle.area] || placeName(battle.place)
+      : XD_SPOTS[battle.place] || placeName(battle.place) || (CHALLENGE_KINDS.has(battle.kind) ? 'Orre Colosseum' : 'Other battles');
+    if (!areas.has(name)) areas.set(name, { key: `area:${name}`, name, rank: Infinity, start: battle.index, rooms: new Map() });
+    return areas.get(name);
+  };
+  const roomName = battle => MOUNTAIN_KINDS.has(battle.kind) ? 'Mt. Battle\'s 100 trainers' : game === 'xd'
+    ? CHALLENGE_KINDS.has(battle.kind) ? 'Colosseum battles' : 'Trainers' : placeName(battle.place) || 'Battles';
+  for (const battle of battles) {
+    const area = areaOf(battle), name = roomName(battle);
+    if (STORY_KINDS.has(battle.kind) && battle.keys.some(key => first.get(byKey.get(key).name) === battle.index)) area.rank = Math.min(area.rank, battle.index);
+    if (!area.rooms.has(name)) area.rooms.set(name, { key: `${area.key}/${name}`, name, start: battle.index, rank: Infinity, people: new Map() });
+    const room = area.rooms.get(name);
+    // a room's place: where its first trainer is first met (a Colosseum's or Mt. Battle's after the story's rooms)
+    if (battle.keys.some(key => met.get(byKey.get(key).name) === battle.index))
+      room.rank = Math.min(room.rank, battle.index + (STORY_KINDS.has(battle.kind) ? 0 : 1e5));
+    for (const key of battle.keys) {
+      const trainer = byKey.get(key);
+      if (!room.people.has(trainer.name)) room.people.set(trainer.name, { name: trainer.name, className: trainer.className, battles: [] });
+      const person = room.people.get(trainer.name);
+      if (!person.battles.some(each => each.key === key))
+        person.battles.push({ key, with: battle.keys.filter(other => other !== key).map(other => byKey.get(other).name) });
+      placed.add(key);
+    }
+  }
+  const order = (a, b) => (a.rank === Infinity ? 1e6 + a.start : a.rank) - (b.rank === Infinity ? 1e6 + b.start : b.rank);
+  const result = [...areas.values()].sort(order).map(area => ({ key: area.key, name: area.name, rooms: [...area.rooms.values()].sort(order).map(room => ({
+    key: room.key, name: room.name, cards: [...room.people.values()].map(person => {
+      // a battle and the one after it the game plays once its Shadow Pokémon is snagged (often next in the table, though
+      // some come at its end: Trudly's first)
+      const stages = [], taken = new Set();
+      for (let i = 0; i < person.battles.length; i++) {
+        const now = person.battles[i];
+        if (taken.has(i)) continue;
+        const j = person.battles.findIndex((later, at) => at > i && !taken.has(at) && snagPair(byKey.get(now.key), byKey.get(later.key)));
+        if (j > 0) { taken.add(j); stages.push({ keys: [now.key, person.battles[j].key], with: now.with }); }
+        else stages.push({ keys: [now.key], with: now.with });
+      }
+      return { key: `${room.key}/${person.name}`, name: person.name, className: person.className, stages };
+    })
+  })) }));
+  // the rest, by the trainers' own groups
+  const rest = new Map();
+  for (const trainer of trainers) {
+    if (placed.has(trainer.key) || trainer.group === 'Unused') continue;
+    const group = game === 'colosseum' ? trainer.group.replace(/^Story$/, 'Other trainers') : `${trainer.group} (not in a battle)`;
+    if (!rest.has(group)) rest.set(group, []);
+    rest.get(group).push({ key: `other/${group}/${trainer.key}`, name: trainer.name, className: trainer.className, stages: [{ keys: [trainer.key], with: [] }] });
+  }
+  if (rest.size) result.push({ key: 'area:other', name: game === 'colosseum' ? 'Battle Mode and the rest' : 'Other trainers', other: true,
+    rooms: [...rest].map(([name, cards]) => ({ key: `area:other/${name}`, name, cards })) });
+  return result;
+}
+
+// The game's data on the player's disc, for the editor
+function readStoryData(rom) {
+  const disc = new Disc(rom);
+  try {
+    if (xdDisc.isXd(disc)) return readXd(disc);
+    return readColosseum(disc);
+  } finally { disc.close(); }
+}
+
+// What the renderer shows: everything but the raw rows
+function view(data) {
+  const { raw, ...rest } = data;
+  return rest;
+}
+
+// ---- edits ----
+const int = (value, low, high, fallback) => {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= low && number <= high ? number : fallback;
+};
+
+// One member as an edit keeps it, checked against the disc's data (unknown species, moves, items: refused)
+function normalizeMember(input, data, { shadow = 0 } = {}) {
+  if (!input || typeof input !== 'object') return null;
+  const species = int(input.species, 1, 0xffff, 0);
+  if (!data.species.some(each => each.id === species)) return null;
+  const moveIds = new Set(data.moves.map(move => move.id)), itemIds = new Set(data.items.map(item => item.id));
+  const moves = Array.from({ length: 4 }, (_, i) => {
+    const move = int(input.moves?.[i], 0, 0xffff, 0);
+    return moveIds.has(move) ? move : 0;
+  });
+  const item = int(input.item, 0, 0xffff, 0);
+  const stats = (list, high, fallback) => Array.isArray(list) && list.length === 6 ? list.map(value => int(value, 0, high, 0)) : fallback;
+  const member = {
+    species, level: int(input.level, 1, MAX_LEVEL, 5), item: itemIds.has(item) ? item : 0, moves,
+    ability: input.ability === null && data.abilityRandom ? null : int(input.ability, 0, 1, 0),
+    nature: input.nature === null || input.nature === undefined ? null : int(input.nature, 0, 24, null),
+    gender: input.gender === null || input.gender === undefined ? null : int(input.gender, 0, 2, null),
+    ivs: input.ivs === null ? (data.ivRandom ? null : Array(6).fill(0)) : stats(input.ivs, 31, Array(6).fill(0)),
+    evs: stats(input.evs, data.evMax, Array(6).fill(0))
+  };
+  if (data.game === 'xd' && member.nature === null) { member.gender = null; member.ivs = null; }
+  if (shadow) {
+    member.shadow = shadow;
+    if (data.game === 'xd') member.shadowMoves = Array.from({ length: 4 }, (_, i) => {
+      const move = int(input.shadowMoves?.[i], 0, 0xffff, 0);
+      return moveIds.has(move) ? move : 0;
+    });
+  }
+  return member;
+}
+
+function newId() { return `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; }
+
+function versionName(value, fallback = 'My edits') {
+  const name = String(value ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, NAME_LENGTH);
+  return name || fallback;
+}
+
+// A version as it's kept. Without `data` (the disc not read yet) only its shape is checked; with it, every value.
+function normalizeVersion(input, data = null) {
+  const version = { id: typeof input?.id === 'string' && /^[\w-]{1,40}$/.test(input.id) ? input.id : newId(),
+    name: versionName(input?.name), created: int(input?.created, 0, 8.64e15, Date.now()), updated: int(input?.updated, 0, 8.64e15, Date.now()),
+    trainers: {}, shadows: {}, shops: {} };
+  const trainers = input?.trainers && typeof input.trainers === 'object' ? input.trainers : {};
+  const known = data ? new Map(data.trainers.map(trainer => [trainer.key, trainer])) : null;
+  for (const [key, slots] of Object.entries(trainers)) {
+    if (!/^(t\d+|\d+:\d+)$/.test(key) || !Array.isArray(slots) || slots.length !== TEAM) continue;
+    if (!data) { version.trainers[key] = slots; continue; }
+    const trainer = known.get(key);
+    if (!trainer) continue;
+    // a Shadow Pokémon's place stays its own (its edits are the version's shadows)
+    const team = trainer.team.map((original, k) => original?.shadow ? { shadow: original.shadow } : normalizeMember(slots[k], data));
+    if (!team.some(Boolean)) continue;
+    version.trainers[key] = team;
+  }
+  const shadows = input?.shadows && typeof input.shadows === 'object' ? input.shadows : {};
+  for (const [id, member] of Object.entries(shadows)) {
+    if (!/^\d+$/.test(id)) continue;
+    if (!data) { version.shadows[id] = member; continue; }
+    const shadow = data.shadows[id];
+    if (!shadow) continue;
+    const edited = normalizeMember(member, data, { shadow: Number(id) });
+    if (!edited) continue;
+    if (shadow.fixed) edited.species = shadow.member.species;
+    version.shadows[id] = edited;
+  }
+  const shops = input?.shops && typeof input.shops === 'object' ? input.shops : {};
+  for (const [id, list] of Object.entries(shops)) {
+    if (!/^\d+$/.test(id) || !Array.isArray(list)) continue;
+    if (!data) { version.shops[id] = list; continue; }
+    const shop = data.shops[Number(id)];
+    if (!shop || shop.locked) continue;
+    const itemIds = new Set(data.items.map(item => item.id));
+    version.shops[id] = [...new Set(list.map(item => int(item, 1, 0xffff, 0)).filter(item => itemIds.has(item)))].slice(0, MAX_SHOP_ITEMS);
+  }
+  return version;
+}
+
+// The player's versions for each game: { colosseum: { active, versions }, xd: { active, versions } }
+function normalizeStore(input) {
+  const store = {};
+  for (const game of ['colosseum', 'xd']) {
+    const entry = input?.[game] || {};
+    const versions = (Array.isArray(entry.versions) ? entry.versions : []).slice(0, MAX_VERSIONS).map(version => normalizeVersion(version));
+    const ids = new Set();
+    for (const version of versions) { while (ids.has(version.id)) version.id = newId(); ids.add(version.id); }
+    store[game] = { active: versions.some(version => version.id === entry.active) ? entry.active : null, versions };
+  }
+  return store;
+}
+
+// ---- sharing ----
+function exportVersion(version, game) {
+  return { format: FORMAT, formatVersion: FORMAT_VERSION, game, name: version.name, exported: new Date().toISOString(),
+    trainers: version.trainers, shadows: version.shadows, shops: version.shops };
+}
+
+// A shared file, as a new version of this game's (its values checked against the disc)
+function importVersion(text, data, existingNames = []) {
+  let input;
+  try { input = typeof text === 'string' ? JSON.parse(text) : text; } catch (_) { throw new Error('That file isn\'t a set of story edits.'); }
+  if (!input || input.format !== FORMAT) throw new Error('That file isn\'t a set of story edits.');
+  if (Number(input.formatVersion) > FORMAT_VERSION) throw new Error('That file was made by a newer launcher. Update the launcher to open it.');
+  if (input.game !== data.game) throw new Error(`That file's edits are for ${input.game === 'xd' ? 'Pokémon XD' : 'Pokémon Colosseum'}. Switch to that game to import them.`);
+  let name = versionName(input.name, 'Imported edits'), n = 2;
+  const taken = new Set(existingNames);
+  while (taken.has(name)) name = `${versionName(input.name, 'Imported edits').slice(0, NAME_LENGTH - 4)} (${n++})`;
+  const version = normalizeVersion({ ...input, id: undefined, name, created: Date.now(), updated: Date.now() }, data);
+  return version;
+}
+
+// ---- what the game takes ----
+function colosseumRow(base, member, data) {
+  const row = Buffer.from(base);
+  const was = row.readUInt16BE(CR.species), species = data.species.find(each => each.id === member.species);
+  row[CR.ability] = member.ability === null ? RANDOM : member.ability;
+  row[CR.gender] = member.gender === null ? RANDOM : member.gender;
+  row[CR.nature] = member.nature === null ? RANDOM : member.nature;
+  row[CR.level] = member.level;
+  row.writeUInt16BE(member.species, CR.species);
+  // the name the game shows for a trainer's Pokémon is its species' (the Snag List names a Shadow Pokémon by it)
+  if (was !== member.species && species?.nameId) row.writeUInt32BE(species.nameId, CR.name);
+  if (!row[CR.ball]) row[CR.ball] = 4;   // a Poké Ball, for a place that had no Pokémon
+  row.writeUInt16BE(member.item, CR.item);
+  for (let i = 0; i < 6; i++) {
+    row[CR.ivs + i] = member.ivs === null ? RANDOM : member.ivs[i];
+    row.writeUInt16BE(member.evs[i], CR.evs + i * 2);
+  }
+  for (let i = 0; i < 4; i++) row.writeUInt16BE(member.moves[i], CR.moves + i * CR.moveStep);
+  return row;
+}
+
+function xdRow(base, member) {
+  const row = Buffer.from(base || Buffer.alloc(0x20));
+  row.writeUInt16BE(member.species, XR.species);
+  row[XR.level] = member.level;
+  row.writeUInt16BE(member.item, XR.item);
+  const random = member.nature === null;
+  for (let i = 0; i < 6; i++) {
+    row[XR.ivs + i] = random ? 0 : member.ivs?.[i] ?? 0;
+    row[XR.evs + i] = random ? 0 : member.evs[i];
+  }
+  for (let i = 0; i < 4; i++) row.writeUInt16BE(member.moves[i], XR.moves + i * 2);
+  row[XR.bits] = (random ? 0 : member.nature) << 3 | (random ? 0 : member.gender ?? 0) << 1 | (member.ability ? 1 : 0);
+  row[XR.random] = (row[XR.random] & 0x7f) | (random ? 0x80 : 0);
+  return row;
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The fields an edit changes, compared with the disc's
+const memberFields = member => member && { species: member.species, level: member.level, item: member.item, moves: member.moves, ability: member.ability,
+  nature: member.nature, gender: member.gender, ivs: member.ivs, evs: member.evs, shadowMoves: member.shadowMoves };
+
+// The file host/storyedits.c reads, for `version` (normalized against `data`). Only what differs from the disc goes in.
+function compileEdits(data, version) {
+  const lines = [`storyedits ${FORMAT_VERSION}`, `# ${version.name.replace(/[\r\n]/g, ' ')}`];
+    const byKey = new Map(data.trainers.map(trainer => [trainer.key, trainer]));
+  if (data.game === 'colosseum') {
+    const written = new Map();
+    for (const [key, team] of Object.entries(version.trainers)) {
+      const trainer = byKey.get(key);
+      if (!trainer) continue;
+      for (let k = 0; k < TEAM; k++) {
+        const original = trainer.team[k], wanted = team[k], row = trainer.first + k;
+        if (original?.shadow) continue;
+        if (same(memberFields(original), memberFields(wanted))) continue;
+        const base = data.raw.get(row);
+        if (!base) continue;
+        if (!wanted) { const emptied = Buffer.from(base); emptied.writeUInt16BE(0, CR.species); written.set(row, emptied); continue; }
+        written.set(row, colosseumRow(base, wanted, data));
+      }
+    }
+    for (const [id, member] of Object.entries(version.shadows)) {
+      const shadow = data.shadows[id];
+      if (!shadow || same(memberFields(shadow.member), memberFields(member))) continue;
+      for (const row of shadow.rows) written.set(row, colosseumRow(data.raw.get(row), member, data));
+      if (member.species !== shadow.member.species) lines.push(`shadow ${id} ${shadow.member.species} ${member.species}`);
+    }
+    for (const [row, bytes] of [...written].sort((a, b) => a[0] - b[0])) lines.push(`row 0 ${row} ${hex(bytes)}`);
+  } else {
+    // a Pokémon added to a team, or one whose row another trainer shares, goes in a row past the deck's own
+    // (host/storyedits.c makes them): the decks have no room to spare
+    const next = Object.fromEntries(Object.entries(data.decks).map(([kind, deck]) => [kind, deck.count]));
+    const rowLines = [];
+    for (const [key, team] of Object.entries(version.trainers)) {
+      const trainer = byKey.get(key);
+      if (!trainer) continue;
+      for (let k = 0; k < TEAM; k++) {
+        const original = trainer.team[k], wanted = team[k];
+        if (original?.shadow) continue;
+        if (same(memberFields(original), memberFields(wanted))) continue;
+        if (!wanted) { lines.push(`team ${trainer.deck} ${trainer.index} ${k} 0`); continue; }
+        let row = original && !original.shared ? original.row : 0;
+        if (!row) {
+          row = next[trainer.deck]++;
+          lines.push(`team ${trainer.deck} ${trainer.index} ${k} ${row}`);
+        }
+        rowLines.push(`row ${trainer.deck} ${row} ${hex(xdRow(original ? data.raw.get(`${trainer.deck}:${original.row}`) : null, wanted))}`);
+      }
+    }
+    for (const [id, member] of Object.entries(version.shadows)) {
+      const shadow = data.shadows[id];
+      if (!shadow || same(memberFields(shadow.member), memberFields(member))) continue;
+      const row = shadow.rows[0];
+      rowLines.push(`row 1 ${row} ${hex(xdRow(data.raw.get(`1:${row}`), member))}`);
+      lines.push(`dark ${id} ${member.level} ${member.shadowMoves.join(' ')}`);
+      if (member.species !== shadow.member.species) lines.push(`shadow ${id} ${shadow.member.species} ${member.species}`);
+    }
+    lines.push(...rowLines);
+  }
+  for (const [id, list] of Object.entries(version.shops)) {
+    const shop = data.shops[Number(id)];
+    if (!shop || shop.locked || same(shop.items, list)) continue;
+    lines.push(`shop ${id} ${list.join(' ')}`.trim());
+  }
+  return { text: lines.join('\n') + '\n', changes: lines.length - 2 };
+}
+
+// How much a version changes, for its summary: trainers, Shadow Pokémon and shops that differ from the disc
+function summarize(data, version) {
+  const byKey = new Map(data.trainers.map(trainer => [trainer.key, trainer]));
+  let trainers = 0, shadows = 0, shops = 0;
+  for (const [key, team] of Object.entries(version.trainers)) {
+    const trainer = byKey.get(key);
+    if (trainer && team.some((member, k) => !trainer.team[k]?.shadow && !same(memberFields(trainer.team[k]), memberFields(member)))) trainers++;
+  }
+  for (const [id, member] of Object.entries(version.shadows)) if (data.shadows[id] && !same(memberFields(data.shadows[id].member), memberFields(member))) shadows++;
+  for (const [id, list] of Object.entries(version.shops)) if (data.shops[Number(id)] && !same(data.shops[Number(id)].items, list)) shops++;
+  return { trainers, shadows, shops };
+}
+
+module.exports = { placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, readStoryData, view, normalizeMember,
+  normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow };
