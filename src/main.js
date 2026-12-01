@@ -4581,6 +4581,26 @@ function registerHandlers() {
   ipcMain.handle('hero-looks', () => ({ ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game,
     heroes: heroColors.heroesFor(config.game).map(hero => hero.id) }));
   ipcMain.handle('save-hero-looks', (_event, looks) => heroLook.saveLooks(app.getPath('userData'), looks));
+  // Hero colour presets to share (hero-colors.js presetText): on the clipboard, or in a file of the player's choosing.
+  const sharedText = text => String(text ?? '').slice(0, heroColors.PRESET_LIMIT);
+  ipcMain.handle('hero-preset-copy', async (_event, text) => { await clipboard.writeText(sharedText(text)); return true; });
+  ipcMain.handle('hero-preset-paste', async () => sharedText(await clipboard.readText()));
+  ipcMain.handle('hero-preset-save', async (_event, text, name) => {
+    const file = `${String(name || 'hero').replace(/[^\w -]+/g, '').trim() || 'hero'} colours.json`;
+    const chosen = await dialog.showSaveDialog(window, { title: 'Save hero colours', defaultPath: path.join(app.getPath('downloads'), file),
+      filters: [{ name: 'Hero colours', extensions: ['json'] }] });
+    if (chosen.canceled || !chosen.filePath) return null;
+    fs.writeFileSync(chosen.filePath, `${sharedText(text)}\n`);
+    return path.basename(chosen.filePath);
+  });
+  ipcMain.handle('hero-preset-open', async () => {
+    const chosen = await dialog.showOpenDialog(window, { title: 'Open hero colours', properties: ['openFile'],
+      filters: [{ name: 'Hero colours', extensions: ['json', 'txt'] }, { name: 'All files', extensions: ['*'] }] });
+    const file = chosen.canceled ? null : chosen.filePaths?.[0];
+    if (!file) return null;
+    if (fs.statSync(file).size > heroColors.PRESET_LIMIT) throw new Error('That file is too big to be a hero colour preset.');
+    return fs.readFileSync(file, 'utf8');
+  });
   ipcMain.handle('pokedex-cry', (_event, key) => {
     const own = String(key).startsWith('pack:') ? pokedexPacks.get(String(key).slice('pack:'.length))?.ownCry : null;
     if (own) return own;

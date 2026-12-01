@@ -487,9 +487,31 @@
     return { colors, shown: hero(saved?.shown) ? saved.shown : HEROES[0].id, online: hero(saved?.online) ? saved.online : null,
       story: hero(saved?.story) ? saved.story : null };
   }
+  // A colour preset to share: heroes' chosen colours ({ wes: { coat: '#…' }, … }) as text, for a file or the clipboard.
+  const PRESET_TYPE = 'orre-hero-colors', PRESET_LIMIT = 64 * 1024;
+  function presetText(heroes, { pretty = false } = {}) {
+    const out = {};
+    for (const [id, chosen] of Object.entries(heroes || {})) if (hero(id)) out[id] = normalizeColors(id, chosen);
+    return JSON.stringify({ type: PRESET_TYPE, version: 1, heroes: out }, null, pretty ? 2 : 0);
+  }
+  // A shared preset's heroes and their colours, each kept only for real heroes and regions: { heroes: { wes: {…} } }.
+  // Throws, saying what's wrong, for text that isn't one.
+  function readPreset(text) {
+    let value = null;
+    const source = String(text ?? '').trim();
+    if (source.length <= PRESET_LIMIT) try { value = JSON.parse(source); } catch (_) {}
+    if (!value || typeof value !== 'object' || value.type !== PRESET_TYPE || !value.heroes || typeof value.heroes !== 'object')
+      throw new Error('That isn\'t a hero colour preset. Copy or save one from Customize first.');
+    const heroes = {};
+    for (const [id, chosen] of Object.entries(value.heroes)) if (hero(id)) heroes[id] = normalizeColors(id, chosen);
+    if (!Object.keys(heroes).length) throw new Error('That preset has no colours for these heroes.');
+    return { heroes };
+  }
+
   // The hero the story plays as in `game` whatever its save says, or null for the save's own: the looks' choice, when
   // that game has the hero (Michael is only XD's)
   const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex };
+  return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+    PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });

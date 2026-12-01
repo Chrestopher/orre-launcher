@@ -907,6 +907,9 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .customize-region label { font-size: 12.5px; }
 .customize-region-reset { padding: 3px 8px; font-size: 11px; }
 .customize-reset { align-self: flex-start; margin-top: 6px; }
+.customize-share { display: flex; flex-wrap: wrap; gap: 6px; }
+.customize-share button { padding: 5px 10px; font-size: 12px; }
+.customize-share-note { margin: 0; }
 .customize-online-row { display: grid; gap: 4px; justify-items: start; }
 .customize-online { align-self: flex-start; }
 .customize-online:disabled { opacity: 1; border-color: var(--dex-accent); color: var(--dex-accent); cursor: default; }
