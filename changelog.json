@@ -172,7 +172,8 @@
       "Fixed XD under Platinum's battle rules sending out the next Pokémon as soon as one fainted or was snagged: it now comes out at the end of the turn, as in Colosseum, and a move whose target is already gone says \"But there was no target...\".",
       "Under Platinum's battle rules in both games, a Pokémon that is asleep, frozen or otherwise can't move now says so when its target has already fainted, instead of using its move on no one and losing PP.",
       "Text speed: conversations and other messages can print three times as fast or show each page at once, in both games. A message still waits for your button. Choose Fast or Instant under Settings → Gameplay.",
-      "Mute the Shadow Pokémon Lab alarm: Colosseum's lab siren can play silent while its alarm is on, handy when streaming or recording. Turn it on under Settings → Sound."
+      "Mute the Shadow Pokémon Lab alarm: Colosseum's lab siren can play silent while its alarm is on, handy when streaming or recording. Turn it on under Settings → Sound.",
+      "Hidden Power shows its own type in both games, the one your Pokémon's IVs give it, instead of always NORMAL: in the battle move window, the summary's moves and the other screens that list a Pokémon's moves. Battles are unchanged; it was already used as that type."
     ]
   },
   "releases": [
