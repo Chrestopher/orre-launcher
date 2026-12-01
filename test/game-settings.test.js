@@ -43,6 +43,27 @@ test('values the launcher has no setting for are left out', () => {
   assert.deepEqual(gameSettings.translate(['msaa']), {});
 });
 
+test('Pokémon cries keep the volume they had unless they have their own', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'colo-cry-volume-'));
+  try {
+    const plain = port.normalizeSettings({}, 'linux');
+    assert.equal(plain.cryVolumeOwn, false);
+    assert.equal(plain.volumeCries, 100);
+    // off: whatever the slider says, the game is told nothing and cries play as they always did
+    const off = port.buildEnvironment(port.normalizeSettings({ volumeCries: 40 }, 'linux'), '/disc.iso', root);
+    assert.equal(off.COLO_CRY_VOLUME, process.env.COLO_CRY_VOLUME);
+    const env = (input) => port.buildEnvironment(port.normalizeSettings({ cryVolumeOwn: true, ...input }, 'linux'), '/disc.iso', root);
+    assert.equal(env({ volumeMusic: 0, volumeCries: 100 }).COLO_CRY_VOLUME, '100');
+    assert.equal(env({ volumeMusic: 0, volumeCries: 100 }).COLO_MUSIC_VOLUME, '0');
+    assert.equal(env({ volumeCries: 0 }).COLO_CRY_VOLUME, '0');
+    assert.equal(env({ volumeCries: 55 }).COLO_CRY_VOLUME, '55');
+    assert.equal(env({ volumeCries: 250 }).COLO_CRY_VOLUME, '100');
+    assert.equal(port.normalizeSettings({ cryVolumeOwn: 'yes' }, 'linux').cryVolumeOwn, false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the game\'s file is read once, and a broken one is no change', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'colo-game-settings-'));
   try {

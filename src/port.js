@@ -315,6 +315,10 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     volumeMaster: numberSetting(input.volumeMaster, 100, 0, 100),
     volumeMusic: numberSetting(input.volumeMusic, 100, 0, 100),
     volumeEffects: numberSetting(input.volumeEffects, 100, 0, 100),
+    // Pokémon cries at a volume of their own (COLO_CRY_VOLUME). Off, they keep the volume they always had: the music's in
+    // XD, which streams them as it streams its songs, and the sound effects' in Colosseum.
+    cryVolumeOwn: input.cryVolumeOwn === true,
+    volumeCries: numberSetting(input.volumeCries, 100, 0, 100),
     // What a new save randomizes (randomizer.js): a save keeps the seed it starts with.
     ...randomizer.normalize(input),
     // Later generations (generations.js): whose battle rules, and whose Pokémon are added. generation<N>Pokemon is the
@@ -576,6 +580,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // The volumes, when not as the game plays (host/settings.c)
   for (const [key, name] of [['volumeMaster', 'COLO_VOLUME'], ['volumeMusic', 'COLO_MUSIC_VOLUME'], ['volumeEffects', 'COLO_SFX_VOLUME']])
     if (settings[key] !== undefined && settings[key] !== 100) env[name] = String(settings[key]);
+  if (settings.cryVolumeOwn) env.COLO_CRY_VOLUME = String(settings.volumeCries ?? 100);
   if (/^\d+x\d+$/.test(settings.exclusiveResolution || '')) env.SMS_FULLSCREEN_MODE = settings.exclusiveResolution;
   if (settings.display === 'primary') env.SMS_DISPLAY = '0';
   else if (/^monitor\d+$/.test(settings.display || '')) env.SMS_DISPLAY = String(Number(settings.display.slice(7)) - 1);
