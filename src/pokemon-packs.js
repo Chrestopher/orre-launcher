@@ -731,6 +731,15 @@ function compile(contents) {
   const u32 = value => { const out = Buffer.alloc(4); out.writeUInt32BE(value >>> 0, 0); return out; };
   const chunks = [];
   const chunk = (tag, parts) => { const body = Buffer.concat(parts); chunks.push(Buffer.from(tag, 'latin1'), u32(body.length), padded(body)); };
+  // a box icon's two images as ICON has them (normal, then shiny): u16 colours (0: none), u16 0, the colours (RGB5A3)
+  // padded to 4, then the pixels' colours (a byte each) padded to 4
+  const iconImages = icon => icon.images.map(image => {
+    if (!image) return Buffer.alloc(4);
+    const palette = Buffer.alloc(4 + image.palette.length * 2);
+    palette.writeUInt16BE(image.palette.length, 0);
+    image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
+    return Buffer.concat([padded(palette), padded(image.indexes)]);
+  });
   if (pokemon.length) {
     const parts = [u32(pokemon.length)];
     for (const each of pokemon) {
@@ -883,6 +892,22 @@ function compile(contents) {
     }
     chunk('FFAC', parts);
   }
+  const formBoxes = forms.filter(form => form.body || form.icon);
+  if (formBoxes.length) {
+    // the forms' PC box pictures (host/packlooks.c colo_pack_form_boxes_read): u32 count, then each: u16 species, u16 form
+    // (as FORM's), its body sprite and its shiny body sprite as SPEC's blobs (Colosseum's box), then u8 width, u8 height
+    // (0: none), u16 0 and its icon's two images as ICON's (XD's box). A game from before skips the chunk.
+    const parts = [u32(formBoxes.length)];
+    for (const form of formBoxes) {
+      const head = Buffer.alloc(4), size = Buffer.alloc(4);
+      head.writeUInt16BE(form.id, 0); head.writeUInt16BE(form.form, 2);
+      parts.push(head);
+      for (const data of [form.body || Buffer.alloc(0), form.bodyShiny || Buffer.alloc(0)]) parts.push(u32(data.length), padded(data));
+      if (form.icon) { size[0] = form.icon.width; size[1] = form.icon.height; }
+      parts.push(size, ...(form.icon ? iconImages(form.icon) : []));
+    }
+    chunk('FBOX', parts);
+  }
   const icons = pokemon.filter(each => each.icon);
   if (icons.length) {
     // PC box icons, for XD's (host/xd/packs.c read_icons): u32 count, then each: u16 species, u8 width, u8 height, then
@@ -892,14 +917,7 @@ function compile(contents) {
     for (const each of icons) {
       const head = Buffer.alloc(4);
       head.writeUInt16BE(each.id, 0); head[2] = each.icon.width; head[3] = each.icon.height;
-      parts.push(head);
-      for (const image of each.icon.images) {
-        if (!image) { parts.push(Buffer.alloc(4)); continue; }
-        const palette = Buffer.alloc(4 + image.palette.length * 2);
-        palette.writeUInt16BE(image.palette.length, 0);
-        image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
-        parts.push(padded(palette), padded(image.indexes));
-      }
+      parts.push(head, ...iconImages(each.icon));
     }
     chunk('ICON', parts);
   }
@@ -993,7 +1011,8 @@ function formRowDisplayName(showdownName) {
 // form's), and female models (not a form's own female model) of the Pokémon whose own models are the 3DS games' (Victini
 // on): a female Pokémon to Arceus has Battle Revolution's female model (ownLooks, ownModels), or looks like a male one,
 // never a 3DS model beside her species' others. Each: { id, national, form (the 3DS games' number, FORM_FEMALE for a
-// female model), kind, name, displayName, model, modelShiny, face }.
+// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon } (body and bodyShiny its PC box
+// sprites for Colosseum, icon its box icon for XD, as boxIcon makes it; null without the conversion's body.png).
 const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]), FIRST_3DS = 494;
 function formModels(tables, modelsDirectory, pokemon = []) {
   if (!modelsDirectory) return [];
@@ -1002,7 +1021,7 @@ function formModels(tables, modelsDirectory, pokemon = []) {
   for (const each of pokemon) if (each.national && each.national <= 721 && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
   const read = file => { try { const size = fs.statSync(file).size; return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(file) : null; } catch { return null; } };
   const readPng = file => { try { return fs.existsSync(file) ? fs.readFileSync(file) : null; } catch { return null; } };
-  const faceHeader = tables?.headers?.face || null;
+  const faceHeader = tables?.headers?.face || null, bodyHeader = tables?.headers?.body || null;
   const out = [];
   for (const [national, id] of ids) {
     if (OWN_LOOKS.has(national)) continue;   /* (the disc's own forms are those Pokémon's: Unown's letters, Castform's weather, Deoxys) */
@@ -1025,8 +1044,19 @@ function formModels(tables, modelsDirectory, pokemon = []) {
           try { face = spriteFile('face', faceHeader, facePng, readPng(path.join(dir, FILES.faceShiny)), decodePng); } catch (_) { face = null; }
         }
       }
+      // its PC box pictures: Colosseum's body sprites, XD's icon (the game shows them for a Pokémon in this form)
+      let body = null, bodyShiny = null, icon = null;
+      const bodyPng = readPng(path.join(dir, FILES.body)), bodyShinyPng = bodyPng && readPng(path.join(dir, FILES.bodyShiny));
+      if (bodyPng) {
+        if (bodyHeader) {
+          try { body = spriteFile('body', bodyHeader, bodyPng); } catch (_) { body = null; }
+          try { bodyShiny = body && bodyShinyPng ? spriteFile('body', bodyHeader, bodyShinyPng) : null; } catch (_) { bodyShiny = null; }
+        }
+        icon = boxIconOrNone(bodyPng, bodyShinyPng);
+      }
       out.push({ id, national, form: (each.female ? FORM_FEMALE : 0) | each.form, kind, name: String(each.name || each.folder),
-        displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face });
+        displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face,
+        body, bodyShiny, icon });
     }
     void base;
   }
