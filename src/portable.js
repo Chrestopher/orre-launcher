@@ -91,18 +91,31 @@ function updateNotice(current, latestTag) {
 // The launcher's scripts, copied out of its resources. The portable stub
 // unpacks the launcher to the same temporary folder at every start and deletes
 // it when that start ends, so a second start (opening the .exe again), which hands over to the running launcher and quits, deletes the
-// scripts out from under it. Returns the copy's folder, or null without one.
+// scripts out from under it. Folders (3ds2pkx) are copied whole, and a file
+// that can't be copied leaves only itself as it was, never the files after it.
+// Returns the copy's folder, or null without one.
 function copyScripts(from, base) {
   const directory = path.join(base, 'launcher-scripts');
-  try {
-    fs.mkdirSync(directory, { recursive: true });
-    for (const name of fs.readdirSync(from)) {
-      const temporary = path.join(directory, `${name}.${process.pid}.tmp`);
-      fs.copyFileSync(path.join(from, name), temporary);
-      fs.renameSync(temporary, path.join(directory, name));
-    }
-  } catch (_) { /* a copy from an earlier start still serves */ }
+  copyFolder(from, directory);
   return fs.existsSync(directory) ? directory : null;
+}
+function copyFolder(from, to) {
+  let entries;
+  try {
+    fs.mkdirSync(to, { recursive: true });
+    entries = fs.readdirSync(from, { withFileTypes: true });
+  } catch (_) { return; }   // a copy from an earlier start still serves
+  for (const entry of entries) {
+    const source = path.join(from, entry.name), target = path.join(to, entry.name);
+    if (entry.isDirectory()) { copyFolder(source, target); continue; }
+    const temporary = `${target}.${process.pid}.tmp`;
+    try {
+      fs.copyFileSync(source, temporary);
+      fs.renameSync(temporary, target);
+    } catch (_) {
+      try { fs.rmSync(temporary, { force: true }); } catch (_) { /* nothing was written */ }
+    }
+  }
 }
 
 module.exports = { FOLDER, root, inside, storedPaths, resolvedPaths, relocated, findDisc, updateNotice, copyScripts };
