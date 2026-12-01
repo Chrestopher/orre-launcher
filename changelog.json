@@ -61,7 +61,8 @@
       "Fixed Generation 5 and 6 Pokémon losing their Generation 4 abilities under Diamond, Pearl and Platinum battle rules: Gothorita had Keen Eye in place of Frisk, so its accuracy couldn't be lowered, and Minccino had no Technician.",
       "Fixed a female Shinx, Pikachu, Hippowdon or other Pokémon up to Arceus with a female look of its own showing a small 3DS model in battle: she now has Battle Revolution's female model where her species has Battle Revolution's, and otherwise looks like a male one, in both games and in the Pokédex.",
       "Randomizer: the No repeats note says it counts the starters you choose yourself too, and Apply to current save keeps counting them.",
-      "Fixed the portable launcher stopping at Install HD textures with \"each further part needs its URL, SHA-256 and size\": it kept running its scripts from before November 24 instead of its own, which could also make the game build with an older build script."
+      "Fixed the portable launcher stopping at Install HD textures with \"each further part needs its URL, SHA-256 and size\": it kept running its scripts from before November 24 instead of its own, which could also make the game build with an older build script.",
+      "Controller in the team builder and Edit Pokémon: A opens a move's or held item's list and the d-pad moves through it, A picks and B closes it, where the d-pad used to jump to the next move instead. X types to search the list. While you type in any text box, the d-pad stays in it, as Steam's on-screen keyboard on a Steam Deck uses the same d-pad, and B finishes typing."
     ],
     "game": [
       "Fixed Pokémon HQ in Pokémon XD playing the sad song from the meeting about Professor Krane every time you went back, after fast-forwarding through that scene; it now moves on to the next song as the game intends.",

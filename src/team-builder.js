@@ -283,8 +283,8 @@
 
     // What it holds and can do
     const item = el('input', { className: 'online-input tb-picker-input', type: 'text', value: itemById.get(set.item)?.name || '', placeholder: 'No item', spellcheck: false, autocomplete: 'off' });
-    item.addEventListener('focus', () => { item.select(); openItems(item, set, ''); });
-    item.addEventListener('input', () => openItems(item, set, item.value));
+    item.setAttribute('aria-label', 'Item');
+    listField(item, text => openItems(item, set, text));
     item.addEventListener('keydown', event => listKeys(event));
     item.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== item) item.value = itemById.get(set.item)?.name || ''; }, 150));
     const itemDoc = el('small', { className: 'tb-doc', textContent: itemById.get(set.item)?.doc || 'Choose an item for it to hold in battle.' });
@@ -335,8 +335,7 @@
         el('span', { textContent: `${move.pp} PP` }),
         learned.has(move.id) ? el('span', { className: 'tb-how', textContent: learned.get(move.id) }) : el('span', { className: 'tb-how odd', textContent: `Not in Gen ${generation}` }));
     };
-    input.addEventListener('focus', () => { input.select(); openMoves(input, set, slot, show, ''); });
-    input.addEventListener('input', () => openMoves(input, set, slot, show, input.value));
+    listField(input, text => openMoves(input, set, slot, show, text));
     input.addEventListener('keydown', event => {
       if (listKeys(event)) return;
       if ((event.key === 'Backspace' || event.key === 'Delete') && !input.value && set.moves[slot]) { setMove(set, slot, 0); show(); }
@@ -467,6 +466,23 @@
   }
 
   // --- The list under a move or item field
+  // A field chosen from a list (a combobox): focusing it opens the list, unless a controller moved there (its A opens
+  // the list then, src/gamepad-nav.js), and Down opens it again after Escape. The list closes once focus moves on.
+  function listField(input, open) {
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.addEventListener('focus', () => { input.select(); if (!document.body.classList.contains('gamepad-active')) open(''); });
+    input.addEventListener('input', () => open(input.value));
+    input.addEventListener('keydown', event => {
+      if (list || event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      open('');
+    });
+    input.addEventListener('blur', () => setTimeout(() => { if (list?.input === input && document.activeElement !== input) closeList(); }, 150));
+  }
+
   function openList(input, rows, onPick, header, kind) {
     const box = $('tb-list'), main = $('tb-main');
     box.className = `tb-list ${kind}`;

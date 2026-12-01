@@ -1320,6 +1320,8 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .tb-list-num { color: var(--tb-muted); font-variant-numeric: tabular-nums; text-align: right; }
 .tb-list-row .tb-how { margin: 0; }
 .tb-list-doc { overflow: hidden; color: var(--tb-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+/* with a controller: what its buttons do in the list (src/gamepad-nav.js) */
+.gamepad-active .tb-list::after { content: 'A  choose    B  close    X  type to search'; position: sticky; bottom: -4px; display: block; margin: 4px -4px -4px; padding: 6px 12px; border-top: 1px solid var(--tb-line); background: inherit; color: var(--tb-muted); font-size: 11px; font-weight: 700; white-space: pre; }
 .tb-list-group { margin: 6px 4px 2px; padding: 7px 6px 4px; border-top: 1px solid var(--tb-line); color: var(--tb-warn); font-size: 11px; font-weight: 750; }
 .tb-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--tb-line); background: var(--tb-panel); }
 .dark .tb-foot { background: #3a1427; }
