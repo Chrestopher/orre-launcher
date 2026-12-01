@@ -10,7 +10,7 @@ const path = require('node:path');
 const FEATURES = ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdModels', 'hdTextures', 'languagePacks',
   'discordPresence', 'storyParty', 'pcBoxes', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters',
   'shiny', 'shinyStarters', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize',
-  'partnerPass', 'moveRelearner', 'pokeSpots', 'infiniteTms', 'expAll', 'cstickMove', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'ecard', 'muteAlarm'];
+  'partnerPass', 'moveRelearner', 'pokeSpots', 'infiniteTms', 'expAll', 'skipMovePrompt', 'cstickMove', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'ecard', 'muteAlarm'];
 
 const GAMES = {
   colosseum: {
@@ -61,13 +61,13 @@ const GAMES = {
     // moves' names are host/tmnames.c's, with XD's own bag and shop calls. Language packs are host/language.c's, XD's own
     // packs in their own folder (language-packs.js): none official yet, fan translations from the extras tool's template.
     // More Poké Spot Pokémon is XD's own (host/xd/pokespot.c). Infinite TMs and Exp All are
-    // host/gameplay.c's, with XD's own TM and EXP calls; the C-Stick already moves like the Control Stick in XD.
+    // host/gameplay.c's, with XD's own TM and EXP calls; skipping the level-up move prompt is host/levelmoves.c's; the C-Stick already moves like the Control Stick in XD.
     // Split-screen co-op is host/xd/coop.c. Shiny odds are host/shiny.c's, for Eevee, the Poké Spots and Shadow Pokémon
     // Difficulty is host/randomizer.c's, on the story deck's trainers (series-xd/460 gives the deck room for more).
     // Walking through the follower is host/partner.c's, for Jovi and anyone else the story has follow Michael.
     features: ['online', 'teamBuilder', 'generations', 'widescreen', 'hdText', 'hdTextures', 'fastForward', 'skipMovies', 'gciSaves', 'discordPresence', 'battleLighting',
       'battleSpeed', 'quickMoves', 'shiny', 'starters', 'pokemonPacks', 'pbrAssets', 'gbaLink', 'randomizer', 'storyParty', 'pokedex', 'jukebox', 'tmNames', 'playAs', 'customize',
-      'languagePacks', 'pokeSpots', 'infiniteTms', 'expAll', 'coop', 'shinyOdds', 'difficulty', 'shadowAura', 'partnerPass']
+      'languagePacks', 'pokeSpots', 'infiniteTms', 'expAll', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'shadowAura', 'partnerPass']
   }
 };
 

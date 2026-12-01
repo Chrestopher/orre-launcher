@@ -497,6 +497,22 @@ test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned o
   }
 });
 
+test('Skipping the level-up move prompt is off unless turned on, in both games', () => {
+  const saved = process.env.COLO_SKIP_MOVE_PROMPT;
+  delete process.env.COLO_SKIP_MOVE_PROMPT;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).skipMovePrompt, false);
+    assert.equal(env({}).COLO_SKIP_MOVE_PROMPT, undefined, 'off: the game asks, as on the disc');
+    assert.equal(env({ skipMovePrompt: false }).COLO_SKIP_MOVE_PROMPT, undefined);
+    assert.equal(env({ skipMovePrompt: true }).COLO_SKIP_MOVE_PROMPT, '1');
+    assert.equal(env({ skipMovePrompt: true }, 'xd').COLO_SKIP_MOVE_PROMPT, '1', 'XD too');
+    assert.equal(port.normalizeSettings({ skipMovePrompt: 'yes' }).skipMovePrompt, true);
+  } finally {
+    if (saved !== undefined) process.env.COLO_SKIP_MOVE_PROMPT = saved;
+  }
+});
+
 test('HD models are on unless turned off, and on leaves it to the game', () => {
   const env = hdModels => port.buildEnvironment(port.normalizeSettings({ hdModels }), 'disc', '/port').COLO_HD_MODELS;
   const saved = process.env.COLO_HD_MODELS;
