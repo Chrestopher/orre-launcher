@@ -158,7 +158,8 @@
       "On Windows, the game converts its sound to your speakers' or headphones' own sample rate itself instead of leaving it to Windows.",
       "Fixed XD crashing on a New Game, and Pokémon packs' Pokémon, cries and models and the Battle Revolution models not showing in either game, when the game's disc image is padded out to the size of a DVD (about 4.7 GB instead of 1.4 GB).",
       "When the Mac build fails at its last step, the error now says what Apple's linker reported, instead of a line from its list of sections.",
-      "Pokémon XD in German or Italian: the title menu's two-line buttons (STORY-MODUS, KAMPF-MODUS, MODALITÀ VS) now sit centred on their buttons instead of hanging half a line low."
+      "Pokémon XD in German or Italian: the title menu's two-line buttons (STORY-MODUS, KAMPF-MODUS, MODALITÀ VS) now sit centred on their buttons instead of hanging half a line low.",
+      "Fixed an empty message box staying up for up to a second after you pressed past a battle message such as \"gained EXP. Points!\" with Battle animation speed above 1× or Skip battle animations on, so it seemed to need a second press; it now closes as soon as you press, in both games."
     ]
   },
   "releases": [
