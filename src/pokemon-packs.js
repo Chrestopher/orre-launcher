@@ -23,7 +23,7 @@ const FIRST_PAST_GAP = 1100, LAST_ID_PAST_GAP = 4000;
 const REGISTRY_FILE = 'pokemon-packs.json';
 const ENTRY_FILE = 'pokemon.json', PACK_FILE = 'pack.json';
 const FILES = { model: 'model.pkx', modelShiny: 'model-shiny.pkx', body: 'body.png', bodyShiny: 'body-shiny.png', face: 'face.png', faceShiny: 'face-shiny.png',
-  cry: 'cry.wav', formModel: 'model-form1.pkx', formModelShiny: 'model-form1-shiny.pkx',
+  cry: 'cry.wav', formModel: 'model-form1.pkx', formModelShiny: 'model-form1-shiny.pkx', formFace: 'face-form1.png', formFaceShiny: 'face-form1-shiny.png',
   femaleModel: 'model-female.pkx', femaleModelShiny: 'model-female-shiny.pkx' };
 const ASSETS = ['model', 'modelShiny', 'body', 'bodyShiny', 'face', 'faceShiny'];
 const SPRITE_SIZE = { body: [64, 64], face: [42, 42] };
@@ -1043,9 +1043,12 @@ function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
   if (!model) return { assets: {}, images: {}, cry };
   const body = file(FILES.body), bodyShiny = file(FILES.bodyShiny), face = file(FILES.face), faceShiny = file(FILES.faceShiny);
   const sprite = make => { try { return make(); } catch (_) { return undefined; } };
-  // the form it changes into in battle (Cherrim's Sunshine Form: the game's host/gen4.c), where the conversion made it
-  const formModel = file(FILES.formModel), formModelShiny = file(FILES.formModelShiny);
-  const forms = formModel && formModel.length >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null }] : [];
+  // its form 1, where the conversion made it: the form it changes into in battle (Cherrim's Sunshine Form: the game's
+  // host/gen4.c), or the East Sea's Shellos and Gastrodon (host/pokemonlook.c gives a Pokémon its sea), with that sea's
+  // face (Battle Revolution's)
+  const formModel = file(FILES.formModel), formModelShiny = file(FILES.formModelShiny), formFace = file(FILES.formFace);
+  const forms = formModel && formModel.length >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null,
+    ...(formFace ? { face: sprite(() => spriteFile('face', tables.headers.face, formFace, file(FILES.formFaceShiny), faceReader)) } : {}) }] : [];
   // a female one's model, where the conversion made one (Battle Revolution's: Shinx's mane, Pikachu's tail)
   const female = femaleLooks(folder);
   if (female) forms.push({ form: FORM_FEMALE, ...female });

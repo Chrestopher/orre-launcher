@@ -569,6 +569,51 @@ test('the models of the form a Battle Revolution Pokémon changes into go to the
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// Issue #296: Shellos and Gastrodon. pbr2pkx (version 28) makes model.pkx and face.png the West Sea's and model-form1 the
+// East Sea's with face-form1.png its face; the game gives a Pokémon its sea by its personality (host/pokemonlook.c), and
+// a form's face comes from FFAC, so the East Sea's model is shown with the East Sea's face, not the West Sea's.
+test('a Battle Revolution form 1 with a face of its own (the East Sea\'s Shellos) takes that face into FFAC', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-sea-'));
+  try {
+    const model = byte => Buffer.alloc(0x100, byte);
+    const face = (r, g, b) => pokedex.png(2, 2, Buffer.from(Array(4).fill([r, g, b, 0xff]).flat()));
+    const folders = { 422: { 'model.pkx': model(1), 'model-shiny.pkx': model(2), 'model-form1.pkx': model(3), 'model-form1-shiny.pkx': model(4),
+      'face.png': face(0xf0, 0x90, 0xc0), 'face-form1.png': face(0x20, 0x80, 0xf0), 'face-form1-shiny.png': face(0x60, 0x40, 0xa0) },
+      421: { 'model.pkx': model(5), 'model-form1.pkx': model(6) } };
+    for (const [number, files] of Object.entries(folders)) {
+      fs.mkdirSync(path.join(root, number), { recursive: true });
+      for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(root, number, name), data);
+    }
+    const t = tables();
+    const spec = name => ({ base: 'Umbreon', name });
+    const built = { species: [{ id: 448, number: 422, generation: 4, spec: spec('Shellos') }, { id: 447, number: 421, generation: 4, spec: spec('Cherrim') }], moves: [] };
+    const { pokemon } = packs.generationPokemon(t, built, { modelsDirectory: root });
+    const [shellos, cherrim] = pokemon;
+    assert.equal(shellos.forms.length, 1);
+    assert.ok(Buffer.isBuffer(shellos.forms[0].face), 'the East Sea\'s face');
+    assert.notDeepEqual(shellos.forms[0].face, shellos.assets.face, 'not the West Sea\'s');
+    // the East Sea's face (blue) above its shiny one (purple), as spriteFile lays them out
+    assert.deepEqual(shellos.forms[0].face, packs.spriteFile('face', t.headers.face, folders[422]['face-form1.png'], folders[422]['face-form1-shiny.png']));
+    assert.equal(cherrim.forms.length, 1);
+    assert.equal(cherrim.forms[0].face, undefined, 'Cherrim\'s Sunshine Form has no face of its own: as before');
+    const file = packs.compile({ pokemon });
+    const chunks = new Map();
+    for (let at = 16; at < file.length;) {
+      const tag = file.toString('latin1', at, at + 4), size = file.readUInt32BE(at + 4);
+      chunks.set(tag, file.subarray(at + 8, at + 8 + size));
+      at += 8 + Math.ceil(size / 4) * 4;
+    }
+    const form = chunks.get('FORM');
+    assert.equal(form.readUInt32BE(0), 2, 'both form 1 models');
+    const ffac = chunks.get('FFAC');
+    assert.ok(ffac, 'FFAC chunk emitted');
+    assert.equal(ffac.readUInt32BE(0), 1, 'one face: Shellos\'s East Sea, not Cherrim\'s');
+    assert.deepEqual([ffac.readUInt16BE(4), ffac.readUInt16BE(6), ffac.readUInt16BE(8)], [448, 1, 0], 'species, form 1, no name');
+    const faceLen = ffac.readUInt32BE(12);
+    assert.deepEqual(ffac.subarray(16, 16 + faceLen), shellos.forms[0].face);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('Replace all models: the game\'s own Pokémon\'s Battle Revolution models go to the game in a chunk of their own', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-look-'));
   try {
