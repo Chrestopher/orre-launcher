@@ -400,7 +400,8 @@ function pbrTexturesInstalled(work, pack = PBR_TEXTURE_PACK) {
 function pbrTextureFolder(work, pack = PBR_TEXTURE_PACK) { return path.join(pbrTextureDirectory(work), pack.folder); }
 
 // Images a published Battle Revolution HD pack has that the model draws better on its own (pbr-texture-pack.json
-// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands). Removed before
+// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, and Doduo's
+// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines). Removed before
 // launch and before the Pokédex reads the pack, so players needn't download the pack again.
 function dropLeftOutPbrTextures(work, pack = PBR_TEXTURE_PACK) {
   if (!pack?.leaveOut?.length || !pbrTexturesInstalled(work, pack)) return [];
