@@ -20,6 +20,10 @@ on:
         description: Publish this build of main as the Beta channel
         type: boolean
         default: false
+      notes-since:
+        description: With beta, announce the changelog notes added since this launcher commit (empty for since the current Beta)
+        type: string
+        default: ''
   workflow_call:
     inputs:
       pr:
@@ -28,6 +32,9 @@ on:
       beta:
         type: boolean
         default: false
+      notes-since:
+        type: string
+        default: ''
 permissions:
   contents: read
 # A new push to a pull request cancels its older checks. Preview and Beta runs never share a group.
@@ -62,6 +69,7 @@ jobs:
           BETA: ${{ inputs.beta }}
           REF: ${{ github.ref }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          NOTES_SINCE: ${{ inputs.notes-since }}
         run: |
           out() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
           if [ -z "$PR" ] && [ "$BETA" != true ]; then
@@ -90,8 +98,15 @@ jobs:
             game=$(sed -n 's/^commit=//p' "$GITHUB_OUTPUT" | tail -1)
             out game "$game"; out game_version "$(date -u +%Y.%m.%d)-beta.${game:0:7}"
             echo "Beta game: ${game:0:7}"
-            # The launcher commit of the Beta this replaces, so Discord hears only what is new since.
-            out previous "$(gh release view beta --json body --jq .body 2>/dev/null | sed -n 's/.*<!-- beta launcher=\([0-9a-f]*\) .*/\1/p')"
+            # The launcher commit of the Beta this replaces, so Discord hears only what is new since,
+            # or the commit given to announce again everything since it.
+            if [ -n "$NOTES_SINCE" ]; then
+              since=$(gh api "repos/$GH_REPO/commits/$NOTES_SINCE" --jq .sha) || { echo "::error::\"$NOTES_SINCE\" is not a launcher commit."; exit 1; }
+              echo "Announcing the notes added since ${since:0:7}."
+              out previous "$since"
+            else
+              out previous "$(gh release view beta --json body --jq .body 2>/dev/null | sed -n 's/.*<!-- beta launcher=\([0-9a-f]*\) .*/\1/p')"
+            fi
           fi
   package:
     needs: plan
