@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const port = require('../src/port');
+const games = require('../src/games');
 const { gcm, ciso } = require('./disc-fixture');
 
 function temporary(t) {
@@ -295,6 +296,24 @@ test('sound effects speed up with fast-forward only when turned on', () => {
     assert.equal(env({ fastForwardSounds: true }).COLO_FAST_FORWARD_SOUND, '1');
   } finally {
     if (saved !== undefined) process.env.COLO_FAST_FORWARD_SOUND = saved;
+  }
+});
+
+test('the Shadow Pokémon Lab alarm is muted only when turned on, and only in Colosseum', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_MUTE_ALARM;
+  delete process.env.COLO_MUTE_ALARM;
+  try {
+    assert.equal(port.normalizeSettings({}).muteAlarm, false);
+    assert.equal(env({}).COLO_MUTE_ALARM, undefined, 'off leaves the game as it is');
+    assert.equal(port.normalizeSettings({ muteAlarm: true }).muteAlarm, true);
+    assert.equal(port.normalizeSettings({ muteAlarm: 'yes' }).muteAlarm, false);
+    assert.equal(env({ muteAlarm: true }).COLO_MUTE_ALARM, '1');
+    assert.equal(env({ muteAlarm: true }, { game: 'xd' }).COLO_MUTE_ALARM, undefined, 'XD has no such alarm');
+    assert.equal(games.supports('colosseum', 'muteAlarm'), true);
+    assert.equal(games.supports('xd', 'muteAlarm'), false);
+  } finally {
+    if (saved !== undefined) process.env.COLO_MUTE_ALARM = saved;
   }
 });
 

@@ -170,7 +170,8 @@
       "Fixed the sound stuttering on Windows while you hold the game's window by its title bar, or drag or resize it, in both games: the music and sounds now play on, and the picture carries on when you let go.",
       "Fixed XD under Platinum's battle rules sending out the next Pokémon as soon as one fainted or was snagged: it now comes out at the end of the turn, as in Colosseum, and a move whose target is already gone says \"But there was no target...\".",
       "Under Platinum's battle rules in both games, a Pokémon that is asleep, frozen or otherwise can't move now says so when its target has already fainted, instead of using its move on no one and losing PP.",
-      "Text speed: conversations and other messages can print three times as fast or show each page at once, in both games. A message still waits for your button. Choose Fast or Instant under Settings → Gameplay."
+      "Text speed: conversations and other messages can print three times as fast or show each page at once, in both games. A message still waits for your button. Choose Fast or Instant under Settings → Gameplay.",
+      "Mute the Shadow Pokémon Lab alarm: Colosseum's lab siren can play silent while its alarm is on, handy when streaming or recording. Turn it on under Settings → Sound."
     ]
   },
   "releases": [

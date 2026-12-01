@@ -186,6 +186,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Sound effects and cries speed up with fast-forward, so they end with what they go with; off unless turned on,
     // as players like the game's sound playing as it does while it runs faster.
     fastForwardSounds: input.fastForwardSounds === true,
+    // Colosseum's Shadow Pokémon Lab alarm plays silent (host/labalarm.c); off unless turned on, the game as it is.
+    muteAlarm: input.muteAlarm === true,
     // A battle's animations skipped, or else played at battleSpeed: 1 is as on the disc.
     skipBattleAnimations: input.battleSpeed === 'skip' || Boolean(input.skipBattleAnimations),
     battleSpeed: battleSpeedSetting(input.battleSpeed),
@@ -451,6 +453,7 @@ const FEATURE_ENVIRONMENT = {
   partnerPass: ['COLO_PARTNER_PASS'],
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
+  muteAlarm: ['COLO_MUTE_ALARM'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
   coop: ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'],
   playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER'],
@@ -509,6 +512,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.fastForward === 'toggle') env.COLO_FAST_FORWARD = 'toggle';
   if (settings.fastForwardSpeed && settings.fastForwardSpeed !== 4) env.COLO_FAST_FORWARD_SPEED = String(settings.fastForwardSpeed);
   if (settings.fastForwardSounds) env.COLO_FAST_FORWARD_SOUND = '1';
+  if (settings.muteAlarm) env.COLO_MUTE_ALARM = '1';
   const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, packPokemon, noRepeats, baseForms, spread });
   if (run) env.COLO_RANDOMIZER = run;
   if (settings.hdModels === false) env.COLO_HD_MODELS = '0';
