@@ -4113,6 +4113,17 @@ function leaveRoom() {
   }
 }
 
+// The game not chosen on the Play page, when it's installed: its name and whether an update waits for it, so the
+// update window can update it too (renderer.js updateOtherGame).
+function otherGameState() {
+  const id = games.ids().find(each => each !== config.game), fields = id && games.allFields(config)[id];
+  if (!fields?.repo) return null;
+  try {
+    if (!binaryReady(fields.repo, id)) return null;
+    return { id, name: `Pokémon ${games.get(id).shortName}`, needsUpdate: !game.isCurrent(fields.repo, fields.gameSource?.resolved || games.get(id).release) };
+  } catch (_) { return null; }
+}
+
 function state() {
   const info = port.platformInfo();
   let romError = '';
@@ -4155,6 +4166,7 @@ function state() {
       installedToolVersion: installedBuild?.toolVersion || null,
       toolVersion: buildTools.toolsetFor(), needsUpdate: repoReady && !game.isCurrent(config.repo, currentSource()),
       previousReady: Boolean(config.previousInstall && binaryReady(config.previousInstall.repo)) },
+    otherGame: otherGameState(),
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),

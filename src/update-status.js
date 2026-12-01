@@ -7,7 +7,8 @@
 //
 // `data` is the launcher's state (main.js state()); `notes` is the changelog (main.js changelogState: releases, beta).
 // `flow` is renderer.js's update under way: null, or { phase: 'launcher' | 'restart' | 'game' | 'done' | 'error',
-// launcher: { from, to } | null, game: { to } | null, laterGame, resumed, waiting, error }.
+// launcher: { from, to } | null, game: { to } | null, laterGame, resumed, waiting, error, other }; `other` ({ name, state })
+// when the other game is updated after this one ('other' phase), its state 'done' or 'skipped' once that's over.
 (function (root) {
   const BUILDING = ['Update game', 'Prepare game', 'Build game'];
   const WAITING = ['available', 'downloading', 'ready'];
@@ -57,13 +58,14 @@
   }
 
   const percentText = value => Number.isFinite(value) ? ` ${value}%` : '…';
-  const active = flow => ['launcher', 'restart', 'game'].includes(flow?.phase);
+  const active = flow => ['launcher', 'restart', 'game', 'other'].includes(flow?.phase);
 
   // The top bar's button: null when there's nothing to get, or { label, busy, title }. It always opens the modal.
   function chip(data, value, flow) {
     if (flow?.phase === 'launcher') return { label: `Updating${percentText(data?.appUpdate?.percent)}`, busy: true, title: 'Downloading the new launcher' };
     if (flow?.phase === 'restart') return { label: 'Restarting…', busy: true, title: 'The launcher restarts to finish its update' };
     if (flow?.phase === 'game') return { label: `Updating game${percentText(data?.active?.percent)}`, busy: true, title: 'Updating the game' };
+    if (flow?.phase === 'other') return { label: `Updating game${percentText(data?.active?.percent)}`, busy: true, title: `Updating ${flow.other?.name || 'the other game'}` };
     if (!hasUpdate(value)) return null;
     if (!value.launcher && BUILDING.includes(data?.active?.label)) return { label: 'Updating game…', busy: true, title: 'Updating the game' };
     return { label: 'Update ready', busy: false, title: summary(value) };
@@ -91,9 +93,17 @@
       detail: flow.waiting ? 'Waiting for the current task to finish…'
         : `${Number.isFinite(data?.active?.percent) ? `${data.active.percent}% · ` : ''}${data?.active?.detail || 'Starting…'}`,
       percent: Number.isFinite(data?.active?.percent) ? data.active.percent : null });
-    if (flow?.phase === 'done') Object.assign(game, { state: 'done', title: gameTo ? `Updated the game to ${gameTo}` : 'The game is up to date',
+    if (flow?.phase === 'done' || flow?.phase === 'other') Object.assign(game, { state: 'done', title: gameTo ? `Updated the game to ${gameTo}` : 'The game is up to date',
       detail: flow.gameSkipped ? 'It was already up to date.' : 'Your saves carried over.' });
-    if (!flow?.launcher) return [game];
+    // the other game, updated after this one when the window's box asked for it
+    const other = flow?.other && { state: '', title: `Update ${flow.other.name}`, detail: 'Next, if it needs it. Your saves carry over.', percent: null };
+    if (other && flow.phase === 'other') Object.assign(other, { state: 'active', title: `Updating ${flow.other.name}`,
+      detail: `${Number.isFinite(data?.active?.percent) ? `${data.active.percent}% · ` : ''}${data?.active?.detail || 'Starting…'}`,
+      percent: Number.isFinite(data?.active?.percent) ? data.active.percent : null });
+    if (other && flow.other.state) Object.assign(other, { state: 'done', title: flow.other.state === 'skipped' ? `${flow.other.name} is up to date` : `Updated ${flow.other.name}`,
+      detail: flow.other.state === 'skipped' ? 'It was already up to date.' : 'Your saves carried over.' });
+    const tail = other ? [game, other] : [game];
+    if (!flow?.launcher) return tail;
     const to = flow.launcher.to || '';
     const download = { state: 'done', title: `Downloaded launcher ${to}`.trim(), detail: '', percent: null };
     if (flow.phase === 'launcher') {
@@ -107,7 +117,7 @@
     if (!flow.resumed && flow.phase !== 'done') game.detail = flow.game || flow.laterGame
       ? `After the restart${flow.laterGame && !flow.game ? ', if the new launcher brings a newer game' : ''}. Your saves carry over.`
       : 'After the restart, if the new launcher brings a newer game.';
-    return [download, restart, game];
+    return [download, restart, ...tail];
   }
 
   // What the modal shows. mode: 'offer' (with `context`: null, 'play' or { eyebrow, title, lead, warn } from the Online
@@ -125,17 +135,19 @@
     const out = { eyebrow: 'UPDATE READY', title: both ? 'Update the launcher and game' : value?.launcher ? 'Update the launcher' : 'Update the game',
       lead: both ? 'One update brings both. Your saves carry over.' : value?.launcher ? `Launcher ${value.launcher.to || 'update'} is out.` : 'Your saves carry over.',
       rows, steps: null, news: news(notes, value), warn: null, auto: { label: 'Update automatically from now on' },
+      // the other game too, one after the other, when it's installed (and needs it by then)
+      both: data?.otherGame && !portable ? { label: `Also update ${data.otherGame.name}` } : null,
       note: portable ? 'A portable launcher updates by downloading the new one from the releases page. The new launcher then updates the game.'
         : value?.launcher ? `The launcher downloads${both || value.laterGame ? ', restarts and updates the game' : ' and restarts'} by itself. There's nothing to press in between.`
           : 'The launcher updates the game by itself. It takes a few minutes.',
       secondary: { label: 'Later', action: 'later' }, primary: portable ? { label: 'Open releases page', action: 'releases' } : { label: 'Update now', action: 'update' } };
     if (context === 'play') Object.assign(out, { eyebrow: 'BEFORE YOU PLAY', title: value?.launcher ? 'An update is ready' : 'A game update is ready',
-      lead: 'Update first, or play the version you have.', auto: { label: 'Always update before playing' },
+      lead: 'Update first, or play the version you have.', auto: { label: 'Always update before playing' }, both: null,
       note: value?.launcher && !portable ? 'The launcher restarts once. Press Play when it\'s done.' : out.note,
       secondary: { label: `Play ${data?.game?.installedVersion || 'now'}`, action: 'play' },
       primary: portable ? out.primary : value?.launcher ? { label: 'Update now', action: 'update' } : { label: 'Update and play', action: 'update-play' } });
     else if (context && typeof context === 'object') Object.assign(out, { eyebrow: context.eyebrow || 'UPDATE TO BATTLE', title: context.title || out.title,
-      lead: context.lead || out.lead, warn: context.warn || null, news: [], auto: null, note: portable ? out.note : null,
+      lead: context.lead || out.lead, warn: context.warn || null, news: [], auto: null, both: null, note: portable ? out.note : null,
       secondary: { label: 'Not now', action: 'close' } });
     return out;
   }
@@ -151,13 +163,14 @@
       secondary: { label: 'What\'s new', action: 'changelog' }, primary: { label: 'Play', action: 'play-now' } };
     const at = list.findIndex(step => step.state === 'active');
     const eyebrow = list.length > 1 && at >= 0 ? `UPDATING · STEP ${at + 1} OF ${list.length}` : 'UPDATING';
-    const title = flow?.phase === 'game' && flow.resumed ? `Launcher ${data?.game?.launcherVersion || flow.launcher?.to || ''} is installed. Finishing the game.`
+    const title = flow?.phase === 'other' ? `Updating ${flow.other?.name || 'the other game'}`
+      : flow?.phase === 'game' && flow.resumed ? `Launcher ${data?.game?.launcherVersion || flow.launcher?.to || ''} is installed. Finishing the game.`
       : both ? (flow.game || flow.laterGame ? 'Updating the launcher and game' : 'Updating the launcher') : 'Updating the game';
     const lead = flow?.phase === 'launcher' ? 'You can keep using the launcher. It restarts by itself once the download is done.'
       : flow?.phase === 'restart' ? (flow.waiting ? 'The launcher restarts as soon as the game and any task have finished.' : 'The launcher closes and opens again in a moment.')
         : 'Play comes back as soon as the game is ready.';
     return { eyebrow, title, lead, rows: [], steps: list, news: [], note: null, warn: null, auto: null,
-      secondary: flow?.phase === 'game' ? { label: 'View build log', action: 'log' } : null, primary: { label: 'Hide', action: 'hide' } };
+      secondary: flow?.phase === 'game' || flow?.phase === 'other' ? { label: 'View build log', action: 'log' } : null, primary: { label: 'Hide', action: 'hide' } };
   }
 
   const api = { plan, hasUpdate, news, chip, summary, card, steps, modal, active, releaseOf };

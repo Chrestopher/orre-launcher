@@ -695,6 +695,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .update-check { display: flex; align-items: center; gap: 8px; color: #59334f; font-size: 12.5px; }
 .update-check[hidden] { display: none; }
 .update-check input { width: 15px; height: 15px; accent-color: #84256d; }
+.update-both { margin-top: 12px; }
 .update-steps { display: grid; margin: 4px 0 0; padding: 0; list-style: none; }
 .update-steps[hidden] { display: none; }
 .update-step { position: relative; display: grid; grid-template-columns: 30px 1fr; gap: 13px; padding-bottom: 18px; }
