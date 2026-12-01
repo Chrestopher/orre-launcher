@@ -333,13 +333,18 @@ function create() {
     }
     return list.species;
   };
-  const pkxOf = (rom, national, form) => {
+  // A look's archive on the disc: pkx_<its model>.fsys, a shiny drawn with the filter being its normal one's
+  const archiveOf = (rom, national, form) => {
     const entry = read(rom).find(item => item.national === national);
     if (!entry?.forms.some(item => item.id === form)) throw new Error('That Pokémon has no such model on this disc.');
+    return `pkx_${form.startsWith(SHINY_FILTER) ? form.slice(SHINY_FILTER.length) : form}.fsys`;
+  };
+  const pkxOf = (rom, national, form) => {
+    const file = archiveOf(rom, national, form);
     if (shown?.rom === rom && shown.form === form) return shown;
-    const disc = new Disc(rom), file = form.startsWith(SHINY_FILTER) ? form.slice(SHINY_FILTER.length) : form;
+    const disc = new Disc(rom);
     try {
-      const pkx = Buffer.from(fsys.entries(disc.file(`pkx_${file}.fsys`))[0].data());
+      const pkx = Buffer.from(fsys.entries(disc.file(file))[0].data());
       // XD's models have XD's header in front: made Colosseum's, which hsd-model.js reads
       shown = { rom, form, pkx: xdDisc.isXd(disc) ? xdDisc.colosseumPkx(pkx) : pkx };
     } finally { disc.close(); }
@@ -350,6 +355,8 @@ function create() {
     // A Pokémon's sprite as the disc has it, for its HD replacement.
     spriteTexture: (rom, national, shiny = false) => (read(rom), (shiny ? list.shinySprites : list.sprites).get(national) || null),
     // shinyFilter: drawn with its shiny filter, for a shiny look without a model of its own
+    // The disc's archive a look's model is in, for Save model…
+    archive: archiveOf,
     model: (rom, national, form) => ({ ...hsd.parseModel(pkxOf(rom, national, form).pkx), shinyFilter: form.startsWith(SHINY_FILTER) }),
     clip: (rom, national, form, index) => hsd.parseClip(pkxOf(rom, national, form).pkx, index)
   };
