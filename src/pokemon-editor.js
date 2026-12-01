@@ -329,8 +329,8 @@
       itemClear.hidden = !draft.item && !(draft.heldKeyItem && !draft.clearItem);
     };
     syncItemField();
-    itemInput.addEventListener('focus', () => { itemInput.select(); openItems(itemInput, draft, '', syncItemField); });
-    itemInput.addEventListener('input', () => openItems(itemInput, draft, itemInput.value, syncItemField));
+    itemInput.setAttribute('aria-label', 'Held item');
+    listField(itemInput, text => openItems(itemInput, draft, text, syncItemField));
     itemInput.addEventListener('keydown', event => {
       if (listKeys(event)) return;
       if ((event.key === 'Backspace' || event.key === 'Delete') && !itemInput.value && (draft.item || draft.heldKeyItem)) {
@@ -442,8 +442,7 @@
       );
     };
 
-    input.addEventListener('focus', () => { if (!input.disabled) { input.select(); openMoves(input, draft, slot, show, ''); } });
-    input.addEventListener('input', () => { if (!input.disabled) openMoves(input, draft, slot, show, input.value); });
+    listField(input, text => { if (!input.disabled) openMoves(input, draft, slot, show, text); });
     input.addEventListener('keydown', event => {
       if (listKeys(event)) return;
       if ((event.key === 'Backspace' || event.key === 'Delete') && !input.value && draft.moves[slot] && !draft.moves[slot].shadow) {
@@ -459,11 +458,24 @@
       }
     });
 
-    const line = el('div', { className: 'pe-move-controls' }, el('div', { className: 'tb-move-line pe-move-input-wrap' }, input, clear), ppUps);
+    // Dragged onto another move, the two swap places (team-builder.js moveGrip); a Shadow move stays where it is
+    const normal = () => Boolean(draft.moves[slot]) && !draft.moves[slot].shadow;
+    const grip = window.coloMoveGrip(wrap, slot, { movable: normal, droppable: () => !draft.moves[slot]?.shadow, count: () => draft.moves.length,
+      reorder: (from, to) => placeMoves(draft, T.reorderMoves(draft.moves, from, to)) });
+    const line = el('div', { className: 'pe-move-controls' }, el('div', { className: 'tb-move-line pe-move-input-wrap' }, grip, input, clear), ppUps);
     wrap.append(line, facts);
     wrap.refresh = show;
     show();
     return wrap;
+  }
+
+  // The moves as they now stand (reordered), shown again.
+  function placeMoves(draft, moves) {
+    draft.moves = moves;
+    saveError = '';
+    for (const each of $('pe-set').querySelectorAll('.tb-move')) each.refresh?.();
+    refreshStats();
+    updateFooter();
   }
 
   function setMove(draft, slot, id) {
@@ -593,6 +605,23 @@
   }
 
   // --- Autocomplete dropdown list (moves and items)
+  // A field chosen from a list (a combobox): focusing it opens the list, unless a controller moved there (its A opens
+  // the list then, src/gamepad-nav.js), and Down opens it again after Escape. The list closes once focus moves on.
+  function listField(input, open) {
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.addEventListener('focus', () => { input.select(); if (!document.body.classList.contains('gamepad-active')) open(''); });
+    input.addEventListener('input', () => open(input.value));
+    input.addEventListener('keydown', event => {
+      if (list || event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      open('');
+    });
+    input.addEventListener('blur', () => setTimeout(() => { if (list?.input === input && document.activeElement !== input) closeList(); }, 150));
+  }
+
   function openList(input, rows, onPick, header, kind) {
     const box = $('pe-list'), main = $('pe-main');
     box.className = `tb-list ${kind}`;

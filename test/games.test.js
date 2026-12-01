@@ -34,7 +34,7 @@ test('the registry has Colosseum, the default, with every feature, and XD with o
   assert.equal(games.get('nonsense').id, 'colosseum');
   assert.equal(games.get('colosseum').release, game.release, 'Colosseum builds the pin it always has');
   assert.deepEqual(games.FEATURES.filter(feature => games.supports('colosseum', feature)), games.FEATURES.filter(feature => feature !== 'pokeSpots'), 'all but XD\'s Poké Spots');
-  assert.deepEqual(games.FEATURES.filter(feature => games.supports('xd', feature)), ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdTextures', 'languagePacks', 'discordPresence', 'storyParty', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters', 'shiny', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize', 'partnerPass', 'pokeSpots', 'infiniteTms', 'expAll', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'soundtrack']);
+  assert.deepEqual(games.FEATURES.filter(feature => games.supports('xd', feature)), ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdTextures', 'languagePacks', 'discordPresence', 'storyParty', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters', 'shiny', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize', 'partnerPass', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'premierBalls', 'rewards', 'soundtrack']);
   const { name, discId, executable, decompFolder, buildEnv, needsMainDol } = games.get('xd');
   assert.deepEqual({ name, discId, executable, decompFolder, buildEnv, needsMainDol },
     { name: 'Pokémon XD: Gale of Darkness', discId: 'GXXE01', executable: 'xd', decompFolder: 'pkmn-xd', buildEnv: { COLO_GAME: 'xd' }, needsMainDol: false });
@@ -386,7 +386,7 @@ test('the launcher loads an existing Colosseum setup unchanged, and saves XD bes
 
 test('each game has its own HD texture pack: Colosseum its pinned one, XD its own in two parts', t => {
   assert.equal(port.texturePack('colosseum'), require('../src/texture-pack.json'));
-  const xd = require('../src/xd-texture-pack.json');
+  const xd = require('../src/xd-texture-pack.json'), colo = require('../src/texture-pack.json');
   assert.equal(port.texturePack('xd'), xd);
   assert.equal(games.supports('xd', 'hdTextures'), true);
   assert.equal(xd.folder, 'xd-upscale-4x', 'beside Colosseum\'s colo-upscale-4x, never in it');
@@ -402,10 +402,12 @@ test('each game has its own HD texture pack: Colosseum its pinned one, XD its ow
   assert.equal(port.texturePackInstalled(root, 'xd'), false);
   const args = port.textureCommand(root, 'linux', {}, 'xd').args;
   assert.deepEqual(args.slice(2), [xd.parts[0].url, xd.parts[0].sha256, String(xd.parts[0].size), 'xd-upscale-4x',
-    xd.parts[1].url, xd.parts[1].sha256, String(xd.parts[1].size)]);
+    xd.parts[1].url, xd.parts[1].sha256, String(xd.parts[1].size), '--patch', xd.patch.url, xd.patch.sha256, String(xd.patch.size)]);
   const folder = path.join(port.texturePackDirectory(root), 'xd-upscale-4x');
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: xd.sha256 }));
+  assert.equal(port.texturePackInstalled(root, 'xd'), false, 'the pack without its patch of fixed images');
+  fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: xd.sha256, patch: xd.patch.sha256 }));
   assert.equal(port.texturePackInstalled(root, 'xd'), true);
   assert.equal(port.texturePackInstalled(root, 'colosseum'), false, 'XD\'s pack is not Colosseum\'s');
   // images the game draws better itself come out of an installed pack (the window atlas of "Your name?" and others)
@@ -421,7 +423,14 @@ test('each game has its own HD texture pack: Colosseum its pinned one, XD its ow
   assert.equal(port.texturePackInstalled(root, 'xd'), true, 'and still counts as installed');
   assert.deepEqual(port.dropLeftOutTextures(root, 'xd'), [], 'once removed, nothing to do');
   assert.equal(port.textureCommand(root, 'linux', {}).args[2], require('../src/texture-pack.json').url);
-  assert.equal(port.textureCommand(root, 'linux', {}).args.length, 6, 'Colosseum\'s pack is one zip');
+  assert.deepEqual(port.textureCommand(root, 'linux', {}).args.slice(6), ['--patch', colo.patch.url, colo.patch.sha256, String(colo.patch.size)],
+    'Colosseum\'s pack is one zip, and its patch');
+  // each pack's patch: the images fixed since it was published, a release file of its own, far smaller than the pack
+  for (const pack of [colo, xd]) {
+    assert.match(pack.patch.url, /^https:\/\/github\.com\/chasem-dev\/pokemon-colosseum-extras\/releases\/download\/texture-fixes-/);
+    assert.match(pack.patch.sha256, /^[a-f0-9]{64}$/);
+    assert.ok(pack.patch.size < pack.size / 4);
+  }
 
   // Battle Revolution HD texture pack leaveOut (Skarmory's reflection map)
   const pbr = require('../src/pbr-texture-pack.json');

@@ -1,0 +1,131 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'pokedex-page.js'), 'utf8');
+
+// Just enough of a page for pokedex-page.js: elements that keep what's set on them and run their listeners.
+function fakeDocument() {
+  const byId = new Map();
+  function element(id = null) {
+    const listeners = new Map(), names = new Set();
+    const node = {
+      id, hidden: false, disabled: false, textContent: '', value: '', max: '', title: '', children: [], dataset: {}, attributes: {},
+      style: { setProperty() {} },
+      classList: { add: name => names.add(name), remove: name => names.delete(name), contains: name => names.has(name),
+        toggle(name, on = !names.has(name)) { if (on) names.add(name); else names.delete(name); } },
+      addEventListener(type, callback) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(callback); },
+      dispatch(type, event = {}) { for (const callback of listeners.get(type) || []) callback({ target: node, preventDefault() {}, ...event }); },
+      click() { if (!node.disabled) node.dispatch('click'); },
+      setAttribute(name, value) { node.attributes[name] = String(value); },
+      getAttribute: name => node.attributes[name] ?? null,
+      append(...items) { node.children.push(...items); },
+      replaceChildren(...items) { node.children = items; },
+      querySelector: () => element(), cloneNode: () => element(id), scrollIntoView() {},
+      replaceWith(other) { byId.set(id, other); },
+    };
+    return node;
+  }
+  const document = { getElementById(id) { if (!byId.has(id)) byId.set(id, element(id)); return byId.get(id); }, createElement: () => element() };
+  return document;
+}
+
+// The page with a stand-in 3D view that records what it's told, and a disc with one Pokémon whose idle has 40 frames.
+async function page({ frames = 40 } = {}) {
+  const document = fakeDocument(), viewers = [];
+  const createViewer = (canvas, options = {}) => {
+    const viewer = { options, calls: [], setModel() {}, setClip(clip) { viewer.calls.push(['clip', clip?.frames]); },
+      setPaused(on) { viewer.calls.push(['paused', on]); }, setFrame(index) { viewer.calls.push(['frame', index]); }, dispose() {} };
+    viewers.push(viewer);
+    return viewer;
+  };
+  const entry = { national: 1, id: 1, name: 'Bulbasaur', types: ['Grass'], stats: [45, 49, 49, 65, 65, 45], height: '0.7 m', weight: '6.9 kg',
+    abilities: ['Overgrow'], evolutions: [], status: { kind: 'available', label: 'Obtainable', note: '', locked: false }, forms: [{ id: 'normal', label: 'Normal' }] };
+  const model = { textures: [], animations: [frames, frames], motions: [{ index: 0, kind: 'idle' }, { index: 1, kind: 'physical' }], blink: -1 };
+  const window = {
+    colo: {
+      pokedex: async () => ({ species: [entry], packs: [], problems: [], canMakePacks: false }),
+      pokedexModel: async () => model,
+      pokedexClip: async (_key, _form, index) => ({ frames: index ? frames + 10 : frames, fps: 30, values: new Float32Array(0), materials: [] }),
+    },
+  };
+  const context = vm.createContext({ document, window, console, requestAnimationFrame: callback => callback(0), createImageBitmap: async () => ({}), Blob,
+    Option: function Option(text, value) { return { textContent: text, value: String(value) }; }, Promise, setTimeout });
+  const script = source.replace(/^import \{ createViewer \} from .*$/m, '').replace(/^import \{ createCry \} from .*$/m, '');
+  context.createViewer = createViewer;
+  context.createCry = () => ({ show() {}, stop() {} });
+  vm.runInContext(script, context);
+  window.coloPokedex.show();
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  return { $: id => document.getElementById(id), viewers, window };
+}
+
+test('every element the Pokédex page script looks up is in the page', () => {
+  const ids = [...new Set([...source.matchAll(/\$\('([a-z-]+)'\)/g)].map(match => match[1]))];
+  assert.ok(ids.includes('pokedex-play') && ids.includes('pokedex-frame') && ids.includes('pokedex-frame-text'));
+  for (const id of ids) assert.ok(html.includes(`id="${id}"`), `index.html has no #${id}`);
+});
+
+test('the Pokédex has Pause and a frame slider under its model, hidden until a motion is shown', () => {
+  const stage = html.slice(html.indexOf('<div class="pokedex-stage-wrap">'), html.indexOf('id="pokedex-info"'));
+  assert.match(stage, /<div id="pokedex-playback" class="customize-playback pokedex-playback" hidden><button id="pokedex-play"[^>]*>Pause<\/button><input id="pokedex-frame" type="range"/);
+});
+
+test('Pause holds the motion and Play plays it on', async () => {
+  const { $, viewers } = await page();
+  const viewer = viewers.at(-1);
+  assert.equal($('pokedex-playback').hidden, false);
+  assert.equal($('pokedex-frame').max, '39');
+  assert.equal($('pokedex-frame-text').textContent, '1 / 40');
+  assert.deepEqual(viewer.calls[0], ['paused', false]);   // a new view starts playing
+
+  $('pokedex-play').click();
+  assert.deepEqual(viewer.calls.at(-1), ['paused', true]);
+  assert.equal($('pokedex-play').textContent, 'Play');
+  assert.equal($('pokedex-play').getAttribute('aria-pressed'), 'true');
+
+  $('pokedex-play').click();
+  assert.deepEqual(viewer.calls.at(-1), ['paused', false]);
+  assert.equal($('pokedex-play').textContent, 'Pause');
+});
+
+test('dragging the slider pauses the motion and shows that frame; the playing motion moves the slider otherwise', async () => {
+  const { $, viewers } = await page();
+  const viewer = viewers.at(-1);
+  viewer.options.onFrame(12, 40);
+  assert.equal($('pokedex-frame').value, '12');
+  assert.equal($('pokedex-frame-text').textContent, '13 / 40');
+
+  $('pokedex-frame').value = '25';
+  $('pokedex-frame').dispatch('input');
+  assert.deepEqual(viewer.calls.slice(-2), [['paused', true], ['frame', 25]]);
+  viewer.options.onFrame(30, 40);   // while it's held under the pointer, the slider stays where it's dragged
+  assert.equal($('pokedex-frame').value, '25');
+  $('pokedex-frame').dispatch('change');
+  viewer.options.onFrame(25, 40);
+  assert.equal($('pokedex-frame').value, '25');
+  assert.equal($('pokedex-play').textContent, 'Play');
+});
+
+test('another motion keeps the pause and sets the slider to its own length', async () => {
+  const { $, viewers } = await page();
+  const viewer = viewers.at(-1);
+  $('pokedex-play').click();
+  $('pokedex-motion').value = '1';
+  $('pokedex-motion').dispatch('change');
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(viewer.calls.at(-1), ['clip', 50]);
+  assert.equal($('pokedex-frame').max, '49');
+  assert.equal($('pokedex-play').textContent, 'Play');
+  assert.ok(!viewer.calls.slice(viewer.calls.findIndex(call => call[0] === 'paused' && call[1] === true) + 1).some(call => call[0] === 'paused'));
+});
+
+test('a model with a one-frame pose has no slider', async () => {
+  const { $ } = await page({ frames: 1 });
+  assert.equal($('pokedex-playback').hidden, true);
+});

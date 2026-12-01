@@ -557,6 +557,20 @@ test('the bonus disc\'s gifts stay locked, and say why', () => {
   assert.match(list[1].status.note, /Japanese bonus disc/);
 });
 
+test('a body sprite\'s shiny one is the one named after it with _c, Unown\'s letter too', () => {
+  const asked = [], sprite = (id, name) => (asked.push(name), name.endsWith('_c') ? { url: `data:${name}`, disc: { name } } : null);
+  const entry = { national: 201 }, shinies = new Map();
+  pokedex.withShinySprite(entry, { url: 'data:body201a', disc: {}, name: 'body201a' }, sprite, shinies);
+  assert.deepEqual(asked, ['body201a_c']);
+  assert.equal(entry.spriteShiny, 'data:body201a_c');
+  assert.deepEqual(shinies.get(201), { name: 'body201a_c' });
+  const none = { national: 1 };
+  pokedex.withShinySprite(none, null, sprite, shinies);
+  assert.equal(none.spriteShiny, null);
+  pokedex.withShinySprite(none, { url: 'data:x', name: 'body999' }, () => null, null);
+  assert.equal(none.spriteShiny, null);
+});
+
 test('a sprite is a real PNG', () => {
   const file = pokedex.png(2, 1, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8));
   assert.equal(file.toString('latin1', 1, 4), 'PNG');
@@ -572,11 +586,16 @@ const disc = process.env.COLO_TEST_DISC;
 const withDisc = { skip: disc && fs.existsSync(disc) ? false : 'set COLO_TEST_DISC to your disc to run this' };
 
 test('the disc holds every Pokémon, each with a model', withDisc, () => {
-  const list = pokedex.readPokedex(disc), count = kind => list.filter(entry => entry.status.kind === kind).length;
+  const sprites = new Map(), shinies = new Map();
+  const list = pokedex.readPokedex(disc, sprites, shinies), count = kind => list.filter(entry => entry.status.kind === kind).length;
   assert.equal(list.length, 386);
   assert.deepEqual(list.map(entry => entry.national), Array.from({ length: 386 }, (_, i) => i + 1));
   assert.deepEqual(list.filter(entry => !entry.forms.length), []);
   assert.deepEqual(list.filter(entry => !entry.sprite), []);
+  // and its shiny sprite (body001_c), its disc texture kept for an HD pack's
+  assert.deepEqual(list.filter(entry => !entry.spriteShiny?.startsWith('data:image/png;base64,') || entry.spriteShiny === entry.sprite).map(entry => entry.national), []);
+  assert.equal(shinies.size, 386);
+  assert.notDeepEqual(shinies.get(1), sprites.get(1));
   assert.equal(count('shadow'), 48);
   assert.equal(count('gift'), 4);
   const find = name => list.find(entry => entry.name === name);

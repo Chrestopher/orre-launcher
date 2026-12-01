@@ -477,8 +477,12 @@ test('with a 3DS ROM chosen before, turning on Generation 5 and 6 Pokémon makes
   assert.equal(ui.elements.get('usum-offer').open, false);
   assert.ok(ui.calls.includes('makeUsumModels'));
   assert.equal(ui.elements.get('usum-row').hidden, false);
-  const off = await renderer(gen6State({ wanted: 0 }));
-  assert.equal(off.elements.get('usum-row').hidden, true, 'the ROM row shows only with the generation on');
+  // with no Gen 5–6 Pokémon on, the ROM still gives the bag its item pictures, so its row stays
+  const off = await renderer(gen6State({ wanted: 0, rom: '/games/UltraMoon.3ds', romFound: true }));
+  assert.equal(off.elements.get('usum-row').hidden, false, 'the ROM row shows for item pictures with the generation off');
+  assert.equal(off.elements.get('usum-note').textContent, 'UltraMoon.3ds: the bag and shops show its item pictures.');
+  const none = await renderer(gen6State({ wanted: 0 }));
+  assert.match(none.elements.get('usum-note').textContent, /^Choose your own .* for item pictures in the bag and shops\./);
 });
 
 async function turnOnGen6(ui) {
@@ -1268,6 +1272,92 @@ test('the window\'s Update automatically box turns the setting on', async () => 
   const saved = ui.calls.find(call => Array.isArray(call) && call[0] === 'saveSettings');
   assert.equal(saved?.[1].autoUpdate, true);
   assert.ok(ui.calls.includes('updateAndPlay'));
+});
+
+// Both games installed: choosing one on the Play page makes its update state the launcher's (main.js otherGameState).
+function twoGames(ui, data, { otherNeedsUpdate = true } = {}) {
+  const status = { colosseum: data.game, xd: { ...data.game, needsUpdate: otherNeedsUpdate, availableVersion: 'xd-newer', installedVersion: 'xd-older' } };
+  const otherOf = id => (id === 'xd' ? 'colosseum' : 'xd');
+  const show = id => {
+    data.currentGame = games.summary(id);
+    data.game = status[id];
+    data.otherGame = { id: otherOf(id), name: `Pokémon ${games.get(otherOf(id)).shortName}`, needsUpdate: status[otherOf(id)].needsUpdate };
+  };
+  show('colosseum');
+  ui.window.colo.selectGame = async id => { ui.calls.push(['selectGame', id]); show(id); return data; };
+  ui.window.colo.updatePort = async () => {
+    const id = data.currentGame.id;
+    ui.calls.push(['updatePort', id]);
+    status[id] = data.game = { ...data.game, needsUpdate: false, installedVersion: data.game.availableVersion };
+    data.otherGame = { ...data.otherGame };
+  };
+  return status;
+}
+
+test('Also update: the other game is updated after this one, then this game is chosen again', async () => {
+  const data = state();
+  data.config.settings = port.normalizeSettings({ autoUpdate: false });
+  data.appUpdate = { state: 'current', kind: 'auto', message: '' };
+  data.otherGame = { id: 'xd', name: 'Pokémon XD', needsUpdate: true };
+  const storage = memoryStorage();
+  const ui = await renderer(data, null, updateNotes, { localStorage: storage });
+  const status = twoGames(ui, data);
+  await ui.refresh();
+  await ui.click('update-chip');
+  assert.equal(ui.elements.get('update-both-row').hidden, false);
+  assert.equal(ui.elements.get('update-both-label').textContent, 'Also update Pokémon XD');
+  assert.equal(ui.elements.get('update-both').checked, false);
+  ui.elements.get('update-both').checked = true;
+  ui.elements.get('update-both').dispatch('change');
+  assert.equal(storage.getItem('colo.updateBoth'), '1', 'remembered for the next update');
+  await ui.click('update-primary');
+  await tick();
+  assert.deepEqual(ui.calls.filter(Array.isArray).filter(call => ['updatePort', 'selectGame'].includes(call[0])),
+    [['updatePort', 'colosseum'], ['selectGame', 'xd'], ['updatePort', 'xd'], ['selectGame', 'colosseum']]);
+  assert.equal(status.xd.needsUpdate, false);
+  assert.equal(data.currentGame.id, 'colosseum');
+  assert.equal(ui.elements.get('update-modal-title').textContent, 'You\'re up to date');
+  assert.deepEqual(ui.elements.get('update-steps').replaced.map(item => item.children[1].children[0].textContent), ['Updated the game to newer', 'Updated Pokémon XD']);
+});
+
+test('the box carries over the launcher\'s restart; the other game already up to date is left alone; unticked, only this game updates', async () => {
+  const data = state();
+  data.config.settings = port.normalizeSettings({ autoUpdate: false });
+  data.game = { ...data.game, launcherVersion: '0.1.40' };
+  data.appUpdate = { state: 'current', kind: 'auto', message: '' };
+  const storage = memoryStorage({ 'colo.updateBoth': '1', 'colo.updateContinue': JSON.stringify({ from: '0.1.39', to: '0.1.40', game: 'newer', laterGame: false, other: { id: 'xd', name: 'Pokémon XD' } }) });
+  // (the renderer resumes as it starts: the two games are set up before)
+  data.otherGame = { id: 'xd', name: 'Pokémon XD', needsUpdate: true };
+  const ui = await renderer(data, null, updateNotes, { localStorage: storage });
+  await tick();
+  assert.ok(ui.calls.includes('updatePort'));
+  assert.ok(ui.calls.some(call => Array.isArray(call) && call[0] === 'selectGame' && call[1] === 'xd'), 'the other game, after the restart');
+  assert.equal(ui.elements.get('update-modal-title').textContent, 'You\'re up to date');
+
+  const skip = state();
+  skip.config.settings = port.normalizeSettings({ autoUpdate: false });
+  skip.appUpdate = { state: 'current', kind: 'auto', message: '' };
+  const second = await renderer(skip, null, updateNotes, { localStorage: memoryStorage({ 'colo.updateBoth': '1' }) });
+  twoGames(second, skip, { otherNeedsUpdate: false });
+  await second.refresh();
+  await second.click('update-chip');
+  assert.equal(second.elements.get('update-both').checked, true);
+  await second.click('update-primary');
+  await tick();
+  assert.deepEqual(second.calls.filter(Array.isArray).filter(call => ['updatePort', 'selectGame'].includes(call[0])), [['updatePort', 'colosseum']]);
+  assert.equal(second.elements.get('update-steps').replaced.at(-1).children[1].children[0].textContent, 'Pokémon XD is up to date');
+
+  const off = state();
+  off.config.settings = port.normalizeSettings({ autoUpdate: false });
+  off.appUpdate = { state: 'current', kind: 'auto', message: '' };
+  const third = await renderer(off, null, updateNotes, { localStorage: memoryStorage() });
+  twoGames(third, off);
+  await third.refresh();
+  await third.click('update-chip');
+  await third.click('update-primary');
+  await tick();
+  assert.deepEqual(third.calls.filter(Array.isArray).filter(call => ['updatePort', 'selectGame'].includes(call[0])), [['updatePort', 'colosseum']]);
+  assert.equal(third.elements.get('update-steps').replaced.length, 1);
 });
 
 test('nothing to get leaves Update ready hidden', async () => {

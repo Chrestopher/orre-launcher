@@ -40,7 +40,7 @@ function probe(command, args, env, timeout = 10000) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve({ ok, stdout: stdout.trim(), ...(ok ? {} : { problem: `${name} ${problem}` }) });
+      resolve({ ok, stdout: stdout.trim(), stderr: stderr.trim(), ...(ok ? {} : { problem: `${name} ${problem}` }) });
     };
     const timer = setTimeout(() => { child.kill('SIGKILL'); finish(false, `did not start within ${timeout / 1000} s`); }, timeout);
     child.stdout.on('data', bytes => { if (stdout.length < 16384) stdout += bytes; });
@@ -84,6 +84,16 @@ async function linkableSdk(defaultSdk, env, run, list, arch) {
   return defaultSdk;
 }
 
+// Apple's linker before Xcode 15 (ld64 up to 857, Command Line Tools 14) links a reference from the game's own code to
+// the game's data, which sits far above it on Apple Silicon (1 TiB up, tools/link_macos.py), as a direct one that can't
+// reach that far, and the build stops at the last step with "ARM64 ADRP out of range" after its section layout. Later
+// linkers keep such a reference indirect (ld64's "cannot do LEA optimization if target is an absolute address").
+// The version `ld -v` printed (on stderr) when it is one of those, else ''.
+function oldAppleLinker(said = '') {
+  const match = /PROJECT:(ld64-(\d+)(?:\.[\d.]+)?)/.exec(said);
+  return match && Number(match[2]) < 900 ? match[1] : '';
+}
+
 // timeout: how long each tool may take to start. Freshly unpacked programs can
 // take seconds the first time, while macOS checks them.
 // rosetta: the game is x86-64 on every Mac, so Apple Silicon needs Rosetta 2 (port.js, gameArch).
@@ -100,17 +110,21 @@ async function inspect(base = process.env, { run = probe, exists = executable, l
     // Homebrew is useful for fixing missing packages, but is not itself required.
     Promise.resolve(Boolean(find('brew', env, exists)))
   ]);
-  const [appleCommands, python, rosetta, compilers] = await Promise.all([
+  const native = cpu === 'arm64' && !needsRosetta;
+  const [appleCommands, python, rosetta, compilers, linker] = await Promise.all([
     sdk.ok ? Promise.all(['git', 'make', 'patch'].map(command => runTool(command, ['--version']))) : [],
     // Apple's Python stub can trigger an installation prompt without an SDK.
     sdk.ok || find('python3', env, exists) !== '/usr/bin/python3'
       ? runTool('python3', ['--version']) : { ok: false },
     silicon.stdout === '1' ? run('/usr/bin/arch', ['-x86_64', '/usr/bin/true'], env, timeout) : { ok: true },
     Promise.all(['clang', 'clang++'].map(command => sdk.ok || find(command, env, exists) !== `/usr/bin/${command}`
-      ? runTool(command, ['--version']) : { ok: false }))
+      ? runTool(command, ['--version']) : { ok: false })),
+    // the linker the game's last step uses: Apple's, through clang++ (the launcher's clang wrappers run Apple's too)
+    sdk.ok && native ? run('/usr/bin/xcrun', ['ld', '-v'], env, timeout) : {}
   ]);
+  const oldLinker = oldAppleLinker(`${linker.stderr || ''}\n${linker.stdout || ''}`);
   const sdkPath = sdk.ok && sdk.stdout
-    ? await linkableSdk(sdk.stdout, env, (...args) => run(...args, timeout), list, cpu === 'arm64' && !needsRosetta ? 'arm64' : 'x86_64') : '';
+    ? await linkableSdk(sdk.stdout, env, (...args) => run(...args, timeout), list, native ? 'arm64' : 'x86_64') : '';
   const cmakeVersion = cmake.stdout.match(/cmake version (\d+)\.(\d+)/);
   const cmakeReady = cmake.ok && Boolean(cmakeVersion) &&
     (Number(cmakeVersion[1]) > 3 || Number(cmakeVersion[1]) === 3 && Number(cmakeVersion[2]) >= 20);
@@ -121,6 +135,8 @@ async function inspect(base = process.env, { run = probe, exists = executable, l
       { id: 'apple', label: 'Apple Command Line Tools', ready: sdk.ok && Boolean(sdk.stdout) &&
         appleCommands.length === 3 && appleCommands.every(result => result.ok) &&
         ['curl', 'hdiutil'].every(command => find(command, env, exists)) },
+      ...(oldLinker ? [{ id: 'apple-linker', label: 'Apple Command Line Tools 15 or newer (on macOS 13.5 or newer)', ready: false,
+        problem: `the installed Command Line Tools have Apple's linker ${oldLinker}, from Xcode 14 or older, which can't link the game for Apple Silicon` }] : []),
       { id: 'cmake', label: 'CMake 3.20 or newer', package: 'cmake', ready: cmakeReady,
         problem: cmakeReady ? undefined : problem(cmake) || `cmake is too old: ${cmake.stdout.split('\n')[0]}` },
       { id: 'python', label: 'Python 3', package: 'python3', ready: python.ok, problem: problem(python) },
@@ -136,6 +152,8 @@ function report(inspection = { checked: false, requirements: [] }, { managed = f
   const missing = requirements.filter(item => !item.ready && !item.optional);
   const commands = [];
   if (missing.some(item => item.id === 'apple')) commands.push('xcode-select --install');
+  // Command Line Tools already installed are replaced by the newest this macOS takes
+  if (missing.some(item => item.id === 'apple-linker')) commands.push('sudo rm -rf /Library/Developer/CommandLineTools && xcode-select --install');
   if (missing.some(item => item.id === 'rosetta')) commands.push('softwareupdate --install-rosetta');
   const packages = managed ? [] : missing.filter(item => item.package).map(item => item.package);
   if (packages.length) commands.push(`brew install ${packages.join(' ')}`);
@@ -155,4 +173,4 @@ function message(missing, managed) {
     .join('; ')}. Try again, and if it happens again, share the activity log.`;
 }
 
-module.exports = { environment, probe, inspect, report };
+module.exports = { environment, probe, inspect, report, oldAppleLinker };

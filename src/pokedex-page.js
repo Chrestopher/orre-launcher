@@ -25,6 +25,9 @@ let species = null, packProblems = [], canMakePacks = false, loading = null, vis
 let look = null, shiny = false;
 // The newest choice: a slower answer to an older one is dropped.
 let request = 0;
+// The motion held at a frame (kept from one Pokémon to the next), and the slider being dragged (which the playing
+// motion doesn't move then)
+let paused = false, scrubbing = false;
 // Each entry's button, by its key: a disc Pokémon's National Pokédex number, or a pack Pokémon's "pack:<pack>/<folder>".
 const entries = new Map();
 
@@ -44,7 +47,7 @@ function startViewer() {
   const canvas = $('pokedex-stage').cloneNode(false);
   canvas.classList.remove('ready');
   $('pokedex-stage').replaceWith(canvas);
-  try { viewer = createViewer(canvas); }
+  try { viewer = createViewer(canvas, { onFrame: showFrameNumber }); viewer.setPaused(paused); }
   catch (_) {
     setStatus('The 3D view couldn\'t start. Try again, or restart the launcher to reset its graphics.', { retry: true });
     return false;
@@ -316,6 +319,7 @@ const closeBitmaps = model => { for (const source of model.textures) source.bitm
 async function showModel(entry) {
   const mine = ++request;
   $('pokedex-motion-field').hidden = true;
+  $('pokedex-playback').hidden = true;
   setStatus(`Reading ${entry.name} from your disc…`, { busy: true });
   $('pokedex-stage').classList.remove('ready');
   try {
@@ -328,6 +332,7 @@ async function showModel(entry) {
     renderMotions(model, motion);
     viewer.setModel(model, clip, { blink, shiny: model.shinyFilter ? model.shiny : null });
     viewer.setClip(clip, { blinks: blinksIn(motion) });
+    showPlayback(clip);
     setStatus(model.shinyFilter && !model.shiny ? `${entry.name} looks the same when shiny.` : '');
     requestAnimationFrame(() => requestAnimationFrame(() => $('pokedex-stage').classList.add('ready')));
   } catch (error) {
@@ -345,6 +350,7 @@ function select(entry) {
   renderForms(entry);
   // Make a pack: for the game's own Pokémon (a pack's is one already)
   $('pokedex-make-pack').hidden = !canMakePacks || !/^\d+$/.test(entry.key);
+  $('pokedex-save-model').hidden = !form;
   if (form) showModel(entry);
   else setStatus(`${entry.name} has no model on this disc.`);
 }
@@ -385,6 +391,34 @@ async function load(choose = null) {
 
 const cry = createCry($('pokedex-cry'), { onError: setStatus });
 
+// Pause and the frame slider under the model, for a motion of more than one frame: pausing holds the motion (and its
+// fire and sparkles) at the frame shown, and dragging the slider shows any frame of it.
+function showPlayback(clip) {
+  const frames = clip?.frames || 0;
+  $('pokedex-playback').hidden = frames < 2;
+  $('pokedex-frame').max = String(Math.max(0, frames - 1));
+  showFrameNumber(0, frames);
+}
+// Where the motion is: the slider follows it, unless it's being dragged.
+function showFrameNumber(frame, frames) {
+  if (!scrubbing) $('pokedex-frame').value = String(frame);
+  $('pokedex-frame-text').textContent = frames ? `${frame + 1} / ${frames}` : '';
+}
+function setPaused(on) {
+  paused = on;
+  $('pokedex-play').textContent = paused ? 'Play' : 'Pause';
+  $('pokedex-play').setAttribute('aria-pressed', String(paused));
+  $('pokedex-play').title = paused ? 'Play the motion on from here' : 'Hold the motion at this frame';
+  viewer?.setPaused(paused);
+}
+$('pokedex-play').addEventListener('click', () => setPaused(!paused));
+$('pokedex-frame').addEventListener('input', event => {
+  scrubbing = true;
+  if (!paused) setPaused(true);
+  viewer?.setFrame(Number(event.target.value));
+});
+$('pokedex-frame').addEventListener('change', () => { scrubbing = false; });
+
 $('pokedex-search').addEventListener('input', () => { if (species) applyFilter(); });
 // A look chosen, or the Shiny switch turned: the look's model and what it has of its own
 function showLook() {
@@ -405,7 +439,10 @@ $('pokedex-motion').addEventListener('change', async event => {
   const mine = ++request;
   try {
     const index = Number(event.target.value), clip = await window.colo.pokedexClip(selected.key, form, index);
-    if (mine === request) viewer?.setClip(clip, { blinks: blinksIn(index) });
+    if (mine === request && viewer) {
+      viewer.setClip(clip, { blinks: blinksIn(index) });
+      showPlayback(clip);
+    }
   } catch (error) {
     if (mine === request) setStatus(message(error), { retry: true });
   }
@@ -425,6 +462,23 @@ $('pokedex-make-pack').addEventListener('click', async () => {
     await loading;
     $('pokedex-pack-made').textContent = `${made.name} is now a pack of your own, in ${made.folder} in your packs folder. Change its pokemon.json there, then press Reload.`;
     $('pokedex-pack-made').hidden = false;
+  } catch (error) {
+    $('pokedex-pack-made').textContent = message(error);
+    $('pokedex-pack-made').hidden = false;
+  } finally { button.disabled = false; }
+});
+// Save model…: the look shown, as its file (the disc's archive, or the model the launcher made), where the player chooses.
+$('pokedex-save-model').addEventListener('click', async () => {
+  if (loading || !selected || !form) return;
+  const button = $('pokedex-save-model'), lookLabel = selected.forms.find(item => item.id === form)?.label;
+  const label = lookLabel && lookLabel !== 'Normal' ? `${selected.name} (${lookLabel})` : selected.name;
+  button.disabled = true;
+  try {
+    const file = await window.colo.pokedexSaveModel(selected.key, form, label);
+    if (file) {
+      $('pokedex-pack-made').textContent = `Saved ${label}'s model as ${file}, with all its motions.`;
+      $('pokedex-pack-made').hidden = false;
+    }
   } catch (error) {
     $('pokedex-pack-made').textContent = message(error);
     $('pokedex-pack-made').hidden = false;

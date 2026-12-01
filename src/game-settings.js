@@ -39,7 +39,7 @@ const READERS = {
   frameRate: choice({ '30 fps': 30, '60 fps': 60, '120 fps': 120 }),
   vsync: choice({ Off: 'off', On: 'on', Adaptive: 'adaptive' }),
   overlay: onOff,
-  resolution: (name) => (name === 'Native' ? 1 : times(name, [2, 3, 4])),
+  resolution: (name) => (name === 'Native' ? 1 : times(name, [2, 3, 4, 5, 6])),
   msaa: (name) => times(name, [2, 4, 8]),
   fxaa: onOff,
   anisotropic: (name) => times(name, [2, 4, 8, 16]),

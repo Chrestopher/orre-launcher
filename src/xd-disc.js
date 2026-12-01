@@ -175,7 +175,7 @@ function formsOf(entry, file, disc, { formsOf: colosseumForms, withShiny }) {
 }
 
 // XD's Pokémon, read as pokedex.js reads Colosseum's. helpers: pokedex.js's own (readDol, dolOffset, modelFiles, ...).
-function readPokedex(disc, discSprites, helpers) {
+function readPokedex(disc, discSprites, helpers, discShiny = null) {
   const data = relOf(disc), messages = helpers.readMessages(data, undefined, TABLES.messages);
   const species = readSpecies(data, messages, helpers);
   if (species[0]?.national !== 1 || species[0].stats[0] !== 45) throw new Error('The Pokémon data on this disc isn\'t where it should be.');
@@ -189,6 +189,7 @@ function readPokedex(disc, discSprites, helpers) {
     const stem = `body${String(entry.id).padStart(3, '0')}`, image = sprite(null, stem) || sprite(null, `${stem}a`);
     entry.sprite = image?.url || null;
     if (image) discSprites?.set(entry.national, image.disc);
+    helpers.withShinySprite(entry, image, sprite, discShiny);
     delete entry.model;
   }
   helpers.nationalEvolutions(species);

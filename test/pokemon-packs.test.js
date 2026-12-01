@@ -569,6 +569,51 @@ test('the models of the form a Battle Revolution Pokémon changes into go to the
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// Issue #296: Shellos and Gastrodon. pbr2pkx (version 28) makes model.pkx and face.png the West Sea's and model-form1 the
+// East Sea's with face-form1.png its face; the game gives a Pokémon its sea by its personality (host/pokemonlook.c), and
+// a form's face comes from FFAC, so the East Sea's model is shown with the East Sea's face, not the West Sea's.
+test('a Battle Revolution form 1 with a face of its own (the East Sea\'s Shellos) takes that face into FFAC', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-sea-'));
+  try {
+    const model = byte => Buffer.alloc(0x100, byte);
+    const face = (r, g, b) => pokedex.png(2, 2, Buffer.from(Array(4).fill([r, g, b, 0xff]).flat()));
+    const folders = { 422: { 'model.pkx': model(1), 'model-shiny.pkx': model(2), 'model-form1.pkx': model(3), 'model-form1-shiny.pkx': model(4),
+      'face.png': face(0xf0, 0x90, 0xc0), 'face-form1.png': face(0x20, 0x80, 0xf0), 'face-form1-shiny.png': face(0x60, 0x40, 0xa0) },
+      421: { 'model.pkx': model(5), 'model-form1.pkx': model(6) } };
+    for (const [number, files] of Object.entries(folders)) {
+      fs.mkdirSync(path.join(root, number), { recursive: true });
+      for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(root, number, name), data);
+    }
+    const t = tables();
+    const spec = name => ({ base: 'Umbreon', name });
+    const built = { species: [{ id: 448, number: 422, generation: 4, spec: spec('Shellos') }, { id: 447, number: 421, generation: 4, spec: spec('Cherrim') }], moves: [] };
+    const { pokemon } = packs.generationPokemon(t, built, { modelsDirectory: root });
+    const [shellos, cherrim] = pokemon;
+    assert.equal(shellos.forms.length, 1);
+    assert.ok(Buffer.isBuffer(shellos.forms[0].face), 'the East Sea\'s face');
+    assert.notDeepEqual(shellos.forms[0].face, shellos.assets.face, 'not the West Sea\'s');
+    // the East Sea's face (blue) above its shiny one (purple), as spriteFile lays them out
+    assert.deepEqual(shellos.forms[0].face, packs.spriteFile('face', t.headers.face, folders[422]['face-form1.png'], folders[422]['face-form1-shiny.png']));
+    assert.equal(cherrim.forms.length, 1);
+    assert.equal(cherrim.forms[0].face, undefined, 'Cherrim\'s Sunshine Form has no face of its own: as before');
+    const file = packs.compile({ pokemon });
+    const chunks = new Map();
+    for (let at = 16; at < file.length;) {
+      const tag = file.toString('latin1', at, at + 4), size = file.readUInt32BE(at + 4);
+      chunks.set(tag, file.subarray(at + 8, at + 8 + size));
+      at += 8 + Math.ceil(size / 4) * 4;
+    }
+    const form = chunks.get('FORM');
+    assert.equal(form.readUInt32BE(0), 2, 'both form 1 models');
+    const ffac = chunks.get('FFAC');
+    assert.ok(ffac, 'FFAC chunk emitted');
+    assert.equal(ffac.readUInt32BE(0), 1, 'one face: Shellos\'s East Sea, not Cherrim\'s');
+    assert.deepEqual([ffac.readUInt16BE(4), ffac.readUInt16BE(6), ffac.readUInt16BE(8)], [448, 1, 0], 'species, form 1, no name');
+    const faceLen = ffac.readUInt32BE(12);
+    assert.deepEqual(ffac.subarray(16, 16 + faceLen), shellos.forms[0].face);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('Replace all models: the game\'s own Pokémon\'s Battle Revolution models go to the game in a chunk of their own', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-look-'));
   try {
@@ -743,6 +788,59 @@ test('a female Pokémon to Arceus has Battle Revolution\'s female model, never a
     const full = packs.compile(contents).length, withoutLooks = packs.compile({ ...contents, looks: [] });
     assert.deepEqual(formEntries(packs.compileWithin(contents, full - 1).bytes), [[429, packs.FORM_FEMALE, 0xf0, 0x140], [25, 1, 0x3c, 0], [547, packs.FORM_FEMALE, 0x3d, 0x140]]);
     assert.deepEqual(formEntries(packs.compileWithin(contents, withoutLooks.length - 1).bytes), []);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('forms\' PC box pictures go into FBOX: Colosseum\'s body sprites and XD\'s icon, for the forms that have a body.png', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fbox-'));
+  try {
+    const t = tables();
+    const pixels = (rgba, n = 4) => Buffer.concat(Array.from({ length: n }, () => Buffer.from(rgba)));
+    const put = (national, folder, entry, files) => {
+      const dir = path.join(root, String(national), 'forms', folder);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'model.pkx'), Buffer.alloc(0x140, 0xaa));
+      for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), data);
+      const list = path.join(root, String(national), 'forms', 'forms.json');
+      const listed = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : [];
+      fs.writeFileSync(list, JSON.stringify([...listed, { folder, ...entry }]));
+    };
+    // Umbreon: a Mega look with a normal and shiny body sprite, and a form without one (an older conversion's)
+    put(197, 'mega', { name: 'Mega Umbreon', form: 1, female: false, kind: 'mega' },
+      { 'body.png': pokedex.png(2, 2, pixels([0x20, 0x80, 0xf0, 0xff])), 'body-shiny.png': pokedex.png(2, 2, pixels([0xf0, 0x40, 0x20, 0xff])) });
+    put(197, 'other', { name: 'Other', form: 2, female: false, kind: 'form' }, {});
+    const forms = packs.formModels(t, root, []);
+    assert.deepEqual(forms.map(form => [form.form, !!form.body, !!form.bodyShiny, form.icon && [form.icon.width, form.icon.height]]),
+      [[1, true, true, [64, 64]], [2, false, false, null]]);
+    assert.equal(forms[0].body.length, 0x80 + 64 * 64 * 4, 'a body sprite as a pack Pokémon\'s: the disc\'s header, 64x64 RGBA8');
+
+    const bin = packs.compile({ forms });
+    const chunks = new Map();
+    for (let at = 16; at < bin.length;) {
+      const tag = bin.toString('ascii', at, at + 4), len = bin.readUInt32BE(at + 4);
+      chunks.set(tag, bin.subarray(at + 8, at + 8 + len));
+      at += 8 + ((len + 3) & ~3);
+    }
+    const fbox = chunks.get('FBOX');
+    assert.ok(fbox, 'FBOX chunk emitted');
+    assert.equal(fbox.readUInt32BE(0), 1, 'only the form with box pictures');
+    let at = 4;
+    assert.deepEqual([fbox.readUInt16BE(at), fbox.readUInt16BE(at + 2)], [197, 1]);
+    at += 4;
+    const blobs = [];
+    for (let s = 0; s < 2; s++) { const n = fbox.readUInt32BE(at); blobs.push(fbox.subarray(at + 4, at + 4 + n)); at += 4 + ((n + 3) & ~3); }
+    assert.ok(blobs[0].equals(forms[0].body) && blobs[1].equals(forms[0].bodyShiny), 'the body sprites');
+    assert.deepEqual([fbox[at], fbox[at + 1]], [64, 64], 'the icon\'s size');
+    at += 4;
+    for (let s = 0; s < 2; s++) {
+      const colours = fbox.readUInt16BE(at);
+      assert.deepEqual([...forms[0].icon.images[s].palette], Array.from({ length: colours }, (_, i) => fbox.readUInt16BE(at + 4 + i * 2)), 'its palette, as ICON\'s');
+      at += (4 + colours * 2 + 3) & ~3;
+      at += (64 * 64 + 3) & ~3;
+    }
+    assert.equal(at, fbox.length, 'nothing after it');
+    // with no form's body.png, no chunk
+    assert.ok(!packs.compile({ forms: forms.slice(1) }).includes(Buffer.from('FBOX')));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

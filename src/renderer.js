@@ -117,7 +117,7 @@ $('rumbleStrength').addEventListener('change', () => saveSettings());
 $('gbaVolume').addEventListener('input', () => renderRange('gbaVolume', 'Off'));
 $('gbaVolume').addEventListener('change', () => saveSettings());
 // Settings → Sound: the game's volumes (also on the game's own Settings screen, whose changes come back here)
-const VOLUMES = ['volumeMaster', 'volumeMusic', 'volumeEffects'];
+const VOLUMES = ['volumeMaster', 'volumeMusic', 'volumeEffects', 'volumeCries'];
 for (const key of VOLUMES) {
   $(key).addEventListener('input', () => renderRange(key, 'Off'));
   $(key).addEventListener('change', () => saveSettings());
@@ -1208,8 +1208,8 @@ function refresh(data) {
 }
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
-const SELECTS = ['difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'language', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'fairyType', 'pbrReplaceAll', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'expAll', 'cstickMove', 'partnerPass', 'battleLighting', 'shadowAura', 'moveRelearner', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
+const SELECTS = ['difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
+const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'fairyType', 'pbrReplaceAll', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1496,6 +1496,7 @@ function renderDependents(busy = false) {
   $('promptPad').disabled = busy || $('buttonPrompts').value !== 'auto';
   $('battleSpeed').disabled = busy || $('skipBattleAnimations').checked;
   $('expAllShare').disabled = busy || !$('expAll').checked;
+  $('volumeCries').disabled = busy || !$('cryVolumeOwn').checked;
   $('difficultyLevelsFrom').disabled = busy || $('difficultyLevels').value === '0';
   $('fullscreenMode').disabled = busy || !$('fullscreen').checked;
   // split-screen co-op's choices
@@ -1773,12 +1774,15 @@ function renderUsumBanner(data) {
 }
 function renderUsum(data) {
   const usum = data.usum || {}, usable = usumRomUsable(usum), left = (usum.wanted || 0) - (usum.made || 0);
-  $('usum-row').hidden = !usum.wanted;
+  // the ROM gives the bag and shops their item pictures too, so its row shows with no Gen 5–6 Pokémon on as well
+  $('usum-row').hidden = !usum.wanted && !usum.supported;
   $('usum-note').textContent = usumProgress(data.active)
     || (!usum.supported ? '3DS model converter scripts are missing from this launcher build.'
-      : !usum.rom ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for their models, icons and cries. Until then, each has a Colosseum Pokémon standing in.'
+      : !usum.rom && !usum.wanted ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for item pictures in the bag and shops. With Generation 5 and 6 Pokémon on, it gives them their models, icons and cries too.'
+      : !usum.rom ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for their models, icons and cries, and item pictures in the bag and shops. Until then, each has a Colosseum Pokémon standing in.'
         : !usable ? `${fileName(usum.rom)} can't be used. Choose your ROM again.`
-          : !left ? `${fileName(usum.rom)}: all ${usum.wanted} Pokémon have their models, icons and cries.`
+          : !usum.wanted ? `${fileName(usum.rom)}: the bag and shops show its item pictures.`
+          : !left ? `${fileName(usum.rom)}: all ${usum.wanted} Pokémon have their models, icons and cries, and the bag its item pictures.`
             : usum.outdated ? `${fileName(usum.rom)}: ${usum.made} of ${usum.wanted} made. A fix changed ${usum.outdated === 1 ? '1 Pokémon\'s model' : `${usum.outdated} Pokémon's models`}, made again with your next update.`
               : `${fileName(usum.rom)}: ${usum.made} of ${usum.wanted} made. The rest are made with your next update.`);
   $('usum-note').title = usum.rom || '';
@@ -2491,6 +2495,12 @@ const updateStore = {
   set(value) { try { window.localStorage?.setItem(UPDATE_CONTINUE, JSON.stringify(value)); } catch (_) { /* no carrying on */ } },
   clear() { try { window.localStorage?.removeItem(UPDATE_CONTINUE); } catch (_) { /* nothing kept */ } }
 };
+// The window's "Also update" box: the other game updated after this one. Remembered for the next update.
+const UPDATE_BOTH = 'colo.updateBoth';
+const updateBoth = {
+  get() { try { return window.localStorage?.getItem(UPDATE_BOTH) === '1'; } catch (_) { return false; } },
+  set(on) { try { if (on) window.localStorage?.setItem(UPDATE_BOTH, '1'); else window.localStorage?.removeItem(UPDATE_BOTH); } catch (_) { /* asked again */ } }
+};
 let updateNotes = null, updateFlow = null, updateSnoozed = false, updateCardShown = false, updateResumeChecked = false;
 let updateModal = { mode: null, context: null };
 const U = () => window.coloUpdateStatus;
@@ -2620,6 +2630,11 @@ function drawUpdateModal() {
     $('update-auto-label').textContent = view.auto.label;
     $('update-auto').checked = Boolean(current.config.settings.autoUpdate);
   }
+  $('update-both-row').hidden = !view.both;
+  if (view.both) {
+    $('update-both-label').textContent = view.both.label;
+    $('update-both').checked = updateBoth.get();
+  }
   $('update-secondary').hidden = !view.secondary;
   $('update-secondary').textContent = view.secondary?.label || '';
   $('update-primary').textContent = view.primary.label;
@@ -2659,6 +2674,7 @@ for (const id of ['update-primary', 'update-secondary']) $(id).addEventListener(
   try { await UPDATE_BUTTONS[button?.action]?.(); } catch (error) { failUpdate(errorText(error)); }
 });
 $('update-chip').addEventListener('click', () => openUpdateModal());
+$('update-both').addEventListener('change', () => updateBoth.set($('update-both').checked));
 
 // The update itself. A portable launcher's new version comes from the releases page; any other downloads, restarts
 // into the new launcher (which carries on, resumeUpdate), and the game is updated last.
@@ -2666,13 +2682,14 @@ async function startUpdate() {
   const plan = updatePlan();
   if (!U().hasUpdate(plan)) { closeUpdateModal(false); return; }
   if (plan.launcher?.kind === 'portable') { closeUpdateModal(false); await window.colo.openReleasesPage(); return; }
+  const other = updateBoth.get() && current.otherGame ? { id: current.otherGame.id, name: current.otherGame.name } : null;
   updateFlow = { phase: plan.launcher ? 'launcher' : 'game', launcher: plan.launcher && { from: plan.launcher.from, to: plan.launcher.to },
-    game: plan.game && { to: plan.game.to }, laterGame: plan.laterGame, resumed: false, waiting: false, started: false };
+    game: plan.game && { to: plan.game.to }, laterGame: plan.laterGame, resumed: false, waiting: false, started: false, other };
   updateModal.context = null;
   if (!$('update-modal').open) openUpdateModal();
   renderUpdateUi();
   if (!plan.launcher) { await updateGameNow(); return; }
-  updateStore.set({ from: plan.launcher.from, to: plan.launcher.to, game: plan.game?.to || null, laterGame: plan.laterGame });
+  updateStore.set({ from: plan.launcher.from, to: plan.launcher.to, game: plan.game?.to || null, laterGame: plan.laterGame, ...(other ? { other } : {}) });
   if (current.appUpdate?.state === 'available') {
     const value = await window.colo.downloadAppUpdate();
     if (value?.state) { current.appUpdate = value; renderAppUpdate(value); }
@@ -2711,15 +2728,45 @@ async function restartForUpdate() {
 async function updateGameNow() {
   if (current.active || setupPending) { updateFlow.waiting = true; renderUpdateUi(); return; }
   updateFlow.waiting = false;
-  if (!current.game.needsUpdate) { Object.assign(updateFlow, { phase: 'done', gameSkipped: true }); renderUpdateUi(); return; }
+  if (!current.game.needsUpdate) {
+    updateFlow.gameSkipped = true;
+    if (updateFlow.other && !await updateOtherGame()) return;
+    updateFlow.phase = 'done';
+    renderUpdateUi();
+    return;
+  }
   updateFlow.phase = 'game';
   renderUpdateUi();
   await updateOnly();
   if (!updateFlow) return;
-  if (current.game.needsUpdate) failUpdate($('message-text').textContent || 'The game update stopped. The activity log says why.');
+  if (current.game.needsUpdate) { failUpdate($('message-text').textContent || 'The game update stopped. The activity log says why.'); return; }
+  if (updateFlow.other && !await updateOtherGame()) return;
   // done: the window says so if it's open; hidden, the message under Play does
-  else if ($('update-modal').open) { updateFlow.phase = 'done'; setMessage(''); renderUpdateUi(); }
+  if ($('update-modal').open) { updateFlow.phase = 'done'; setMessage(''); renderUpdateUi(); }
   else { updateFlow = null; renderUpdateUi(); }
+}
+// The other game, when the window's box asked for it: chosen on the Play page, updated if it needs it, and the game
+// the player had chosen chosen again. False when it stopped (the window says why).
+async function updateOtherGame() {
+  const home = chosenGame(current).id, other = current.otherGame;
+  if (!other || other.id !== updateFlow.other.id || !other.needsUpdate) { updateFlow.other.state = 'skipped'; return true; }
+  updateFlow.phase = 'other';
+  renderUpdateUi();
+  let problem = null;
+  try {
+    await chooseGame(other.id);
+    if (chosenGame(current).id !== other.id) problem = $('message-text').textContent || `Couldn't switch to ${other.name} to update it.`;
+    else {
+      await updateOnly();
+      if (current.game.needsUpdate) problem = $('message-text').textContent || `The ${other.name} update stopped. The activity log says why.`;
+    }
+  } catch (error) { problem = errorText(error); }
+  finally { if (chosenGame(current).id !== home) await chooseGame(home); }
+  if (!updateFlow) return false;
+  if (problem) { failUpdate(problem); return false; }
+  updateFlow.other.state = 'done';
+  setMessage(`Updated ${other.name} too. Play whenever you're ready.`);
+  return true;
 }
 // The new launcher, opened by the restart: the update it was part of carries on with the game.
 function resumeUpdate() {
@@ -2729,7 +2776,8 @@ function resumeUpdate() {
   if (!saved) return;
   updateStore.clear();
   const flow = { phase: 'game', launcher: { from: saved.from, to: saved.to }, game: saved.game ? { to: saved.game } : null,
-    laterGame: Boolean(saved.laterGame), resumed: true, waiting: false };
+    laterGame: Boolean(saved.laterGame), resumed: true, waiting: false,
+    other: saved.other?.id && saved.other?.name ? { id: String(saved.other.id), name: String(saved.other.name) } : null };
   if (current.game.launcherVersion === saved.from) {
     updateFlow = { ...flow, phase: 'error', resumed: false, error: `Launcher ${saved.to || 'update'} didn't install, so this is still v${saved.from}. Try again, or download it from the releases page.` };
     Promise.resolve().then(() => openUpdateModal());

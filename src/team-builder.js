@@ -26,7 +26,7 @@
   let species = null, byId = new Map(), data = null, loading = null, loadError = null;
   let moveById = new Map(), itemById = new Map();
   // The party open in the editor, the slot shown, and what the editor's showing: a set or the Pokédex.
-  let editing = null, current = 0, view = 'set', replacing = null, level = 50, onDone = null, dragFrom = null;
+  let editing = null, current = 0, view = 'set', replacing = null, level = 50, onDone = null, dragFrom = null, moveFrom = null;
   // The battle rules the Online page has chosen: a later generation's make a move physical or special by itself.
   let battleRules = 3;
   // The open party's generation, and what it's offered: { species (to pick from), moves, moveById, info(id) }.
@@ -283,8 +283,8 @@
 
     // What it holds and can do
     const item = el('input', { className: 'online-input tb-picker-input', type: 'text', value: itemById.get(set.item)?.name || '', placeholder: 'No item', spellcheck: false, autocomplete: 'off' });
-    item.addEventListener('focus', () => { item.select(); openItems(item, set, ''); });
-    item.addEventListener('input', () => openItems(item, set, item.value));
+    item.setAttribute('aria-label', 'Item');
+    listField(item, text => openItems(item, set, text));
     item.addEventListener('keydown', event => listKeys(event));
     item.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== item) item.value = itemById.get(set.item)?.name || ''; }, 150));
     const itemDoc = el('small', { className: 'tb-doc', textContent: itemById.get(set.item)?.doc || 'Choose an item for it to hold in battle.' });
@@ -335,8 +335,7 @@
         el('span', { textContent: `${move.pp} PP` }),
         learned.has(move.id) ? el('span', { className: 'tb-how', textContent: learned.get(move.id) }) : el('span', { className: 'tb-how odd', textContent: `Not in Gen ${generation}` }));
     };
-    input.addEventListener('focus', () => { input.select(); openMoves(input, set, slot, show, ''); });
-    input.addEventListener('input', () => openMoves(input, set, slot, show, input.value));
+    listField(input, text => openMoves(input, set, slot, show, text));
     input.addEventListener('keydown', event => {
       if (listKeys(event)) return;
       if ((event.key === 'Backspace' || event.key === 'Delete') && !input.value && set.moves[slot]) { setMove(set, slot, 0); show(); }
@@ -345,10 +344,59 @@
     const clear = el('button', { type: 'button', className: 'tb-clear', title: 'Clear this move', textContent: '×' });
     clear.setAttribute('aria-label', `Clear move ${slot + 1}`);
     clear.addEventListener('click', () => { setMove(set, slot, 0); show(); });
-    wrap.append(el('div', { className: 'tb-move-line' }, input, clear), facts);
+    const grip = moveGrip(wrap, slot, { movable: () => Boolean(set.moves[slot]), count: () => set.moves.length,
+      reorder: (from, to) => placeMoves(set, T.reorderMoves(set.moves, from, to)) });
+    wrap.append(el('div', { className: 'tb-move-line' }, grip, input, clear), facts);
     wrap.refresh = show;
     show();
     return wrap;
+  }
+
+  // A move's handle: dragged onto another move, the two swap (onto an empty slot, it goes last); Alt+Up and Alt+Down
+  // swap it with its neighbour. `movable()` says whether the slot's move can be moved, `droppable()` whether another can
+  // take its place, `count()` how many moves there are. The save editor (src/pokemon-editor.js) uses it too.
+  function moveGrip(wrap, slot, { movable, droppable = () => true, count, reorder }) {
+    const grip = el('button', { type: 'button', className: 'tb-move-grip', textContent: '⠿', title: 'Drag onto another move to swap them (or Alt+↑ / Alt+↓)', draggable: true });
+    grip.setAttribute('aria-label', `Move ${slot + 1}: drag or press Alt+Up or Alt+Down to reorder`);
+    grip.addEventListener('dragstart', event => {
+      if (!movable()) { event.preventDefault(); return; }
+      moveFrom = slot;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', '');
+      wrap.classList.add('dragging');
+    });
+    grip.addEventListener('dragend', () => { moveFrom = null; for (const each of wrap.parentNode?.children || []) each.classList.remove('dragging', 'drop'); });
+    grip.addEventListener('keydown', event => {
+      if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key) || !movable()) return;
+      event.preventDefault();
+      const to = slot + (event.key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= count() || !wrap.parentNode?.children[to]?.canTake?.()) return;
+      const list = wrap.parentNode;
+      reorder(slot, to);
+      list?.children[to]?.querySelector('.tb-move-grip')?.focus();
+    });
+    wrap.canTake = droppable;
+    wrap.addEventListener('dragover', event => { if (moveFrom !== null && moveFrom !== slot && droppable()) { event.preventDefault(); wrap.classList.add('drop'); } });
+    wrap.addEventListener('dragleave', event => { if (!wrap.contains(event.relatedTarget)) wrap.classList.remove('drop'); });
+    wrap.addEventListener('drop', event => {
+      if (moveFrom === null || !droppable()) return;
+      event.preventDefault();
+      const from = moveFrom;
+      moveFrom = null;
+      wrap.classList.remove('drop');
+      reorder(from, slot);
+    });
+    return grip;
+  }
+
+  window.coloMoveGrip = moveGrip;
+
+  // The set's moves as they now stand, shown again.
+  function placeMoves(set, moves) {
+    set.moves = moves;
+    for (const each of $('tb-set').querySelectorAll('.tb-move')) each.refresh?.();
+    refresh();
+    renderTeam();
   }
 
   // Moves stay in order with no gaps, as the game keeps them.
@@ -467,6 +515,23 @@
   }
 
   // --- The list under a move or item field
+  // A field chosen from a list (a combobox): focusing it opens the list, unless a controller moved there (its A opens
+  // the list then, src/gamepad-nav.js), and Down opens it again after Escape. The list closes once focus moves on.
+  function listField(input, open) {
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.addEventListener('focus', () => { input.select(); if (!document.body.classList.contains('gamepad-active')) open(''); });
+    input.addEventListener('input', () => open(input.value));
+    input.addEventListener('keydown', event => {
+      if (list || event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      open('');
+    });
+    input.addEventListener('blur', () => setTimeout(() => { if (list?.input === input && document.activeElement !== input) closeList(); }, 150));
+  }
+
   function openList(input, rows, onPick, header, kind) {
     const box = $('tb-list'), main = $('tb-main');
     box.className = `tb-list ${kind}`;

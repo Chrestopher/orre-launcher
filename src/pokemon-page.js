@@ -38,9 +38,10 @@ async function species(game) {
 const speciesName = pokemon => dex?.get(pokemon.species)?.name || `Pokémon #${pokemon.species}`;
 const shown = pokemon => (pokemon.nickname && pokemon.nickname !== speciesName(pokemon).toUpperCase() ? pokemon.nickname : speciesName(pokemon));
 
+// (a shiny Pokémon's shiny sprite, where the Pokédex has one)
 function sprite(pokemon, size) {
-  const entry = dex?.get(pokemon.species);
-  if (entry?.sprite) return Object.assign(document.createElement('img'), { src: entry.sprite, alt: '', width: size, height: size, loading: 'lazy' });
+  const entry = dex?.get(pokemon.species), src = (pokemon.shiny && !pokemon.egg && entry?.spriteShiny) || entry?.sprite;
+  if (src) return Object.assign(document.createElement('img'), { src, alt: '', width: size, height: size, loading: 'lazy' });
   return Object.assign(document.createElement('span'), { className: 'pokedex-no-sprite', textContent: '?' });
 }
 
