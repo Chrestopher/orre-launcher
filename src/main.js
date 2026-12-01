@@ -1475,7 +1475,8 @@ async function ensureModelAssets() {
 // Writes the game's file of Pokémon (pokemonPacks.compile's contents) no bigger than the game reads
 // (port.packsFileLimit): a game handed a bigger one stops rather than play without it, which would have every saved
 // Pokémon that knows a later generation's move forget it. Replace all models' models go first, as they change only how
-// the game's own Pokémon look; when the rest is still too big, the game isn't started. Returns the looks written.
+// the game's own Pokémon look; when the rest is still too big, the game isn't started. A file that can't be written
+// (a full drive) stops the game too, for the same reason. Returns the looks written.
 function writePacksFile(file, contents) {
   const limit = port.packsFileLimit(config.repo), mb = bytes => `${Math.ceil(bytes / 1e6)} MB`;
   const { bytes, looks, withLooks } = pokemonPacks.compileWithin(contents, limit);
@@ -1485,7 +1486,16 @@ function writePacksFile(file, contents) {
     error.stopsPlay = true;
     throw error;
   }
-  fs.writeFileSync(file, bytes);
+  try { fs.writeFileSync(file, bytes); }
+  catch (cause) {
+    // what was written of it goes, so it neither takes the drive's space nor is ever read cut short
+    try { fs.rmSync(file, { force: true }); } catch {}
+    const full = cause.code === 'ENOSPC';
+    const error = new Error(`The game's file of Pokémon couldn't be written to ${path.dirname(file)} (${full ? `the drive is full: it needs ${mb(bytes.length)}` : cause.message}), so the game wasn't started: without it, your saved Pokémon of later generations and packs would be missing from your party and forget their later generations' moves. ${full ? 'Free some space on that drive' : 'Check that the folder can be written to'}, then play again.`);
+    error.stopsPlay = true;
+    error.cause = cause;
+    throw error;
+  }
   return looks;
 }
 

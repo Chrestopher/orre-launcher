@@ -280,6 +280,47 @@ test('XD gets the later generations the settings ask for, and its packs, made fr
   assert.equal(runtime.teamDiscReady(), false);
 });
 
+// A file of Pokémon that can't be written (issue: "no space left on device") stops the game: it had played without the
+// file, and the save's later-generation Pokémon left blank places in the party and forgot their later moves.
+test('a file of Pokémon the drive has no room for stops the game, and what was written of it goes', t => {
+  const runtime = main(t);
+  const { gcm } = require('./disc-fixture');
+  const pokemonPacks = require('../src/pokemon-packs'), generations = require('../src/generations');
+  const colosseum = path.join(runtime.root, 'colosseum.iso'), xd = path.join(runtime.root, 'xd.iso');
+  fs.writeFileSync(colosseum, gcm()); fs.writeFileSync(xd, gcm('GXXE01', 0, 'Pokemon XD'));
+  const originals = { readGameTables: pokemonPacks.readGameTables, generationPokemon: pokemonPacks.generationPokemon, ownRows: pokemonPacks.ownRows, build: generations.build, writeFileSync: fs.writeFileSync };
+  t.after(() => { Object.assign(pokemonPacks, { readGameTables: originals.readGameTables, generationPokemon: originals.generationPokemon, ownRows: originals.ownRows }); generations.build = originals.build; fs.writeFileSync = originals.writeFileSync; });
+  pokemonPacks.readGameTables = rom => ({ rom });
+  pokemonPacks.generationPokemon = () => ({ pokemon: [], problems: [] });
+  pokemonPacks.ownRows = () => ({ rows: [], problems: [] });
+  generations.build = (tables, settings) => ({ moves: [], species: [], abilities: [], rules: { generation: settings.battleRules, features: 3, categories: Buffer.alloc(4), changed: [], species: [] } });
+  const folder = path.join(runtime.root, 'cache');
+  fs.mkdirSync(folder);
+  const file = path.join(folder, 'pokemon-packs.bin');
+  let full = true;
+  fs.writeFileSync = (target, data, ...rest) => {
+    if (full && target === file) {
+      originals.writeFileSync(target, data.subarray(0, 8));   // cut short, as a full drive leaves it
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    }
+    return originals.writeFileSync(target, data, ...rest);
+  };
+  for (const game of ['xd', 'colosseum']) {
+    runtime.setConfig({ game, rom: game === 'xd' ? xd : colosseum, settings: { battleRules: 4, generationPokemon: [4] }, games: { colosseum: { rom: colosseum } } });
+    assert.throws(() => runtime.preparePlayPacks(game === 'xd' ? xd : colosseum, folder), error => {
+      assert.equal(error.stopsPlay, true, 'the game isn\'t started');
+      assert.match(error.message, /couldn't be written to .*the drive is full: it needs 1 MB.*so the game wasn't started.*missing from your party.*Free some space on that drive/);
+      return true;
+    }, game);
+    assert.equal(fs.existsSync(file), false, `${game}: the cut-short file is gone`);
+  }
+  assert.doesNotMatch(runtime.activityLog.snapshot().map(entry => entry.text).join('\n'), /weren't loaded/);
+  // with room again the file is written and played
+  full = false;
+  assert.equal(runtime.preparePlayPacks(colosseum, folder).file, file);
+  assert.equal(fs.readFileSync(file).subarray(0, 4).toString('latin1'), 'CPKM');
+});
+
 // crossLater reads the room's rules it is given: called with none (as main's Story party code did after generation 6's
 // rules gave it that argument), it threw whenever the Online page's state was made, which the launcher's update check
 // reported as its own failure
