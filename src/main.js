@@ -1699,11 +1699,16 @@ function gameLogos() {
 // only the sprites on screen are read, and the browser decodes them. Each load looks the image up again, and gets the
 // disc's sprite once the HD textures are off.
 const TEXTURE_SCHEME = 'colo-texture';
+// (its shiny sprite likewise, from colo-texture://sprite/<number>/shiny)
 function withHdSprites(rom, species) {
   const index = pokedexTextureIndex(true);
   if (!index.size) return species;
-  return species.map(entry => texturePackLookup.findReplacement(index, pokedexData.spriteTexture(rom, entry.national))
-    ? { ...entry, sprite: `${TEXTURE_SCHEME}://sprite/${entry.national}` } : entry);
+  const hd = (national, shiny) => texturePackLookup.findReplacement(index, pokedexData.spriteTexture(rom, national, shiny));
+  return species.map(entry => {
+    const sprite = hd(entry.national, false), shiny = entry.spriteShiny && hd(entry.national, true);
+    return sprite || shiny ? { ...entry, ...(sprite ? { sprite: `${TEXTURE_SCHEME}://sprite/${entry.national}` } : {}),
+      ...(shiny ? { spriteShiny: `${TEXTURE_SCHEME}://sprite/${entry.national}/shiny` } : {}) } : entry;
+  });
 }
 
 function hdSpriteResponse(request) {
@@ -1722,13 +1727,14 @@ function hdSpriteResponse(request) {
       const found = files.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
       return found ? net.fetch(pathToFileURL(found).toString()) : missing();
     }
-    const national = Number(url.pathname.slice(1));
-    if (url.hostname !== 'sprite' || !Number.isInteger(national)) return missing();
+    const [, number, kind = ''] = url.pathname.split('/'), national = Number(number), shiny = kind === 'shiny';
+    if (url.hostname !== 'sprite' || !Number.isInteger(national) || (kind && !shiny)) return missing();
     const rom = port.validateRom(config.rom, config.game), entry = pokedexData.list(rom).find(item => item.national === national);
-    const found = entry && texturePackLookup.findReplacement(pokedexTextureIndex(), pokedexData.spriteTexture(rom, national));
+    const found = entry && texturePackLookup.findReplacement(pokedexTextureIndex(), pokedexData.spriteTexture(rom, national, shiny));
     if (found) return net.fetch(pathToFileURL(found.file).toString());
-    if (!entry?.sprite) return missing();
-    return new Response(Buffer.from(entry.sprite.slice(entry.sprite.indexOf(',') + 1), 'base64'), { headers: { 'Content-Type': 'image/png' } });
+    const own = shiny ? entry?.spriteShiny : entry?.sprite;
+    if (!own) return missing();
+    return new Response(Buffer.from(own.slice(own.indexOf(',') + 1), 'base64'), { headers: { 'Content-Type': 'image/png' } });
   } catch (_) { return missing(); }
 }
 
@@ -1766,7 +1772,8 @@ function generationDex(rom, generation = 4) {
     const sprite = ok ? `data:image/png;base64,${fs.readFileSync(path.join(folder, pokemonPacks.FILES.body)).toString('base64')}`
       : disc.find(item => item.national === each.base.national)?.sprite || null;
     const shinyFile = path.join(folder, pokemonPacks.FILES.bodyShiny);
-    const spriteShiny = ok && fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null;
+    const spriteShiny = ok ? (fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null)
+      : disc.find(item => item.national === each.base.national)?.spriteShiny || null;
     return { id: each.id, name: entry.name, national: each.national, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite, spriteShiny, generation };
   });
   generationDexCache.set(generation, { stamp, list });
@@ -1852,6 +1859,7 @@ function pokedexList(rom) {
           cry: own ? each.row.readUInt16BE(pokemonCries.VOICE) : pokedexCries.soundOf(rom, each.base.national), ownCry: ownCry(each) });
         const listed = { ...entry, key: `pack:${entry.pack.key}`,
           sprite: each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}` : base?.sprite || null,
+          spriteShiny: each.images.bodyShiny ? `data:image/png;base64,${each.images.bodyShiny.toString('base64')}` : each.images.body ? null : base?.spriteShiny || null,
           forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : []),
             ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : base?.forms || [] };
         // a later generation's Pokémon's 3DS forms (a pack of the player's own is only its own looks)
@@ -2930,7 +2938,7 @@ function saveEditCatalog(game) {
     const rom = port.validateRom(config.rom, game), list = pokedexList(rom);
     for (const entry of list.species) {
       const id = tradeConvert.speciesToColosseum(game, entry.id);
-      dexByColosseum.set(id, { id, national: entry.national, name: entry.name, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite: entry.sprite });
+      dexByColosseum.set(id, { id, national: entry.national, name: entry.name, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite: entry.sprite, spriteShiny: entry.spriteShiny || null });
     }
     const packSprite = new Map((list.packs || []).map(entry => [entry.pack?.key, entry]));
     if (game === games.DEFAULT || teamDiscReady()) {
@@ -2952,11 +2960,12 @@ function saveEditCatalog(game) {
           growthRate: savePokemonEdit.GROWTH[each.row[0x00]] || 'mediumFast',
           abilities: rawAbs.length ? rawAbs : [{ slot: 0, id: 0, name: listed?.abilities?.[0] || '—', doc: '' }],
           sprite: listed?.sprite || null,
+          spriteShiny: listed?.spriteShiny || null,
           pack: true
         };
         packSpecies.push(packEntry);
         dexByColosseum.set(each.id, { id: each.id, national: packEntry.national, name: packEntry.name, types: packEntry.types,
-          abilities: packEntry.abilities.map(a => a.name), stats: packEntry.stats, sprite: packEntry.sprite, pack: true });
+          abilities: packEntry.abilities.map(a => a.name), stats: packEntry.stats, sprite: packEntry.sprite, spriteShiny: packEntry.spriteShiny, pack: true });
       }
     }
   } catch (_) { /* without disc sprites/packs */ }
@@ -2965,7 +2974,7 @@ function saveEditCatalog(game) {
   if (battle.dex) {
     for (const entry of battle.dex) {
       const found = dexByColosseum.get(entry.id);
-      if (found) entry.sprite = found.sprite;
+      if (found) Object.assign(entry, { sprite: found.sprite, spriteShiny: found.spriteShiny || null });
       else dexByColosseum.set(entry.id, entry);
     }
   }
