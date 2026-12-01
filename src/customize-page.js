@@ -290,6 +290,18 @@ async function share(action) {
   } catch (error) { shareNote(message(error)); }
 }
 for (const action of ['copy', 'paste', 'export', 'import']) $(`customize-${action}`).addEventListener('click', () => share(action));
+// Save model…: the model shown (the battle model, or the field model a motion stands in), as the disc has it: the colours
+// chosen and the HD pack's images are the page's, not the file's.
+$('customize-save-model').addEventListener('click', async () => {
+  if (!shown) return;
+  const button = $('customize-save-model'), note = $('customize-model-note'), label = colors.hero(shown.id).label;
+  button.disabled = true;
+  try {
+    const file = await window.colo.heroSaveModel(shown.id, shown.kind);
+    if (file) { note.textContent = `Saved ${label}'s model as ${file}, with all its motions, in the disc's own colours.`; note.hidden = false; }
+  } catch (error) { note.textContent = message(error); note.hidden = false; }
+  finally { button.disabled = false; }
+});
 $('customize-online').addEventListener('click', () => {
   if (!looks) return;
   looks.online = looks.shown;

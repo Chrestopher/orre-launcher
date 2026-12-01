@@ -350,6 +350,7 @@ function select(entry) {
   renderForms(entry);
   // Make a pack: for the game's own Pokémon (a pack's is one already)
   $('pokedex-make-pack').hidden = !canMakePacks || !/^\d+$/.test(entry.key);
+  $('pokedex-save-model').hidden = !form;
   if (form) showModel(entry);
   else setStatus(`${entry.name} has no model on this disc.`);
 }
@@ -461,6 +462,23 @@ $('pokedex-make-pack').addEventListener('click', async () => {
     await loading;
     $('pokedex-pack-made').textContent = `${made.name} is now a pack of your own, in ${made.folder} in your packs folder. Change its pokemon.json there, then press Reload.`;
     $('pokedex-pack-made').hidden = false;
+  } catch (error) {
+    $('pokedex-pack-made').textContent = message(error);
+    $('pokedex-pack-made').hidden = false;
+  } finally { button.disabled = false; }
+});
+// Save model…: the look shown, as its file (the disc's archive, or the model the launcher made), where the player chooses.
+$('pokedex-save-model').addEventListener('click', async () => {
+  if (loading || !selected || !form) return;
+  const button = $('pokedex-save-model'), lookLabel = selected.forms.find(item => item.id === form)?.label;
+  const label = lookLabel && lookLabel !== 'Normal' ? `${selected.name} (${lookLabel})` : selected.name;
+  button.disabled = true;
+  try {
+    const file = await window.colo.pokedexSaveModel(selected.key, form, label);
+    if (file) {
+      $('pokedex-pack-made').textContent = `Saved ${label}'s model as ${file}, with all its motions.`;
+      $('pokedex-pack-made').hidden = false;
+    }
   } catch (error) {
     $('pokedex-pack-made').textContent = message(error);
     $('pokedex-pack-made').hidden = false;

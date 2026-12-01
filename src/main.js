@@ -74,6 +74,7 @@ const mechanics = require('./mechanics');
 const evolutionWays = require('./evolution-ways');
 const forms = require('./forms');
 const hsdModel = require('./hsd-model');
+const modelFile = require('./model-file');
 const randomizer = require('./randomizer');
 const languagePacks = require('./language-packs');
 const titleLogo = require('./title-logo');
@@ -4587,6 +4588,24 @@ function registerHandlers() {
     const look = pokedexLook(key, String(form));
     return withHdTextures(look.pkx ? hsdModel.parseModel(look.pkx) : pokedexData.model(port.validateRom(config.rom, config.game), look.national, String(form)));
   });
+  // Save model…: the model on screen saved where the player chooses (model-file.js), answered with the file's name, or
+  // null when they cancel. `files` are the ways it can be saved, the first offered first; the type chosen picks one.
+  const saveModel = async files => {
+    const chosen = await dialog.showSaveDialog(window, { title: 'Save model', defaultPath: path.join(app.getPath('downloads'), files[0].name),
+      filters: [...files.map(each => modelFile.kindOf(each.name)), { name: 'All files', extensions: ['*'] }] });
+    if (chosen.canceled || !chosen.filePath) return null;
+    fs.writeFileSync(chosen.filePath, modelFile.chosenFile(files, chosen.filePath).data);
+    return path.basename(chosen.filePath);
+  };
+  ipcMain.handle('pokedex-save-model', (_event, key, form, label) => {
+    const look = pokedexLook(key, String(form));
+    if (look.pkx) return saveModel([{ name: modelFile.madeModelName(label), data: look.pkx }]);
+    const rom = port.validateRom(config.rom, config.game), disc = new Disc(rom);
+    let files;
+    try { files = modelFile.discModelFiles(disc, String(label || 'That Pokémon'), { file: pokedexData.archive(rom, look.national, String(form)) }); }
+    finally { disc.close(); }
+    return saveModel(files);
+  });
   // The Customize page: a hero's model with its textures sorted into colour regions, and the colours chosen.
   ipcMain.handle('hero-model', (_event, id, kind) => {
     requireFeature('customize', 'Customize');
@@ -4597,6 +4616,18 @@ function registerHandlers() {
     return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), motion: String(motion), wesMoves: Boolean(wesMoves) });
   });
   ipcMain.handle('hero-close', () => heroStopWorker());
+  // A hero's model as the page shows it (`kind` 'stand' or 'battle', as hero-look.js reads it): the battle model's own
+  // archive (or the .pkx in it), or the field model's entry of the shared one it's in.
+  ipcMain.handle('hero-save-model', async (_event, id, kind) => {
+    requireFeature('customize', 'Customize');
+    const hero = heroColors.heroIn(String(id), config.game);
+    if (!hero) throw new Error('There\'s no such hero.');
+    const disc = new Disc(port.validateRom(config.rom, config.game));
+    let files;
+    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || hero.battle); }
+    finally { disc.close(); }
+    return saveModel(files);
+  });
   // with the hero the save plays as, whom the player battles online as until they choose one
   // and the game whose heroes the page shows (its disc's)
   ipcMain.handle('hero-looks', () => ({ ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game,

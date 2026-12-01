@@ -299,6 +299,7 @@
                 <label id="pokedex-motion-field" hidden><span>Motion</span><select id="pokedex-motion"></select></label>
                 <button id="pokedex-cry" class="subtle pokedex-cry" type="button" title="Hear its cry, as the game plays it" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3l4-3.5v12l-4-3.5h-3z"/><path d="M13.5 7a4 4 0 0 1 0 6M15.5 5a7 7 0 0 1 0 10"/></svg><span>Cry</span></button>
                 <button id="pokedex-make-pack" class="subtle pokedex-cry" type="button" title="Copy this Pokémon into your packs folder as a pack of your own, to change from there" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 6V15a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V7.5A1.5 1.5 0 0 0 16 6h-6L8.5 4H4A1.5 1.5 0 0 0 2.5 5.5z"/><path d="M10 8.5v5M7.5 11h5"/></svg><span>Make a pack</span></button>
+                <button id="pokedex-save-model" class="subtle pokedex-cry" type="button" title="Save this look's model file, with all its motions, to open in a model tool such as Blender" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.5M6 8.5l4 4 4-4"/><path d="M3.5 13v2a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg><span>Save model…</span></button>
               </div>
               <div id="pokedex-playback" class="customize-playback pokedex-playback" hidden><button id="pokedex-play" class="subtle" type="button" aria-pressed="false" title="Hold the motion at this frame">Pause</button><input id="pokedex-frame" type="range" min="0" max="0" value="0" aria-label="Frame of the motion"><span id="pokedex-frame-text" class="customize-frame-text"></span></div>
             </div>
@@ -430,6 +431,9 @@
             <h3 class="customize-label">Share colours</h3>
             <div class="customize-share"><button id="customize-copy" class="subtle" type="button" title="Copy this hero's colours as text, to paste for someone else">Copy</button><button id="customize-paste" class="subtle" type="button" title="Use colours copied from Customize, yours or someone else's">Paste</button><button id="customize-export" class="subtle" type="button" title="Save this hero's colours as a file to share">Save file…</button><button id="customize-import" class="subtle" type="button" title="Use the colours in a file saved from Customize">Open file…</button></div>
             <p id="customize-share-note" class="helper customize-share-note" role="status" hidden></p>
+            <h3 class="customize-label">Model file</h3>
+            <div class="customize-share"><button id="customize-save-model" class="subtle" type="button" title="Save the model shown, with all its motions, as your disc has it, to open in a model tool such as Blender">Save model…</button></div>
+            <p id="customize-model-note" class="helper customize-share-note" role="status" hidden></p>
             <p id="customize-hd" class="helper" hidden>Shown with the HD texture pack's images.</p>
           </div>
         </div>
