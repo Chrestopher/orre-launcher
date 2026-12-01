@@ -149,7 +149,8 @@
       "Speed up sound effects: with fast-forward on, sound effects and cries can speed up with the game, in both games, so they end with the move or scene they go with instead of playing on for seconds after it. Music plays as before. Turn it on under Settings → Gameplay → Fast-forward.",
       "Fixed Colosseum freezing for a moment just before the Continue screen when you play as a hero other than Wes.",
       "Fixed crackly, harsh sound in both games, worst in XD: the game now mixes its sound the way the console's sound chip does, so volume changes no longer overshoot (in XD they could turn a sound upside down with a loud click), sounds that are cut short fade out instead of clicking, and high notes, cymbals and Shadow moves are smoothed instead of gritty.",
-      "On Windows, the game converts its sound to your speakers' or headphones' own sample rate itself instead of leaving it to Windows."
+      "On Windows, the game converts its sound to your speakers' or headphones' own sample rate itself instead of leaving it to Windows.",
+      "Fixed XD crashing on a New Game, and Pokémon packs' Pokémon, cries and models and the Battle Revolution models not showing in either game, when the game's disc image is padded out to the size of a DVD (about 4.7 GB instead of 1.4 GB)."
     ]
   },
   "releases": [
