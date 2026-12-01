@@ -456,6 +456,27 @@ test('Choose your hero is on unless turned off, in both games', () => {
   }
 });
 
+test('prize money and Poké Coupons are the original game\'s unless a multiplier is chosen, in both games', () => {
+  const keys = { prizeMoney: 'COLO_PRIZE_MONEY', pokeCoupons: 'COLO_POKE_COUPONS' };
+  const saved = Object.fromEntries(Object.values(keys).map(key => [key, process.env[key]]));
+  for (const key of Object.values(keys)) delete process.env[key];
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    for (const [setting, key] of Object.entries(keys)) {
+      assert.equal(port.normalizeSettings({})[setting], 1, setting);
+      assert.equal(env({})[key], undefined, `${setting}: x1 leaves it to the game`);
+      assert.equal(env({ [setting]: 1 })[key], undefined, setting);
+      assert.equal(env({ [setting]: '2' })[key], '2', `${setting}: the list saves a string`);
+      assert.equal(env({ [setting]: '1.5' })[key], '1.5', setting);
+      assert.equal(env({ [setting]: 5 }, 'xd')[key], '5', `${setting} in XD`);
+      for (const odd of [4, 0, -2, 10, 'lots', null]) assert.equal(port.normalizeSettings({ [setting]: odd })[setting], 1, `${setting} ${odd}`);
+    }
+    assert.deepEqual([env({ prizeMoney: 3 }).COLO_POKE_COUPONS, env({ pokeCoupons: 3 }).COLO_PRIZE_MONEY], [undefined, undefined], 'each on its own');
+  } finally {
+    for (const [key, value] of Object.entries(saved)) if (value !== undefined) process.env[key] = value;
+  }
+});
+
 test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned on; XD has the first two', () => {
   const keys = { infiniteTms: 'COLO_INFINITE_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
   const saved = Object.fromEntries([...Object.values(keys), 'COLO_EXP_ALL'].map(key => [key, process.env[key]]));
