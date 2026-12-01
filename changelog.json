@@ -178,7 +178,8 @@
       "Heal after each battle: after you win a story battle, your party is healed as at a Pokémon Center (HP, PP and status), and after wild and Poké Spot battles in XD; not between Mt. Battle's battles, a Colosseum's rounds or in online battles. Turn it on under Settings → Gameplay, in both games.",
       "Prize money and Poké Coupons: under Settings → Gameplay, a won battle's prize money and the Poké Coupons the game gives (Mt. Battle's areas in both games, Colosseum's Battle Mode, and XD's Battle Bingo, Battle CD and other coupon prizes) can be ×1.5, ×2, ×3 or ×5, and the game's messages say what you get. ×1 is the original game's, and online battles are never changed.",
       "Premier Balls for any ten balls: buying ten or more balls of any kind at once now gives a free Premier Ball for every ten, as in later Pokémon games, in both games (ten Great Balls give one, twenty-five Poké Balls two); before, only ten or more Poké Balls gave one, and never more than one. Turn it off under Settings → Gameplay for the original rule.",
-      "Own volume for Pokémon cries: keep the cries when you turn the music down or off, or set them louder or quieter on their own, in both games. Turn it on under Settings → Sound. Until now, turning XD's music off also silenced its cries."
+      "Own volume for Pokémon cries: keep the cries when you turn the music down or off, or set them louder or quieter on their own, in both games. Turn it on under Settings → Sound. Until now, turning XD's music off also silenced its cries.",
+      "Skip Mt. Battle's advance question: in Colosseum, walking on to the next trainer at Mt. Battle no longer stops you to ask \"Advance to the next ZONE?\"; it counts as Yes. You can still quit by walking back across the bridge, or in a BREAK ROOM. Turn it on under Settings → Gameplay."
     ]
   },
   "releases": [

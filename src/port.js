@@ -239,6 +239,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Colosseum: the Move Deleter at Mt. Battle also makes a Pokémon remember a move (main.js preparePokemonPacks). On
     // unless turned off.
     moveRelearner: input.moveRelearner !== false,
+    // Colosseum's Mt. Battle walks on to the next ZONE without asking (host/mtbattle.c); off unless turned on, the game as it is.
+    skipMtBattleQuestion: input.skipMtBattleQuestion === true,
     // Split-screen co-op: a second controller's START in the field brings in player 2, with their own camera and half of
     // the screen. On unless turned off. Player 2's hero (auto: Red, or Wes when player 1 plays as another hero; in XD
     // Wes, or Michael; Michael is XD's only), the
@@ -474,6 +476,7 @@ const FEATURE_ENVIRONMENT = {
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
   muteAlarm: ['COLO_MUTE_ALARM'],
+  mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
   coop: ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'],
   playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER'],
@@ -557,6 +560,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.healAfterBattle) env.COLO_HEAL_AFTER_BATTLE = '1';
   if (settings.cstickMove) env.COLO_CSTICK_MOVE = '1';
   if (settings.partnerPass === false) env.COLO_PARTNER_PASS = '0';
+  if (settings.skipMtBattleQuestion) env.COLO_SKIP_MT_BATTLE_QUESTION = '1';
   // Unset is on in the game: the Trade Center opens before the story's end.
   if (settings.gbaTradeAnytime === false) env.COLO_GBA_TRADE_ANYTIME = '0';
   if (settings.battleLighting === false) env.COLO_BATTLE_LIGHT = '0';

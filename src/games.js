@@ -10,7 +10,7 @@ const path = require('node:path');
 const FEATURES = ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdModels', 'hdTextures', 'languagePacks',
   'discordPresence', 'storyParty', 'pcBoxes', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters',
   'shiny', 'shinyStarters', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize',
-'partnerPass', 'moveRelearner', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'ecard', 'premierBalls', 'rewards', 'muteAlarm'];
+'partnerPass', 'moveRelearner', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'ecard', 'mtBattleQuestion', 'premierBalls', 'rewards', 'muteAlarm'];
 
 const GAMES = {
   colosseum: {
@@ -27,7 +27,8 @@ const GAMES = {
     // The Discord application its activity shows as (discord.js): Discord shows the application's name as the game
     // being played, and its Rich Presence art assets are the image keys in presence.js
     discordAppId: '1568804288413835405',
-    // every feature but XD's own: Colosseum has no Poké Spots. (muteAlarm is Colosseum's: XD has no alarm.)
+    // every feature but XD's own: Colosseum has no Poké Spots. (muteAlarm is Colosseum's: XD has no alarm; so is
+    // mtBattleQuestion: XD's Mt. Battle asks nothing.)
     features: FEATURES.filter(feature => feature !== 'pokeSpots')
   },
   xd: {

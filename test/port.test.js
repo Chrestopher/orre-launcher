@@ -353,6 +353,22 @@ test('Walk through Rui (Jovi in XD) is on unless turned off, in both games', () 
   }
 });
 
+test('Mt. Battle\'s advance question is skipped only when turned on, and only in Colosseum', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_SKIP_MT_BATTLE_QUESTION;
+  delete process.env.COLO_SKIP_MT_BATTLE_QUESTION;
+  try {
+    assert.equal(port.normalizeSettings({}).skipMtBattleQuestion, false);
+    assert.equal(env({}).COLO_SKIP_MT_BATTLE_QUESTION, undefined, 'off leaves the question as it is');
+    assert.equal(port.normalizeSettings({ skipMtBattleQuestion: 'yes' }).skipMtBattleQuestion, false);
+    assert.equal(env({ skipMtBattleQuestion: true }).COLO_SKIP_MT_BATTLE_QUESTION, '1');
+    assert.equal(env({ skipMtBattleQuestion: true }, { game: 'xd' }).COLO_SKIP_MT_BATTLE_QUESTION, undefined, 'XD\'s Mt. Battle asks nothing');
+    assert.equal(require('../src/games').supports('xd', 'mtBattleQuestion'), false);
+  } finally {
+    if (saved !== undefined) process.env.COLO_SKIP_MT_BATTLE_QUESTION = saved;
+  }
+});
+
 test('Split-screen co-op is on unless turned off, with player 2\'s hero, layout and controls, in both games', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const keys = ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'];
