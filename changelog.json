@@ -182,7 +182,8 @@
       "Premier Balls for any ten balls: buying ten or more balls of any kind at once now gives a free Premier Ball for every ten, as in later Pokémon games, in both games (ten Great Balls give one, twenty-five Poké Balls two); before, only ten or more Poké Balls gave one, and never more than one. Turn it off under Settings → Gameplay for the original rule.",
       "Own volume for Pokémon cries: keep the cries when you turn the music down or off, or set them louder or quieter on their own, in both games. Turn it on under Settings → Sound. Until now, turning XD's music off also silenced its cries.",
       "Skip Mt. Battle's advance question: in Colosseum, walking on to the next trainer at Mt. Battle no longer stops you to ask \"Advance to the next ZONE?\"; it counts as Yes. You can still quit by walking back across the bridge, or in a BREAK ROOM. Turn it on under Settings → Gameplay.",
-      "The game's own Settings screen lists Resolution 5x and 6x too, in both games, and a resolution too big for your graphics card now starts at the largest one it can draw instead of the game not opening."
+      "The game's own Settings screen lists Resolution 5x and 6x too, in both games, and a resolution too big for your graphics card now starts at the largest one it can draw instead of the game not opening.",
+      "Item pictures in the bag and shops: the item under the cursor shows in a box above its description, in Colosseum and XD, with TMs as their move type's disc. They come from your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM, which you can now choose under Settings → Gameplay without turning on Generation 5 and 6 Pokémon; they're made the next time you play."
     ]
   },
   "releases": [
