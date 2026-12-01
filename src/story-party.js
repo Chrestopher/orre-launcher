@@ -8,17 +8,17 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { newestPlain } = require('./gci-save');
-const { isPackSpecies } = require('./pokemon-packs');
-const { isLaterSpecies } = require('./crossplay');
+const { FIRST_ID, LAST_ID, FIRST_PAST_GAP } = require('./pokemon-packs');
 const { speciesToColosseum } = require('./trade-convert');
 const xdSave = require('./xd-save');
 
 const SAVE = 'pokemon_colosseum.dat';
 const XD_SAVE = 'PokemonXD.dat';
-// A Pokémon of a Pokémon pack (src/pokemon-packs.js): the other player's game wouldn't have it. The fourth generation's
-// (Colosseum's 413 to 519) come along: every game has them under Pokémon Platinum's battle rules, and the room's rules
-// say whether they can battle (src/formats.js problems).
-const packSpecies = species => isPackSpecies(species) && !isLaterSpecies(species);
+// A Pokémon of a Pokémon pack's own (src/pokemon-packs.js: the game's empty rows 252 to 276, then 1100 on, past the rows
+// kept for later generations): the other player's game wouldn't have it. The later generations' (Colosseum's 413 to
+// 519 for the fourth, 520 on for the fifth and sixth and their forms with rows of their own) come along: every game has
+// them under their generation's battle rules, and the room's rules say whether they can battle (src/formats.js problems).
+const packSpecies = species => (species >= FIRST_ID && species <= LAST_ID) || species >= FIRST_PAST_GAP;
 // XD numbers the moves after Gen 3's 354 differently: its own Shadow moves first (355 to 374), then later generations'
 // 17 past Colosseum's (host/mechanics.c colo_xd_move). A member goes in Colosseum's numbers, which both games read.
 const XD_SHADOW_MOVES = [355, 374], XD_MOVE_SHIFT = 17;
@@ -64,9 +64,12 @@ function readMember(plain, at) {
     level: plain[at + AT.level],
     // A Shadow Pokémon has its Shadow data's number, and a heart gauge that isn't spent (pokemonBiosGetDarkFlag).
     shadow: plain.readUInt16BE(at + AT.shadow) !== 0 && plain.readInt32BE(at + AT.heart) >= 0,
-    egg: plain[at + AT.egg] !== 0
+    egg: plain[at + AT.egg] !== 0,
+    // the look the Pokémon editor forced on it (src/save-pokemon-edit.js: 'F' 'V' and the form in its last bytes), or null
+    variant: forcedVariant(plain, at + 0x135)
   };
 }
+function forcedVariant(bytes, at) { return bytes[at] === 0x46 && bytes[at + 1] === 0x56 ? bytes[at + 2] : null; }
 
 // Personality and trainer ID together: the game's own test for a shiny (pokemonCheckRare).
 const isShiny = member => ((member.trainer >>> 16) ^ (member.trainer & 0xffff) ^ (member.rnd >>> 16) ^ (member.rnd & 0xffff)) < 8;
@@ -169,9 +172,17 @@ function validWireMember(member, species) {
     && /^(-|([0-9a-f]{4}){1,10})$/.test(member[WIRE_NUMBERS]);
 }
 
-// The game's line for one member of side's party.
-function memberLine(side, slot, member) {
-  return `member ${side} ${slot} ${member.join(' ')}`;
+// The game's line for one member of side's party, and the look its save forces on it (variant 0-255, or none): a game
+// from before forced looks reads the line up to the nickname.
+function memberLine(side, slot, member, variant = null) {
+  return `member ${side} ${slot} ${member.join(' ')}${Number.isInteger(variant) && variant >= 0 && variant <= 0xff ? ` look=${variant}` : ''}`;
 }
 
-module.exports = { PARTY_SIZE, SAVE, XD_SAVE, readStoryParty, readMember, xdMove, xdItem, isShiny, wireMember, validWireMember, memberLine, WIRE_NUMBERS };
+// The party's forced looks for the room (src/save-pokemon-edit.js's variants), one for each member, -1 for none; or
+// undefined when none is forced, so that a party without any says nothing new.
+function wireVariants(members) {
+  const looks = members.map(member => (Number.isInteger(member.variant) ? member.variant : -1));
+  return looks.some(look => look >= 0) ? looks : undefined;
+}
+
+module.exports = { PARTY_SIZE, SAVE, XD_SAVE, readStoryParty, readMember, xdMove, xdItem, isShiny, wireMember, wireVariants, validWireMember, memberLine, WIRE_NUMBERS };

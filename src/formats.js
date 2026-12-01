@@ -59,8 +59,13 @@
   const PLATINUM_RULES = 'Diamond and Pearl battle rules';
   const RULES_NAMES = { 4: PLATINUM_RULES, 6: 'X and Y battle rules' };
   // Generations 5 and 6's held items, by the game's numbers (host/gen6_items.h): Assault Vest to Sachet
-  const GEN6_ITEMS = [0x28A, 0x2A4];
+  const GEN6_ITEMS = [0x28A, 0x2EB];
   const gen6Item = id => id >= GEN6_ITEMS[0] && id <= GEN6_ITEMS[1];
+  // Among them the Mega Stones with the Red and Blue Orbs, and the Z-Crystals: the game has those with Mega Evolution
+  // or Z-Moves on too, without Gen 6 items (the game's g6_item_on).
+  const MEGA_ITEMS = [0x2A5, 0x2D5], Z_ITEMS = [0x2D6, 0x2EB];
+  const megaItem = id => id >= MEGA_ITEMS[0] && id <= MEGA_ITEMS[1], zItem = id => id >= Z_ITEMS[0] && id <= Z_ITEMS[1];
+  const gen6ItemPlays = (id, chosen) => chosen.includes('items') || (megaItem(id) && chosen.includes('megaEvolution')) || (zItem(id) && chosen.includes('zMoves'));
   const FAIRY_RULES = 'Gen 6 types';
   // The Fairy type's moves, by the game's numbers (3 past theirs: src/generations.js): Disarming Voice, Draining Kiss,
   // Play Rough, Fairy Wind, Moonblast, Dazzling Gleam, Baby-Doll Eyes
@@ -386,7 +391,7 @@
     // generation 6's items and hidden abilities, where the room's mechanics have them
     const chosen = chosenMechanics(rules);
     for (const each of team) {
-      if (gen6Item(each.item) && !chosen.includes('items'))
+      if (gen6Item(each.item) && !gen6ItemPlays(each.item, chosen))
         out.push(`${species(each.species)} holds ${itemName(each.item)}, a Generation 6 item, which plays only in a room with Gen 6 items.`);
       if (each.wire?.[4] === 2 && !(chosen.includes('hiddenAbilities') && learnsets[6].hasHidden(each.species)))
         out.push(chosen.includes('hiddenAbilities') ? `${species(each.species)} has no hidden ability the game has.`
@@ -448,7 +453,7 @@
   const toWin = games => Math.floor(bestOf(games) / 2) + 1;
 
   const api = { LEVELS, BEST_OF, SIZES, POOLS, SLEEP, TURN_TIMES, BATTLE_TIMES, TIMER_RANGE, TIMERS, BATTLE_RULES, FORMATS, FORMAT_IDS, SETTINGS,
-    VARIANTS, RESTRICTED, MYTHICAL, LEGENDARY, UBERS, LATER_SPECIES, LATER_MOVES, LATER_ITEMS, laterSpecies, laterMove, laterItem, gen6Item, GEN6_ITEMS,
+    VARIANTS, RESTRICTED, MYTHICAL, LEGENDARY, UBERS, LATER_SPECIES, LATER_MOVES, LATER_ITEMS, laterSpecies, laterMove, laterItem, gen6Item, GEN6_ITEMS, MEGA_ITEMS, Z_ITEMS, megaItem, zItem, gen6ItemPlays,
     GEN6_SPECIES, GEN6_MOVES, gen6Species, gen6Move, RULES_NAMES, chosenMechanics, normalize, withoutTimers, bestOf, changes, describe, rulesText, rulesLine, member,
     problems, validPick, toWin };
   if (typeof module === 'object' && module.exports) module.exports = api;

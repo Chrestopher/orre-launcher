@@ -675,3 +675,75 @@ test('a 3DS Pokémon\'s forms are Pokédex looks, each then its shiny one, and o
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('form display names and faces go into FFAC alongside FORM, keeping FORM unchanged', () => {
+  assert.equal(packs.formDisplayName('CHARIZARD', { kind: 'mega', name: 'Mega Charizard X' }), 'MEGA CHARIZARD X');
+  assert.equal(packs.formDisplayName('GROUDON', { kind: 'mega', name: 'Primal Reversion' }), 'PRIMAL GROUDON');
+  assert.equal(packs.formDisplayName('VULPIX', { kind: 'other', name: 'Alola Form' }), 'ALOLA VULPIX');
+  assert.equal(packs.formDisplayName('CHERRIM', { kind: 'battle', name: 'Sunshine Form' }), 'SUNSHINE CHERRIM');
+  assert.equal(packs.formDisplayName('AEGISLASH', { kind: 'battle', name: 'Blade Forme' }), 'BLADE AEGISLASH');
+  assert.equal(packs.formDisplayName('GIRATINA', { kind: 'held', name: 'Origin Forme' }), 'GIRATINA-ORIGIN');
+  assert.equal(packs.formDisplayName('ARCEUS', { kind: 'held', name: 'Fire' }), 'ARCEUS-FIRE');
+  assert.equal(packs.formDisplayName('PIKACHU', { kind: 'female', female: true, name: 'Female' }), '');
+  assert.equal(packs.formDisplayName('VIVILLON', { kind: 'other', name: 'Polar Pattern' }), '');
+
+  assert.equal(packs.formRowDisplayName('Rotom-Heat'), 'HEAT ROTOM');
+  assert.equal(packs.formRowDisplayName('Kyurem-Black'), 'BLACK KYUREM');
+  assert.equal(packs.formRowDisplayName('Hoopa-Unbound'), 'HOOPA UNBOUND');
+  assert.equal(packs.formRowDisplayName('Giratina-Origin'), 'GIRATINA-ORIGIN');
+  assert.equal(packs.formRowDisplayName('Meowstic-F'), '');
+  assert.equal(packs.formRowDisplayName('Pumpkaboo-Large'), '');
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ffac-'));
+  try {
+    const t = tables();
+    const charizard = t.species.find(each => each.national === 197) || t.species[0];
+    const dir = path.join(root, String(charizard.national), 'forms', 'mega-x');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'model.pkx'), Buffer.alloc(0x140, 0xaa));
+    fs.writeFileSync(path.join(dir, 'face.png'), pokedex.png(2, 2, Buffer.from([0x20, 0x80, 0xf0, 0xff, 0x20, 0x80, 0xf0, 0xff, 0x20, 0x80, 0xf0, 0xff, 0x20, 0x80, 0xf0, 0xff])));
+    fs.writeFileSync(path.join(dir, 'face-shiny.png'), pokedex.png(2, 2, Buffer.from([0xf0, 0x40, 0x20, 0xff, 0xf0, 0x40, 0x20, 0xff, 0xf0, 0x40, 0x20, 0xff, 0xf0, 0x40, 0x20, 0xff])));
+    fs.writeFileSync(path.join(root, String(charizard.national), 'forms', 'forms.json'), JSON.stringify([
+      { folder: 'mega-x', name: `Mega ${charizard.name} X`, form: 1, female: false, kind: 'mega' },
+    ]));
+    const forms = packs.formModels(t, root, []);
+    assert.equal(forms.length, 1);
+    assert.equal(forms[0].displayName, `MEGA ${charizard.name.toUpperCase()} X`);
+    assert.ok(Buffer.isBuffer(forms[0].face) && forms[0].face.length > 0x40, 'form face encoded as GX RGBA8 sprite');
+
+    const bin = packs.compile({
+      forms,
+      pokemon: [{ id: 800, displayName: 'HEAT ROTOM', name: 'ROTOM', row: Buffer.alloc(0x11c), assets: {}, base: {} }],
+    });
+    const chunks = new Map();
+    for (let at = 16; at < bin.length;) {
+      const tag = bin.toString('ascii', at, at + 4), len = bin.readUInt32BE(at + 4);
+      chunks.set(tag, bin.subarray(at + 8, at + 8 + len));
+      at += 8 + ((len + 3) & ~3);
+    }
+    assert.ok(chunks.has('FORM'), 'FORM chunk emitted');
+    assert.ok(chunks.has('FFAC'), 'FFAC chunk emitted');
+    const ffac = chunks.get('FFAC');
+    assert.equal(ffac.readUInt32BE(0), 2, 'one form face+name entry plus one separate-species form row name');
+    let at = 4;
+    const entries = [];
+    for (let i = 0; i < 2; i++) {
+      const species = ffac.readUInt16BE(at), form = ffac.readUInt16BE(at + 2), nameLen = ffac.readUInt16BE(at + 4);
+      at += 8;
+      let name = '';
+      for (let j = 0; j < nameLen; j++) name += String.fromCharCode(ffac.readUInt16BE(at + j * 2));
+      at += ((nameLen * 2) + 3) & ~3;
+      const faceLen = ffac.readUInt32BE(at);
+      at += 4;
+      const face = ffac.subarray(at, at + faceLen);
+      at += (faceLen + 3) & ~3;
+      entries.push({ species, form, name, faceLen: face.length });
+    }
+    assert.deepEqual(entries, [
+      { species: charizard.id, form: 1, name: `MEGA ${charizard.name.toUpperCase()} X`, faceLen: forms[0].face.length },
+      { species: 800, form: 0, name: 'HEAT ROTOM', faceLen: 0 },
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

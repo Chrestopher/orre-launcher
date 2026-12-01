@@ -231,7 +231,14 @@ test('Generation 4 held items play only under Diamond and Pearl battle rules, an
   assert.deepEqual(four([200]), []);                                                              // the disc's own still
   assert.match(four([0x28a])[0], /item #650, a Generation 6 item, which plays only in a room with Gen 6 items/);   // Assault Vest
   assert.match(four([0x2a4])[0], /item #676, a Generation 6 item, which plays only in a room with Gen 6 items/);   // Sachet
-  assert.match(four([0x2a5])[0], /item #677, which a Pokémon can't hold/);                         // past Sachet
+  assert.match(four([0x2a5])[0], /item #677, a Generation 6 item, which plays only in a room with Gen 6 items/);   // Venusaurite
+  // a Mega Stone with Mega Evolution on by itself, a Z-Crystal with Z-Moves, as the game has them; not the other held items
+  const mega = items => formats.problems({ format: 'hoenn', battleRules: 4, mechanics: { megaEvolution: true } }, ids, party(items), names);
+  assert.deepEqual(mega([0x2a5, 0x2d5]), []);                                                      // Venusaurite, Blue Orb
+  assert.equal(mega([0x28a]).length, 1);                                                           // Assault Vest
+  assert.equal(mega([0x2d6]).length, 1);                                                           // a Z-Crystal
+  assert.deepEqual(formats.problems({ format: 'hoenn', battleRules: 4, mechanics: { zMoves: true } }, ids, party([0x2d6, 0x2eb]), names), []);
+  assert.match(four([0x2ec])[0], /item #748, which a Pokémon can't hold/);                         // past Mewnium Z
   assert.match(four([289])[0], /which a Pokémon can't hold/);                                      // TM01
   assert.ok(formats.problems({ format: 'gen3ou', battleRules: 4 }, ids, party([LIFE_ORB]), names).includes(
     'Snorlax holds Life Orb, a Generation 4 item, which Gen 3 OU doesn\'t have.'));

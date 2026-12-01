@@ -217,3 +217,16 @@ test('a failed backup leaves no folder behind', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Nov 30: a player whose game never started read "No memory card files to back up yet." as the error. With no saves yet
+// the line says nothing is wrong.
+test('an empty memory card is nothing to back up, not an error', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-save-empty-'));
+  try {
+    const result = saves.backupSaves(path.join(root, 'card'), path.join(root, 'backups'), 'before-play');
+    assert.equal(result.empty, true);
+    assert.equal(result.message, 'Nothing to back up yet: the game makes its memory card the first time it saves.');
+    assert.doesNotMatch(result.message, /^No /);
+    assert.equal(fs.existsSync(path.join(root, 'backups')), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

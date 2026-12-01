@@ -228,6 +228,45 @@ test('display list vertices read attributes in GX hardware order even when the d
   assert.deepEqual([...model.shapes[0].index], [0, 1, 2]);
 });
 
+test('normals with binormals and tangents (NBT) are read in the normals\' place in a display list vertex', () => {
+  // The disc's bump-mapped models (Onix, Seedot, Shedinja, Camerupt, Metagross, Deoxys) list NBT (25) after POS, and
+  // their display lists hold it before TEX0 (13), as GX does: read after TEX0, its index ran past the file's end.
+  function bumpedModel(data, pointer) {
+    const JOINT = 0x10, DOBJ = 0x60, POBJ = 0x80, ATTRS = 0xa0, LIST = 0x100, POSITIONS = 0x120, NBTS = 0x150, UVS = 0x1c0;
+    const SET = 0x1e0, MODELS = 0x1f0, ROOT = 0x1f8;
+    data.writeUInt32BE(1 << 1, JOINT + 4);
+    pointer(JOINT + 0x10, DOBJ);
+    for (const at of [0x20, 0x24, 0x28]) data.writeFloatBE(1, JOINT + at);
+    pointer(DOBJ + 0x0c, POBJ);
+    pointer(POBJ + 8, ATTRS);
+    data.writeUInt16BE(0x8000, POBJ + 0x0c);
+    data.writeUInt16BE(1, POBJ + 0x0e);
+    pointer(POBJ + 0x10, LIST);
+    // name, u16 index (3), components, float (4), stride, array
+    [[9, 1, 12, POSITIONS], [25, 1, 36, NBTS], [13, 1, 8, UVS]].forEach(([name, components, stride, base], i) => {
+      const at = ATTRS + i * 0x18;
+      data.writeUInt32BE(name, at); data.writeUInt32BE(3, at + 4); data.writeUInt32BE(components, at + 8);
+      data.writeUInt32BE(4, at + 12); data.writeUInt16BE(stride, at + 0x12); pointer(at + 0x14, base);
+    });
+    data.writeUInt32BE(0xff, ATTRS + 0x48);
+    // POS, NBT, TEX0 for each vertex: the normals of the triangle's vertices go 2, 1, 0, and TEX0's index is far out
+    data.set([0x90, 0, 3,
+      0, 0, 0, 2, 0, 0x40,
+      0, 1, 0, 1, 0, 0x40,
+      0, 2, 0, 0, 0, 0x40], LIST);
+    [[0, 0, 0], [1, 0, 0], [0, 1, 0]].flat().forEach((v, i) => data.writeFloatBE(v, POSITIONS + i * 4));
+    // each vertex's normal, binormal and tangent
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((normal, i) => normal.forEach((v, k) => data.writeFloatBE(v, NBTS + i * 36 + k * 4)));
+    pointer(SET, JOINT); pointer(MODELS, SET); pointer(ROOT, MODELS);
+    return ROOT;
+  }
+  const [shape] = hsd.parseModel(pkx(bumpedModel)).shapes;
+  // wound the other way round, the shape's vertices are the list's first, third and second, with normals 2, 0 and 1
+  assert.deepEqual([...shape.index], [0, 1, 2]);
+  assert.deepEqual([...shape.position], [0, 0, 0, 0, 1, 0, 1, 0, 0]);
+  assert.deepEqual([...shape.normal], [0, 0, 1, 1, 0, 0, 0, 1, 0]);
+});
+
 test('an animation holds the rest pose where it has no track, and moves where it has', () => {
   const clip = hsd.parseClip(pkx(triangleModel), 0);
   assert.equal(clip.frames, 3);
@@ -364,6 +403,80 @@ test('a billboard keeps its place and scale and faces the camera', async () => {
   billboardMatrix(4, false, Math.PI / 2, view, out);
   near(out.elements[1], 2);
   near(out.elements[10], 2);
+});
+
+// A Battle Revolution particle file (0x01F056DA v0x30009): one I8 texture, and a looping root emitter at the joint
+// that makes 60 quads a second, each 1 wide and 1 high, living a second, where it is
+function particleFile() {
+  const file = Buffer.alloc(0x400), TEXTURE = 0x40, IMAGE = 0x80, ROOT = 0x100, RECORD = 0x260, QUAD = 0x280;
+  file.writeUInt32BE(0x01f056da, 0);
+  file.writeUInt32BE(0x00030009, 4);
+  file.writeUInt16BE(1, 0x0a);                       // one resource: the texture (kind 0, id 0)
+  file.writeUInt32BE(TEXTURE, 0x18);
+  file.writeUInt32BE(ROOT, 0x1c + 8);                 // then the root emitter's definition
+  file.writeUInt16BE(4, TEXTURE); file.writeUInt16BE(4, TEXTURE + 2); file.writeUInt32BE(0x42, TEXTURE + 8);
+  file.writeUInt32BE(IMAGE - TEXTURE, TEXTURE + 0x28);
+  file.fill(0x80, IMAGE, IMAGE + 32);                 // 4x4 I8 (a 8x4 tile): grey, half see-through
+  file.writeUInt32BE(1, ROOT);                        // it loops
+  file.writeUInt32BE(64, ROOT + 4);                   // room for 64 children
+  file.writeFloatBE(60, ROOT + 0x0c);                 // a second
+  file.writeFloatBE(1, ROOT + 0x1c);                  // its window
+  file.writeFloatBE(1, ROOT + 0x24);                  // its children's life
+  file.writeFloatBE(1, ROOT + 0x2c);                  // its own
+  file.writeUInt16BE(2, ROOT + 0x38);                 // from a point
+  for (const at of [0x11c, 0x120, 0x124]) file.writeFloatBE(1, ROOT + at);   // its scale
+  file.writeUInt32BE(RECORD, ROOT + 0x13c);
+  file.writeInt32BE(1, RECORD + 4);                   // its child: a quad
+  file.writeUInt32BE(QUAD, RECORD + 8);
+  file.writeFloatBE(0.5, QUAD + 4); file.writeFloatBE(0.5, QUAD + 8);   // half its size each way
+  file.writeUInt32BE(0, QUAD + 0x54);                 // the texture
+  return file;
+}
+
+// The model with a 'PBRX' section after it (header +4 its size): one particle file on joint 0
+function withParticles(model) {
+  const file = particleFile(), section = Buffer.alloc(0x20 + file.length);
+  section.writeUInt32BE(0x50425258, 0); section.writeUInt32BE(1, 4); section.writeUInt32BE(1, 8);
+  section.writeUInt32BE(0, 12); section.writeUInt32BE(0x20, 16); section.writeUInt32BE(file.length, 20);
+  file.copy(section, 0x20);
+  const dat = model.readUInt32BE(0), padded = Buffer.alloc(0x40 + ((dat + 31) & ~31));
+  model.copy(padded, 0, 0, 0x40 + dat);
+  padded.writeUInt32BE(section.length, 4);
+  return Buffer.concat([padded, section]);
+}
+
+test('a Battle Revolution model\'s particles are read, with their textures, and none for a model without', () => {
+  const { particles } = hsd.parseModel(withParticles(pkx(triangleModel)));
+  assert.deepEqual(particles.nodes, [{ joint: 0, file: 0x20 }]);
+  assert.equal(particles.textures.length, 1);
+  assert.deepEqual([particles.textures[0].at, particles.textures[0].width, particles.textures[0].height], [0x60, 4, 4]);
+  assert.deepEqual([...particles.textures[0].rgba.subarray(0, 4)], [0x80, 0x80, 0x80, 0x80]);
+  assert.equal(hsd.parseModel(pkx(triangleModel)).particles, null);
+});
+
+test('the turntable plays a Battle Revolution effect at its joint, facing the camera, and a key hides it', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { createParticles } = await import('../src/pbr-particles.js');
+  const particles = createParticles(hsd.parseModel(withParticles(pkx(triangleModel))).particles);
+  particles.place([new THREE.Matrix4().makeTranslation(1, 2, 3)]);
+  particles.step(30);
+  particles.draw([1, 0, 0], [0, 1, 0]);
+  const [mesh] = particles.group.children, { position } = mesh.geometry.attributes, quads = mesh.geometry.drawRange.count / 6;
+  assert.ok(quads >= 29 && quads <= 31, `${quads} quads after half a second`);
+  // each a 1x1 square about the joint, across the camera's right and up
+  const corners = [0, 1, 2, 3].map(k => [0, 1, 2].map(c => position.array[k * 3 + c]));
+  assert.deepEqual(corners, [[0.5, 2.5, 3], [1.5, 2.5, 3], [1.5, 1.5, 3], [0.5, 1.5, 3]]);
+  assert.equal(mesh.material.blending, THREE.CustomBlending);
+  assert.equal(mesh.material.depthWrite, false);
+  // hidden, it draws nothing; shown again, it is still going
+  particles.key(0, 4);
+  particles.draw([1, 0, 0], [0, 1, 0]);
+  assert.equal(mesh.geometry.drawRange.count, 0);
+  particles.key(0, 8);
+  particles.step(1);
+  particles.draw([1, 0, 0], [0, 1, 0]);
+  assert.ok(mesh.geometry.drawRange.count > 0);
+  particles.dispose();
 });
 
 test('parseClip turns down an animation the model lacks', () => {

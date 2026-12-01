@@ -168,6 +168,28 @@ test('XD\'s Story party keeps its Generation 4 Pokémon, in Colosseum\'s numbers
   assert.match(formats.problems({ format: 'casual', size: 3, battleRules: 3 }, species, wire).join(' '), /Generation 4 Pokémon, which play only under Diamond and Pearl battle rules/);
 });
 
+// Nov 18 report "Online party bug": an XD save's later Pokémon didn't show in the Story party on the Online page. Generation 4's
+// (above) come along; the fifth and sixth generations' and their forms with rows of their own (Colosseum's 520 on, 2 later in
+// XD) are no Pokémon pack's either, and come along too: X and Y's rules let them battle.
+test('XD\'s Story party keeps its Generation 5 and 6 Pokémon and their forms; only packs\' own stay home', t => {
+  const party = [
+    { species: 122, nickname: 'MR. MIME' },
+    { species: 523, nickname: 'SNIVY' },       // Colosseum's 521 (National 495)
+    { species: 686, nickname: 'GRENINJA' },    // Colosseum's 684 (National 658)
+    { species: 724, nickname: 'FORM' },        // the first form with a row of its own, Colosseum's 722
+    { species: 1100, nickname: 'PACKMON' },    // a pack's, past the rows kept for later generations
+    { species: 253, nickname: 'MOONFANG' }     // a pack's
+  ];
+  const read = story.readStoryParty(saveFolder(t, card({ count: 1, plain: pack({ party }) })), 'xd');
+  assert.deepEqual(read.members.map(member => member.nickname), ['MR. MIME', 'SNIVY', 'GRENINJA', 'FORM']);
+  assert.deepEqual(read.members.map(member => member.species), [122, 521, 684, 722]);
+  assert.equal(read.packsLeftOut, 2);
+  assert.ok(read.members.every(member => story.validWireMember(story.wireMember(member), member.species)));
+  const wire = read.members.slice(0, 3).map(story.wireMember), species = read.members.slice(0, 3).map(member => member.species);
+  assert.deepEqual(formats.problems({ format: 'casual', size: 3, battleRules: 6 }, species, wire), []);
+  assert.notDeepEqual(formats.problems({ format: 'casual', size: 3, battleRules: 4 }, species, wire), []);
+});
+
 // --- A real card the port wrote: XD_TEST_CARD=/path/to/PokemonXD.dat (a randomized new game) npm test ------------
 
 const real = process.env.XD_TEST_CARD;
