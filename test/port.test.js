@@ -268,6 +268,20 @@ test('fast-forward is held at 4x unless chosen, and the default leaves it to the
   }
 });
 
+test('sound effects speed up with fast-forward only when turned on', () => {
+  const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
+  const saved = process.env.COLO_FAST_FORWARD_SOUND;
+  delete process.env.COLO_FAST_FORWARD_SOUND;
+  try {
+    assert.equal(port.normalizeSettings({}).fastForwardSounds, false);
+    assert.equal(env({}).COLO_FAST_FORWARD_SOUND, undefined);
+    assert.equal(port.normalizeSettings({ fastForwardSounds: true }).fastForwardSounds, true);
+    assert.equal(env({ fastForwardSounds: true }).COLO_FAST_FORWARD_SOUND, '1');
+  } finally {
+    if (saved !== undefined) process.env.COLO_FAST_FORWARD_SOUND = saved;
+  }
+});
+
 test('choosing starters is on unless turned off, and on leaves it to the game', () => {
   const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
   const saved = process.env.COLO_CHOOSE_STARTERS;
