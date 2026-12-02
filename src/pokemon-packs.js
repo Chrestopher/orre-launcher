@@ -563,7 +563,8 @@ function buildRow(spec, tables, target) {
     row.writeUInt16BE(Math.max(1, Math.round(spec.weight * 22.0462)), ROW.weight);
   }
   // Its own National Pokédex number (a later generation's Pokémon have theirs), else its base's
-  if (spec.national !== undefined) row.writeUInt16BE(integer(spec.national, 1, 2000, '"national"'), ROW.national);
+  // (a form with stats of its own has its base's National number in the game's row, as Showdown's baseSpecies: rowNational)
+  if (spec.national !== undefined) row.writeUInt16BE(integer(spec.rowNational ?? spec.national, 1, 2000, '"national"'), ROW.national);
   if (spec.cry !== undefined) row.writeUInt16BE(findSpecies(tables, spec.cry, 'cry').row.readUInt16BE(ROW.cry), ROW.cry);
   // (past a row's twenty level-up moves and five evolutions, the rest go to the MORE chunk)
   const more = { evolutions: [], moves: [] };

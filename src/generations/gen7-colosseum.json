@@ -1,0 +1,340 @@
+{
+  "about": "How the game plays generation 7's moves: as generation 6's file says (inherits), and generation 7's own moves each borrow an old move's animation (`as`) and play their own effect (the port's, host/gen7_moves.inc: 300 plus the move's number past 468, as generations 5 and 6's). abilities: what a generation 7 Pokémon has under rules that don't play generation 7's abilities, one the game has.",
+  "inherits": 6,
+  "moves": {
+    "Shore Up": {
+      "as": "Recover",
+      "effect": 491,
+      "exact": true
+    },
+    "First Impression": {
+      "name": "FIRSTIMPRESS",
+      "as": "Fake Out",
+      "effect": 492,
+      "exact": true
+    },
+    "Baneful Bunker": {
+      "name": "BANEFULBUNKR",
+      "as": "Protect",
+      "effect": 493,
+      "exact": true
+    },
+    "Spirit Shackle": {
+      "name": "SPRTSHACKLE",
+      "as": "Shadow Ball",
+      "effect": 494,
+      "exact": true
+    },
+    "Darkest Lariat": {
+      "name": "DARKSTLARIAT",
+      "as": "Faint Attack",
+      "effect": 495,
+      "exact": true
+    },
+    "Sparkling Aria": {
+      "name": "SPARKLE ARIA",
+      "as": "BubbleBeam",
+      "effect": 496,
+      "exact": true
+    },
+    "Ice Hammer": {
+      "as": "Ice Punch",
+      "effect": 497,
+      "exact": true
+    },
+    "Floral Healing": {
+      "name": "FLORAL HEAL",
+      "as": "Aromatherapy",
+      "effect": 498,
+      "exact": true
+    },
+    "High Horsepower": {
+      "name": "HIGHHORSEPWR",
+      "as": "Stomp",
+      "effect": 499,
+      "exact": true
+    },
+    "Strength Sap": {
+      "as": "Giga Drain",
+      "effect": 500,
+      "exact": true
+    },
+    "Solar Blade": {
+      "as": "SolarBeam",
+      "effect": 501,
+      "exact": true
+    },
+    "Leafage": {
+      "as": "Razor Leaf",
+      "effect": 502,
+      "exact": true
+    },
+    "Spotlight": {
+      "as": "Flash",
+      "effect": 503,
+      "exact": true
+    },
+    "Toxic Thread": {
+      "as": "String Shot",
+      "effect": 504,
+      "exact": true
+    },
+    "Laser Focus": {
+      "as": "Focus Energy",
+      "effect": 505,
+      "exact": true
+    },
+    "Gear Up": {
+      "as": "Iron Defense",
+      "effect": 506,
+      "exact": true
+    },
+    "Throat Chop": {
+      "as": "Karate Chop",
+      "effect": 507,
+      "exact": true
+    },
+    "Pollen Puff": {
+      "as": "Stun Spore",
+      "effect": 508,
+      "exact": true
+    },
+    "Anchor Shot": {
+      "as": "Iron Tail",
+      "effect": 509,
+      "exact": true
+    },
+    "Psychic Terrain": {
+      "name": "PSYCHICTERRN",
+      "as": "Psych Up",
+      "effect": 510,
+      "exact": true
+    },
+    "Lunge": {
+      "as": "Megahorn",
+      "effect": 511,
+      "exact": true
+    },
+    "Fire Lash": {
+      "as": "Flame Wheel",
+      "effect": 512,
+      "exact": true
+    },
+    "Power Trip": {
+      "as": "Faint Attack",
+      "effect": 513,
+      "exact": true
+    },
+    "Burn Up": {
+      "as": "Overheat",
+      "effect": 514,
+      "exact": true
+    },
+    "Speed Swap": {
+      "as": "Skill Swap",
+      "effect": 515,
+      "exact": true
+    },
+    "Smart Strike": {
+      "as": "Horn Attack",
+      "effect": 516,
+      "exact": true
+    },
+    "Purify": {
+      "as": "Refresh",
+      "effect": 517,
+      "exact": true
+    },
+    "Revelation Dance": {
+      "name": "REVELATNDNCE",
+      "as": "Teeter Dance",
+      "effect": 518,
+      "exact": true
+    },
+    "Core Enforcer": {
+      "name": "COREENFORCER",
+      "as": "DragonBreath",
+      "effect": 519,
+      "exact": true
+    },
+    "Trop Kick": {
+      "as": "Jump Kick",
+      "effect": 520,
+      "exact": true
+    },
+    "Instruct": {
+      "as": "Encore",
+      "effect": 521,
+      "exact": true
+    },
+    "Beak Blast": {
+      "as": "Drill Peck",
+      "effect": 522,
+      "exact": true
+    },
+    "Clanging Scales": {
+      "name": "CLANGNGSCALE",
+      "as": "Metal Sound",
+      "effect": 523,
+      "exact": true
+    },
+    "Dragon Hammer": {
+      "name": "DRAGONHAMMER",
+      "as": "Dragon Claw",
+      "effect": 524,
+      "exact": true
+    },
+    "Brutal Swing": {
+      "as": "Crunch",
+      "effect": 525,
+      "exact": true
+    },
+    "Aurora Veil": {
+      "as": "Light Screen",
+      "effect": 526,
+      "exact": true
+    },
+    "Shell Trap": {
+      "as": "Fire Blast",
+      "effect": 536,
+      "exact": true
+    },
+    "Fleur Cannon": {
+      "as": "Hyper Beam",
+      "effect": 537,
+      "exact": true
+    },
+    "Psychic Fangs": {
+      "name": "PSYCHICFANGS",
+      "as": "Crunch",
+      "effect": 538,
+      "exact": true
+    },
+    "Stomping Tantrum": {
+      "name": "STMPNGTANTRM",
+      "as": "Stomp",
+      "effect": 539,
+      "exact": true
+    },
+    "Shadow Bone": {
+      "as": "Bonemerang",
+      "effect": 540,
+      "exact": true
+    },
+    "Accelerock": {
+      "as": "Quick Attack",
+      "effect": 541,
+      "exact": true
+    },
+    "Liquidation": {
+      "as": "Waterfall",
+      "effect": 542,
+      "exact": true
+    },
+    "Prismatic Laser": {
+      "name": "PRISMATICLSR",
+      "as": "Hyper Beam",
+      "effect": 543,
+      "exact": true
+    },
+    "Spectral Thief": {
+      "name": "SPECTRLTHIEF",
+      "as": "Shadow Punch",
+      "effect": 544,
+      "exact": true
+    },
+    "Sunsteel Strike": {
+      "name": "SUNSTEELSTRK",
+      "as": "Meteor Mash",
+      "effect": 545,
+      "exact": true
+    },
+    "Moongeist Beam": {
+      "name": "MOONGEISTBM",
+      "as": "Shadow Ball",
+      "effect": 546,
+      "exact": true
+    },
+    "Tearful Look": {
+      "as": "Fake Tears",
+      "effect": 547,
+      "exact": true
+    },
+    "Zing Zap": {
+      "as": "Spark",
+      "effect": 548,
+      "exact": true
+    },
+    "Nature's Madness": {
+      "name": "NATURESMADNS",
+      "as": "Extrasensory",
+      "effect": 549,
+      "exact": true
+    },
+    "Multi-Attack": {
+      "as": "Take Down",
+      "effect": 550,
+      "exact": true
+    },
+    "Mind Blown": {
+      "as": "Eruption",
+      "effect": 552,
+      "exact": true
+    },
+    "Plasma Fists": {
+      "as": "ThunderPunch",
+      "effect": 553,
+      "exact": true
+    },
+    "Photon Geyser": {
+      "name": "PHOTONGEYSER",
+      "as": "Psychic",
+      "effect": 554,
+      "exact": true
+    }
+  },
+  "abilities": {
+    "Long Reach": "Keen Eye",
+    "Liquid Voice": "Swift Swim",
+    "Stakeout": "Intimidate",
+    "Battery": "Plus",
+    "Stamina": "Sturdy",
+    "Water Compaction": "Sturdy",
+    "Merciless": "Poison Point",
+    "Shields Down": "Shell Armor",
+    "Water Bubble": "Water Veil",
+    "Berserk": "Guts",
+    "Slush Rush": "Swift Swim",
+    "Steelworker": "Sturdy",
+    "Triage": "Natural Cure",
+    "Galvanize": "Static",
+    "Surge Surfer": "Static",
+    "Schooling": "Swift Swim",
+    "Disguise": "Wonder Guard",
+    "Battle Bond": "Torrent",
+    "Power Construct": "Pressure",
+    "Corrosion": "Poison Point",
+    "Comatose": "Insomnia",
+    "Queenly Majesty": "Inner Focus",
+    "Innards Out": "Liquid Ooze",
+    "Dancer": "Own Tempo",
+    "Fluffy": "Thick Fat",
+    "Dazzling": "Inner Focus",
+    "Soul-Heart": "Pressure",
+    "Tangling Hair": "Arena Trap",
+    "Receiver": "Trace",
+    "Power of Alchemy": "Trace",
+    "Beast Boost": "Pressure",
+    "RKS System": "Pressure",
+    "Electric Surge": "Static",
+    "Psychic Surge": "Synchronize",
+    "Misty Surge": "Natural Cure",
+    "Grassy Surge": "Natural Cure",
+    "Full Metal Body": "Clear Body",
+    "Shadow Shield": "Pressure",
+    "Prism Armor": "Clear Body",
+    "Neuroforce": "Pressure",
+    "Wimp Out": "Run Away",
+    "Emergency Exit": "Run Away"
+  }
+}

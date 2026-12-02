@@ -63,7 +63,7 @@ test('looks that are no form with a row stay looks', () => {
 
 test('the FROW chunk lists only the rows loaded', () => {
   const pokemonPacks = require('../src/pokemon-packs');
-  assert.deepStrictEqual(formRows.chunkEntries(new Set([748, 505, 773])), [{ row: 748, base: 410, form: 1 }, { row: 773, base: 746, form: 1 }]);
+  assert.deepStrictEqual(formRows.chunkEntries(new Set([748, 505, 773, 746])), [{ row: 748, base: 410, form: 1 }, { row: 773, base: 746, form: 1 }]);
   const file = pokemonPacks.compile({ pokemon: [], rules: null });
   assert.ok(!file.includes(Buffer.from('FROW')));
 });

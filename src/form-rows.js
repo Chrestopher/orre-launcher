@@ -84,7 +84,8 @@
   const asRow = (bytes, game) => { const out = Buffer.from(bytes); toRow(out, game); return out; };
 
   // The FROW chunk's entries (host/formids.c): the forms whose rows `ids` (Colosseum's numbers) has
-  const chunkEntries = ids => ROWS.filter(each => ids.has(each.row)).map(({ row, base, form }) => ({ row, base, form }));
+  // (and whose base the game has: without its base's row a form stays its row in a save, as a save made before this)
+  const chunkEntries = ids => ROWS.filter(each => ids.has(each.row) && (each.base < 413 || ids.has(each.base))).map(({ row, base, form }) => ({ row, base, form }));
 
   const api = { FORMS, ROWS, formOfRow, rowOf, isRow, toStored, toRow, stored, asRow, chunkEntries, VARIANT_AT };
   if (typeof module === 'object' && module.exports) module.exports = api;

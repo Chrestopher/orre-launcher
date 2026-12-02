@@ -478,7 +478,7 @@ function speciesSpec(tables, data, number, moves, ownAbilities, learnData = null
     // (a form of one of the game's own Pokémon, Alolan Ninetales or Deoxys' Formes: that Pokémon, until its model is made)
     base: entry.formOf && entry.formOf <= 386 && entry.gameName ? entry.gameName : (STAND_INS[types[0]] || STAND_INS.Normal)[stageOf(data, number) - 1],
     // (a form, FIRST_FORM on: its base's name in the game, and its base's National number in the description)
-    name: gameName(entry.gameName || entry.name), national: number,
+    name: gameName(entry.gameName || entry.name), national: number, ...(entry.formOf ? { rowNational: entry.formOf } : {}),
     description: entry.formOf ? `${entry.name}: a form of #${entry.formOf}, ${entry.gameName}.` : `Generation ${generationOf(number)}, National Pokédex #${number}.`,
     types, stats: entry.stats, ...(entry.evYield ? { evYield: entry.evYield } : {}),
     ...(entry.catchRate ? { catchRate: entry.catchRate } : {}), ...(entry.baseExp ? { baseExp: entry.baseExp } : {}),
@@ -511,9 +511,10 @@ const abilityNumber = id => id === 124 ? 77 : id > 124 ? id - 1 : id;
 // from the disc's row.
 const STAT_KEYS = ['hp', 'attack', 'defense', 'spAttack', 'spDefense', 'speed'];   // a species row's order (0x84: src/pokemon-packs.js STATS)
 function speciesChanges(tables, chosen, abilityId) {
-  const wantStats = chosen.mechanics.includes('gen6Stats'), wantHidden = chosen.mechanics.includes('hiddenAbilities');
+  const wantStats = Boolean(statsGeneration(chosen)), wantHidden = chosen.mechanics.includes('hiddenAbilities');
   if (!wantStats && !wantHidden || !available().some(each => each.generation === 6)) return [];
-  const data = load(6), out = [];
+  // (generation 7's file with Gen 7 base stats, or under Sun and Moon battle rules: its hidden abilities too)
+  const data = load(statsGeneration(chosen) === 7 || (chosen.battleRules >= 7 && available().some(each => each.generation === 7)) ? 7 : 6), out = [];
   for (const each of tables.species || []) {
     const entry = each.national >= 1 && each.national <= 386 ? data.species[each.national] : null;
     if (!entry || !each.row) continue;
@@ -526,6 +527,12 @@ function speciesChanges(tables, chosen, abilityId) {
   }
   return out;
 }
+
+// The base stats (and base experience) a Pokémon has with the mechanics chosen: generation 7's with Gen 7 base stats,
+// generation 6's with Gen 6 base stats, as those generations' files have them (null: its own file's)
+const statsGeneration = chosen => (chosen.mechanics.includes('gen7Stats') && available().some(each => each.generation === 7) ? 7
+  : chosen.mechanics.includes('gen6Stats') && available().some(each => each.generation === 6) ? 6 : 0);
+const laterStats = (chosen, number) => (statsGeneration(chosen) ? load(statsGeneration(chosen)).species[number] || null : null);
 
 const withoutFairy = types => types.includes('Fairy') ? (types.filter(type => type !== 'Fairy').length ? types.filter(type => type !== 'Fairy') : ['Normal']) : types;
 
@@ -559,14 +566,15 @@ function build(tables, settings) {
     // (and the forms with stats of their own, past them: FIRST_FORM on)
     const numbers = [];
     for (let number = data.newSpecies[0]; number <= data.newSpecies[1]; number++) numbers.push(number);
-    if (data.forms) for (let number = data.forms[0]; number <= data.forms[1]; number++) numbers.push(number);
+    // (generation 7's file has generation 6's forms too, with its data: only its own are its Pokémon)
+    const forms = data.gen7Forms || data.forms;
+    if (forms) for (let number = forms[0]; number <= forms[1]; number++) numbers.push(number);
     for (const number of numbers) {
       if (!data.species[number]) continue;
       // (its abilities that the rules play: all under its own generation's rules, else those of the generations before)
       const spec = speciesSpec(tables, data, number, out.moves,
         chosen.battleRules >= generation || (name => out.abilities.some(([each]) => key(each) === key(name))), learnData);
-      const later = chosen.mechanics.includes('gen6Stats') && learnData?.generation >= 6 && learnData.species[number] ? learnData.species[number]
-        : chosen.mechanics.includes('gen6Stats') && available().some(each => each.generation === 6) ? load(6).species[number] : null;
+      const later = laterStats(chosen, number);
       // (generation 6's base stats, and generation 5 on's base experience)
       if (later) { spec.stats = later.stats; if (later.baseExp) spec.baseExp = later.baseExp; }
       out.species.push({ id: speciesId(number), number, generation, spec });
@@ -609,7 +617,8 @@ function build(tables, settings) {
   // game has)
   if (chosen.mechanics.includes('hiddenAbilities') && available().some(each => each.generation === 6))
     for (const each of out.species) {
-      const name = load(6).species[each.number]?.hidden, id = name ? abilityId(name) : 0;
+      const file = each.generation >= 7 || chosen.battleRules >= 7 ? load(7) : load(6);
+      const name = (file.species[each.number] || load(6).species[each.number])?.hidden, id = name ? abilityId(name) : 0;
       if (id && !out.speciesChanges.some(change => change.id === each.id)) out.speciesChanges.push({ id: each.id, stats: null, hidden: id });
     }
   const features = mechanics.features(chosen.mechanics);
