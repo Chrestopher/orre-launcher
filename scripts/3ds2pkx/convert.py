@@ -56,6 +56,7 @@ import textures                                                                 
 import shared.texture_encoder                                                             # noqa: E402
 import gfmodel                                                                            # noqa: E402
 import gfmotion                                                                           # noqa: E402
+import tev                                                                               # noqa: E402
 import gftexture                                                                          # noqa: E402
 
 boundbox.install(compose_phase)
@@ -612,14 +613,16 @@ def _alpha_image(tex, images, max_size):
     return images[key]
 
 
-def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable):
+def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None):
     """A flame's core (_stencil_fires): unlit, coloured by its points, cut out where its first texture's red plus
-    its second's is more than nothing."""
+    its second's is more than nothing. `only` (0 or 1): one of the two copies of a flame that motions hide, cut out
+    by that texture's red times the material's alpha alone (added to the other's, the alpha that hides it was
+    undone: Salandit's tail and Salazzle's claws burned at rest)."""
     units = gf_mat['tex_coords']
     layers = []
     for k, unit in enumerate(units[:2]):
         tex = tex_dict.get(unit['name'].lower())
-        if not tex:
+        if not tex or (only is not None and k != only):
             continue
         layers.append(IRTextureLayer(
             image=_alpha_image(tex, images, max_size), coord_type=CoordType.UV, uv_index=k,
@@ -630,14 +633,15 @@ def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable):
             alpha_blend=LayerBlendMode.MULTIPLY if not layers else LayerBlendMode.ADD,
             blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
         ))
-    cut = None if hideable else FragmentBlending(
+    translucent = bool(hideable) and only is None
+    cut = None if translucent else FragmentBlending(
         effect=OutputBlendEffect.OPAQUE, source_factor=BlendFactor.ONE, dest_factor=BlendFactor.ZERO,
         alpha_test_threshold_0=4, alpha_test_threshold_1=7, alpha_test_op=0, depth_compare=3,
     )
     return IRMaterial(
         diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(1.0, 1.0, 1.0, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
         alpha=1.0, shininess=50.0, color_source=ColorSource.VERTEX, alpha_source=ColorSource.MATERIAL,
-        lighting=LightingModel.UNLIT, enable_specular=False, is_translucent=bool(hideable), texture_layers=layers,
+        lighting=LightingModel.UNLIT, enable_specular=False, is_translucent=translucent, texture_layers=layers,
         fragment_blending=cut,
     )
 
@@ -947,12 +951,183 @@ def _draws_nothing(gf_mat):
     return special is not None and special.fragment_blending.effect == OutputBlendEffect.INVISIBLE
 
 
-def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False):
-    if fire:
-        return _fire_core_material(gf_mat, tex_dict, images, max_size, hideable)
-    special = _special_material(gf_mat, tex_dict, images, max_size)
-    if special is not None:
-        return special
+# How far a lit material's colour, after the 3DS's combiner, may drift from its texture's before the bake is used:
+# the distance between their average colours' shares of red, green and blue (Dusk Mane Necrozma's armour, cream
+# texture tinted gold, is 0.2; plain bodies, only darkened, stay under 0.03).
+TINT = 0.06
+PLAIN = 0.3   # a texture this little saturated (its average colour's (max - min) / max) has little colour of its own
+BAKE_GRID = 24
+
+
+def _bake_plan(gf, gf_mats, tex_dict, shader_regs):
+    """Which materials are drawn from their 3DS combiner's result (tev.py) baked into one texture, by name:
+    (kind, the texture coordinate set it is laid out over, the sets its meshes have). Drawn as they were, each showed
+    its first texture alone: a grey noise, a line drawing, a mask, a sphere map pasted on as a picture.
+    - 'unlit': its colour doesn't come from the light, so its textures and constant colours say all of it (Lunala's
+      and Solgaleo's faces, Incineroar's fire belt, Ultra Necrozma's body, Mimikyu's eye glint);
+    - 'lit': its colour comes from the light too, but its constants give a plain texture its colour (Dusk Mane and
+      Dawn Wings Necrozma's armour, in Solgaleo's and Lunala's colours; Ultra Necrozma's gold), it reads a sphere
+      map (Lunala's wings), or it is see-through where its texture isn't (Stakataka's eyes): drawn lit;
+    - 'nothing': blended and, at rest (its idle colours), clear everywhere, as Solgaleo's and Lunala's third eye until
+      Sunsteel Strike and Moongeist Beam; or twinkles a geometry shader makes (Cosmog's): left out.
+    Not where a hand-made rule here already draws the material, nor its alpha comes from the light or the view (the
+    bake can't say how see-through it is), nor it has only sphere maps."""
+    plan = {}
+    uv_sets = {}   # the texture coordinate sets each material's meshes have (1, 2: uv1, uv2 besides uv0)
+    for mesh in gf['meshes']:
+        for sm in mesh['submeshes']:
+            if sm['positions'] and sm['triangles']:
+                uv_sets.setdefault(sm['name'], {k for k in (1, 2) if sm.get('uv%d' % k)})
+    for name, m in gf_mats.items():
+        regs = shader_regs.get(m.get('fsh'))
+        units = m.get('tex_coords') or []
+        if name not in uv_sets or not regs or not units or any(u['mapping'] not in (0, 2) for u in units):
+            continue
+        sets = uv_sets[name] | {0}
+        base = _bake_base(m, tex_dict, sets)
+        if base is None:
+            continue
+        shader = (m.get('shader') or '').lower()
+        if 'firecore' in shader or 'firesten' in shader or m.get('stencil'):
+            continue
+        if (m.get('fsh') or '').lower().startswith('firegeom'):
+            # twinkles a geometry shader makes of these points as it draws them, facing the view (Cosmog's and
+            # Cosmoem's sparkles): the GameCube has none, and drawn as they are they were a sheet of white streaks
+            plan[name] = ('nothing', 0, set())
+            continue
+        if (_special_material(m, tex_dict, {}, 8) is not None or _outlined(m, tex_dict) or _detailed(m, tex_dict)
+                or _multiplied(m) or _iris_mask(m, tex_dict) or _chandela_fire_mask(m, tex_dict)):
+            continue
+        if not any(u['name'].lower() in tex_dict for u in units):
+            continue
+        prog = tev.program(regs, m)
+        lit = tev.lit(prog)
+        if m.get('blend_enabled') and tev.alpha_lit(prog):
+            continue   # (see-through by the light or the view, as Cosmoem's shell: the bake can't say how much)
+        tc, tex = _pick_diffuse_texcoord(m, tex_dict)
+        baked, plain, clear, alpha_gap = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], True, 0.0
+        averages = {}
+        for y in range(BAKE_GRID):
+            for x in range(BAKE_GRID):
+                u, v = (x + 0.5) / BAKE_GRID, (y + 0.5) / BAKE_GRID
+                c = tev.run(prog, _unit_colours(m, tex_dict, u, v, base, sets, averages))
+                clear = clear and c[3] < 2 / 255
+                for k in range(3):
+                    baked[k] += c[k]
+                if tex:
+                    t = _sample(tex, tc, u, v)
+                    for k in range(3):
+                        plain[k] += t[k]
+                    alpha_gap += abs(c[3] - t[3]) / BAKE_GRID ** 2
+        if m.get('blend_enabled') and clear:
+            plan[name] = ('nothing', base, sets)
+        elif not lit:
+            plan[name] = ('unlit', base, sets)
+        elif tex:
+            # Drawn plain, a sphere map would be pasted on as a picture (Lunala's wings were a rainbow). Otherwise
+            # baked only where the constants give a plain texture its colour (Dusk Mane's cream armour, gold): where
+            # the texture has its own (Solgaleo's orange mane), the bake, without the rim light, only dulled it.
+            share = lambda c: [k / max(sum(c), 1e-6) for k in c]
+            saturation = lambda c: (max(c) - min(c)) / max(max(c), 1e-6)
+            # A see-through one also where its texture's alpha isn't what it is seen through (Stakataka's eyes are cut
+            # out by a mask, its eye texture is solid: they were lost in the dark).
+            if (tc['mapping'] == 2 or (m.get('blend_enabled') and alpha_gap > 0.25)
+                    or (saturation(plain) < PLAIN and saturation(baked) > saturation(plain) + 0.1
+                        and max(abs(a - b) for a, b in zip(share(baked), share(plain))) > TINT)):
+                plan[name] = ('lit', base, sets)
+    return plan
+
+
+def _unit_set(unit, sets):
+    """The texture coordinate set a unit reads: its own number's where the mesh has it, else the first (uv0); None for
+    a sphere map (it reads the view)"""
+    if unit['mapping'] == 2:
+        return None
+    return unit['unit'] if unit['unit'] in sets else 0
+
+
+def _bake_base(gf_mat, tex_dict, sets):
+    """The coordinate set a material's bake is laid out over: the one its last textured unit reads (a mask, when
+    there is one: what says where things are). None when no unit has a texture there."""
+    units = gf_mat['tex_coords'][:3]
+    for unit in reversed(units):
+        tex = tex_dict.get(unit['name'].lower())
+        if tex and unit['mapping'] == 0 and not unit['name'].lower().startswith('dummytex'):
+            return _unit_set(unit, sets)
+    # (only sphere maps, as Xurkitree's glow: the bake would be one colour all over, their average, where pasted on
+    # as a picture the map still shows its hexagons)
+    return None
+
+
+def _average(tex, sphere=False):
+    """A texture's average RGBA (0..1); a sphere map's over its disc (what it can show)"""
+    w, h, px = tex['width'], tex['height'], tex['rgba_flipped']
+    total, count = [0.0, 0.0, 0.0, 0.0], 0
+    for y in range(0, h, max(1, h // 64)):
+        for x in range(0, w, max(1, w // 64)):
+            if sphere and ((x + 0.5) / w - 0.5) ** 2 + ((y + 0.5) / h - 0.5) ** 2 > 0.25:
+                continue
+            o = (y * w + x) * 4
+            for k in range(4):
+                total[k] += px[o + k]
+            count += 1
+    return tuple(t / (255.0 * max(count, 1)) for t in total)
+
+
+def _unit_colours(gf_mat, tex_dict, u, v, base, sets, averages):
+    """The three texture units' RGBA (0..1) at raw coordinates (u, v) of the base set, each through its own
+    transform and wrap; a unit that reads another set, or the view (a sphere map), gives its texture's average."""
+    units = gf_mat.get('tex_coords') or []
+    out = []
+    for k in range(3):
+        tex = tex_dict.get(units[k]['name'].lower()) if k < len(units) else None
+        if not tex:
+            out.append((1.0, 1.0, 1.0, 1.0))
+            continue
+        reads = _unit_set(units[k], sets)
+        if reads == base:
+            out.append(_sample(tex, units[k], u, v))
+        else:
+            if k not in averages:
+                averages[k] = _average(tex, sphere=reads is None)
+            out.append(averages[k])
+    return out
+
+
+def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
+    """The material's combiner result over its texture coordinates 0..1, as a decoded texture (_bake_plan), as big
+    as its biggest texture (up to max_size)."""
+    size = 8
+    for unit in gf_mat['tex_coords']:
+        tex = tex_dict.get(unit['name'].lower())
+        if tex:
+            size = max(size, tex['width'], tex['height'])
+    size = min(size, max_size)
+    prog = tev.program(regs, gf_mat)
+    px = bytearray(size * size * 4)
+    averages = {}
+    # drawn solid (neither blended nor cut out), its alpha is nothing: Ultra Necrozma's body's is 0, which took its
+    # colour with it (a texel with no alpha keeps none)
+    solid = not gf_mat.get('blend_enabled') and not gf_mat.get('alpha_test')
+    for y in range(size):            # (rows bottom up, as _sample reads them)
+        for x in range(size):
+            c = tev.run(prog, _unit_colours(gf_mat, tex_dict, (x + 0.5) / size, (y + 0.5) / size, base, sets, averages))
+            if solid:
+                c = c[:3] + (1.0,)
+            o = (y * size + x) * 4
+            px[o:o + 4] = bytes(int(round(k * 255)) for k in c)
+    return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
+
+
+def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False, baked=None):
+    if fire is not False:
+        return _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None if fire is True else fire)
+    if baked is None:
+        special = _special_material(gf_mat, tex_dict, images, max_size)
+        if special is not None:
+            return special
+    else:
+        return _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked)
     outlined = _outlined(gf_mat, tex_dict)
     if outlined:
         return _outlined_material(outlined, images, max_size)
@@ -961,7 +1136,19 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
         return _detailed_material(detailed, images, max_size)
     if _multiplied(gf_mat):
         return _multiplied_material(gf_mat, tex_dict, images, max_size)
-    tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
+    return _generic_material(gf_mat, tex_dict, images, max_size, hideable)
+
+
+def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None):
+    """A material drawn from its first texture, or (baked: (kind, its shader's registers, the coordinate set it is
+    laid out over, the sets its meshes have)) from its combiner's result baked into one (_bake_plan)."""
+    if baked:
+        name = gf_mat['name'] + 'Baked.tga'
+        tex = {'name': name} if name.lower() in images else _baked_texture(gf_mat, baked[1], tex_dict, max_size, *baked[2:])
+        tc = None
+        tex_dict = {}   # (no masks: the bake has them)
+    else:
+        tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
     layers = []
     alpha = 'opaque'
     tex_alpha = 'opaque'
@@ -977,6 +1164,8 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
         # PROTO: 'emission'/'diffuse' were Constant0/Constant2; only added (glowing) parts are unlit
         if gf_mat.get('blend_dst') == 1 or 'fire' in mat_lo or 'flame' in mat_lo:
             lighting = LightingModel.UNLIT
+        if baked:
+            lighting = LightingModel.UNLIT if baked[0] == 'unlit' else LightingModel.LIT
 
     if tex:
         key = tex['name'].lower()
@@ -1030,7 +1219,7 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
 
     # Translucent shaders with opaque textures whose opacity comes from stage 4's constant alpha
     # (e.g. Avalugg's BodyAIce01 visor over its eyes, Bergmite, Zekrom, Kyurem, Genesect, Diancie).
-    if (gf_mat and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (6, 7)
+    if (gf_mat and not baked and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (6, 7)
             and tex_alpha == 'opaque' and not mask and gf_mat.get('constants')):
         c4 = _stage_constant(gf_mat, 4)[3]
         if 0.0 < c4 < 0.99:
@@ -1620,12 +1809,13 @@ def _merged(tracks):
     return list(out.values())
 
 
-def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None):
+def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
     the matching shiny variant (3DS shiny Pokémon share 100% of geometry, skeleton, and motions).
     `portraits`, a dict, gets the model's menu pictures drawn from it (portrait.py): 'body' and 'face' PNGs.
+    `shader_regs`: its shaders' registers (tev.shaders), for the materials drawn from their combiner (_bake_plan).
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
@@ -1645,6 +1835,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         sampled = copy.deepcopy(reuse['sampled'])
         mat_tracks = copy.deepcopy(reuse['mat_tracks'])
         lengths = reuse['lengths']
+        plan = reuse['plan']
+        fire_layers = reuse['fire_layers']
     else:
         order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs)
@@ -1677,7 +1869,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 hideable.add(mn)
 
         geometry = []
+        fire_layers = {}
         shells, fire = _stencil_fires(gf, gf_mats, tex_dict)
+        plan = _bake_plan(gf, gf_mats, tex_dict, shader_regs or {})
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']
             if mn in always_hidden:
@@ -1685,7 +1879,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             for si, sm in enumerate(mesh['submeshes']):
                 # (a part that draws nothing is left out: the game's shadow would still have its shape, as Mega
                 # Gengar's mask's square)
-                if not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name'])):
+                if (not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name']))
+                        or (plan.get(sm['name']) or ('',))[0] == 'nothing'):
                     continue
                 gf_mat = gf_mats.get(sm['name'])
                 tc, _ = _pick_diffuse_texcoord(gf_mat, tex_dict)
@@ -1703,6 +1898,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 detailed = _detailed(gf_mat, tex_dict)
                 if detailed:   # the colours at the second coordinates where there are some, the lines at the first
                     tc, mask = detailed[0][0], detailed[1]
+                if plan.get(sm['name']):   # baked over its base set's coordinates, untransformed
+                    tc, mask = None, None
                 colours = []
                 mask_uvs = []
                 n_verts = len(sm['positions'])
@@ -1712,6 +1909,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 raw_mask_uv = raw_uv0
                 if (outlined or detailed) and len(sm.get('uv1') or []) == n_verts:
                     raw_uv0, raw_mask_uv = sm['uv1'], sm['uv0']
+                base_set = plan[sm['name']][1] if plan.get(sm['name']) else 0
+                if base_set and len(sm.get('uv%d' % base_set) or []) == n_verts:
+                    raw_uv0 = sm['uv%d' % base_set]
                 faces = []
                 normals = []
                 uvs = []
@@ -1769,7 +1969,15 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     parent_bone_index=parent_bi,
                     cull_back=cull_back,
                 )
-                geometry.append((mn, sm['name'], fields))
+                if glow and mn in hideable and len(gf_mat['tex_coords']) > 1:
+                    # a flame shown only in some motions (Salandit's and Salazzle's): drawn twice, each cut out by
+                    # one of its textures under the material's alpha, which hides it (_fire_core_material)
+                    for k in (0, 1):
+                        part = dict(fields, name='%s_f%d' % (mesh_id, k), id='%s_f%d' % (mesh_id, k))
+                        fire_layers[part['id']] = k
+                        geometry.append((mn, sm['name'], part))
+                else:
+                    geometry.append((mn, sm['name'], fields))
 
         hit = slot_actions[8][1][0] if slot_actions[8][1] else None
         sampled, mat_tracks, lengths = _sample_animations(
@@ -1781,8 +1989,11 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     images = {}
     meshes = []
     for mn, mat_name, fields in geometry:
+        kind = plan.get(mat_name)
         ir_mat = _material_of(gf_mats.get(mat_name), tex_dict, images, max_texture, mn in hideable,
-                              fire=bool(fields.get('color_layers')))
+                              fire=fire_layers.get(fields['id'], True) if fields.get('color_layers') else False,
+                              baked=(kind[0], shader_regs[gf_mats[mat_name]['fsh']], kind[1], kind[2])
+                              if kind and kind[0] in ('unlit', 'lit') else None)
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     if portraits is not None:
@@ -1892,6 +2103,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'geometry': copy.deepcopy(geometry),
             'sampled': copy.deepcopy(sampled),
             'mat_tracks': copy.deepcopy(mat_tracks),
+            'plan': plan,
+            'fire_layers': fire_layers,
             'lengths': lengths,
         }
 
@@ -1908,20 +2121,24 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     return pkx, made
 
 
-def convert(slot_data, name, shiny=False, max_texture=256, log=print):
+def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False):
+    """`bake`: draw the materials _bake_plan picks from their combiner's result (generation 7's Pokémon, so far)"""
     tex_blobs = slot_data['shiny_tex_pc'] if shiny else slot_data['normal_tex_pc']
-    return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log)[0]
+    return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log,
+                 shader_regs=tev.shaders(slot_data['model_pc'][1:]) if bake else None)[0]
 
 
-def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None):
+def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None, bake=False):
     """Convert a Pokémon's normal and shiny 3DS models into two .pkx files, reusing all geometry/anims.
     `portraits`, a dict, gets 'normal' and 'shiny' dicts of their menu pictures (build's)."""
     model_data = slot_data['model_pc'][0]
     battle = slot_data['battle_motions']
     normal = {} if portraits is not None else None
     shiny = {} if portraits is not None else None
-    first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal)
-    second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log, reuse=made, portraits=shiny)
+    regs = tev.shaders(slot_data['model_pc'][1:]) if bake else None
+    first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs)
+    second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log, reuse=made, portraits=shiny,
+                      shader_regs=regs)
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second

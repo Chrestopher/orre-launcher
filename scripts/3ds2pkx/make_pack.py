@@ -64,6 +64,10 @@ BATTLE_FORMS = {555: 1, 648: 1, 681: 1, 658: 2, 718: 4, 746: 1, 778: 1}
 # The form whose model is the base one where it isn't the 3DS's form 0, with form 0 as its battle form: Minior, whose
 # species row is its Core (Red Core, form 7) and whose Shields Down shows its Meteor Form (form 0) above half its HP
 BASE_FORMS = {774: 7}
+# Generation 7's Pokémon (and their forms) draw the materials whose colour their shaders make from constant colours
+# from those shaders' result (convert._bake_plan): Lunala's wings, Necrozma's armour, Incineroar's fire belt...
+# Earlier generations' models are as they were.
+BAKED_FROM = 722
 # Forms the games' text names no better than 'One form' or the Pokémon's own name: Unown's letters, Arceus's types,
 # Genesect's drives (forms 1 on, in the games' order)
 FORM_NAMES = {
@@ -125,7 +129,8 @@ def make_forms(n, folder, lines):
         os.makedirs(sub, exist_ok=True)
         drawn = {}
         first, second = convert.convert_pair(rom.read_pokemon_slot(n, form, female), '%s_%s' % (base, key)[:30],
-                                             '%s_%s_rare' % (base, key)[:30], log=lambda *a: None, portraits=drawn)
+                                             '%s_%s_rare' % (base, key)[:30], log=lambda *a: None, portraits=drawn,
+                                             bake=n >= BAKED_FROM)
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
         for fname, blob in zip(FORM_FILES, (first, second, normal.get('body'), shiny.get('body'), normal.get('face'), shiny.get('face'))):
             if blob:
@@ -239,12 +244,13 @@ def make_one(n):
     made = []
     drawn = {}
     if need_normal and need_shiny:
-        first, second = convert.convert_pair(slot_data, folders[n], folders[n] + '_rare', log=quiet, portraits=drawn)
+        first, second = convert.convert_pair(slot_data, folders[n], folders[n] + '_rare', log=quiet, portraits=drawn,
+                                             bake=n >= BAKED_FROM)
         made = [(model_path, first), (shiny_path, second)]
     elif need_normal:
-        made = [(model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet))]
+        made = [(model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet, bake=n >= BAKED_FROM))]
     elif need_shiny:
-        made = [(shiny_path, convert.convert(slot_data, folders[n] + '_rare', shiny=True, log=quiet))]
+        made = [(shiny_path, convert.convert(slot_data, folders[n] + '_rare', shiny=True, log=quiet, bake=n >= BAKED_FROM))]
 
     if need_icons:
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
@@ -267,7 +273,8 @@ def make_one(n):
         lines.append('  %s: %d bytes' % (os.path.basename(path), len(pkx)))
 
     if n in BASE_FORMS and (need_normal or need_shiny):   # (its form 0, as its battle form)
-        first, second = convert.convert_pair(rom.read_pokemon_slot(n, 0), folders[n] + '_f0', folders[n] + '_f0_rare', log=quiet)
+        first, second = convert.convert_pair(rom.read_pokemon_slot(n, 0), folders[n] + '_f0', folders[n] + '_f0_rare', log=quiet,
+                                             bake=n >= BAKED_FROM)
         for name, pkx in (('model-form1.pkx', first), ('model-form1-shiny.pkx', second)):
             write(os.path.join(folder, name), pkx)
             lines.append('  %s: %d bytes (its battle form, the 3DS\'s form 0)' % (name, len(pkx)))
