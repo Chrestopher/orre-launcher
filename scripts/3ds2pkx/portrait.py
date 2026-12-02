@@ -11,7 +11,8 @@ render(parts, head) -> (body PNG, face PNG)
   parts: dicts with 'vertices' (model space), 'faces' (triangles), 'normals' and 'uvs' (one per corner),
          'image' (IRImage, bottom-up RGBA, or None), 'wrap' ((s, t) WrapMode names), 'kind' ('opaque', 'cut',
          'blend' or 'add'), 'lit', 'cull', 'head' (a weight on the head for each vertex, 0..1), 'eye' (an eye's),
-         and optionally 'mask' ((IRImage, wrap) whose alpha the part's is multiplied by, read at 'mask_uvs')
+         optionally 'limb' (a weight on its arms, legs, wings or tail for each vertex: bones off the chain from
+         the root to the head), and optionally 'mask' ((IRImage, wrap) whose alpha the part's is multiplied by, read at 'mask_uvs')
 """
 import math
 
@@ -126,7 +127,11 @@ def _draw(parts, size, window):
         scr = [((p[0] - x0) * scale, (y0 + side - p[1]) * scale, p[2]) for p in pts]
         nrm = [_view(n) for n in part['normals']]
         corner = 0
-        for f in part['faces']:
+        hidden = part.get('hidden') or ()
+        for fi, f in enumerate(part['faces']):
+            if fi in hidden:
+                corner += len(f)
+                continue
             a, b, c = f[0], f[1], f[2]
             tri = (scr[a], scr[b], scr[c], nrm[corner:corner + 3], uvs[corner:corner + 3], part, sample)
             corner += len(f)
@@ -280,6 +285,45 @@ def _framed_points(parts, near=0.15, much=1.5):
     return [p for i, (_, g) in enumerate(pieces) if kept[i] for p in g]
 
 
+EYE_MARK = (255, 0, 255, 255)
+UNBLOCK_GAIN = 0.25             # limbs held before the face are left out of it where that shows this much more of its eyes
+
+
+def _eyes_seen(parts, window, size=64):
+    """How many pixels of its eyes the parts show through `window`: drawn alone, and with every part."""
+    marked = [dict(p, flat=EYE_MARK, lit=False, kind='opaque', mask=None, tint=None, mat_color=None, mat_alpha=1.0)
+              if p.get('eye') else p for p in parts]
+
+    def count(drawn):
+        px = _draw(drawn, size, window)
+        return sum(1 for i in range(0, len(px), 4) if tuple(px[i:i + 4]) == EYE_MARK)
+    return count([p for p in marked if p.get('eye')]), count(marked)
+
+
+def _unblocked(parts, eyes, window):
+    """The parts as the face picture draws them: without the arms, legs, wings or tails held out in front of the face
+    (nearer than its eyes) where they hide its eyes, UNBLOCK_GAIN of them or more. Crabrawler holds its big claws up
+    before its face, and its face picture was nothing but a claw; Colosseum's own faces show the head. A limb that only
+    comes near the face stays (left out, it would leave a hole)."""
+    if len(eyes) < 4 or not any(p.get('limb') for p in parts):
+        return parts
+    front = max(p[2] for p in eyes)
+    out = []
+    for part in parts:
+        limb = part.get('limb')
+        if not limb:
+            out.append(part)
+            continue
+        z = [_view(v)[2] for v in part['vertices']]
+        hidden = {fi for fi, f in enumerate(part['faces'])
+                  if all(limb[i] >= 0.5 for i in f) and sum(z[i] for i in f) / len(f) > front}
+        out.append(dict(part, hidden=hidden) if hidden else part)
+    alone, seen = _eyes_seen(parts, window)
+    if not alone or _eyes_seen(out, window)[1] - seen < UNBLOCK_GAIN * alone:
+        return parts
+    return out
+
+
 def render(parts, has_head=True):
     """(body PNG, face PNG) of the model's parts (see the module's docstring)."""
     framed = [p for p in parts if p['kind'] != 'add'] or parts
@@ -290,7 +334,9 @@ def render(parts, has_head=True):
     side = max(x1 - x0, y1 - y0) / (1.0 - 2 * MARGIN)
     body_window = ((x0 + x1 - side) / 2, (y0 + y1 - side) / 2, side)
 
-    eyes = [_view(v) for p in framed if p.get('eye') for v in p['vertices']]
+    # (not an eye on a limb: female Wobbuffet's Eye material is its tail's, and its face was framed on its tail)
+    eyes = [_view(v) for p in framed if p.get('eye') for k, v in enumerate(p['vertices'])
+            if not p.get('limb') or p['limb'][k] < 0.5]
     head = [_view(v) for p in framed for v, w in zip(p['vertices'], p['head']) if w >= 0.5] if has_head else []
     if len(eyes) >= 4:
         # around its eyes (an Eye material, as almost every 3DS model has), a little below them: its head bone may
@@ -311,5 +357,5 @@ def render(parts, has_head=True):
         face_window = ((x0 + x1 - fside) / 2, (y0 + y1 - fside) / 2, fside)
 
     body = _down(_draw(parts, BODY * SUPER, body_window), BODY * SUPER, SUPER)
-    face = _down(_draw(parts, FACE * SUPER, face_window), FACE * SUPER, SUPER, background=(0, 0, 0))
+    face = _down(_draw(_unblocked(parts, eyes, face_window), FACE * SUPER, face_window), FACE * SUPER, SUPER, background=(0, 0, 0))
     return gftexture.encode_png(BODY, BODY, bytes(body)), gftexture.encode_png(FACE, FACE, bytes(face))

@@ -1400,6 +1400,21 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     heads = [i for i, nm in enumerate(names) if nm.lower() == 'head'] or \
             [i for i, nm in enumerate(names) if 'head' in nm.lower() and 'skin' not in nm.lower()]
     head = names[heads[0]] if heads else None
+    # Its limbs: bones off the chain from the root to the head (arms, legs, wings, tails), each below a bone of that
+    # chain other than the root (not the mesh nodes, pm..._BodySkin, under the root itself), which the face picture
+    # leaves out where they are held before the face
+    limbs = set()
+    if heads:
+        chain, at = set(), bone_fields[heads[0]]['parent_index']
+        while at is not None:
+            chain.add(at)
+            at = bone_fields[at]['parent_index']
+        for i in range(len(bone_fields)):
+            at = i
+            while at is not None and at not in chain and at != heads[0]:
+                at = bone_fields[at]['parent_index']
+            if at != i and at in chain and bone_fields[at]['parent_index'] is not None:
+                limbs.add(i)
     idle = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
     motion = parsed_motions.get(idle) if idle is not None else None
     skin = _posed(gf['skeleton'], order, bone_fields, motion, 0)
@@ -1457,11 +1472,12 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
             kind = 'opaque'
         seen = mat.texture_layers[1] if len(mat.texture_layers) > 1 and len(m.uv_layers) > 1 else None
         on_head = [sum(w for bi, w in lw if names[bi] == head) if head else 0.0 for lw in weights]
+        on_limbs = [sum(w for bi, w in lw if bi in limbs) for lw in weights]
         parts.append(dict(vertices=vertices, faces=m.faces, normals=normals, uvs=m.uv_layers[0].uvs,
                           image=layer.image if layer else None,
                           wrap=(layer.wrap_s.value, layer.wrap_t.value) if layer else ('REPEAT', 'REPEAT'),
                           kind=kind, lit=mat.lighting == LightingModel.LIT, cull=m.cull_back, head=on_head,
-                          eye='eye' in (mat_name or '').lower(),
+                          eye='eye' in (mat_name or '').lower(), limb=on_limbs,
                           mask=(seen.image, (seen.wrap_s.value, seen.wrap_t.value)) if seen else None,
                           mask_uvs=m.uv_layers[1].uvs if seen else None,
                           mask_adds=bool(seen and seen.alpha_blend == LayerBlendMode.ADD),
@@ -1763,12 +1779,20 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
             if not channels:
                 continue
 
-            def offset(frame, unit=unit, channels=channels):
+            # A layer mirrored up and down (Morelull's eyes): HSD adds its V scale over its repeat (1 here) to a
+            # mirrored layer's V translation (MakeTextureMtx), and the exporter takes that into the layer's own
+            # translation but not into an animation's keys, so whenever an animation held the face the sheet moved its
+            # whole height, which the mirrored wrap shows upside down: Morelull's eyes rested squeezed shut (the
+            # sheet's bottom row for its top one), and its blinks opened them. The keys carry it here instead.
+            mirrored = 1.0 if PICA_WRAP.get(unit['wrap_v']) == WrapMode.MIRROR else 0.0
+
+            def offset(frame, unit=unit, channels=channels, mirrored=mirrored):
                 if frame is None:
-                    return (0.0, 0.0)
+                    return (0.0, mirrored)
                 d = [gfmotion.evaluate_track(channels[3 + k], frame, unit['translation'][k]) - unit['translation'][k]
                      for k in range(2)]
-                return tuple(0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
+                u, v = (0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
+                return (u, v + mirrored)
             layers.append((layer, offset))
         if layers:
             out.append((fields['id'], layers))
@@ -2016,7 +2040,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         tracks = sampled.get(mot_idx, [])
         loop = mot_idx in IDLE_SLOTS
         last = lengths[mot_idx] - 1
-        held = _face_tracks(faces, lambda offset: [(0, (0.0, 0.0)), (last, (0.0, 0.0))], loop)
+        held = _face_tracks(faces, lambda offset: [(0, offset(None)), (last, offset(None))], loop)
         animation_sets.append(IRBoneAnimationSet(
             name='%s_m%02d' % (name, mot_idx),
             tracks=tracks,
