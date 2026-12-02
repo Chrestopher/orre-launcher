@@ -3079,9 +3079,11 @@ function editFormsCatalog(dex) {
   const byNational = new Map(), ids = new Set(dex.map(entry => entry.id));
   for (const entry of dex) if (entry.national && entry.national < generations.FIRST_FORM && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
   const families = [];
-  const g6 = generations.load(6);
+  // (generation 6's file's forms, and generation 7's own after them, 10878 on)
+  const g6 = generations.load(6), g7 = generations.load(7);
+  const formSpecies = [...Object.entries(g6.species), ...Object.entries(g7.species).filter(([number]) => !g6.species[number])];
   const grouped = new Map(), formNames = {};
-  for (const [number, spec] of Object.entries(g6.species)) {
+  for (const [number, spec] of formSpecies) {
     if (Number(number) < generations.FIRST_FORM || !spec.formOf) continue;
     const id = generations.speciesId(Number(number));
     if (!ids.has(id)) continue;
@@ -3096,7 +3098,7 @@ function editFormsCatalog(dex) {
   // the forms that are rows, by their base and folder: without generation 6's Pokémon on (no rows in the game), such a
   // form is a look only, its base's types, stats and abilities kept (an Alola form's Ice type needs its row)
   const rowFolders = new Map();
-  for (const [number, spec] of Object.entries(g6.species)) {
+  for (const [number, spec] of formSpecies) {
     if (Number(number) < generations.FIRST_FORM || !spec.formOf || !spec.folder) continue;
     if (!rowFolders.has(spec.formOf)) rowFolders.set(spec.formOf, new Set());
     rowFolders.get(spec.formOf).add(spec.folder);

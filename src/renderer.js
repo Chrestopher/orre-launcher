@@ -1786,7 +1786,7 @@ function renderUsum(data) {
   $('usum-row').hidden = !usum.wanted && !usum.supported;
   $('usum-note').textContent = usumProgress(data.active)
     || (!usum.supported ? '3DS model converter scripts are missing from this launcher build.'
-      : !usum.rom && !usum.wanted ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for item pictures in the bag and shops. With Generation 5 and 6 Pokémon on, it gives them their models, icons and cries too.'
+      : !usum.rom && !usum.wanted ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for item pictures in the bag and shops. With Generation 5 and 6 or Generation 7 Pokémon on, it gives them their models, icons and cries too.'
       : !usum.rom ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for their models, icons and cries, and item pictures in the bag and shops. Until then, each has a Colosseum Pokémon standing in.'
         : !usable ? `${fileName(usum.rom)} can't be used. Choose your ROM again.`
           : !usum.wanted ? `${fileName(usum.rom)}: the bag and shops show its item pictures.`

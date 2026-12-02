@@ -1074,8 +1074,19 @@ function formModels(tables, modelsDirectory, pokemon = []) {
     }
     void base;
   }
+  // a form's row that Ultra Bursts as its base would (Necrozma's Dusk Mane and Dawn Wings): its base's Ultra Necrozma
+  // under its own number too, as the game asks the row for it (host/gen6_mega.inc g6m_model)
+  const generations = require('./generations');
+  for (const each of pokemon) {
+    const form = each.national >= generations.FIRST_FORM ? generations.formFile(each.national)?.species[each.national] : null;
+    if (!form?.formOf || !ULTRA_BURST.has(form.formOf)) continue;
+    for (const entry of out.filter(other => other.national === form.formOf && ULTRA_BURST.get(form.formOf) === other.form))
+      out.push({ ...entry, id: each.id });
+  }
   return out;
 }
+// The Pokémon whose forms' rows Ultra Burst, and the 3DS games' number of the form they become: Necrozma, Ultra Necrozma
+const ULTRA_BURST = new Map([[800, 3]]);
 
 // A converted Pokémon's own model, icons and cry, as a pack's are, or none. A cry that can't be read is left out.
 function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
@@ -1389,7 +1400,7 @@ function laterAbility(id) {
   if (id <= ABILITY_COUNT) return undefined;
   try {
     const generations = require('./generations'), number = generations.abilityNumber(id);   // 124: Tangled Feet; 125 on: generations 5 and 6's
-    return (generations.load(4).abilities[number] || generations.load(6).abilities[number])?.name;
+    return (generations.load(4).abilities[number] || generations.load(6).abilities[number] || generations.load(7).abilities[number])?.name;
   } catch { return undefined; }
 }
 
