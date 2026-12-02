@@ -3,9 +3,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const formRows = require('../src/form-rows');
 const gen6 = require('../src/generations/gen6.json');
+const gen7 = require('../src/generations/gen7.json');
 
-test('every form row of generation 6\'s file is listed, with its base', () => {
-  const rows = Object.entries(gen6.species).filter(([n, s]) => Number(n) >= 10000 && s.formOf);
+test('every form row of generation 6\'s file and generation 7\'s is listed, with its base', () => {
+  const rows = [...Object.entries(gen6.species), ...Object.entries(gen7.species).filter(([n]) => Number(n) >= 10878)]
+    .filter(([n, s]) => Number(n) >= 10000 && s.formOf);
   assert.strictEqual(formRows.ROWS.length, rows.length);
   for (const [n, s] of rows) {
     const each = formRows.formOfRow(Number(n) - 10000);
@@ -17,6 +19,10 @@ test('every form row of generation 6\'s file is listed, with its base', () => {
   assert.strictEqual(formRows.rowOf(672, 2), 764);   // Kyurem (646) Black
   assert.strictEqual(formRows.rowOf(410, 0), 0);
   assert.strictEqual(formRows.rowOf(1, 1), 0);
+  // generation 7's: its bases 70 past their National Pokédex numbers (Lycanroc 745, Necrozma 800)
+  assert.strictEqual(formRows.rowOf(815, 2), 879);
+  assert.strictEqual(formRows.rowOf(870, 1), 884);
+  assert.strictEqual(formRows.rowOf(744, 1), 886);   // Zygarde (718), generation 6's
 });
 
 function pokemon(game, species, variant) {

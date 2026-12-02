@@ -34,7 +34,7 @@ test('a game with a battle version is named by it, so games of other commits bat
   // a game from before them keeps its commits
   assert.equal(online.buildId({ commit, decomp }, { battle: null }), online.buildId({ commit, decomp }));
   assert.equal(online.battleOf(online.buildId({ commit, decomp })), null);
-  assert.equal(online.PROTOCOL, 14);
+  assert.equal(online.PROTOCOL, 15);
 });
 
 test('a room for both games is one commit of the port, whichever game and decomp', () => {
@@ -412,7 +412,8 @@ test("a room's rules carry its battle rules, Colosseum's unless Platinum's are c
   const parties = require('../src/parties');
   assert.equal(parties.normalize({}).battleRules, 3);
   assert.equal(parties.normalize({ battleRules: 4 }).battleRules, 4);
-  assert.equal(parties.normalize({ battleRules: 7 }).battleRules, 3);
+  assert.equal(parties.normalize({ battleRules: 7 }).battleRules, 7);   // Sun and Moon's
+  assert.equal(parties.normalize({ battleRules: 5 }).battleRules, 3);
 });
 
 // --- Spectators

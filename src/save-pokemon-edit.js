@@ -19,12 +19,15 @@ const saveImport = require('./save-import');
 const entries = require('./shadow-entries');
 const gen4 = require('./generations/gen4.json');
 const gen6 = require('./generations/gen6.json');
+const gen7 = require('./generations/gen7.json');
 const fairy = require('./generations/fairy.json');
 const gen3Learnsets = require('./generations/gen3-learnsets.json').species;
 const gen4Learnsets = require('./generations/gen4-learnsets.json').species;
 const gen6Learnsets = require('./generations/gen6-learnsets.json').species;
+const gen7Learnsets = require('./generations/gen7-learnsets.json').species;
 const gen4Items = require('./generations/gen4-items.json').items;
 const gen6Items = require('./generations/gen6-items.json').items;
+const gen7Items = require('./generations/gen7-items.json').items;   // (generation 7's own: it inherits generation 6's)
 
 const SHADOW_MOVES = { colosseum: [355, 357], xd: [355, 374] };
 const LATER_SPECIES = [413, 519];
@@ -34,7 +37,9 @@ const GEN6_MOVES = [471, 624];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
 const LATER_ITEMS = [0x224, 0x289];
 const GEN6_ITEMS = [0x28a, 0x2eb];
-const MEGA_ITEMS = [0x2a5, 0x2d5], Z_ITEMS = [0x2d6, 0x2eb];   // among them: the Mega Stones and orbs, the Z-Crystals
+const MEGA_ITEMS = [0x2a5, 0x2d5], Z_ITEMS = [0x2d6, 0x2f7];   // among them: the Mega Stones and orbs, the Z-Crystals (generation 7's Pokémon's too)
+// generation 7's Pokémon (national + 70) and forms' rows, its moves, and its held items (the Terrain Seeds to the Memories)
+const GEN7_SPECIES = [792, 887], GEN7_MOVES = [625, 745], GEN7_ITEMS = [0x2f8, 0x30f];
 const XD_BONSLY_COLO = 464, XD_MUNCHLAX_COLO = 472;
 // A Pokémon's forced variant (the game's host/pokemonlook.c): 'F' 'V' then its form (its number in the 3DS games, bits
 // 0-6; 0x80 the female model) in the last three bytes of the Pokémon, which the games keep and never use (Colosseum's
@@ -134,7 +139,8 @@ function genderRatioOf(entry) {
 function defaultSpeciesInfo(colosseumId, { gen6Stats = false } = {}) {
   const national = saveImport.nationalOf(colosseumId);
   const entry = national
-    ? ((colosseumId >= GEN6_SPECIES[0] || gen6Stats) ? (gen6.species[national] || gen4.species[national]) : (gen4.species[national] || gen6.species[national]))
+    ? (colosseumId >= GEN7_SPECIES[0] ? gen7.species[national]
+      : (colosseumId >= GEN6_SPECIES[0] || gen6Stats) ? (gen6.species[national] || gen4.species[national]) : (gen4.species[national] || gen6.species[national]))
     : null;
   if (!entry) return null;
   const s = entry.stats;
@@ -148,12 +154,13 @@ function defaultSpeciesInfo(colosseumId, { gen6Stats = false } = {}) {
     growthRate: entry.growthRate || 'mediumFast',
     gender: genderRatioOf(entry),
     abilityCount: Math.max(1, Math.min(2, uniqueAbilities.length || 1)),
-    hasHidden: Boolean(gen6.species[national]?.hidden)
+    hasHidden: Boolean((colosseumId >= GEN7_SPECIES[0] ? gen7 : gen6).species[national]?.hidden)
   };
 }
 
 function defaultMovePp(colosseumId) {
   const national = colosseumId >= 358 ? colosseumId - 3 : colosseumId;
+  if (colosseumId >= GEN7_MOVES[0]) return gen7.moves[national]?.pp || 0;
   if (colosseumId >= GEN6_MOVES[0]) return gen6.moves[national]?.pp || fairy.newMoves[national]?.pp || 0;
   return gen4.moves[national]?.pp || gen6.moves[national]?.pp || 0;
 }
@@ -296,6 +303,7 @@ function speciesAllowed(game, colosseumId, { receiver = {}, allowedPackSpecies =
   if (game === 'xd' && (colosseumId === XD_BONSLY_COLO || colosseumId === XD_MUNCHLAX_COLO)) return true;
   if (within(LATER_SPECIES, colosseumId)) return Boolean(receiver.laterPokemon);
   if (within(GEN6_SPECIES, colosseumId)) return Boolean(receiver.gen6Pokemon);
+  if (within(GEN7_SPECIES, colosseumId)) return Boolean(receiver.gen7Pokemon);
   if (allowedPackSpecies && allowedPackSpecies.has(colosseumId)) return true;
   return false;
 }
@@ -307,6 +315,7 @@ function moveAllowed(colosseumId, { receiver = {}, originalMoves = new Set() } =
   if (within(LATER_MOVES, colosseumId)) return Boolean(receiver.laterMoves || receiver.gen6Moves);
   if (FAIRY_MOVES.includes(colosseumId)) return Boolean(receiver.gen6Moves || receiver.fairyType);
   if (within(GEN6_MOVES, colosseumId)) return Boolean(receiver.gen6Moves);
+  if (within(GEN7_MOVES, colosseumId)) return Boolean(receiver.gen7Moves);
   return false;
 }
 
@@ -332,7 +341,9 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
     if (current.shadow) throw new Error('A Shadow Pokémon\'s species can\'t be changed.');
     const wanted = Number(changes.species);
     if (!speciesAllowed(game, wanted, { receiver, allowedPackSpecies, originalSpecies: current.species }))
-      throw new Error(within(GEN6_SPECIES, wanted)
+      throw new Error(within(GEN7_SPECIES, wanted)
+        ? 'Turn on Generation 7 Pokémon under Settings → Gameplay to use that Pokémon.'
+        : within(GEN6_SPECIES, wanted)
         ? 'Turn on Generation 5 and 6 Pokémon under Settings → Gameplay to use that Pokémon.'
         : within(LATER_SPECIES, wanted)
           ? 'Turn on Generation 4 Pokémon under Settings → Gameplay to use that Pokémon.'
@@ -388,6 +399,8 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
         throw new Error('Turn on Z-Moves under Settings → Gameplay to hold a Z-Crystal.');
       if (wantedItem > 0 && within(GEN6_ITEMS, wantedItem) && !within(MEGA_ITEMS, wantedItem) && !within(Z_ITEMS, wantedItem) && !receiver.gen6Items)
         throw new Error('Turn on X and Y battle rules (or Gen 6 items) under Settings → Gameplay to hold a Generation 5 or 6 item.');
+      if (wantedItem > 0 && within(GEN7_ITEMS, wantedItem) && !receiver.gen7Items)
+        throw new Error('Turn on Sun and Moon battle rules (or Gen 7 items) under Settings → Gameplay to hold a Generation 7 item.');
       nextRawItem = wantedItem ? convert.itemFromColosseum(game, wantedItem) : 0;
     }
   }
@@ -416,6 +429,8 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
     if (!moveAllowed(id, { receiver, originalMoves: origNormalIds }))
       throw new Error(FAIRY_MOVES.includes(id)
         ? 'Turn on Gen 6 types, Generation 5 and 6 Pokémon, or X and Y battle rules under Settings → Gameplay to teach that move.'
+        : within(GEN7_MOVES, id)
+          ? 'Turn on Generation 7 Pokémon or Sun and Moon battle rules under Settings → Gameplay to teach that move.'
         : within(GEN6_MOVES, id)
           ? 'Turn on Generation 5 and 6 Pokémon or X and Y battle rules under Settings → Gameplay to teach that move.'
           : within(LATER_MOVES, id)
@@ -553,6 +568,7 @@ function fallbackBattleData() {
   const abilityByName = new Map();
   for (const [id, entry] of Object.entries(gen6.abilities)) abilityByName.set(entry.name, { id: Number(id), name: entry.name, doc: entry.description || '' });
   for (const [id, entry] of Object.entries(gen4.abilities)) if (!abilityByName.has(entry.name)) abilityByName.set(entry.name, { id: Number(id), name: entry.name, doc: entry.description || '' });
+  for (const [id, entry] of Object.entries(gen7.abilities)) if (!abilityByName.has(entry.name)) abilityByName.set(entry.name, { id: Number(id), name: entry.name, doc: entry.description || '' });
 
   const moveId = n => (n >= 355 ? n + 3 : n);
   const allMoves4 = Object.entries(gen4.moves).map(([n, m]) => ({
@@ -562,10 +578,11 @@ function fallbackBattleData() {
   const gen3Moves = allMoves4.filter(m => m.national <= 354)
     .map(m => ({ ...m, category: m.power ? teamSets.category(m.type) : 'Status' }));
   const gen4Moves = allMoves4.filter(m => m.id <= 470);
-  const gen6Moves = Object.entries(gen6.moves).map(([n, m]) => ({
+  const movesOf = data => Object.entries(data.moves).map(([n, m]) => ({
     id: moveId(Number(n)), national: Number(n), name: m.name, type: m.type, power: m.power, accuracy: m.accuracy,
     pp: m.pp, priority: m.priority, category: m.category, contact: Boolean(m.contact), doc: m.description || ''
   }));
+  const gen6Moves = movesOf(gen6), gen7Moves = movesOf(gen7);
 
   const learnList = (entry, shift) => {
     if (!entry) return [];
@@ -602,6 +619,32 @@ function fallbackBattleData() {
     if (national > 386) dex4.push({ ...dexEntry, generation: 4 });
   }
 
+  // a later generation's species (generation 6's, or 7's on it), with what each brings from the generation before
+  const laterSpecies = (data, learnsets, before, beforeGeneration, generationOf) => {
+    const species = {}, dex = [];
+    for (const [natStr, entry] of Object.entries(data.species)) {
+      const national = Number(natStr);
+      const id = national >= generations.FIRST_FORM ? generations.speciesId(national) : saveImport.speciesFromNational(national);
+      if (!id) continue;
+      const gender = genderRatioOf(entry);
+      const own = (entry.abilities || []).map((name, slot) => {
+        const a = abilityByName.get(name);
+        return { slot, id: a?.id || 0, name, doc: a?.doc || '' };
+      }).filter((a, i, arr) => !i || a.name !== arr[0].name);
+      const hiddenAbility = entry.hidden && !own.some(a => a.name === entry.hidden)
+        ? { slot: 2, id: abilityByName.get(entry.hidden)?.id || 0, name: entry.hidden, doc: abilityByName.get(entry.hidden)?.doc || '', hidden: true }
+        : null;
+      const abilities = hiddenAbility ? [...own, hiddenAbility] : own;
+      const s = entry.stats;
+      const stats = [s.hp, s.attack, s.defense, s.spAttack, s.spDefense, s.speed];
+      const learned = new Map(learnList(learnsets[national] || entry, true));
+      for (const [m, how] of before[id]?.learnset || []) if (!learned.has(m)) learned.set(m, /\(Gen \d\)$/.test(how) ? how : `${how} (Gen ${beforeGeneration})`);
+      species[id] = { name: entry.name, national, gender, abilities, ...(hiddenAbility ? { hidden: hiddenAbility } : {}), learnset: [...learned] };
+      if (national > 386) dex.push({ id, national, name: entry.name, types: entry.types, abilities: own.map(a => a.name), stats, sprite: null, generation: generationOf(national) });
+    }
+    return { species, dex };
+  };
+
   const species6 = {}, dex6 = [];
   for (const [natStr, entry] of Object.entries(gen6.species)) {
     const national = Number(natStr);
@@ -626,6 +669,10 @@ function fallbackBattleData() {
     }
   }
 
+  // generation 7's on generation 6's (its forms' rows from 878: src/generations.js)
+  const seventh = laterSpecies(gen7, gen7Learnsets, species6, 6,
+    national => (national >= generations.FIRST_FORM ? (national - generations.FIRST_FORM >= GEN7_SPECIES[1] - 9 ? 7 : 6) : national <= 493 ? 4 : national <= 721 ? 6 : 7));
+
   return {
     fallback: true,
     moves: gen3Moves,
@@ -635,7 +682,8 @@ function fallbackBattleData() {
     dex: dex3,
     categories: {
       4: Object.fromEntries(gen4Moves.map(m => [m.id, m.category])),
-      6: Object.fromEntries(gen6Moves.map(m => [m.id, m.category]))
+      6: Object.fromEntries(gen6Moves.map(m => [m.id, m.category])),
+      7: Object.fromEntries(gen7Moves.map(m => [m.id, m.category]))
     },
     generations: {
       4: {
@@ -651,6 +699,14 @@ function fallbackBattleData() {
         items: gen6Items.map(item => ({ ...item, berry: Boolean(item.berry), generation: item.id >= GEN6_ITEMS[0] ? 6 : 4 })).sort((a, b) => a.name.localeCompare(b.name)),
         species: species6,
         dex: dex6
+      },
+      7: {
+        generation: 7,
+        moves: gen7Moves,
+        items: [...gen6Items, ...gen7Items].map(item => ({ ...item, berry: Boolean(item.berry), generation: item.id >= GEN7_ITEMS[0] || (item.id >= 0x2ec && item.id <= Z_ITEMS[1]) ? 7 : item.id >= GEN6_ITEMS[0] ? 6 : 4 }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        species: seventh.species,
+        dex: seventh.dex
       }
     }
   };

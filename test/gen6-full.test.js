@@ -87,7 +87,9 @@ test('generations 5 and 6\'s held items are there, by the engine\'s numbers', ()
   // then the Z-Crystals (host/gen6_zmoves.h: Normalium Z to Mewnium Z)
   assert.equal(byId.get(726)?.name, 'Normalium Z');
   assert.equal(byId.get(747)?.name, 'Mewnium Z');
-  assert.equal(items.filter(item => item.zCrystal).length, 22);
+  // (and generation 7's Pokémon's, Aloraichium Z to Ultranecrozium Z, 748 to 759)
+  assert.equal(items.filter(item => item.zCrystal).length, 34);
+  assert.equal(byId.get(759)?.name, 'Ultranecrozium Z');
   assert.equal(formats.gen6Item(747), true);
   assert.equal(formats.gen6Item(748), false);
   assert.equal(teamSets.itemGeneration(676), 6);

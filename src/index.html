@@ -557,9 +557,10 @@
                 <label class="switch"><span><strong>Shadow Pokémon</strong><small id="randomizer-shadow-note">Every Shadow Pokémon you can snag. Each is a different species, and keeps its trainer and its level.</small></span><input id="randomizerShadow" type="checkbox"><i></i></label>
                 <label class="switch"><span><strong>Trainers' Pokémon</strong><small id="randomizer-trainers-note">Everything else trainers send out.</small></span><input id="randomizerTrainers" type="checkbox"><i></i></label>
                 <label class="switch"><span><strong>Gifts</strong><small id="randomizer-gifts-note">The Pokémon Duking and Mt. Battle give you.</small></span><input id="randomizerGifts" type="checkbox"><i></i></label>
-                <div class="field randomizer-generations"><span>Generations<small>Choose at least one.</small></span><span class="randomizer-checks"><label><input id="randomizerGen1" type="checkbox">Gen 1</label><label><input id="randomizerGen2" type="checkbox">Gen 2</label><label><input id="randomizerGen3" type="checkbox">Gen 3</label><label id="randomizer-gen4"><input id="randomizerGen4" type="checkbox">Gen 4</label><label id="randomizer-gen5"><input id="randomizerGen5" type="checkbox">Gen 5</label><label id="randomizer-gen6"><input id="randomizerGen6" type="checkbox">Gen 6</label></span></div>
+                <div class="field randomizer-generations"><span>Generations<small>Choose at least one.</small></span><span class="randomizer-checks"><label><input id="randomizerGen1" type="checkbox">Gen 1</label><label><input id="randomizerGen2" type="checkbox">Gen 2</label><label><input id="randomizerGen3" type="checkbox">Gen 3</label><label id="randomizer-gen4"><input id="randomizerGen4" type="checkbox">Gen 4</label><label id="randomizer-gen5"><input id="randomizerGen5" type="checkbox">Gen 5</label><label id="randomizer-gen6"><input id="randomizerGen6" type="checkbox">Gen 6</label><label id="randomizer-gen7"><input id="randomizerGen7" type="checkbox">Gen 7</label></span></div>
                 <p id="randomizer-gen4-note" class="row-note" hidden></p>
                 <p id="randomizer-gen56-note" class="row-note" hidden></p>
+                <p id="randomizer-gen7-note" class="row-note" hidden></p>
                 <label id="randomizer-packs-row" class="switch"><span><strong>Pokémon packs</strong><small id="randomizer-packs-note"></small></span><input id="randomizerPacks" type="checkbox"><i></i></label>
                 <label class="switch"><span><strong>Similar strength</strong><small>Picks Pokémon about as strong as the ones they replace, so early trainers stay beatable, and spreads its picks over all of those so the same few don't turn up everywhere.</small></span><input id="randomizerSimilar" type="checkbox"><i></i></label>
                 <label class="switch"><span><strong>No legendaries</strong><small>Leaves legendary and mythical Pokémon out.</small></span><input id="randomizerNoLegendaries" type="checkbox"><i></i></label>
@@ -571,12 +572,13 @@
             <h2 class="group-title" data-feature="generations">Later generations</h2>
             <p id="generations-disc-note" class="preset-tip generations-disc-note" hidden></p>
             <div class="settings-group" data-feature="generations">
-              <label class="field"><span>Battle rules<small id="battle-rules-note"></small></span><select id="battleRules"><option id="battle-rules-gen3" value="3">Colosseum (Gen 3)</option><option value="4">Diamond and Pearl (Gen 4)</option><option id="battle-rules-gen6" value="6">X and Y (Gen 6)</option></select></label>
+              <label class="field"><span>Battle rules<small id="battle-rules-note"></small></span><select id="battleRules"><option id="battle-rules-gen3" value="3">Colosseum (Gen 3)</option><option value="4">Diamond and Pearl (Gen 4)</option><option id="battle-rules-gen6" value="6">X and Y (Gen 6)</option><option id="battle-rules-gen7" value="7">Sun and Moon (Gen 7)</option></select></label>
               <label class="switch"><span><strong>Generation 4 Pokémon</strong><small id="generation4-note"></small></span><input id="generation4Pokemon" type="checkbox"><i></i></label>
               <div id="pbr-row" class="path-row sub" data-feature="pbrAssets" hidden><div><strong>Battle Revolution disc</strong><span class="small-path" id="pbr-note"></span></div><div class="actions"><button class="subtle" id="make-pbr-models" hidden>Make now</button><button class="subtle" id="choose-pbr-disc">Choose disc</button></div></div>
               <div id="pbr-check" class="disc-check" role="alert" data-feature="pbrAssets" hidden><div><strong id="pbr-check-title"></strong><small id="pbr-check-detail"></small></div><button id="pbr-check-close" class="disc-check-close" aria-label="Dismiss">×</button></div>
               <label class="switch sub" data-feature="pbrAssets"><span><strong>Replace all models</strong><small id="pbr-replace-all-note">Gives the game's own Pokémon, Bulbasaur to Deoxys, their Battle Revolution models too, so every Pokémon looks as it does there, in the game and the Pokédex.</small></span><input id="pbrReplaceAll" type="checkbox"><i></i></label>
               <label class="switch"><span><strong>Generation 5 and 6 Pokémon</strong><small id="generation6-note"></small></span><input id="generation6Pokemon" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Generation 7 Pokémon</strong><small id="generation7-note"></small></span><input id="generation7Pokemon" type="checkbox"><i></i></label>
               <div id="usum-row" class="path-row sub" data-feature="pbrAssets" hidden><div><strong>3DS Pokémon ROM</strong><span class="small-path" id="usum-note"></span></div><div class="actions"><button class="subtle" id="make-usum-models" hidden>Make now</button><button class="subtle" id="choose-usum-rom">Choose ROM</button></div></div>
               <div id="usum-check" class="disc-check" role="alert" data-feature="pbrAssets" hidden><div><strong id="usum-check-title"></strong><small id="usum-check-detail"></small></div><button id="usum-check-close" class="disc-check-close" aria-label="Dismiss">×</button></div>
               <details id="mechanics-panel" class="mechanics-panel" open><summary><span><strong>Customize rules <small id="mechanics-changed"></small></strong><small id="mechanics-note">Turn single changes on or off on top of your battle rules.</small></span></summary>
@@ -913,7 +915,7 @@
           <input id="party-name" class="tb-name" type="text" maxlength="24" spellcheck="false" autocomplete="off" aria-label="Party name">
         </div>
         <div class="tb-head-actions">
-          <label class="tb-generation" title="Gen 3: Colosseum's Pokémon and moves, under any battle rules. Gen 4: adds Diamond, Pearl and Platinum's, under Diamond and Pearl or X and Y battle rules. Gen 6: adds Generation 5 and 6's Pokémon, every move of theirs, hidden abilities and new items, under X and Y battle rules."><span>Generation</span><select id="party-generation"><option value="3">3</option><option value="4">4</option><option value="6">6</option></select></label>
+          <label class="tb-generation" title="Gen 3: Colosseum's Pokémon and moves, under any battle rules. Gen 4: adds Diamond, Pearl and Platinum's, under Diamond and Pearl or X and Y battle rules. Gen 6: adds Generation 5 and 6's Pokémon, every move of theirs, hidden abilities and new items, under X and Y battle rules. Gen 7: adds Generation 7's Pokémon, moves and items, under Sun and Moon battle rules."><span>Generation</span><select id="party-generation"><option value="3">3</option><option value="4">4</option><option value="6">6</option><option value="7">7</option></select></label>
           <button id="party-import" class="subtle" title="Paste a team in Pokémon Showdown's text format">Import</button>
           <button id="party-export" class="subtle" title="Copy this team as Pokémon Showdown text">Export</button>
           <button id="party-editor-close" class="modal-close" aria-label="Close">×</button>
@@ -987,6 +989,7 @@
   <script src="gen4-learnsets.js"></script>
   <script src="fairy-learnsets.js"></script>
   <script src="gen6-learnsets.js"></script>
+  <script src="gen7-learnsets.js"></script>
   <script src="formats.js"></script>
   <script src="team-builder.js"></script>
   <script src="pokemon-editor.js"></script>

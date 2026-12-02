@@ -43,6 +43,8 @@ const isShadowMove = id => Number.isInteger(id) && id >= SHADOW_MOVES[0] && id <
 const isItem = id => within(ITEMS, id);
 const LATER_SPECIES = [413, 519], LATER_MOVES = [358, 470], LATER_ITEMS = [0x224, 0x289], ENIGMA_BERRY = 175;
 const GEN6_SPECIES = [520, 791], GEN6_MOVES = [471, 624], GEN6_ITEMS = [0x28a, 0x2eb];
+// generation 7's Pokémon and forms, moves, and items (its Pokémon's Z-Crystals, then its held items: src/formats.js)
+const GEN7_SPECIES = [792, 887], GEN7_MOVES = [625, 745], GEN7_Z_ITEMS = [0x2ec, 0x2f7], GEN7_ITEMS = [0x2f8, 0x30f];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
 const isLaterSpecies = id => within([LATER_SPECIES], id);
 const isLaterMove = id => within([LATER_MOVES], id);
@@ -50,6 +52,8 @@ const isLaterItem = id => id === ENIGMA_BERRY || within([LATER_ITEMS], id);
 const isGen6Species = id => within([GEN6_SPECIES], id);
 const isGen6Move = id => within([GEN6_MOVES], id);
 const isGen6Item = id => within([GEN6_ITEMS], id);
+const isGen7Species = id => within([GEN7_SPECIES], id);
+const isGen7Move = id => within([GEN7_MOVES], id);
 const isFairyMove = id => FAIRY_MOVES.includes(id);
 const hasSecondAbility = species => SECOND_ABILITY.has(species);
 // host/online.c nickname_letter, which both games share
@@ -58,12 +62,13 @@ const isLetter = code => (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code
 // Why one Pokémon can't battle as it is in a room for both games: [] when it can. `species` is its species, `wire` its
 // member numbers (or null for a species alone), `shadow` whether it's a Shadow Pokémon. `names` as formats.problems's.
 // options: `later` (Gen 4 rules), `gen6` (Gen 6 rules: Gen 5-6 species/moves/items), `fairy` (Fairy moves),
-// `gen6Items` (Gen 6 held items mechanic), `megaItems` and `zItems` (the Mega Stones and orbs, the Z-Crystals: with Mega Evolution or Z-Moves on), `hiddenAbilities` (ability slot 2), `secondAbility`, `hiddenAbility`.
-function memberProblems(species, wire, names = {}, shadow = false, { later = false, gen6 = false, fairy = false, gen6Items = false, megaItems = false, zItems = false, hiddenAbilities = false, secondAbility = null, hiddenAbility = null } = {}) {
+// `gen6Items` (Gen 6 held items mechanic), `megaItems` and `zItems` (the Mega Stones and orbs, the Z-Crystals: with Mega Evolution or Z-Moves on), `hiddenAbilities` (ability slot 2), `secondAbility`, `hiddenAbility`,
+// `gen7` (Sun and Moon's rules: Gen 7 species and moves), `gen7Items` (Gen 7 held items mechanic).
+function memberProblems(species, wire, names = {}, shadow = false, { later = false, gen6 = false, fairy = false, gen6Items = false, megaItems = false, zItems = false, hiddenAbilities = false, secondAbility = null, hiddenAbility = null, gen7 = false, gen7Items = false } = {}) {
   const name = names.species?.(species) || `Pokémon #${species}`;
   const itemName = id => names.item?.(id) || `item #${id}`, moveName = id => names.move?.(id) || `move #${id}`;
   if (shadow) return [`${name} is a Shadow Pokémon: it stays home until it's purified.`];
-  if (!isSpecies(species) && !(later && isLaterSpecies(species)) && !(gen6 && isGen6Species(species)))
+  if (!isSpecies(species) && !(later && isLaterSpecies(species)) && !(gen6 && isGen6Species(species)) && !(gen7 && isGen7Species(species)))
     return [`${name} isn't a Pokémon both games have.`];
   if (!wire) return [];
   const out = [];
@@ -72,16 +77,17 @@ function memberProblems(species, wire, names = {}, shadow = false, { later = fal
   const seen = new Set();
   for (const move of moves) {
     // (under Platinum's rules Colosseum's numbers go on past its Shadow moves: 358 on are the fourth generation's)
-    const okLater = (later && isLaterMove(move)) || (gen6 && isGen6Move(move)) || (fairy && isFairyMove(move));
+    const okLater = (later && isLaterMove(move)) || (gen6 && isGen6Move(move)) || (gen7 && isGen7Move(move)) || (fairy && isFairyMove(move));
     if (isShadowMove(move) && !okLater) out.push(`${name} knows a Shadow move (${moveName(move)}): rooms for both games have none.`);
     else if (!isMove(move) && !okLater) out.push(`${name} knows ${moveName(move)}, which the other game doesn't have.`);
     else if (seen.has(move)) out.push(`${name} knows ${moveName(move)} twice.`);
     seen.add(move);
   }
   if (item && !isItem(item) && !(later && isLaterItem(item)) && !((gen6 || gen6Items) && isGen6Item(item))
-    && !(megaItems && item >= 0x2a5 && item <= 0x2d5) && !(zItems && item >= 0x2d6 && item <= 0x2eb))
+    && !(megaItems && item >= 0x2a5 && item <= 0x2d5) && !(zItems && item >= 0x2d6 && item <= 0x2eb)
+    && !(zItems && within([GEN7_Z_ITEMS], item)) && !(gen7Items && within([GEN7_ITEMS], item)))
     out.push(`${name} holds ${itemName(item)}, which the other game doesn't have as a held item.`);
-  const second = (later || gen6) && secondAbility ? secondAbility(species) : hasSecondAbility(species);
+  const second = (later || gen6 || gen7) && secondAbility ? secondAbility(species) : hasSecondAbility(species);
   const hidden = hiddenAbilities && hiddenAbility ? hiddenAbility(species) : false;
   if (ability && !(ability === 1 && second) && !(ability === 2 && hidden))
     out.push(ability === 2 ? `${name} doesn't have that hidden ability in this room.` : `${name} has a second ability its species doesn't have.`);
@@ -120,6 +126,6 @@ function storyMembers(members, wireMember, names = {}, options = {}) {
   return { kept, leftOut };
 }
 
-module.exports = { SPECIES, LAST_MOVE, SHADOW_MOVES, ITEMS, SECOND_ABILITY, LATER_SPECIES, LATER_MOVES, LATER_ITEMS, GEN6_SPECIES, GEN6_MOVES, GEN6_ITEMS, FAIRY_MOVES,
-  isSpecies, isMove, isShadowMove, isItem, isLaterSpecies, isLaterMove, isLaterItem, isGen6Species, isGen6Move, isGen6Item, isFairyMove, hasSecondAbility,
+module.exports = { SPECIES, LAST_MOVE, SHADOW_MOVES, ITEMS, SECOND_ABILITY, LATER_SPECIES, LATER_MOVES, LATER_ITEMS, GEN6_SPECIES, GEN6_MOVES, GEN6_ITEMS, GEN7_SPECIES, GEN7_MOVES, GEN7_Z_ITEMS, GEN7_ITEMS, FAIRY_MOVES,
+  isSpecies, isMove, isShadowMove, isItem, isLaterSpecies, isLaterMove, isLaterItem, isGen6Species, isGen6Move, isGen6Item, isGen7Species, isGen7Move, isFairyMove, hasSecondAbility,
   isLetter, memberProblems, problems, storyMembers };

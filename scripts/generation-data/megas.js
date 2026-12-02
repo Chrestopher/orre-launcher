@@ -12,7 +12,9 @@ const path = require('node:path');
 
 const TYPES = ['Normal', 'Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel', '???', 'Fire', 'Water',
   'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark', 'Fairy'];
-const title = text => text.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\bX\b|\bY\b/gi, c => c.toUpperCase());
+// (the small words lower case past the first, as Showdown names them: Guardian of Alola, Light That Burns the Sky)
+const title = text => text.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\bX\b|\bY\b/gi, c => c.toUpperCase())
+  .replace(/ (Of|The) /g, (_, w) => ` ${w.toLowerCase()} `);
 
 function read(game) {
   const text = fs.readFileSync(path.join(game, 'host', 'gen6_megas.h'), 'utf8');

@@ -29,13 +29,21 @@
     [770, 711, 1], [771, 711, 2], [772, 711, 3],   // Gourgeist: Small, Large, Super Size
     [773, 720, 1],   // Hoopa: Unbound
     // the Alola forms (form 1 of each)
-    ...[19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105].map((national, i) => [774 + i, national, 1])
+    ...[19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105].map((national, i) => [774 + i, national, 1]),
+    // generation 7's, after its Pokémon's rows (792 to 877)
+    [878, 745, 1], [879, 745, 2],   // Lycanroc: Midnight, Dusk Form
+    [880, 744, 1],   // Rockruff: its Own Tempo one (Dusk Form's)
+    [881, 741, 1], [882, 741, 2], [883, 741, 3],   // Oricorio: Pom-Pom, Pa'u, Sensu Style
+    [884, 800, 1], [885, 800, 2],   // Necrozma: Dusk Mane, Dawn Wings
+    [886, 718, 1],   // Zygarde: 10% Forme
+    [887, 658, 1]   // Greninja: its Battle Bond one
   ];
-  const LATER_OFFSET = 26, RULES_SPECIES = 413, XD_SHIFT = 2;
+  const LATER_OFFSET = 26, GEN7_OFFSET = 70, FIRST_GEN7 = 722, RULES_SPECIES = 413, XD_SHIFT = 2;
   // Colosseum's number of a National number: the first 251 as they are, Hoenn's in the game's own order (the only base
-  // here among them is Deoxys, 410), the later generations' 26 past theirs
+  // here among them is Deoxys, 410), the fourth to sixth generations' 26 past theirs, the seventh's 70
   const HOENN = { 386: 410 };
-  const gameOfNational = national => (national <= 251 ? national : national <= 386 ? HOENN[national] || 0 : national + LATER_OFFSET);
+  const gameOfNational = national => (national <= 251 ? national : national <= 386 ? HOENN[national] || 0
+    : national >= FIRST_GEN7 ? national + GEN7_OFFSET : national + LATER_OFFSET);
   // XD's number of one of Colosseum's (a later generation's Pokémon come 2 later: src/trade-convert.js)
   const xdOf = species => (species >= RULES_SPECIES ? species + XD_SHIFT : species);
   const colosseumOf = species => (species >= RULES_SPECIES + XD_SHIFT ? species - XD_SHIFT : species);

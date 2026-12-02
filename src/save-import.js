@@ -59,6 +59,8 @@ const formMissing = (national, form) => Boolean(form) && FORM_SPECIES.has(nation
   (!ONLY_FORMS.has(national) || ONLY_FORMS.get(national).includes(form));
 const DS_GAME = 12;   // an attest game the games don't know: a DS game (they show it as from a trade)
 const LAST_NATIONAL = 721;
+// generation 7's Pokémon (Rowlet to Zeraora), 70 past their National Pokédex numbers, and its forms' rows after them
+const GEN7_OFFSET = 70, LAST_GEN7_NATIONAL = 807, LAST_GEN7_ROW = 887;
 const GEN6_SPECIES = [494 + LATER_OFFSET, LAST_NATIONAL + LATER_OFFSET], GEN6_MOVES = [471, 624], GEN6_ITEMS = [0x28A, 0x2EB];
 const within = (range, n) => n >= range[0] && n <= range[1];
 // The Generation 5 and 6 held items the game has rows for (src/generations/gen6-items.json, Assault Vest to Sachet), by
@@ -77,6 +79,7 @@ function speciesFromNational(n) {
   if (n >= 1 && n <= 251) return n;
   if (HOENN_OF_NATIONAL.has(n)) return HOENN_OF_NATIONAL.get(n);
   if (n >= 387 && n <= LAST_NATIONAL) return n + LATER_OFFSET;
+  if (n >= 722 && n <= LAST_GEN7_NATIONAL) return n + GEN7_OFFSET;   /* (generation 7's, past the forms' rows: src/generations.js) */
   return 0;
 }
 function nationalOf(species) {
@@ -84,6 +87,8 @@ function nationalOf(species) {
   if (species >= FIRST_HOENN && species <= LAST_HOENN) return NATIONAL_OF_HOENN.get(species) || 0;
   if (species >= 387 + LATER_OFFSET && species <= LAST_NATIONAL + LATER_OFFSET) return species - LATER_OFFSET;
   if (species >= 722 + LATER_OFFSET && species <= 765 + LATER_OFFSET) return species + 10000;   /* (a form's own row: Deoxys' Formes to the Alola forms) */
+  if (species >= 722 + GEN7_OFFSET && species <= LAST_GEN7_NATIONAL + GEN7_OFFSET) return species - GEN7_OFFSET;
+  if (species >= LAST_GEN7_NATIONAL + GEN7_OFFSET + 1 && species <= LAST_GEN7_ROW) return species + 10000;   /* (generation 7's forms' rows) */
   return 0;
 }
 const moveFromNational = n => (n >= 355 ? n + 3 : n);

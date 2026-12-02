@@ -58,7 +58,9 @@ const formats = require('./formats');
 //    Mega Stones and the Red and Blue Orbs: a launcher before 13 would start its game without them.
 // 14: under Platinum's and X and Y's rules Acupressure's row is aimed at the user (the game's target menu offers the user
 //    and its partner), where 13's was aimed at a chosen foe or partner, and both games must be given the same rows.
-const PROTOCOL = 14;
+// 15: under Sun and Moon's rules a room's games have generation 7's Pokémon, moves, abilities, held items and its
+//    Pokémon's Z-Crystals, which a Generation 7 party may have: a launcher before 15 would start its game without them.
+const PROTOCOL = 15;
 const STAGES = 6;              // the game's stadiums a room can use
 const PING_EVERY = 30000;      // ms between WebSocket keepalives
 const STATUS_EVERY = 30000;    // ms between a host's refreshes of its row on the room list

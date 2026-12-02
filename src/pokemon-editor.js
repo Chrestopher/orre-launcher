@@ -37,8 +37,11 @@
     const pack = session.packById.get(id);
     if (pack) return { gender: pack.gender, abilities: pack.abilities, learnset: [] };
     const b = battle(), gen6 = b.generations?.[6]?.species?.[id], gen4 = b.generations?.[4]?.species?.[id], own = b.species?.[id];
-    if (id >= 520 && id <= 791) return gen6 || { abilities: [], gender: T.GENDER.none, learnset: [] };
-    const row = (rules() >= 6 || receiver().gen6Moves || receiver().hiddenAbilities) ? (gen6 || gen4 || own)
+    const gen7 = b.generations?.[7]?.species?.[id];
+    if (id >= 792 && id <= 887) return gen7 || { abilities: [], gender: T.GENDER.none, learnset: [] };
+    if (id >= 520 && id <= 791) return ((rules() >= 7 || receiver().gen7Moves) && gen7) || gen6 || { abilities: [], gender: T.GENDER.none, learnset: [] };
+    const row = (rules() >= 7 || receiver().gen7Moves) ? (gen7 || gen6 || gen4 || own)
+      : (rules() >= 6 || receiver().gen6Moves || receiver().hiddenAbilities) ? (gen6 || gen4 || own)
       : (rules() >= 4 || receiver().laterMoves) ? (gen4 || own || gen6)
         : (own || gen4 || gen6);
     return row || { abilities: [], gender: T.GENDER.none, learnset: [] };
@@ -46,6 +49,7 @@
 
   function movesOf() {
     const b = battle(), r = receiver();
+    if (r.gen7Moves) return b.generations?.[7]?.moves || b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [];
     if (r.gen6Moves) return b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [];
     const base = r.laterMoves ? (b.generations?.[4]?.moves || b.moves || []) : (b.moves || []);
     if (r.fairyType && b.fairy) {
@@ -56,25 +60,26 @@
 
   function itemsOf() {
     const b = battle(), r = receiver();
-    if (r.gen6Items) return b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [];
-    const items = r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
-    // the Mega Stones and orbs with Mega Evolution on by itself, the Z-Crystals with Z-Moves
+    if (r.gen7Items) return b.generations?.[7]?.items || b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [];
+    const items = r.gen6Items ? (b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [])
+      : r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
+    // the Mega Stones and orbs with Mega Evolution on by itself, the Z-Crystals with Z-Moves (generation 7's Pokémon's too)
     const more = (r.megaItems || r.zItems) ? (b.generations?.[6]?.items || []).filter(item =>
-      (r.megaItems && item.id >= 0x2a5 && item.id <= 0x2d5) || (r.zItems && item.id >= 0x2d6 && item.id <= 0x2eb)) : [];
+      (r.megaItems && item.id >= 0x2a5 && item.id <= 0x2d5) || (r.zItems && item.id >= 0x2d6 && item.id <= 0x2f7)) : [];
     return more.length ? [...items, ...more.filter(item => !items.some(each => each.id === item.id))].sort((a, b) => a.name.localeCompare(b.name)) : items;
   }
 
   function pickable() {
     if (!session) return [];
-    const r = receiver(), allowGen4 = Boolean(r.laterPokemon), allowGen6 = Boolean(r.gen6Pokemon), isXd = session.game === 'xd';
+    const r = receiver(), allowGen4 = Boolean(r.laterPokemon), allowGen6 = Boolean(r.gen6Pokemon), allowGen7 = Boolean(r.gen7Pokemon), isXd = session.game === 'xd';
     const out = [];
     for (const entry of session.byId.values()) {
       const id = entry.id;
       const isGen3 = (id >= 1 && id <= 251) || (id >= 277 && id <= 411);
       const isXdOwn = isXd && (id === 464 || id === 472);
       const isGen4 = id >= 413 && id <= 519;
-      const isGen56 = id >= 520 && id <= 791;
-      if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || entry.pack) out.push(entry);
+      const isGen56 = id >= 520 && id <= 791, isGen7 = id >= 792 && id <= 887;
+      if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || (isGen7 && allowGen7) || entry.pack) out.push(entry);
     }
     return out.sort((a, b) => (Boolean(a.pack) - Boolean(b.pack)) || ((a.national || 9999) - (b.national || 9999)) || a.name.localeCompare(b.name));
   }
@@ -796,11 +801,12 @@
     const byId = new Map((catalog.dex || []).map(entry => [entry.id, entry]));
     const packById = new Map((catalog.packSpecies || []).map(entry => [entry.id, entry]));
     const b = catalog.battle || {}, r = catalog.receiver || {};
-    const primaryMoves = (r.gen6Moves || catalog.battleRules >= 6) ? (b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
+    const primaryMoves = (r.gen7Moves || catalog.battleRules >= 7) ? (b.generations?.[7]?.moves || b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
+      : (r.gen6Moves || catalog.battleRules >= 6) ? (b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
       : (r.laterMoves || catalog.battleRules >= 4) ? (b.generations?.[4]?.moves || b.moves || [])
         : (b.moves || []);
     const moveById = new Map(primaryMoves.map(m => [m.id, m]));
-    for (const list of [b.generations?.[6]?.moves, b.generations?.[4]?.moves, b.fairy?.moves, b.moves]) {
+    for (const list of [b.generations?.[7]?.moves, b.generations?.[6]?.moves, b.generations?.[4]?.moves, b.fairy?.moves, b.moves]) {
       for (const m of list || []) if (!moveById.has(m.id)) moveById.set(m.id, m);
     }
     if (r.fairyType && b.fairy && !(r.gen6Moves || catalog.battleRules >= 6)) {
@@ -810,7 +816,7 @@
       }
     }
     const itemById = new Map((b.items || []).map(item => [item.id, item]));
-    for (const list of [b.generations?.[6]?.items, b.generations?.[4]?.items]) {
+    for (const list of [b.generations?.[7]?.items, b.generations?.[6]?.items, b.generations?.[4]?.items]) {
       for (const item of list || []) if (!itemById.has(item.id)) itemById.set(item.id, item);
     }
 

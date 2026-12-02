@@ -318,5 +318,7 @@ test('a later game\'s Pokémon get a personality Colosseum and XD read as theirs
   assert.deepEqual([si.laterItem(234), si.laterItem(640), si.laterItem(116), si.laterItem(656), si.laterItem(0)], [200, 0x28A, 0x29E, 0, 0]);
   // names: ♂ and ♀ as the DS and 3DS keep them, and a character the games haven't got
   assert.equal(text(si.unicodeText([0x4E, 0x246D, 0xE08F, 0x3000, 0x1F600], 10)), 'N♂♀ ?');
-  assert.deepEqual([si.speciesFromNational(494), si.speciesFromNational(721), si.speciesFromNational(722), si.nationalOf(747)], [520, 747, 0, 721]);
+  assert.deepEqual([si.speciesFromNational(494), si.speciesFromNational(721), si.speciesFromNational(722), si.nationalOf(747)], [520, 747, 792, 721]);
+  // generation 7's, 70 past theirs, its forms' rows after them (878 to 887), and nothing past
+  assert.deepEqual([si.nationalOf(792), si.nationalOf(877), si.nationalOf(878), si.nationalOf(887), si.nationalOf(888), si.speciesFromNational(808)], [722, 807, 10878, 10887, 0, 0]);
 });

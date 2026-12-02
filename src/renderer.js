@@ -831,6 +831,7 @@ const RULES_NOTES = {
   3: game => `${game}'s own battle rules.`,
   4: () => 'Moves are physical or special by themselves, as in Diamond and Pearl.',
   6: () => 'X and Y\'s damage, critical hits and status, hidden abilities and the Fairy type.',
+  7: () => 'Sun and Moon\'s moves, abilities, items and Z-Moves, with X and Y\'s on top of them.',
 };
 let rulesGame = { own: true, name: 'Colosseum' };
 function renderRulesNote(rules) {
@@ -856,6 +857,11 @@ function renderGenerationsText(data, chosen) {
   $('generation6-note').textContent = own
     ? `Adds the 228 Pokémon from Victini to Volcanion and their moves, for the Pokédex. ${xy} ${usumLooks}`
     : `Adds the 228 Pokémon from Victini to Volcanion and their moves. ${story} ${xy} ${usumLooks}`;
+  // generation 7's play their own moves and abilities only under Sun and Moon battle rules
+  const sm = 'Their own moves and abilities play only under Sun and Moon battle rules.';
+  $('generation7-note').textContent = own
+    ? `Adds the 86 Pokémon from Rowlet to Zeraora and their moves, for the Pokédex. ${sm} ${usumLooks}`
+    : `Adds the 86 Pokémon from Rowlet to Zeraora and their moves. ${story} ${sm} ${usumLooks}`;
   // made from Colosseum's disc, which has to be set up first
   $('generations-disc-note').hidden = own || data.teamDiscReady !== false;
   $('generations-disc-note').textContent = `Later generations in ${chosen.shortName} are made from your Pokémon Colosseum disc. Choose Colosseum on the Play page and set up its disc first; until then ${chosen.shortName} plays by Gen 3 rules.`;
@@ -1211,7 +1217,7 @@ function refresh(data) {
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
 const SELECTS = ['difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'fairyType', 'pbrReplaceAll', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
+const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'pbrReplaceAll', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1841,6 +1847,12 @@ function renderRandomizer(data) {
   $('randomizer-gen56-note').hidden = !(settings.randomizerGen5 || settings.randomizerGen6) || (gen6Pokemon && gen6Game);
   $('randomizer-gen56-note').textContent = !gen6Pokemon ? 'Gen 5 and 6 count once you turn on Generation 5 and 6 Pokémon, under Later generations.'
     : 'Update your game to have Gen 5 and 6 Pokémon in a randomized run.';
+  const gen7Pokemon = Boolean(settings.generation7Pokemon), gen7Game = data.randomizerGen7 !== false;
+  $('randomizerGen7').disabled = !gen7Pokemon || !gen7Game;
+  $('randomizer-gen7').classList.toggle('disabled', !gen7Pokemon || !gen7Game);
+  $('randomizer-gen7-note').hidden = !settings.randomizerGen7 || (gen7Pokemon && gen7Game);
+  $('randomizer-gen7-note').textContent = !gen7Pokemon ? 'Gen 7 counts once you turn on Generation 7 Pokémon, under Later generations.'
+    : 'Update your game to have Gen 7 Pokémon in a randomized run.';
   // Pokémon packs' own Pokémon, which a run can have once the game can choose them
   const packsGame = data.randomizerPacks !== false;
   $('randomizerPacks').disabled = !packsGame;
@@ -1856,6 +1868,7 @@ function renderRandomizer(data) {
     : 'The Pokémon you start with and the Shadow Pokémon are only ones that don\'t evolve from another, such as Charmander or Tauros, so you can raise and evolve them. Trainers\' Pokémon and gifts are chosen as usual.';
   $('randomizer-save-note').textContent = !ready ? 'Update your game to use the randomizer. This version of the game plays every save as normal.'
     : run && (run.options & 64) ? `A randomized run with your Pokémon packs' Pokémon, seed ${run.seed}. Keep the packs it started with to play it as it was made; a New Game uses the settings above.`
+    : run && (run.generations & 64) && !gen7Pokemon ? `A randomized run with Gen 7 Pokémon, seed ${run.seed}. Turn on Generation 7 Pokémon, under Later generations, to play it as it was made.`
     : run && (run.generations & 48) && !gen6Pokemon ? `A randomized run with Gen 5 or 6 Pokémon, seed ${run.seed}. Turn on Generation 5 and 6 Pokémon, under Later generations, to play it as it was made.`
     : run && (run.generations & 8) && !gen4Pokemon ? `A randomized run with Gen 4 Pokémon, seed ${run.seed}. Turn on Generation 4 Pokémon, under Later generations, to play it as it was made.`
     : run ? `A randomized run, seed ${run.seed}. It keeps this seed whatever is set here; a New Game uses the settings above.`
@@ -2417,7 +2430,7 @@ $('usum-banner-make').addEventListener('click', () => {
   else { showPage('settings'); showSettingsTab('gameplay'); }
 });
 $('open-languages').addEventListener('click', () => window.colo.openLanguages().catch(showError));
-for (const key of [...SELECTS, ...SWITCHES]) if (key !== 'generation4Pokemon' && key !== 'generation6Pokemon' && key !== 'pbrReplaceAll' && key !== 'textures') $(key).addEventListener('change', saveSettings);
+for (const key of [...SELECTS, ...SWITCHES]) if (key !== 'generation4Pokemon' && key !== 'generation6Pokemon' && key !== 'generation7Pokemon' && key !== 'pbrReplaceAll' && key !== 'textures') $(key).addEventListener('change', saveSettings);
 // HD textures turned on with the game's pack already there: the Pokémon models' packs download now, unless something
 // else is running (then they download when you play)
 $('textures').addEventListener('change', async () => {
@@ -2432,6 +2445,10 @@ $('generation4Pokemon').addEventListener('change', async () => {
 $('generation6Pokemon').addEventListener('change', async () => {
   await saveSettings();
   if (current?.config.settings.generation6Pokemon) offerUsumModels();
+});
+$('generation7Pokemon').addEventListener('change', async () => {
+  await saveSettings();
+  if (current?.config.settings.generation7Pokemon) offerUsumModels();
 });
 // Replace all models turned on with the disc chosen makes the models at once, as choosing the disc does; without the
 // disc, the Settings row asks for it

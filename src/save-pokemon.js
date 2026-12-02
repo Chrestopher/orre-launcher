@@ -329,6 +329,8 @@ function findPokemon(ctx, identity, place) {
 // src/shadowtrade.js); null for a pack's, which each launcher numbers its own way.
 const SHADOWTRADE_LATER = { colosseum: [413, 519], xd: [415, 521] };
 const SHADOWTRADE_GEN6 = { colosseum: [520, 791], xd: [522, 793] };
+// generation 7's (a randomized run's): not Shadowtrade's yet, as its shared pool has no place for them
+const GEN7_SPECIES = { colosseum: [792, 887], xd: [794, 889] };
 function shadowtradeKind(game, species) {
   if ((species >= 1 && species <= 251) || (species >= 277 && species <= 411) || (game === 'xd' && (species === 413 || species === 414))) return 'base';
   const later = SHADOWTRADE_LATER[game];
@@ -342,6 +344,8 @@ function offerProblem(saveModel, pokemon) {
   if (pokemon.egg) return 'Eggs can\'t be traded.';
   if (!pokemon.shadow) return 'Only Shadow Pokémon can go to Shadowtrade.';
   if (pokemon.edited) return 'Edited Pokémon can\'t go to Shadowtrade.';
+  const gen7 = GEN7_SPECIES[saveModel.game];
+  if (gen7 && pokemon.species >= gen7[0] && pokemon.species <= gen7[1]) return 'Generation 7 Shadow Pokémon can\'t go to Shadowtrade yet.';
   if (!shadowtradeKind(saveModel.game, pokemon.species)) return 'Pokémon pack Shadow Pokémon can\'t go to Shadowtrade: each launcher numbers them its own way.';
   if (saveModel.game === 'xd') {
     if (pokemon.shadowId === XD_LUGIA) return 'XD-001 can\'t be traded: the Purify Chamber needs it.';
