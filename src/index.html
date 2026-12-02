@@ -442,7 +442,13 @@
       <div class="modal-head"><div><h1 id="saves-title">Saves</h1><p>Your saved games and their backups.</p></div></div>
       <div class="modal-body">
           <div id="pane-saves" class="settings-pane saves-pane">
-            <h2 class="group-title">Saved games</h2>
+            <h2 class="group-title save-slots-part">Your saves</h2>
+            <div class="settings-group save-slots save-slots-part">
+              <p class="row-note lead">Keep more than one game. In the game, New Game asks where to save the new game, and Continue asks which save to play.</p>
+              <div id="save-slot-list" class="save-slot-list" role="list"></div>
+              <div class="actions"><button class="subtle" id="new-save-slot">Start a new save</button><span class="helper" id="save-slot-note" role="status" aria-live="polite"></span></div>
+            </div>
+            <h2 class="group-title">Backups</h2>
             <div class="settings-group">
               <p class="small-path" id="save-path"></p>
               <div class="actions"><button class="subtle" id="backup-saves">Back up saves</button><button class="subtle" id="open-backups">Open backup folder</button></div>

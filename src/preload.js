@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('colo', {
   },
   exportGciSave: () => ipcRenderer.invoke('export-gci-save'),
   restoreSaves: id => ipcRenderer.invoke('restore-saves', id),
+  saveSlot: (action, slot) => ipcRenderer.invoke('save-slot', action, slot),
   openBackups: () => ipcRenderer.invoke('open-backups'),
   showPathFolder: () => ipcRenderer.invoke('show-path-folder'),
   openCustomTextures: () => ipcRenderer.invoke('open-custom-textures'),

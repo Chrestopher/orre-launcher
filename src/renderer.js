@@ -1133,6 +1133,8 @@ function refresh(data) {
   $('play-installed').disabled = Boolean(data.active) || !data.romReady || setupPending;
   $('play-previous').hidden = !data.game.previousReady;
   $('play-previous').disabled = Boolean(data.active);
+  for (const part of document.querySelectorAll('.save-slots-part')) part.hidden = !data.saveSlotsSupported;
+  renderSaveSlots(data.saveSlots || [], Boolean(data.active));
   $('save-path').textContent = `Saved games: ${data.saveDirectory}\nBackups: ${data.backupDirectory}`;
   $('backup-saves').disabled = Boolean(data.active);
   $('restore-saves').disabled = Boolean(data.active) || !data.backups.length;
@@ -2284,6 +2286,70 @@ $('play').addEventListener('click', () => {
 for (const button of document.querySelectorAll('[data-setup-back]')) button.addEventListener('click', () => {
   if (wizardStep > 1) { wizardStep -= 1; refresh(current); }
 });
+// The Saves tab's list of saves (save slots): who and what each is, which one the game plays next, and a new one.
+let saveSlotsKey = '';
+function renderSaveSlots(slots, busy) {
+  const key = JSON.stringify([slots, busy]);
+  if (key === saveSlotsKey) return;
+  saveSlotsKey = key;
+  const rows = slots.map(slot => {
+    const row = document.createElement('div');
+    row.className = `save-slot${slot.active ? ' active' : ''}`;
+    row.setAttribute('role', 'listitem');
+    const number = document.createElement('span');
+    number.className = 'save-slot-number';
+    number.textContent = String(slot.slot);
+    const text = document.createElement('div');
+    text.className = 'save-slot-text';
+    const name = document.createElement('strong');
+    name.textContent = slot.hasSave ? slot.trainer || `Save ${slot.slot}` : 'New save';
+    if (slot.active) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = slot.hasSave ? 'Plays next' : 'Next New Game';
+      name.append(badge);
+    }
+    const detail = document.createElement('small');
+    const party = (slot.party || []).map(pokemon => `${pokemon.name} Lv. ${pokemon.level}`).join(' · ');
+    detail.textContent = slot.hasSave
+      ? [`Save ${slot.slot}`, slot.savedAt ? `saved ${new Date(slot.savedAt).toLocaleString()}` : '', slot.randomized ? 'Randomizer' : '', party].filter(Boolean).join(' · ')
+      : `Save ${slot.slot} · empty: the next New Game saves here`;
+    detail.title = detail.textContent;
+    text.append(name, detail);
+    const actions = document.createElement('div');
+    actions.className = 'save-slot-actions';
+    if (!slot.active && slot.hasSave) {
+      const use = document.createElement('button');
+      use.className = 'subtle';
+      use.textContent = 'Play this save';
+      use.disabled = busy;
+      use.addEventListener('click', () => saveSlotAction('use', slot.slot));
+      actions.append(use);
+    }
+    if (slot.hasSave) {
+      const remove = document.createElement('button');
+      remove.className = 'subtle danger';
+      remove.textContent = 'Delete';
+      remove.disabled = busy;
+      remove.addEventListener('click', () => saveSlotAction('delete', slot.slot));
+      actions.append(remove);
+    }
+    row.append(number, text, actions);
+    return row;
+  });
+  $('save-slot-list').replaceChildren(...rows);
+  $('new-save-slot').disabled = busy || slots.some(slot => slot.active && !slot.hasSave);
+}
+async function saveSlotAction(action, slot) {
+  setMessage('');
+  $('save-slot-note').textContent = '';
+  try {
+    const result = await window.colo.saveSlot(action, slot);
+    if (action === 'new' && result?.slot) $('save-slot-note').textContent = `The next New Game starts save ${result.slot}.`;
+    await sync();
+  } catch (error) { showError(error); await sync(); }
+}
+$('new-save-slot').addEventListener('click', () => saveSlotAction('new'));
 $('restore-saves').addEventListener('click', async () => {
   setMessage('');
   try { await window.colo.restoreSaves($('backup-list').value); await sync(); }

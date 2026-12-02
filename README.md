@@ -124,7 +124,9 @@ If the game crashes, it saves a report on your computer. **Settings → Launcher
 
 The launcher keeps your save location when you update or rebuild the game, and makes dated backups before and after playing, and before game updates or cleanup. The memory card is `colo-port/card-a` in your user data folder (`%APPDATA%` on Windows, `~/.local/share` elsewhere), and XD's is `colo-port/xd/card-a`.
 
-The **Saves** tab backs up saves, opens the backup folder and restores a backup, backing up your current saves first. Backups are stored in **Colosseum Launcher Backups** in your home folder.
+You can keep more than one game of each. In the game, **New Game** asks where to save the new game: on a new save of its own, or over one of your saves (the game then asks, as always, before it overwrites one). **Continue** asks which save to play when there is more than one, and the game's own Continue screen then shows it. Each save is a memory card of its own: the first is `card-a`, as before, and the others `card-a-2`, `card-a-3` and so on beside it. The **Saves** tab lists them, with the trainer and party of each, and can choose the save the game plays next, start a new one with the next New Game, or delete one (backed up first). The automatic backups cover every save, since New Game can start over on any of them.
+
+The **Saves** tab backs up saves, opens the backup folder and restores a backup, backing up your current saves first. Backups, restoring, importing and exporting work on the save the game plays next. Backups are stored in **Colosseum Launcher Backups** in your home folder.
 
 To carry on from a save you played in Dolphin, export it as a `.gci` file (North American version), then drop it on **Import a Dolphin save** in the **Saves** tab. Your current saves are backed up first, and the `.gci` file is left as it is.
 

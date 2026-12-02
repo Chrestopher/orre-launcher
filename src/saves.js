@@ -18,9 +18,100 @@ function portDataDirectory(env = process.env, platform = process.platform) {
 
 // Each game has a card of its own: Colosseum's colo-port/card-a, as always, and XD's colo-port/xd/card-a. Their saves
 // (48 and 43 blocks) don't fit on one 59-block card.
-const CARD_FOLDERS = { colosseum: ['card-a'], xd: ['xd', 'card-a'] };
-function saveDirectory(env = process.env, platform = process.platform, gameId = 'colosseum') {
+//
+// Save slots: a game can keep more than one save, each on a card of its own (host/card.c and host/saveslots.c in the
+// game). Slot 1 is card-a, slot N card-a-N beside it, and card-slot beside them names the one in use (a number; none:
+// slot 1). The game's New Game and Continue choose one too, and write card-slot, so it is read afresh each time.
+const CARD_FOLDERS = { colosseum: [], xd: ['xd'] };
+const MAX_SLOT = 99;
+const SAVE_NAMES = { colosseum: 'pokemon_colosseum', xd: 'PokemonXD' };
+function gameCardsDirectory(env = process.env, platform = process.platform, gameId = 'colosseum') {
   return path.join(portDataDirectory(env, platform), ...(CARD_FOLDERS[gameId] || CARD_FOLDERS.colosseum));
+}
+function validSlot(n) { return Number.isInteger(n) && n >= 1 && n <= MAX_SLOT; }
+function slotDirectory(env = process.env, platform = process.platform, gameId = 'colosseum', slot = 1) {
+  if (!validSlot(slot)) throw new Error(`There is no save slot ${slot}.`);
+  return path.join(gameCardsDirectory(env, platform, gameId), slot > 1 ? `card-a-${slot}` : 'card-a');
+}
+function slotFile(env, platform, gameId) { return path.join(gameCardsDirectory(env, platform, gameId), 'card-slot'); }
+function activeSlot(env = process.env, platform = process.platform, gameId = 'colosseum') {
+  try {
+    const n = Number.parseInt(fs.readFileSync(slotFile(env, platform, gameId), 'utf8').trim(), 10);
+    return validSlot(n) ? n : 1;
+  } catch (_) { return 1; }
+}
+function saveDirectory(env = process.env, platform = process.platform, gameId = 'colosseum') {
+  return slotDirectory(env, platform, gameId, activeSlot(env, platform, gameId));
+}
+function slotOfName(name) {
+  if (name === 'card-a') return 1;
+  const match = /^card-a-([1-9][0-9]?)$/.exec(name);
+  return match && Number(match[1]) >= 2 ? Number(match[1]) : 0;
+}
+// The game's save on a slot's card: { size, savedAt } of its .dat, or null (a card file is whole 8 KiB blocks).
+function slotSave(directory, gameId) {
+  try {
+    const stat = fs.statSync(path.join(directory, `${SAVE_NAMES[gameId] || SAVE_NAMES.colosseum}.dat`));
+    return stat.isFile() && stat.size > 0 && stat.size % 8192 === 0 ? { size: stat.size, savedAt: stat.mtimeMs } : null;
+  } catch (_) { return null; }
+}
+// Every slot with a save, and the one in use whether it has one or not, by number: { slot, directory, active, save }.
+function listSlots(env = process.env, platform = process.platform, gameId = 'colosseum') {
+  const active = activeSlot(env, platform, gameId), numbers = new Set([active]);
+  try {
+    for (const entry of fs.readdirSync(gameCardsDirectory(env, platform, gameId), { withFileTypes: true }))
+      if (entry.isDirectory() && slotOfName(entry.name)) numbers.add(slotOfName(entry.name));
+  } catch (_) { /* no cards yet */ }
+  return [...numbers].sort((a, b) => a - b).map(slot => {
+    const directory = slotDirectory(env, platform, gameId, slot);
+    return { slot, directory, active: slot === active, save: slotSave(directory, gameId) };
+  }).filter(item => item.active || item.save);
+}
+// Plays on slot n from the next start: card-slot names it (written beside it and renamed, so it is never half written).
+function useSlot(slot, env = process.env, platform = process.platform, gameId = 'colosseum') {
+  const directory = slotDirectory(env, platform, gameId, slot);
+  fs.mkdirSync(gameCardsDirectory(env, platform, gameId), { recursive: true });
+  const file = slotFile(env, platform, gameId), temporary = `${file}.${process.pid}.new`;
+  fs.writeFileSync(temporary, `${slot}\n`);
+  fs.renameSync(temporary, file);
+  return directory;
+}
+// A slot number no folder has yet: a new save starts on a card of its own, never one with leftovers on it.
+function freeSlot(env = process.env, platform = process.platform, gameId = 'colosseum') {
+  for (let slot = 2; slot <= MAX_SLOT; slot++) if (!fs.existsSync(slotDirectory(env, platform, gameId, slot))) return slot;
+  throw new Error(`There are already ${MAX_SLOT} saves.`);
+}
+// A new save from the next New Game: the slot in use if it has no save yet, otherwise a new one.
+function newSlot(env = process.env, platform = process.platform, gameId = 'colosseum') {
+  const active = activeSlot(env, platform, gameId);
+  const slot = slotSave(slotDirectory(env, platform, gameId, active), gameId) ? freeSlot(env, platform, gameId) : active;
+  useSlot(slot, env, platform, gameId);
+  return slot;
+}
+// Deletes slot n's save, backed up first: its card files go, and its folder if nothing else is left in it. The slot in
+// use then moves to the newest save left (or slot 1).
+function deleteSlot(slot, env = process.env, platform = process.platform, gameId = 'colosseum', backups = backupRoot(env, platform)) {
+  const directory = slotDirectory(env, platform, gameId, slot);
+  const backup = backupSaves(directory, backups, 'before-delete');
+  for (const name of saveFiles(directory)) fs.rmSync(path.join(directory, name), { force: true });
+  fs.rmSync(path.join(directory, SLOT_INFO), { force: true });
+  if (slot > 1) { try { fs.rmdirSync(directory); } catch (_) { /* something else is in it: it stays */ } }
+  if (activeSlot(env, platform, gameId) === slot) {
+    const left = listSlots(env, platform, gameId).filter(item => item.save && item.slot !== slot).sort((a, b) => b.save.savedAt - a.save.savedAt);
+    useSlot(left[0]?.slot || 1, env, platform, gameId);
+  }
+  return { backup: backup.directory || null };
+}
+// What the game's list of saves shows of each (host/card.c reads it): save-info.txt, the trainer and a line about it.
+const SLOT_INFO = 'save-info.txt';
+function writeSlotInfo(directory, { trainer = '', detail = '' } = {}) {
+  const clean = value => String(value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 150);
+  if (!fs.existsSync(directory)) return;
+  const file = path.join(directory, SLOT_INFO), text = `trainer=${clean(trainer)}\ndetail=${clean(detail)}\n`;
+  try { if (fs.readFileSync(file, 'utf8') === text) return; } catch (_) { /* written below */ }
+  const temporary = `${file}.${process.pid}.new`;
+  fs.writeFileSync(temporary, text);
+  fs.renameSync(temporary, file);
 }
 
 // XD's save on the shared card, where builds before XD had a card of its own kept it, moves to XD's card, unless that
@@ -29,7 +120,7 @@ function saveDirectory(env = process.env, platform = process.platform, gameId = 
 // copied: Colosseum's save may rely on them too.
 const XD_SAVE = ['PokemonXD.stat', 'PokemonXD.dat'];
 function moveSharedXdSave(env = process.env, platform = process.platform, backups = backupRoot(env, platform)) {
-  const shared = saveDirectory(env, platform, 'colosseum'), own = saveDirectory(env, platform, 'xd');
+  const shared = slotDirectory(env, platform, 'colosseum', 1), own = slotDirectory(env, platform, 'xd', 1);
   if (!fs.existsSync(path.join(shared, 'PokemonXD.dat')) || fs.existsSync(path.join(own, 'PokemonXD.dat'))) return null;
   const backup = backupSaves(shared, backups, 'before-moving-xd-save');
   fs.mkdirSync(own, { recursive: true });
@@ -172,5 +263,6 @@ function moveBuildKeepingSaves(buildDirectory, destination, saveDir, backups = b
   return backup;
 }
 
-module.exports = { saveDirectory, moveSharedXdSave, gameDataEnvironment, backupRoot, cleanupWouldRemoveSaves, cardFiles: saveFiles, backupSaves, listBackups, backupFolder,
+module.exports = { saveDirectory, slotDirectory, activeSlot, listSlots, useSlot, newSlot, freeSlot, deleteSlot, writeSlotInfo,
+  gameCardsDirectory, moveSharedXdSave, gameDataEnvironment, backupRoot, cleanupWouldRemoveSaves, cardFiles: saveFiles, backupSaves, listBackups, backupFolder,
   restoreBackup, moveBuildKeepingSaves };
