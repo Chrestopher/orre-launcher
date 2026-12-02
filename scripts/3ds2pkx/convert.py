@@ -193,6 +193,24 @@ HIT_ROCK_PERIOD = 20.0     # frames: out of the strongest pose and back
 HIT_ROCK_FADE = 90.0       # frames: how quickly the rocking dies away
 HIT_ROCK_FLOOR = 0.25      # the least a frame of the flinch counts for in the rocking's distances, of its average
 
+# A faint's times (the faint slot's, and the faint half of the damage-then-faint slot's): both games cut to the fainting
+# Pokémon under a black screen that fades in over 40 frames (a screen filter in the faint's sequence), and the faint
+# motion plays from the cut. The faint's effect (the Pokémon darkening, the lightning, then the sparkles it vanishes in)
+# starts from the faint's times, measured in each game's battle with 3DS Timburr at several times:
+#   - Colosseum: at the cut plus its end minus 99 frames (the disc's Machop, end 268, the same); its hit doesn't move it;
+#   - XD: at the cut plus its hit minus 76 frames (the disc's Pokémon of test battle 219 the same); its end doesn't.
+# The disc's Pokémon end their faints at 132 frames or later in Colosseum, and have their hit at 76 or later in XD (the
+# median 180), so the effect comes once the screen is back, or nearly. The 3DS faint motions are 40 to 160 frames long,
+# with the hit at 0.45 of them, so the effect began under the black screen, or before the cut, which then blacked out
+# the screen in the middle of it ("the screen flashes black when a 3DS Pokémon is KO'd"). So a faint's hit and end are
+# at least FAINT_HIT and FAINT_END: in both games the effect starts FAINT_EFFECT frames after the cut, just after the
+# fade, and a Pokémon whose motion is over by then lies in its last pose until the effect takes it (the games hold a
+# faint motion's last frame).
+FAINT_SLOT, DAMAGE_FAINT_SLOT = 10, 9
+FAINT_EFFECT = 52                       # frames after the cut (the fade takes 40)
+FAINT_HIT = (FAINT_EFFECT + 76) / 60.0  # seconds (the header's timings are seconds; Colosseum's pkx keeps frames at 60)
+FAINT_END = (FAINT_EFFECT + 99) / 60.0
+
 # The 3DS games' face tables, battle motions 19, 20 and 21 (both eyes, then each eye alone): 80 frames that walk the eye
 # sheet's eight expressions, ten frames each, with no joints. The games sample them to set a face, and blink with them
 # from code, so no idle animation has a blink in it. HALF_SHUT and SHUT are the frames of the half-closed and closed eyes.
@@ -1782,16 +1800,19 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     header.colo_unknown_14 = -1
     header.type_id = 12
     entries = []
-    for kind, chosen in slot_actions:
+    for slot, (kind, chosen) in enumerate(slot_actions):
         if chosen:
             subs = [SubAnim(motion_type=0, anim_index=used_indices.index(idx)) for idx in chosen]
             d = [(lengths[idx] - 1) / FPS for idx in chosen]
             hit = [dur * 0.45 for dur in d]
+            end = list(d)
+            if slot in (FAINT_SLOT, DAMAGE_FAINT_SLOT):   # (its faint, the last motion: its effect after the cut's fade)
+                hit[-1], end[-1] = max(hit[-1], FAINT_HIT), max(d[-1], FAINT_END)
             timing = {
                 2: (d[0], 0.0, 0.0, 0.0),
                 4: (hit[0] * 0.5, hit[0], d[0], 0.0),
-                3: (hit[0], d[0], 0.0, 0.0),
-                5: (hit[0], d[0], hit[-1], d[-1]),
+                3: (hit[0], end[0], 0.0, 0.0),
+                5: (hit[0], end[0], hit[-1], end[-1]),
             }[kind]
         else:
             subs, timing = [SubAnim(motion_type=1, anim_index=0)], (0.0, 0.0, 0.0, 0.0)
