@@ -67,12 +67,16 @@ def _sampler(image, wrap):
     return sample
 
 
-def _masked(sample, mask, adds=False, over=False):
+def _masked(sample, mask, adds=False, over=False, times=False):
     """`sample` with its alpha times `mask`'s, read at a second pair of coordinates: an iris seen only where
     the eye is open, as the 3DS draws it. `adds`: plus `mask`'s instead (a flame's core cut out by two textures).
-    `over`: `mask`'s colour drawn over the sample's by its alpha (Alolan Muk's lines over its stripes)."""
+    `over`: `mask`'s colour drawn over the sample's by its alpha (Alolan Muk's lines over its stripes).
+    `times`: the sample's colour times `mask`'s (Marshadow's line art over its colours)."""
     def both(u, v, mu, mv, *rest):
         r, g, b, a = sample(u, v, *rest)
+        if times:
+            mr, mg, mb, _ = mask(mu, mv)
+            return r * mr // 255, g * mg // 255, b * mb // 255, a
         if over:
             mr, mg, mb, m = mask(mu, mv)
             return ((r * (255 - m) + mr * m) // 255, (g * (255 - m) + mg * m) // 255, (b * (255 - m) + mb * m) // 255, a)
@@ -104,7 +108,8 @@ def _draw(parts, size, window):
             sample = lambda *_, c=part['flat']: c
         uvs = part['uvs']
         if part.get('mask'):
-            sample = _masked(sample, _sampler(*part['mask']), part.get('mask_adds'), part.get('mask_over'))
+            sample = _masked(sample, _sampler(*part['mask']), part.get('mask_adds'), part.get('mask_over'),
+                             part.get('mask_times'))
             uvs = [tuple(t) + tuple(m) for t, m in zip(uvs, part['mask_uvs'])]
         if part.get('tint'):
             sample = _tinted(sample)

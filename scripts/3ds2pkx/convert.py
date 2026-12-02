@@ -823,6 +823,48 @@ def _outlined_material(outlined, images, max_size):
     )
 
 
+def _detailed(gf_mat, tex_dict):
+    """A body coloured by its second texture times its first (Marshadow's pm0883_mabo17: stage 0 is t0 x t1): the
+    first is line art in white (BodyA1) or the blank DummyTex, the second the colours (BodyA2, read at the second
+    coordinates where the part has them; BodyB1). ((colours' unit, texture), (lines' unit, texture) or None), or None.
+    The first texture was taken for the colour, so Marshadow was white."""
+    if not gf_mat or 'mabo17' not in gf_mat['shader'].lower():
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2:
+        return None
+    colours = tex_dict.get(units[1]['name'].lower())
+    if not colours or units[1]['name'].lower().startswith('dummytex'):
+        return None
+    lines = None if units[0]['name'].lower().startswith('dummytex') else tex_dict.get(units[0]['name'].lower())
+    return (units[1], colours), ((units[0], lines) if lines else None)
+
+
+def _detailed_material(detailed, images, max_size):
+    """_detailed's material: the colours (first coordinates), times the lines (second coordinates) where it has them."""
+    (ctc, ctex), lines = detailed
+    use = [(ctex, ctc, LayerBlendMode.MIX)] + ([(lines[1], lines[0], LayerBlendMode.MULTIPLY)] if lines else [])
+    layers = []
+    for k, (tex, tc, blend) in enumerate(use):
+        key = tex['name'].lower()
+        if key not in images:
+            images[key] = _make_ir_image(tex, 0x7000 + len(images), max_size)
+        layers.append(IRTextureLayer(
+            image=images[key], coord_type=CoordType.UV, uv_index=k,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=blend,
+            alpha_blend=LayerBlendMode.NONE if k == 0 else LayerBlendMode.PASS,
+            blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        ))
+    return IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(0.5, 0.5, 0.5, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.LIT, enable_specular=False, is_translucent=False, texture_layers=layers,
+        fragment_blending=None,
+    )
+
+
 def _multiplied(gf_mat):
     """The 3DS draws the material multiplied onto what is behind it (blended DST_COLOR, ZERO): Alolan Grimer's
     goo, a pale sheet with darker streaks over its body. Drawn solid, it hid the green body under a white one."""
@@ -914,6 +956,9 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
     outlined = _outlined(gf_mat, tex_dict)
     if outlined:
         return _outlined_material(outlined, images, max_size)
+    detailed = _detailed(gf_mat, tex_dict)
+    if detailed:
+        return _detailed_material(detailed, images, max_size)
     if _multiplied(gf_mat):
         return _multiplied_material(gf_mat, tex_dict, images, max_size)
     tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
@@ -1216,7 +1261,8 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
         elif fb is not None and fb.effect == OutputBlendEffect.MULTIPLY:
             kind = 'mul'
         elif ((layer is not None and layer.alpha_blend != LayerBlendMode.NONE) or mat.alpha < 0.999
-              or (len(mat.texture_layers) > 1 and mat.texture_layers[1].color_blend != LayerBlendMode.ALPHA_MASK)):
+              or (len(mat.texture_layers) > 1
+                  and mat.texture_layers[1].color_blend not in (LayerBlendMode.ALPHA_MASK, LayerBlendMode.MULTIPLY))):
             kind = 'cut' if fb is not None else 'blend'
         else:
             kind = 'opaque'
@@ -1231,6 +1277,7 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                           mask_uvs=m.uv_layers[1].uvs if seen else None,
                           mask_adds=bool(seen and seen.alpha_blend == LayerBlendMode.ADD),
                           mask_over=bool(seen and seen.color_blend == LayerBlendMode.ALPHA_MASK),
+                          mask_times=bool(seen and seen.color_blend == LayerBlendMode.MULTIPLY),
                           tint=m.color_layers[0].colors if m.color_layers else None, flat=flat,
                           mat_color=mat.diffuse_color[:3], mat_alpha=mat.alpha))
     return portrait.render(parts, has_head=bool(head))
@@ -1510,9 +1557,14 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
         if not gf_mat or fields.get('color_layers') or _special_material(gf_mat) is not None:
             continue
         tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
+        detailed = _detailed(gf_mat, tex_dict)
+        if detailed:   # (Marshadow's mouth: its second texture moves, the first is blank)
+            (tc, tex), lines = detailed
         if not tex:
             continue
         units = [tc]
+        if detailed and detailed[1]:
+            units.append(detailed[1][0])
         if _iris_mask(gf_mat, tex_dict):
             units.append(gf_mat['tex_coords'][2])
         layers = []
@@ -1648,6 +1700,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 goo = _goo_units(gf_mat, tex_dict) if _multiplied(gf_mat) else None
                 if goo:
                     tc, mask = goo[0][0], goo[1]
+                detailed = _detailed(gf_mat, tex_dict)
+                if detailed:   # the colours at the second coordinates where there are some, the lines at the first
+                    tc, mask = detailed[0][0], detailed[1]
                 colours = []
                 mask_uvs = []
                 n_verts = len(sm['positions'])
@@ -1655,7 +1710,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 raw_norms = sm['normals']
                 raw_uv0 = sm['uv0']
                 raw_mask_uv = raw_uv0
-                if outlined and len(sm.get('uv1') or []) == n_verts:
+                if (outlined or detailed) and len(sm.get('uv1') or []) == n_verts:
                     raw_uv0, raw_mask_uv = sm['uv1'], sm['uv0']
                 faces = []
                 normals = []
