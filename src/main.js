@@ -2885,7 +2885,7 @@ const IMPORT_KINDS = {
   ds: { name: 'DS save', games: 'Diamond, Pearl or Platinum', extensions: ['sav', 'srm', 'dsv'] },
   bw: { name: 'DS save', games: 'Black, White, Black 2 or White 2', extensions: ['sav', 'srm', 'dsv'] },
   // (the decrypted "main" file JKSM and Checkpoint copy has no extension)
-  '3ds': { name: '3DS save', games: 'X, Y, Omega Ruby or Alpha Sapphire: the decrypted "main" file', extensions: ['*'] }
+  '3ds': { name: '3DS save', games: 'X, Y, Omega Ruby, Alpha Sapphire, Sun, Moon, Ultra Sun or Ultra Moon: the decrypted "main" file', extensions: ['*'] }
 };
 // What the game takes (tradeReceiver), and whether its Hidden abilities mechanic is on (a hidden ability's mark)
 function importReceiver(game) {

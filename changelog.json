@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Import from a 3DS save now reads Pokémon Sun, Moon, Ultra Sun and Ultra Moon saves too, their Generation 7 Pokémon, forms, moves and items included, and brings Mega Stones and Z-Crystals from X, Y, Omega Ruby and Alpha Sapphire saves.",
       "Generation 7 Pokémon change model as they change form in battle: Wishiwashi's School Form, Mimikyu's Busted Form, Minior's Meteor Form and Core, Ash-Greninja, Zygarde's Complete Forme and Ultra Necrozma, made from your 3DS ROM. Greninja, Zygarde and Minior are made again with your next update.",
       "Generation 7: Sun and Moon battle rules under Settings → Gameplay → Battle rules, and a Generation 7 Pokémon switch that adds the 86 Pokémon from Rowlet to Zeraora and their forms, with their models, icons and cries from your 3DS ROM.",
       "Team builder and online rooms: a Generation 7 party can have Generation 7's Pokémon, moves and items (the Terrain Seeds, Protective Pads, the Memories and its Pokémon's Z-Crystals) in a room with Sun and Moon battle rules, where Only legal Pokémon checks what each could learn in Sun and Moon.",
@@ -83,6 +84,7 @@
       "Your saves, on the Saves tab: every save of the game you're playing, with its trainer and party, and which one the game plays next. Choose another to play, start a new save with the next New Game, or delete one (it's backed up first). The automatic backups now cover every save."
     ],
     "game": [
+      "Dancer: a Pokémon with it joins in each dance move another Pokémon uses, at once, in both games.",
       "Sun and Moon battle rules in both games: every move and ability of generation 7, its held items, its Pokémon's own Z-Moves and Necrozma's Ultra Burst, and Sun and Moon's changes to burns, paralysis, confusion, Mega Evolution's speed and older moves, abilities and items.",
       "Alolan Raichu's Surge Surfer, Alolan Sandslash's Slush Rush, Alolan Dugtrio's Tangling Hair, Alolan Golem's Galvanize and Alolan Muk's Power of Alchemy work in battle in both games, and Alolan Marowak gets the Thick Club's power under Diamond and Pearl or X and Y battle rules.",
       "Both games now save a Pokémon in a form with stats of its own (Rotom-Heat, Deoxys' Attack Forme, a Therian Forme...) as its species and form, as the 3DS games do, which leaves room for later Pokémon. Your save changes over the next time you save, and nothing changes in the game. A version from before this, such as Stable, shows that Pokémon as its plain species until you come back.",
