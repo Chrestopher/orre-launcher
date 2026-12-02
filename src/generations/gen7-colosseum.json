@@ -61,8 +61,9 @@
     },
     "Solar Blade": {
       "as": "SolarBeam",
-      "effect": 501,
-      "exact": true
+      "exact": true,
+      "effectAs": "SolarBeam",
+      "note": "Charges for a turn but in harsh sunlight, as SolarBeam."
     },
     "Leafage": {
       "as": "Razor Leaf",
@@ -207,8 +208,9 @@
     "Psychic Fangs": {
       "name": "PSYCHICFANGS",
       "as": "Crunch",
-      "effect": 538,
-      "exact": true
+      "exact": true,
+      "effectAs": "Brick Break",
+      "note": "Breaks Reflect, Light Screen and Aurora Veil first, as Brick Break."
     },
     "Stomping Tantrum": {
       "name": "STMPNGTANTRM",
@@ -234,8 +236,9 @@
     "Prismatic Laser": {
       "name": "PRISMATICLSR",
       "as": "Hyper Beam",
-      "effect": 543,
-      "exact": true
+      "exact": true,
+      "effectAs": "Hyper Beam",
+      "note": "The user must recharge next turn, as Hyper Beam."
     },
     "Spectral Thief": {
       "name": "SPECTRLTHIEF",
@@ -268,8 +271,9 @@
     "Nature's Madness": {
       "name": "NATURESMADNS",
       "as": "Extrasensory",
-      "effect": 549,
-      "exact": true
+      "exact": true,
+      "effectAs": "Super Fang",
+      "note": "Halves the target's HP, as Super Fang."
     },
     "Multi-Attack": {
       "as": "Take Down",
