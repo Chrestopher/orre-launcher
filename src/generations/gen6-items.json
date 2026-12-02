@@ -1049,6 +1049,90 @@
       "doc": "A crystal for Mew: its Psychic becomes Genesis Supernova, once a battle.",
       "zCrystal": "own",
       "zMove": "Genesis Supernova"
+    },
+    {
+      "id": 748,
+      "name": "Aloraichium Z",
+      "doc": "A crystal for Raichu: its Thunderbolt becomes Stoked Sparksurfer, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Stoked Sparksurfer"
+    },
+    {
+      "id": 749,
+      "name": "Decidium Z",
+      "doc": "A crystal for Decidueye: its Spirit Shackle becomes Sinister Arrow Raid, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Sinister Arrow Raid"
+    },
+    {
+      "id": 750,
+      "name": "Incinium Z",
+      "doc": "A crystal for Incineroar: its Darkest Lariat becomes Malicious Moonsault, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Malicious Moonsault"
+    },
+    {
+      "id": 751,
+      "name": "Primarium Z",
+      "doc": "A crystal for Primarina: its Sparkling Aria becomes Oceanic Operetta, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Oceanic Operetta"
+    },
+    {
+      "id": 752,
+      "name": "Tapunium Z",
+      "doc": "A crystal for Tapu Koko: its Nature's Madness becomes Guardian of Alola, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Guardian of Alola"
+    },
+    {
+      "id": 753,
+      "name": "Marshadium Z",
+      "doc": "A crystal for Marshadow: its Spectral Thief becomes Soul-Stealing 7-Star Strike, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Soul-Stealing 7-Star Strike"
+    },
+    {
+      "id": 754,
+      "name": "Kommonium Z",
+      "doc": "A crystal for Kommo-o: its Clanging Scales becomes Clangorous Soulblaze, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Clangorous Soulblaze"
+    },
+    {
+      "id": 755,
+      "name": "Lycanium Z",
+      "doc": "A crystal for Lycanroc: its Stone Edge becomes Splintered Stormshards, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Splintered Stormshards"
+    },
+    {
+      "id": 756,
+      "name": "Mimikium Z",
+      "doc": "A crystal for Mimikyu: its Play Rough becomes Let's Snuggle Forever, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Let's Snuggle Forever"
+    },
+    {
+      "id": 757,
+      "name": "Solganium Z",
+      "doc": "A crystal for Solgaleo: its Sunsteel Strike becomes Searing Sunraze Smash, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Searing Sunraze Smash"
+    },
+    {
+      "id": 758,
+      "name": "Lunalium Z",
+      "doc": "A crystal for Lunala: its Moongeist Beam becomes Menacing Moonraze Maelstrom, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Menacing Moonraze Maelstrom"
+    },
+    {
+      "id": 759,
+      "name": "Ultranecrozium Z",
+      "doc": "A crystal for Necrozma: its Photon Geyser becomes Light That Burns the Sky, once a battle.",
+      "zCrystal": "own",
+      "zMove": "Light That Burns the Sky"
     }
   ]
 }

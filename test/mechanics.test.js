@@ -8,8 +8,11 @@ test('each generation\'s rules are a preset of the mechanics up to it; Colosseum
   assert.deepEqual(mechanics.preset(3), []);
   assert.deepEqual(mechanics.preset(4), ['physicalSpecialSplit', 'sandstormRockSpecialDefense']);
   const six = mechanics.preset(6);
-  assert.equal(six.length, mechanics.MECHANICS.length - 1);   /* (all but generation 7's Z-Moves, which a player turns on) */
+  assert.equal(six.length, mechanics.MECHANICS.filter(each => each.generation <= 6).length);
   assert.ok(!six.includes('zMoves') && six.includes('megaEvolution'));
+  // Sun and Moon's: every mechanic, Z-Moves and generation 7's changes among them
+  assert.equal(mechanics.preset(7).length, mechanics.MECHANICS.length);
+  assert.ok(mechanics.preset(7).includes('zMoves') && mechanics.preset(7).includes('burn'));
   assert.ok(six.includes('gen6Types') && six.includes('damage') && six.includes('hiddenAbilities'));
 });
 
@@ -30,7 +33,7 @@ test('the game\'s features are a bit for each of its mechanics, as host/mechanic
   assert.equal(new Set(bits).size, bits.length);
 });
 
-test('the game\'s bits run 0 to 17 with none missing (host/mechanics.h numbers them the same)', () => {
+test('the game\'s bits run 0 to 24 with none missing (host/mechanics.h numbers them the same)', () => {
   const bits = mechanics.MECHANICS.filter(each => each.bit !== undefined).sort((a, b) => a.bit - b.bit).map(each => each.bit);
-  assert.deepEqual(bits, [...Array(18).keys()]);
+  assert.deepEqual(bits, [...Array(25).keys()]);
 });

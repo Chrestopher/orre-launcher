@@ -58,8 +58,12 @@ FIRST_3DS = 494   # below, the disc's or Battle Revolution's model is the base o
 FORMS = 'forms'
 FORM_FILES = ('model.pkx', 'model-shiny.pkx', 'body.png', 'body-shiny.png', 'face.png', 'face-shiny.png')
 # The form each changes into in battle, which the game swaps its model to (a pack's model-form1.pkx): Darmanitan's Zen
-# Mode, Meloetta's Pirouette Forme and Aegislash's Blade Forme
-BATTLE_FORMS = {555: 1, 648: 1, 681: 1}
+# Mode, Meloetta's Pirouette Forme and Aegislash's Blade Forme; generation 7's Ash-Greninja (Battle Bond), Zygarde's
+# Complete Forme (Power Construct), Wishiwashi's School Form and Mimikyu's Busted Form (the game's host/gen7_abilities.inc)
+BATTLE_FORMS = {555: 1, 648: 1, 681: 1, 658: 2, 718: 4, 746: 1, 778: 1}
+# The form whose model is the base one where it isn't the 3DS's form 0, with form 0 as its battle form: Minior, whose
+# species row is its Core (Red Core, form 7) and whose Shields Down shows its Meteor Form (form 0) above half its HP
+BASE_FORMS = {774: 7}
 # Forms the games' text names no better than 'One form' or the Pokémon's own name: Unown's letters, Arceus's types,
 # Genesect's drives (forms 1 on, in the games' order)
 FORM_NAMES = {
@@ -217,7 +221,7 @@ def make_one(n):
     need_shiny = not (here['keep'] and os.path.exists(shiny_path) and not stale) or need_icons
 
     if need_normal or need_shiny or (need_cry and n > 649):
-        slot_data = rom.read_pokemon_slot(n)
+        slot_data = rom.read_pokemon_slot(n, BASE_FORMS.get(n, 0))
 
     if need_cry:
         cwar_entry = cries.cry_entry_for_species(rom, here['cry_map'], n, slot_data)
@@ -259,6 +263,12 @@ def make_one(n):
             f.write(pkx)
         os.replace(path + '.part', path)
         lines.append('  %s: %d bytes' % (os.path.basename(path), len(pkx)))
+
+    if n in BASE_FORMS and (need_normal or need_shiny):   # (its form 0, as its battle form)
+        first, second = convert.convert_pair(rom.read_pokemon_slot(n, 0), folders[n] + '_f0', folders[n] + '_f0_rare', log=quiet)
+        for name, pkx in (('model-form1.pkx', first), ('model-form1-shiny.pkx', second)):
+            write(os.path.join(folder, name), pkx)
+            lines.append('  %s: %d bytes (its battle form, the 3DS\'s form 0)' % (name, len(pkx)))
 
     make_forms(n, folder, lines)
     with open(os.path.join(folder, STAMP), 'w', encoding='utf-8') as f:

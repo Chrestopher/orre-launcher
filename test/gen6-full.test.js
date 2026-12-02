@@ -20,11 +20,11 @@ const wire = (species, { item = 0, ability = 0, moves = [] } = {}) => {
 
 test('generation 6\'s file has all 721 Pokémon, each with everything a species row needs', () => {
   const data = generations.load(6);
-  assert.deepEqual([data.newSpecies, data.newMoves, data.newAbilities], [[494, 721], [355, 621], [77, 191]]);
-  assert.equal(Object.keys(data.species).length, 747, 'and the 26 forms with stats of their own, 722 on');
-  assert.deepEqual(data.forms, [722, 747]);
-  assert.equal(data.species[737].name, 'Landorus-Therian');
-  assert.equal(data.species[737].formOf, 645);
+  assert.deepEqual([data.newSpecies, data.newMoves, data.newAbilities], [[494, 721], [355, 621], [77, 223]]);
+  assert.equal(Object.keys(data.species).length, 765, 'and the 44 forms with stats of their own, 10748 on (their rows plus 10000)');
+  assert.deepEqual(data.forms, [10748, 10791]);
+  assert.equal(data.species[10763].name, 'Landorus-Therian');
+  assert.equal(data.species[10763].formOf, 645);
   for (let n = 1; n <= 721; n++) {
     const entry = data.species[n];
     for (const field of FIELDS) assert.ok(entry?.[field] !== undefined, `#${n} has ${field}`);
@@ -87,7 +87,9 @@ test('generations 5 and 6\'s held items are there, by the engine\'s numbers', ()
   // then the Z-Crystals (host/gen6_zmoves.h: Normalium Z to Mewnium Z)
   assert.equal(byId.get(726)?.name, 'Normalium Z');
   assert.equal(byId.get(747)?.name, 'Mewnium Z');
-  assert.equal(items.filter(item => item.zCrystal).length, 22);
+  // (and generation 7's Pokémon's, Aloraichium Z to Ultranecrozium Z, 748 to 759)
+  assert.equal(items.filter(item => item.zCrystal).length, 34);
+  assert.equal(byId.get(759)?.name, 'Ultranecrozium Z');
   assert.equal(formats.gen6Item(747), true);
   assert.equal(formats.gen6Item(748), false);
   assert.equal(teamSets.itemGeneration(676), 6);
@@ -124,8 +126,8 @@ test('a Generation 6 party has generations 5 and 6\'s Pokémon and moves; no oth
   const EXCADRILL = 556, DRILL_RUN = 532, HYPERSPACE_FURY = 624, MOONBLAST = 588;
   assert.equal(teamSets.validSpecies(EXCADRILL, 6), true);
   assert.equal(teamSets.validSpecies(EXCADRILL, 4), false);
-  assert.equal(teamSets.validSpecies(773, 6), true, 'Hoopa Unbound, the last form with stats of its own');
-  assert.equal(teamSets.validSpecies(774, 6), false);
+  assert.equal(teamSets.validSpecies(791, 6), true, 'Alolan Marowak, the last form with stats of its own');
+  assert.equal(teamSets.validSpecies(792, 6), false);
   assert.equal(teamSets.speciesGeneration(EXCADRILL), 6);
   assert.equal(teamSets.moveGeneration(DRILL_RUN), 6);
   assert.equal(teamSets.moveGeneration(MOONBLAST), 3, 'a Fairy move: any party in a room with the type');
@@ -209,4 +211,25 @@ test('3DS Pokémon assets command and per-generation model lookup work for Gen 5
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the Alola forms are Pokémon of their own, with their own types, stats, abilities and moves', () => {
+  const data = generations.load(6), byName = name => Object.entries(data.species).find(([, entry]) => entry.name === name);
+  const [number, ninetales] = byName('Ninetales-Alola');
+  assert.equal(Number(number), 10780);
+  assert.deepEqual([ninetales.types, ninetales.abilities, ninetales.hidden, ninetales.formOf, ninetales.folder],
+    [['Ice', 'Fairy'], ['Snow Cloak'], 'Snow Warning', 38, 'alola-form']);
+  assert.equal(ninetales.stats.speed, 109);
+  assert.ok(!ninetales.levelUp.some(([, move]) => move === 53), 'no Flamethrower');
+  // they evolve into each other, the Ice Stone by a level (gen6-colosseum.json)
+  const [vulpix, vulpixEntry] = byName('Vulpix-Alola');
+  assert.deepEqual(vulpixEntry.evolutions, [{ into: 10780, item: 'Ice Stone' }]);
+  assert.equal(data.colosseum.evolutionItems['Ice Stone'], 35);
+  assert.deepEqual(byName('Graveler-Alola')[1].evolutions, [{ into: Number(byName('Golem-Alola')[0]), trade: true }]);
+  assert.equal(Number(vulpix), 10779);
+  // generation 7's abilities they have, by Showdown's numbers (the game's one past)
+  assert.equal(data.abilities[207].name, 'Surge Surfer');
+  assert.deepEqual(byName('Raichu-Alola')[1].abilities, ['Surge Surfer']);
+  assert.equal(generations.colosseumAbility(207), 208);
+  assert.equal(Number(byName('Marowak-Alola')[0]), 10791, 'the last');
 });

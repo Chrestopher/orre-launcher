@@ -1265,7 +1265,7 @@ function readPokemonPacks(rom, settings = config.settings, { respectBinary = tru
   const packs = fs.existsSync(pokemonPacksDirectory())
     ? pokemonPacks.loadPacks(pokemonPacksDirectory(), tables, pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
-  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels() } });
+  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels(), 7: usumModels() } });
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
   const own = pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
@@ -1609,7 +1609,7 @@ function prepareBattleRules(rom, folder, battleRules, fairyType = false, mechani
   // the generation's Pokémon and each earlier one's: generation 6's rules play the fourth's, fifth's and sixth's
   const generationPokemon = battleRules > generations.COLOSSEUM_RULES ? generations.pokemonGenerations(battleRules) : [];
   const built = generations.build(packTables.tables, { battleRules, generationPokemon, fairyType, mechanicChanges });
-  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels() } });
+  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels(), 7: usumModels() } });
   for (const problem of problems) log(`Generation ${battleRules} Pokémon ${packLabel(problem)}: ${problem.message}`);
   const file = path.join(folder, 'online-rules.bin');
   const forms = formModelsFor(packTables.tables, pokemon);
@@ -1821,9 +1821,9 @@ const generationDexCache = new Map();
 function generationDex(rom, generation = 4) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   const dirOf = n => (n >= 494 ? usumModels() : pbrModels());
-  const g6Species = generations.load(6)?.species || {};
   const folderOf = n => {
-    const form = n >= generations.FIRST_FORM ? g6Species[n] : null;
+    // (a form's from the generation file it's in: generation 6's to the Alola forms', generation 7's after)
+    const form = n >= generations.FIRST_FORM ? generations.formFile(n)?.species[n] : null;
     if (form?.formOf) {
       for (const base of [usumModels(), dirOf(form.formOf)]) {
         const sub = form.folder && path.join(base, String(form.formOf), 'forms', form.folder);
@@ -1835,7 +1835,8 @@ function generationDex(rom, generation = 4) {
   };
   const made = n => { const f = folderOf(n); return fs.existsSync(path.join(f, pokemonPacks.FILES.model)) && fs.existsSync(path.join(f, pokemonPacks.FILES.body)); };
   const fairyType = Boolean(generations.normalize(withFairyType(config.settings || {})).fairyType);
-  // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's
+  // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's (a Generation 7
+  // party the seventh's too)
   const built = generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType });
   const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built);
   const stamp = `${rom}:${generation}:${fairyType}:${pokemon.filter(each => made(each.national)).map(each => each.national).join(',')}`;
@@ -2245,7 +2246,7 @@ async function playGame(installation = null, battle = null) {
   if (!battle) closeAdoptLink();
   const storyLink = !battle ? await openStoryLink(chosen.id) : null;
   const playEnv = { ...port.buildEnvironment(settings, rom, root, { customTextures: customTextureDirectory(), pbrTextures: pbrTextureFolder(settings), usumTextures: usumTextureFolder(settings), laterGenerations: onlineFeatures(root).randomizerGenerations,
-    gen6Randomizer: onlineFeatures(root).randomizerGen6,
+    gen6Randomizer: onlineFeatures(root).randomizerGen6, gen7Randomizer: onlineFeatures(root).randomizerGen7,
     // a new randomized run can have packs' own Pokémon: there are some, and the game can choose them
     packPokemon: packPokemon > 0 && onlineFeatures(root).randomizerPacks,
     noRepeats: onlineFeatures(root).randomizerNoRepeats, baseForms: onlineFeatures(root).randomizerBaseForms,
@@ -2566,7 +2567,8 @@ function closeStoryLink(link) {
 function trades() {
   if (!shadowtradeTrades) shadowtradeTrades = new shadowtrade.Shadowtrade({ folder: path.join(app.getPath('userData'), 'shadowtrade'),
     fetch: (...args) => net.fetch(...args), log, onChange: view => broadcast('shadowtrade', view), arrivals: arrivals(),
-    takesLater: game => tradeReceiver(game).laterPokemon, takesGen6: game => tradeReceiver(game).gen6Pokemon });
+    takesLater: game => tradeReceiver(game).laterPokemon, takesGen6: game => tradeReceiver(game).gen6Pokemon,
+    takesGen7: game => tradeReceiver(game).gen7Pokemon });
   return shadowtradeTrades;
 }
 
@@ -2739,7 +2741,8 @@ function pokemonPage() {
   if (model) {
     const each = pokemon => pokemon && { ...pokemon, forms: formChoices(game, pokemon), tradeProblem: savePokemon.offerProblem(model, pokemon),
       tradeLater: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'later',
-      tradeGen6: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'gen6' };
+      tradeGen6: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'gen6',
+      tradeGen7: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'gen7' };
     model = { ...model, party: model.party.map(each), boxes: model.boxes.map(box => ({ ...box, pokemon: box.pokemon.map(each) })) };
   }
   const gameRunning = storyGame === game || heldGame()?.game === game;
@@ -2830,10 +2833,11 @@ function onlineTradeAccess(game) {
 // with the settings that put them in the game
 function tradeReceiver(game) {
   const settings = config.settings || {}, gens = (settings.generationPokemon || []).map(Number);
-  const later = gens.includes(4), gen6 = gens.includes(6);
+  const later = gens.includes(4), gen6 = gens.includes(6), gen7 = gens.includes(7);
   const rules = Number(settings.battleRules) || 0;
   return { game, laterPokemon: later, laterMoves: later || rules >= 4, laterItems: rules >= 4,
-    gen6Pokemon: gen6, gen6Moves: gen6 || rules >= 6, gen6Items: rules >= 6 };
+    gen6Pokemon: gen6, gen6Moves: gen6 || rules >= 6, gen6Items: rules >= 6,
+    gen7Pokemon: gen7, gen7Moves: gen7 || rules >= 7, gen7Items: rules >= 7 };
 }
 
 function syncOnlineTrades() {
@@ -2883,7 +2887,7 @@ const IMPORT_KINDS = {
   ds: { name: 'DS save', games: 'Diamond, Pearl or Platinum', extensions: ['sav', 'srm', 'dsv'] },
   bw: { name: 'DS save', games: 'Black, White, Black 2 or White 2', extensions: ['sav', 'srm', 'dsv'] },
   // (the decrypted "main" file JKSM and Checkpoint copy has no extension)
-  '3ds': { name: '3DS save', games: 'X, Y, Omega Ruby or Alpha Sapphire: the decrypted "main" file', extensions: ['*'] }
+  '3ds': { name: '3DS save', games: 'X, Y, Omega Ruby, Alpha Sapphire, Sun, Moon, Ultra Sun or Ultra Moon: the decrypted "main" file', extensions: ['*'] }
 };
 // What the game takes (tradeReceiver), and whether its Hidden abilities mechanic is on (a hidden ability's mark)
 function importReceiver(game) {
@@ -2986,6 +2990,7 @@ function saveEditCatalog(game) {
   const receiver = {
     ...baseReceiver,
     gen6Items: baseReceiver.gen6Items || chosen.mechanics.includes('items'),
+    gen7Items: baseReceiver.gen7Items || chosen.mechanics.includes('gen7Items'),
     // (the Mega Stones and orbs, the Z-Crystals: the game has them with Mega Evolution or Z-Moves on by themselves too)
     megaItems: chosen.mechanics.includes('megaEvolution'), zItems: chosen.mechanics.includes('zMoves'),
     fairyType: Boolean(chosen.fairyType),
@@ -3057,7 +3062,7 @@ function saveEditCatalog(game) {
       else dexByColosseum.set(entry.id, entry);
     }
   }
-  const dexOrder = (battleRules >= 6 || receiver.gen6Stats) ? [6, 4] : [4, 6];
+  const dexOrder = battleRules >= 7 ? [7, 6, 4] : (battleRules >= 6 || receiver.gen6Stats) ? [6, 4, 7] : [4, 6, 7];
   for (const gen of dexOrder) {
     for (const entry of battle.generations?.[gen]?.dex || []) {
       if (!dexByColosseum.has(entry.id)) dexByColosseum.set(entry.id, entry);
@@ -3069,16 +3074,18 @@ function saveEditCatalog(game) {
 }
 
 // The editor's Form and Variant: families of a Pokémon and its forms that are Pokémon of their own (generation 6's
-// rows 722 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
+// numbers 10000 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
 // each Pokémon's looks the 3DS conversion made (src/pokemon-packs.js formModels' kinds: its other forms, its female
 // model), by National number: [{ value, label }], value as the game's forced variant (save-pokemon-edit.js).
 function editFormsCatalog(dex) {
   const byNational = new Map(), ids = new Set(dex.map(entry => entry.id));
-  for (const entry of dex) if (entry.national && entry.national <= 721 && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
+  for (const entry of dex) if (entry.national && entry.national < generations.FIRST_FORM && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
   const families = [];
-  const g6 = generations.load(6);
+  // (generation 6's file's forms, and generation 7's own after them, 10878 on)
+  const g6 = generations.load(6), g7 = generations.load(7);
+  const formSpecies = [...Object.entries(g6.species), ...Object.entries(g7.species).filter(([number]) => !g6.species[number])];
   const grouped = new Map(), formNames = {};
-  for (const [number, spec] of Object.entries(g6.species)) {
+  for (const [number, spec] of formSpecies) {
     if (Number(number) < generations.FIRST_FORM || !spec.formOf) continue;
     const id = generations.speciesId(Number(number));
     if (!ids.has(id)) continue;
@@ -3090,6 +3097,14 @@ function editFormsCatalog(dex) {
   }
   for (const [base, forms] of grouped) if (byNational.has(base)) families.push([byNational.get(base), ...forms]);
   const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
+  // the forms that are rows, by their base and folder: without generation 6's Pokémon on (no rows in the game), such a
+  // form is a look only, its base's types, stats and abilities kept (an Alola form's Ice type needs its row)
+  const rowFolders = new Map();
+  for (const [number, spec] of formSpecies) {
+    if (Number(number) < generations.FIRST_FORM || !spec.formOf || !spec.folder) continue;
+    if (!rowFolders.has(spec.formOf)) rowFolders.set(spec.formOf, new Set());
+    rowFolders.get(spec.formOf).add(spec.folder);
+  }
   for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
     let listed = [];
@@ -3109,7 +3124,9 @@ function editFormsCatalog(dex) {
       const hasShiny = fs.existsSync(path.join(dir, pokemonPacks.FILES.bodyShiny)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.faceShiny));
       const art = hasBody ? { sprite: `${TEXTURE_SCHEME}://form/${national}/${folder}/normal`, ...(hasShiny ? { spriteShiny: `${TEXTURE_SCHEME}://form/${national}/${folder}/shiny` } : {}) } : {};
       if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model', ...art });
-      else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || folder), ...art });
+      else if (!each.female && each.kind === 'form' && !withRows.has(national)) {
+        looks.push({ value: each.form, label: `${each.name || folder}${rowFolders.get(national)?.has(folder) ? ' (look only)' : ''}`, ...art });
+      }
       // a Mega Evolution's, a Primal Reversion's or a battle form's (Zen Mode, Blade Forme) as a look only: its model,
       // with the Pokémon's own stats, types and ability, as a Pokémon really in that form shows it in battle anyway
       else if (!each.female && (each.kind === 'mega' || each.kind === 'battle')) looks.push({ value: each.form, label: `${each.name || folder} (look only)`, ...art });
@@ -3480,6 +3497,7 @@ function onlineFeatures(root, id = config.game) {
         // the randomizer's fourth generation, and generations 5 and 6
         randomizerGenerations: bytes.includes('randomizer: later generations'),
         randomizerGen6: bytes.includes('randomizer: gen 5 and 6'),
+        randomizerGen7: bytes.includes('randomizer: gen 7'),
         // and Pokémon packs' own Pokémon
         randomizerPacks: bytes.includes('randomizer: packs\' Pokemon'),
         // no evolution family twice, and starters and Shadow Pokémon of first forms only
@@ -3498,7 +3516,7 @@ function onlineFeatures(root, id = config.game) {
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }
@@ -3529,6 +3547,7 @@ function randomizerCapabilities(root, repoReady, packPokemon = hasOwnPackPokemon
   return {
     laterGenerations: features.randomizerGenerations,
     gen6Randomizer: features.randomizerGen6,
+    gen7Randomizer: features.randomizerGen7,
     packPokemon: Boolean(packPokemon && features.randomizerPacks),
     noRepeats: features.randomizerNoRepeats,
     baseForms: features.randomizerBaseForms,
@@ -3665,15 +3684,16 @@ function partyNames() {
   } catch (_) { return {}; }
 }
 
-// What a room for both games takes under later battle rules (src/crossplay.js options): Gen 4's and Gen 5-6's
+// What a room for both games takes under later battle rules (src/crossplay.js options): Gen 4's, Gen 5-6's and Gen 7's
 // Pokémon, moves, items, second abilities, hidden abilities, and Fairy moves.
 function crossLater(rules) {
-  const gen = rules.battleRules >= 6 ? 6 : 4;
+  const gen = rules.battleRules >= 7 ? 7 : rules.battleRules >= 6 ? 6 : 4;
   let species = {};
   try { species = battleData(teamDisc()).generations[gen]?.species || {}; } catch (error) { log(`Team builder: couldn't read abilities from the disc (${error.message}).`); }
   const chosen = formats.chosenMechanics(rules);
-  return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, fairy: Boolean(rules.fairy),
+  return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, gen7: rules.battleRules >= 7, fairy: Boolean(rules.fairy),
     gen6Items: mechanics.has(chosen, 'items'), megaItems: mechanics.has(chosen, 'megaEvolution'), zItems: mechanics.has(chosen, 'zMoves'),
+    gen7Items: mechanics.has(chosen, 'gen7Items'),
     hiddenAbilities: mechanics.has(chosen, 'hiddenAbilities'),
     secondAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 1)),
     hiddenAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 2)) };
@@ -4259,6 +4279,7 @@ function state() {
     } : null,
     randomizerGenerations: repoReady && onlineFeatures(config.repo).randomizerGenerations,
     randomizerGen6: repoReady && onlineFeatures(config.repo).randomizerGen6,
+    randomizerGen7: repoReady && onlineFeatures(config.repo).randomizerGen7,
     randomizerPacks: repoReady && onlineFeatures(config.repo).randomizerPacks,
     randomizerNoRepeats: repoReady && onlineFeatures(config.repo).randomizerNoRepeats,
     randomizerBaseForms: repoReady && onlineFeatures(config.repo).randomizerBaseForms,

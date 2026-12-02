@@ -16,6 +16,7 @@ const zlib = require('node:zlib');
 const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
+const formRows = require('./form-rows');
 
 const FIRST_ID = 252, LAST_ID = 276;
 // Past the gap, pack Pokémon go after the rows kept for later generations' Pokémon (src/generations.js: 413 up).
@@ -61,7 +62,7 @@ const EVOLUTION_ITEMS = { 'sun stone': 93, 'moon stone': 94, 'fire stone': 95, '
   'metal coat': 199, 'dragon scale': 201, 'up-grade': 218,
   'prism scale': 0x2a2, 'whipped dream': 0x2a3, 'sachet': 0x2a4, 'nevermeltice': 212, 'never-melt ice': 212 };
 // The letters the game's font has for a name.
-const NAME_CHARACTERS = /^[A-Za-z0-9 .'\-♂♀éÉ]+$/u;
+const NAME_CHARACTERS = /^[A-Za-z0-9 .:'\-♂♀éÉ]+$/u;   // (: for Type: Null)
 
 const key = text => String(text).toLowerCase().replace(/[\s_]+/g, ' ').replace(/é/g, 'e').trim();
 
@@ -514,7 +515,7 @@ function buildRow(spec, tables, target) {
   // In capitals, as the game's own names are.
   const name = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
   if (!name) throw new Error('"name" is missing (only a form can go without, and keep its base\'s)');
-  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . ' - ♂ ♀ é`);
+  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
 
   if (spec.types !== undefined) {
     if (!Array.isArray(spec.types) || !spec.types.length || spec.types.length > 2) throw new Error('"types" must list one or two types');
@@ -562,7 +563,8 @@ function buildRow(spec, tables, target) {
     row.writeUInt16BE(Math.max(1, Math.round(spec.weight * 22.0462)), ROW.weight);
   }
   // Its own National Pokédex number (a later generation's Pokémon have theirs), else its base's
-  if (spec.national !== undefined) row.writeUInt16BE(integer(spec.national, 1, 2000, '"national"'), ROW.national);
+  // (a form with stats of its own has its base's National number in the game's row, as Showdown's baseSpecies: rowNational)
+  if (spec.national !== undefined) row.writeUInt16BE(integer(spec.rowNational ?? spec.national, 1, 2000, '"national"'), ROW.national);
   if (spec.cry !== undefined) row.writeUInt16BE(findSpecies(tables, spec.cry, 'cry').row.readUInt16BE(ROW.cry), ROW.cry);
   // (past a row's twenty level-up moves and five evolutions, the rest go to the MORE chunk)
   const more = { evolutions: [], moves: [] };
@@ -720,7 +722,8 @@ function loadPacks(dir, tables, registry) {
 
 // The game's file (host/pokemonpacks.c): chunks of Pokémon (SPEC), new moves (MOVE), battle rules (MECH, host/
 // mechanics.c), the game's own Pokémon as a later generation has them (ROWS, host/evolutions.c) and the game's own
-// Pokémon with models of their own (LOOK, host/packlooks.c), and the Fairy type (TYPE, host/types.c). `contents` is
+// Pokémon with models of their own (LOOK, host/packlooks.c), the Fairy type (TYPE, host/types.c) and the forms a save keeps
+// as their base species and form (FROW, host/formids.c). `contents` is
 // { pokemon, moves, rules, ownRows, relearner, looks, types } (src/generations.js build makes moves, rules and types,
 // ownRows its ownSpecies, ownModels the looks), or just the Pokémon. `relearner` has the Move Deleter offer to make a
 // Pokémon remember a move too.
@@ -832,6 +835,14 @@ function compile(contents) {
     const list = Buffer.alloc(expChanges.length * 4);
     expChanges.forEach((each, i) => { list.writeUInt16BE(each.id, i * 4); list.writeUInt16BE(each.exp, i * 4 + 2); });
     chunk('SPEX', [u32(expChanges.length), list]);
+  }
+  const kept = formRows.chunkEntries(new Set(pokemon.map(each => each.id)));
+  if (kept.length) {
+    // the forms with rows of their own that a save keeps as their base species and form (host/formids.c, src/form-rows.js):
+    // u32 count, then each: u16 its row, u16 its base, u8 its form, three 0
+    const list = Buffer.alloc(kept.length * 8);
+    kept.forEach((each, i) => { list.writeUInt16BE(each.row, i * 8); list.writeUInt16BE(each.base, i * 8 + 2); list[i * 8 + 4] = each.form; });
+    chunk('FROW', [u32(kept.length), list]);
   }
   const crying = pokemon.filter(each => each.cry);
   if (crying.length) {
@@ -997,6 +1008,9 @@ function formRowDisplayName(showdownName) {
   if (dash < 1) return '';
   const base = raw.slice(0, dash).toUpperCase(), rest = raw.slice(dash + 1).toUpperCase();
   if (rest === 'F' || rest === 'BLUE-STRIPED' || /^(SMALL|LARGE|SUPER)$/.test(rest)) return '';
+  // (generation 7's forms are their base's name in the 3DS games: Lycanroc, Oricorio, Necrozma, Zygarde, Greninja, Rockruff)
+  if (/^(LYCANROC|ORICORIO|NECROZMA|ZYGARDE|GRENINJA|ROCKRUFF)$/.test(base)) return '';
+  if (rest === 'ALOLA') return `ALOLA ${base}`;   /* (as its look is named: formDisplayName) */
   if (base === 'ROTOM') return `${rest} ROTOM`;
   if (base === 'KYUREM') return `${rest} KYUREM`;
   if (base === 'HOOPA') return `HOOPA ${rest}`;
@@ -1018,7 +1032,7 @@ function formModels(tables, modelsDirectory, pokemon = []) {
   if (!modelsDirectory) return [];
   const ids = new Map(), names = new Map();
   for (const each of tables.species || []) if (each.national >= 1 && each.national <= 386) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
-  for (const each of pokemon) if (each.national && each.national <= 721 && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
+  for (const each of pokemon) if (each.national && each.national < require('./generations').FIRST_FORM && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
   const read = file => { try { const size = fs.statSync(file).size; return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(file) : null; } catch { return null; } };
   const readPng = file => { try { return fs.existsSync(file) ? fs.readFileSync(file) : null; } catch { return null; } };
   const faceHeader = tables?.headers?.face || null, bodyHeader = tables?.headers?.body || null;
@@ -1060,8 +1074,19 @@ function formModels(tables, modelsDirectory, pokemon = []) {
     }
     void base;
   }
+  // a form's row that Ultra Bursts as its base would (Necrozma's Dusk Mane and Dawn Wings): its base's Ultra Necrozma
+  // under its own number too, as the game asks the row for it (host/gen6_mega.inc g6m_model)
+  const generations = require('./generations');
+  for (const each of pokemon) {
+    const form = each.national >= generations.FIRST_FORM ? generations.formFile(each.national)?.species[each.national] : null;
+    if (!form?.formOf || !ULTRA_BURST.has(form.formOf)) continue;
+    for (const entry of out.filter(other => other.national === form.formOf && ULTRA_BURST.get(form.formOf) === other.form))
+      out.push({ ...entry, id: each.id });
+  }
   return out;
 }
+// The Pokémon whose forms' rows Ultra Burst, and the 3DS games' number of the form they become: Necrozma, Ultra Necrozma
+const ULTRA_BURST = new Map([[800, 3]]);
 
 // A converted Pokémon's own model, icons and cry, as a pack's are, or none. A cry that can't be read is left out.
 function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
@@ -1152,9 +1177,9 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
       const is3ds = generation >= 5 || number >= 494;
       const dir = modelsDirectories?.[generation] ?? (!is3ds ? modelsDirectory : null);
       let own = dir ? ownLooks(path.join(dir, String(number)), tables, { faceReader: is3ds ? decodePng : battleRevolutionFace }) : { assets: {}, images: {}, cry: null };
-      // a form (722 on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
+      // a form (FIRST_FORM on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
       // forms/NAME folder, or Battle Revolution's for a fourth-generation Pokémon's)
-      const form = number >= generationsLib.FIRST_FORM ? generationsLib.load(6).species[number] : null;
+      const form = number >= generationsLib.FIRST_FORM ? generationsLib.formFile(number)?.species[number] : null;
       if (form?.formOf) {
         const base3ds = form.formOf >= 494, faceReader = base3ds ? decodePng : battleRevolutionFace;
         const baseDir = base3ds ? (modelsDirectories?.[6] ?? modelsDirectories?.[5]) : (modelsDirectories?.[4] ?? modelsDirectory);
@@ -1375,7 +1400,7 @@ function laterAbility(id) {
   if (id <= ABILITY_COUNT) return undefined;
   try {
     const generations = require('./generations'), number = generations.abilityNumber(id);   // 124: Tangled Feet; 125 on: generations 5 and 6's
-    return (generations.load(4).abilities[number] || generations.load(6).abilities[number])?.name;
+    return (generations.load(4).abilities[number] || generations.load(6).abilities[number] || generations.load(7).abilities[number])?.name;
   } catch { return undefined; }
 }
 
@@ -1499,6 +1524,8 @@ const FORM_NOTES = {
   form: ['Other form', 'The game has no way to have this form: its model from your 3DS ROM, to look at.']
 };
 function formNote(each) {
+  // (an Alola form is a Pokémon of its own in the game: generation 6's file, src/generations.js)
+  if (each.folder === 'alola-form') return ['Alola form', 'A Pokémon of its own in the game, with these types, stats and abilities, when Generation 5 and 6 Pokémon are on (Settings → Gameplay). Change a saved Pokémon into it under Form when you edit it.'];
   if (each.kind === 'mega') {
     const what = String(each.name).startsWith('Primal') ? 'Primal Reversion' : 'Mega Evolution';
     return [what, `${what} isn't in the game, so no Pokémon becomes this: its model from your 3DS ROM, to look at.`];

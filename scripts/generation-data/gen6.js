@@ -27,7 +27,7 @@ const { Dex } = require('@pkmn/dex');
 
 const OUT = path.join(__dirname, '..', '..', 'src', 'generations');
 const POKEAPI = process.argv[2] || path.join(__dirname, '..', '..', '..', 'ref', 'pokeapi');
-const LAST_SPECIES = 721, FIRST_FORM = 722, LAST_MOVE = 621, LAST_ABILITY = 191, FIRST_NEW_SPECIES = 494, FIRST_NEW_MOVE = 468, FIRST_NEW_ABILITY = 124;
+const LAST_SPECIES = 721, FIRST_FORM = 10748, LAST_MOVE = 621, LAST_ABILITY = 191, FIRST_NEW_SPECIES = 494, FIRST_NEW_MOVE = 468, FIRST_NEW_ABILITY = 124;
 const KINDS = { M: 'tm', T: 'tutor', E: 'egg', S: 'event' };
 // The flags gen4.json gives a move, from Showdown's (the rest: Platinum's, which generation 6 kept)
 const FLAG_MAP = { contact: 'contact', protect: 'protect', reflectable: 'reflectable', snatch: 'snatch', mirror: 'mirror', sound: 'sound' };
@@ -91,6 +91,29 @@ function evolutionOf(into, dex) {
   return { ...out, level };
 }
 
+// The Alola forms of the first generation's Pokémon, each a Pokémon of its own after Hoopa Unbound (10774 on, the game's
+// 774 on), with its own types, base stats, abilities and moves, and its own name in the 3DS games: its base's.
+const ALOLA_FORMS = ['Rattata-Alola', 'Raticate-Alola', 'Raichu-Alola', 'Sandshrew-Alola', 'Sandslash-Alola', 'Vulpix-Alola',
+  'Ninetales-Alola', 'Diglett-Alola', 'Dugtrio-Alola', 'Meowth-Alola', 'Persian-Alola', 'Geodude-Alola', 'Graveler-Alola',
+  'Golem-Alola', 'Grimer-Alola', 'Muk-Alola', 'Exeggutor-Alola', 'Marowak-Alola'];
+// generation 7's abilities they have
+const ALOLA_ABILITIES = ['Slush Rush', 'Galvanize', 'Surge Surfer', 'Tangling Hair', 'Power of Alchemy'];
+
+// An Alola form's evolutions into the next Alola form, as gen4.json writes them (the Ice Stone: a level, as
+// gen6-colosseum.json's evolutionItems has it, the game having none). Pikachu, Exeggcute and Cubone evolve as the game
+// has them: into the Alola form only in Alola, which the game isn't.
+function alolaEvolutions(formName, dex7, formNumber) {
+  const next = ALOLA_FORMS.map(name => dex7.species.get(name)).filter(s => s.prevo === formName);
+  return next.map(s => {
+    const out = { into: formNumber(s.name) };
+    if (s.evoType === 'useItem') return { ...out, item: s.evoItem };
+    if (s.evoType === 'levelFriendship') return { ...out, friendship: true };
+    if (s.evoType === 'trade') return { ...out, trade: true };
+    if (s.evoLevel) return { ...out, level: s.evoLevel };   /* (Alolan Raticate's "at night": the game keeps no time of day) */
+    throw new Error(`${s.name}: no evolution for ${s.evoType}`);
+  });
+}
+
 async function main() {
   const dex = Dex.forGen(6);
   const gen4 = JSON.parse(fs.readFileSync(path.join(OUT, 'gen4.json'), 'utf8'));
@@ -135,6 +158,14 @@ async function main() {
   }
   for (const ability of dex.abilities.all().filter(a => a.num >= FIRST_NEW_ABILITY && a.num <= LAST_ABILITY).sort((a, b) => a.num - b.num))
     abilities[ability.num] = { name: ability.name, description: ability.shortDesc };
+  // and generation 7's that an Alola form has (Alolan Raichu's Surge Surfer...: host/gen6_abilities.inc plays them), by
+  // their Showdown numbers too
+  const dex7 = Dex.forGen(7);
+  for (const name of ALOLA_ABILITIES) {
+    const ability = dex7.abilities.get(name);
+    if (!ability.exists || ability.num <= LAST_ABILITY) throw new Error(`no generation 7 ability ${name}`);
+    abilities[ability.num] = { name: ability.name, description: ability.shortDesc };
+  }
 
   // PokeAPI's numbers for the new Pokémon
   const speciesRows = new Map(csv('pokemon_species').map(r => [Number(r.id), r]));
@@ -158,13 +189,14 @@ async function main() {
 
   const species = {}, learnsets = {};
   let hidden = 0;
-  const learnsetOf = async s => {
+  // (`gen`: the games whose moves it learned, generation 6's, or generation 7's for an Alola form)
+  const learnsetOf = async (s, gen = '6') => {
     const data = await dex.learnsets.get(s.id), levels = new Map(), other = {};
     for (const [id, sources] of Object.entries(data?.learnset || {})) {
       const move = dex.moves.get(id);
       if (!move.exists || !playable(move.num)) continue;
       for (const source of sources) {
-        if (source[0] !== '6') continue;
+        if (source[0] !== gen) continue;
         if (source[1] === 'L') levels.set(move.num, Math.min(levels.get(move.num) ?? 100, Number(source.slice(2)) || 1));
         else if (KINDS[source[1]]) (other[KINDS[source[1]]] ||= new Set()).add(move.num);
       }
@@ -208,8 +240,8 @@ async function main() {
     learnsets[n] = { levelUp: learned.levelUp, ...learned.kinds };
   }
 
-  // The forms with stats, types or abilities of their own, each a Pokémon of its own after Volcanion (722 on, the game's
-  // 748 on): its form's data from Showdown, the rest (catch rate, experience, growth) its base's, its learnset its
+  // The forms with stats, types or abilities of their own, each a Pokémon of its own (the game's 748 on): numbered 10000
+  // past their row in the game (10748 on), so no form's number is a National Pokédex number (src/generations.js FIRST_FORM): its form's data from Showdown, the rest (catch rate, experience, growth) its base's, its learnset its
   // own and its base's, its in-game name its base's. A form changes as the player has the launcher change it (the
   // Pokémon page's Change form, for the Reveal Glass, DNA Splicers, Gracidea, Prison Bottle and Rotom's appliances);
   // Meowstic-F is a female Espurr's evolution. Battle forms (Aegislash, Darmanitan, Meloetta) stay the engine's.
@@ -220,12 +252,15 @@ async function main() {
     ['Thundurus-Therian', 'therian-forme'], ['Landorus-Therian', 'therian-forme'], ['Kyurem-Black', 'black-kyurem'],
     ['Kyurem-White', 'white-kyurem'], ['Meowstic-F', 'female'], ['Pumpkaboo-Small', ''], ['Pumpkaboo-Large', ''],
     ['Pumpkaboo-Super', 'super-size'], ['Gourgeist-Small', ''], ['Gourgeist-Large', ''], ['Gourgeist-Super', 'super-size'],
-    ['Hoopa-Unbound', 'hoopa-unbound']];
+    ['Hoopa-Unbound', 'hoopa-unbound'], ...ALOLA_FORMS.map(name => [name, 'alola-form'])];
   const formNumber = name => FIRST_FORM + FORMS.findIndex(([each]) => each === name);
   for (const [i, [formName, folder]] of FORMS.entries()) {
-    const s = dex.species.get(formName), number = FIRST_FORM + i, base = species[s.num];
+    const alola = ALOLA_FORMS.includes(formName);
+    const s = (alola ? dex7 : dex).species.get(formName), number = FIRST_FORM + i, base = species[s.num];
     if (!s.exists || !base) throw new Error(`no form ${formName}`);
-    const own = await learnsetOf(s), baseOwn = learnsets[s.num];
+    // (an Alola form learns what it learned in Sun, Moon, Ultra Sun and Ultra Moon, the moves the game has, and none
+    // of its base's: Alolan Vulpix has no Fire moves)
+    const own = await learnsetOf(s, alola ? '7' : '6'), baseOwn = alola ? { levelUp: [] } : learnsets[s.num];
     const merged = kind => [...new Set([...(baseOwn[kind] || []), ...(own.kinds[kind] || [])])].sort((a, b) => a - b);
     const levelMap = new Map(baseOwn.levelUp.map(([level, move]) => [move, level]));
     for (const [level, move] of own.levelUp) levelMap.set(move, Math.min(levelMap.get(move) ?? 100, level));
@@ -233,7 +268,8 @@ async function main() {
     const levelUp = own.levelUp.length ? own.levelUp : baseOwn.levelUp;
     const kinds = Object.fromEntries(['tm', 'tutor', 'egg', 'event'].map(kind => [kind, merged(kind)]).filter(([, list]) => list.length));
     // Pumpkaboo's sizes evolve into Gourgeist's of the same size, by trade
-    const evolutions = /^Pumpkaboo-/.test(formName) ? [{ into: formNumber(formName.replace('Pumpkaboo', 'Gourgeist')), trade: true }] : [];
+    const evolutions = /^Pumpkaboo-/.test(formName) ? [{ into: formNumber(formName.replace('Pumpkaboo', 'Gourgeist')), trade: true }]
+      : alola ? alolaEvolutions(formName, dex7, formNumber) : [];
     species[number] = { ...base, name: s.name, gameName: base.name, formOf: s.num, forme: s.forme, folder,
       types: s.types, stats: statsOf(s), abilities: [s.abilities[0], s.abilities[1]].filter(Boolean),
       ...(s.abilities.H ? { hidden: s.abilities.H } : {}),
@@ -250,13 +286,16 @@ async function main() {
     .filter(move => !move.isNonstandard && playable(move.num) && !move.flags.nosketch && !/^Hidden Power ./.test(move.name))
     .map(move => move.num).sort((a, b) => a - b);
 
+  const lastAbility = Math.max(...Object.keys(abilities).map(Number));
   const data = {
     generation: 6, name: 'X and Y', newSpecies: [FIRST_NEW_SPECIES, LAST_SPECIES], forms: [FIRST_FORM, FIRST_FORM + FORMS.length - 1], newMoves: [355, LAST_MOVE],
-    newAbilities: [gen4.newAbilities[0], LAST_ABILITY],
-    mechanics: require('../../src/mechanics').preset(6),
+    newAbilities: [gen4.newAbilities[0], lastAbility],
+    // (Mega Evolution, which came after this list, is generation 6's too: src/mechanics.js presets it)
+    mechanics: require('../../src/mechanics').preset(6).filter(id => id !== 'megaEvolution'),
     sources: [`Pokémon Showdown's data, generation 6 (@pkmn/dex ${require('@pkmn/dex/package.json').version}, MIT)`,
       'catch rate, base experience, EV yield, growth rate, friendship, heights, weights and evolutions of the first four generations\' Pokémon: gen4.json (Pokemon Battle Revolution, Pokémon Platinum)',
-      'catch rate, base experience, EV yield, growth rate and friendship of generations 5 and 6\'s Pokémon: PokeAPI (BSD-3-Clause)'],
+      'catch rate, base experience, EV yield, growth rate and friendship of generations 5 and 6\'s Pokémon: PokeAPI (BSD-3-Clause)',
+      'the Alola forms\' types, base stats, abilities, moves and evolutions: Pokémon Showdown\'s data, generation 7 (Sun, Moon, Ultra Sun and Ultra Moon)'],
     species, moves, abilities
   };
   fs.writeFileSync(path.join(OUT, 'gen6.json'), `${JSON.stringify(data)}\n`);

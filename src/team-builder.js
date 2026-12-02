@@ -110,6 +110,9 @@
   // what only a Generation 6 party has: a Pokémon or move of generations 5 and 6, a hidden ability, or one of its held items
   const hasSixth = sets => sets.some(set => set.ability === T.HIDDEN_ABILITY || T.itemGeneration(set.item) >= 6
     || T.speciesGeneration(set.species) >= 6 || set.moves.some(move => T.moveGeneration(move) >= 6));
+  // and only a Generation 7 party: a Pokémon, move or item of generation 7
+  const hasSeventh = sets => sets.some(set => T.itemGeneration(set.item) >= 7 || T.speciesGeneration(set.species) >= 7
+    || set.moves.some(move => T.moveGeneration(move) >= 7));
 
   function setStatus(text) { $('party-editor-status').textContent = text || ''; }
 
@@ -669,7 +672,7 @@
   // --- The editor as a whole
   function render() {
     const note = loadError || (data && !data.gameTakesSets ? 'Your game is from before sets: it battles with these Pokémon\'s level-up moves until you update it from the Play page.' : '')
-      || (data && generation >= 4 && !later()?.dex?.length ? `The Generation ${generation >= 6 ? '4 to 6' : 4} Pokémon couldn't be read from your disc: the Activity log says why.` : '');
+      || (data && generation >= 4 && !later()?.dex?.length ? `The Generation ${generation >= 7 ? '4 to 7' : generation >= 6 ? '4 to 6' : 4} Pokémon couldn't be read from your disc: the Activity log says why.` : '');
     $('party-dex-note').textContent = note;
     $('party-dex-note').hidden = !note;
     if (!data) { renderTeam(); return; }
@@ -716,6 +719,7 @@
     await load();
     // a Generation 6 party once the launcher's data has it
     $('party-generation').querySelector('option[value="6"]').disabled = !data?.generations?.[6] && generation < 6;
+    $('party-generation').querySelector('option[value="7"]').disabled = !data?.generations?.[7] && generation < 7;
     useGeneration(generation);
     if (editing) render();
     if (view === 'picker') $('party-search').focus();
@@ -734,6 +738,11 @@
     if (wanted < 4 && hasLater(editing?.sets || [])) {
       event.target.value = String(generation);
       setStatus('Take out its Generation 4 Pokémon, moves and items first: a Generation 3 party can\'t have them.');
+      return;
+    }
+    if (wanted < 7 && hasSeventh(editing?.sets || [])) {
+      event.target.value = String(generation);
+      setStatus('Take out its Generation 7 Pokémon, moves and items first: only a Generation 7 party can have them.');
       return;
     }
     if (wanted < 6 && hasSixth(editing?.sets || [])) {
