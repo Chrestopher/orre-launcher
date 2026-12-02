@@ -105,6 +105,15 @@ test('real launcher game failures preserve status without quoting warnings and c
   assert.match(saved, /\[stdout\] ok\n\[launcher\] ✓ Next finished/);
 });
 
+test('a game that closes for a soft reset (B+X+START) is no failure, and play starts it again', async t => {
+  const runtime = main(t);
+  const reset = await runtime.launch(process.execPath, ['-e', 'process.exitCode=75'], {}, 'Play Pokémon XD', true);
+  assert.deepEqual({ ...reset }, { ok: true, softReset: true });
+  assert.ok(runtime.activityLog.snapshot().some(entry => entry.stream === 'launcher' && entry.text === 'Soft reset (B+X+START): starting the game again.'));
+  // only the game's exit means a reset: a task's 75 is a failure
+  await assert.rejects(runtime.launch(process.execPath, ['-e', 'process.exitCode=75'], {}, 'Build game'), /code 75/);
+});
+
 test('the launcher logs captured commands and errors while preserving their returned stdout', async t => {
   const runtime = main(t);
   assert.equal(await runtime.capture(process.execPath, ['-e',

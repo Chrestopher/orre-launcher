@@ -719,6 +719,9 @@ function writeSlotInfos(game) {
 
 
 
+// The game's exit code for the console's reset (B+X+START), when COLO_SOFT_RESET=restart asks for it: a console starts the
+// game again, and so does play
+const SOFT_RESET_EXIT = 75;
 async function launch(command, args, options = {}, label = 'Task', isGame = false) {
   if (active) throw new Error(`Wait for ${active.label} to finish, or stop it first.`);
   try {
@@ -762,6 +765,11 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
     active = null;
     broadcast('activity', activityState());
     if (error) throw error;
+    // B+X+START: the game closed for a reset (host/sdk.c OSResetSystem), and play starts it again
+    if (isGame && code === SOFT_RESET_EXIT && !signal) {
+      log('Soft reset (B+X+START): starting the game again.');
+      return { ok: true, softReset: true };
+    }
     if (code !== 0 || signal) {
       throw Object.assign(new Error(failureMessage(label, { code, signal }, recent, { game: isGame, stopReason })), { exitCode: code, output: recent.slice() });
     }
@@ -2204,10 +2212,15 @@ async function play(installation = null, battle = null) {
   // the bag's item pictures, for every story start (Play, co-op, an earlier install); an online battle has no bag
   await ensureItemIcons();
   storyStarting++;
-  try { return await playGame(installation, battle); } finally { if (!--storyStarting) openAdoptLink(); }
+  try {
+    // a soft reset starts the game again, as a console does, with no save backups between (the first run's and the last's)
+    let result = await playGame(installation, battle);
+    while (result?.softReset) result = await playGame(installation, battle, { restarted: true });
+    return result;
+  } finally { if (!--storyStarting) openAdoptLink(); }
 }
 
-async function playGame(installation = null, battle = null) {
+async function playGame(installation = null, battle = null, { restarted = false } = {}) {
   const root = installation?.repo || requireRepo();
   const chosen = activeGame();
   if (battle && !supports('online')) throw new Error('Online battles are for Pokémon Colosseum for now.');
@@ -2221,7 +2234,7 @@ async function playGame(installation = null, battle = null) {
   if (pbrTexturesWanted(settings)) for (const name of port.dropLeftOutPbrTextures(pbrWork())) log(`Removed ${name} from the Battle Revolution HD textures: the model draws its own.`);
   if (supports('languagePacks')) await ensureLanguage(settings);
   // An online battle plays on no save: the memory card stays as it was.
-  if (!battle) makeSaveBackup('before-play');
+  if (!battle && !restarted) makeSaveBackup('before-play');
   if (!battle) writeSlotInfos(chosen.id);   // what the game's list of saves shows (New Game, Continue)
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
@@ -2270,6 +2283,8 @@ async function playGame(installation = null, battle = null) {
     // online co-op (src/together.js): hosting or joining the story, for this play only
     ...(!battle && playingTogether ? together.environment(playingTogether) : {}),
     ...(config.settings.discordPresence && supports('discordPresence') ? { COLO_PRESENCE: '1' } : {}),
+    // B+X+START: the game closes with SOFT_RESET_EXIT and play starts it again (an online battle's game just closes)
+    ...(!battle ? { COLO_SOFT_RESET: 'restart' } : {}),
     ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}),
     // the 3DS games' Mega Evolution effect, made with the 3DS models (without it a Pokémon Mega Evolves as Castform changes)
     ...(supports('pbrAssets') && port.megaEffectFile(usumModels()) ? { COLO_MEGA_EFFECT: port.megaEffectFile(usumModels()) } : {}),
@@ -2287,11 +2302,14 @@ async function playGame(installation = null, battle = null) {
   startPresence(startedAt, Boolean(battle));
   const settingsWatch = setInterval(() => keepGameSettings(gameSettingsFile), GAME_SETTINGS_POLL_MS);
   if (!battle) storyGame = chosen.id;
+  let softReset = false;
   try {
     const running = launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, playLabel(), true);
     // (launch has started it by now: its pid, kept while it runs, for a launcher opened after this one closes)
     if (!battle && active?.label === playLabel() && active.child?.pid) noteGameRunning(chosen.id, active.child.pid, cmd.command);
-    return await running;
+    const result = await running;
+    softReset = Boolean(result?.softReset);
+    return result;
   } catch (error) {
     // Stop game ends it on purpose: that is no failure to report.
     if (!wasStopped(startedAt)) {
@@ -2312,7 +2330,7 @@ async function playGame(installation = null, battle = null) {
       // trades waiting for the save can go to the card now
       setTimeout(() => { syncTrades(); if (onlineTradesInstance?.state.journal.length) syncOnlineTrades(); if (localTradesInstance?.state.journal.length) syncLocalTrades(); }, 0);
     }
-    if (!battle) {
+    if (!battle && !softReset) {
       try { makeSaveBackup('after-play'); }
       catch (error) { log(`Save backup failed: ${error.message}`); }
     }
