@@ -15,10 +15,10 @@ const gen6 = require('./gen6-save');
 const BOXES = 32, PER_BOX = 30, BOX_SIZE = gen6.BOX_SIZE, PARTY_SIZE = gen6.PARTY_SIZE;
 const GAMES = {
   sm: { name: 'Sun/Moon', size: 0x6BE00, status: 0x01200, party: 0x01400, layout: 0x04800, box: 0x04E00 },
-  usum: { name: 'Ultra Sun/Ultra Moon', size: 0x6CC00, status: 0x01400, party: 0x01600, layout: 0x04A00, box: 0x05200 }
+  usum: { name: 'Ultra Sun/Ultra Moon', size: 0x6CC00, status: 0x01400, party: 0x01600, layout: 0x04C00, box: 0x05200 }
 };
 // the block table's entries, by block id: the trainer's, the party's, the box layout's and the boxes', with their lengths
-const BLOCKS = { status: [3, 0xC0], party: [4, 0x61C], layout: [13, 0x5C4], box: [14, 0x36600] };
+const BLOCKS = { status: [3, 0xC0], party: [4, 0x61C], layout: [13, 0x5E6], box: [14, 0x36600] };
 // the trainer's game (MyStatus7 +4), for the name shown
 const VERSIONS = { 30: 'Sun', 31: 'Moon', 32: 'Ultra Sun', 33: 'Ultra Moon' };
 

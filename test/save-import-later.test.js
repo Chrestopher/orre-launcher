@@ -303,6 +303,14 @@ test('an Omega Ruby or Alpha Sapphire save, and what can\'t come from a 3DS save
   assert.throws(() => si.parse(Buffer.alloc(0x12345), 'x.bin'), /3DS save/);
 });
 
+// PKHeX's SaveBlockAccessor7SM and 7USUM, written out here so a wrong place in src/gen7-save.js can't pass by making
+// the test's file the same way: MyStatus, PokePartySave, BOX (the layout) and BoxPokemon, blocks 3, 4, 13 and 14
+test('a Sun/Moon or Ultra Sun/Ultra Moon save\'s blocks are where PKHeX has them', () => {
+  assert.deepEqual(gen7Save.GAMES.sm, { name: 'Sun/Moon', size: 0x6BE00, status: 0x01200, party: 0x01400, layout: 0x04800, box: 0x04E00 });
+  assert.deepEqual(gen7Save.GAMES.usum, { name: 'Ultra Sun/Ultra Moon', size: 0x6CC00, status: 0x01400, party: 0x01600, layout: 0x04C00, box: 0x05200 });
+  assert.deepEqual(gen7Save.BLOCKS, { status: [3, 0xC0], party: [4, 0x61C], layout: [13, 0x5E6], box: [14, 0x36600] });
+});
+
 // A Sun/Moon (or Ultra Sun/Ultra Moon) "main" file: its blocks where each game has them, the table 0x200 before the end
 function gen7File({ game = 'sm', party = [], boxed = [], trainer = 'Selene', version = 30, damage = null } = {}) {
   const info = gen7Save.GAMES[game], data = Buffer.alloc(info.size);
