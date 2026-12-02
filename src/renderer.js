@@ -1770,7 +1770,7 @@ function renderUsumBanner(data) {
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   $('usum-banner-title').textContent = usum.romProblem ? 'Your 3DS Pokémon ROM can\'t be used'
     : usum.outdated ? 'Your 3DS Pokémon assets need making again'
-    : !missing && usum.noCry ? 'Your Gen 5–6 Pokémon can have their own cries' : 'Some 3DS Pokémon assets aren\'t made yet';
+    : !missing && usum.noCry ? 'Your 3DS Pokémon can have their own cries' : 'Some 3DS Pokémon assets aren\'t made yet';
   $('usum-banner-detail').textContent = usum.romProblem && usum.romFound
     ? `${usum.romProblem} Choose it under Settings → Gameplay.`
     : !usum.romFound ? 'Your 3DS Pokémon ROM isn\'t where it was. Choose it again under Settings → Gameplay, then make them.'

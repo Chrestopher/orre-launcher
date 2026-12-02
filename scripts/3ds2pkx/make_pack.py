@@ -213,8 +213,8 @@ def make_one(n):
     # Read 3DS model slot once (needed for both Gen 6 cry dev-ID lookup and 3D model conversion)
     slot_data = None
     cry_path = os.path.join(folder, 'cry.wav')
-    need_cry = not (here['keep'] and os.path.exists(cry_path))
     stale = outdated(folder, n)
+    need_cry = not (here['keep'] and os.path.exists(cry_path) and not stale)
     model_path = os.path.join(folder, 'model.pkx')
     shiny_path = os.path.join(folder, 'model-shiny.pkx')
     need_normal = not (here['keep'] and os.path.exists(model_path) and not stale) or need_icons
@@ -232,6 +232,8 @@ def make_one(n):
                 f.write(wav_bytes)
             os.replace(cry_path + '.part', cry_path)
             lines.append('  cry.wav: %.2f s' % seconds)
+        else:
+            lines.append('  cry.wav: none found in the ROM, so a Colosseum Pokémon stands in')
 
     quiet = lambda *a: None
     made = []
