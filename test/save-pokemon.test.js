@@ -349,3 +349,58 @@ test('the game\'s own saves with 100 traded-in Shadows, when they are here: one 
     assert.equal(sp.allPokemon(sp.model(after)).filter(p => p.traded).length, traded.length, 'one out, one in');
   }
 });
+
+// A form with stats of its own (src/form-rows.js): read as its row from either way a card keeps it, written as its base
+// species and form
+const withForm = (bytes, game, form) => { const at = game === 'xd' ? 0xc1 : 0x135; const out = Buffer.from(bytes); out[at] = 0x46; out[at + 1] = 0x56; out[at + 2] = form; return out; };
+const colosseumBytes = (dir, copy = 0) => {
+  const data = fs.readFileSync(path.join(dir, 'pokemon_colosseum.dat'));
+  return gciSave.unscramble(data.subarray(gciSave.SLOT_START + copy * gciSave.SLOT_SIZE, gciSave.SLOT_START + (copy + 1) * gciSave.SLOT_SIZE));
+};
+
+test('Colosseum: a form reads as its row however the card keeps it, and is written as its base and form', t => {
+  const dir = folder(t);
+  const extra = Buffer.alloc(7 * 0x24a4);
+  colosseumPokemon({ species: 748, rnd: 0x51, nickname: 'DEOXYS' }).copy(extra, 0x14);   // box 4: Deoxys-Attack as an old save keeps it
+  const rotomHeat = withForm(colosseumPokemon({ species: 505, rnd: 0x52, nickname: 'ROTOM' }), 'colosseum', 1);   // kept as Rotom, form 1
+  const oldKyurem = colosseumPokemon({ species: 764, rnd: 0x53, nickname: 'KYUREM' });   // Kyurem-Black as its row
+  colosseumCard(dir, [{ party: [UMBREON, rotomHeat, oldKyurem] }], extra);
+  let save = sp.readCard(dir, 'colosseum');
+  assert.deepEqual(save.party.slice(0, 3).map(p => p.species), [197, 753, 764]);
+  assert.equal(save.boxes[3].pokemon[0].species, 748);
+  // any edit writes the copy back with every form kept as its base and form
+  sp.editCard(dir, 'colosseum', ctx => sp.giveTo(ctx, colosseumPokemon({ species: 25, rnd: 0x54, nickname: 'PIKACHU' })));
+  const plain = colosseumBytes(dir);
+  const at = slot => 0xa8 + slot * 0x138;
+  assert.deepEqual([plain.readUInt16BE(at(1)), ...plain.subarray(at(1) + 0x135, at(1) + 0x138)], [505, 0x46, 0x56, 1]);
+  assert.deepEqual([plain.readUInt16BE(at(2)), ...plain.subarray(at(2) + 0x135, at(2) + 0x138)], [672, 0x46, 0x56, 2]);
+  save = sp.readCard(dir, 'colosseum');
+  assert.deepEqual(save.party.slice(0, 4).map(p => p.species), [197, 753, 764, 25]);
+  assert.equal(save.boxes[3].pokemon[0].species, 748, 'boxes 4 to 10 as they were (no change there)');
+  // boxes 4 to 10 changed: written the new way too
+  sp.editCard(dir, 'colosseum', ctx => sp.takeFrom(ctx, { species: 25, rnd: 0x54, trainer: OT }, { area: 'party', box: 0, slot: 3 }) && sp.giveTo(ctx, colosseumPokemon({ species: 25, rnd: 0x55, nickname: 'PIKA' })));
+  const newest = gciSave.newestPlain(fs.readFileSync(path.join(dir, 'pokemon_colosseum.dat'))).plain;
+  const boxes = pcBoxes.boxesFor(dir, pcBoxes.stampedHash(newest));
+  assert.equal(boxes.readUInt16BE(0x14), 748, 'unchanged boxes keep their entry');
+});
+
+test('XD: a form reads as its row however the card keeps it, and is written as its base and form', t => {
+  const dir = folder(t);
+  const rotomHeat = withForm(xdPokemon({ species: 507, rnd: 0x61, nickname: 'ROTOM' }), 'xd', 1);   // XD's Rotom (2 past Colosseum's), form 1
+  const oldShaymin = xdPokemon({ species: 761, rnd: 0x62, nickname: 'SHAYMIN' });   // Shaymin-Sky as its row (759 + 2)
+  xdCard(dir, { party: [EEVEE, rotomHeat], boxes: { '0:0': oldShaymin } });
+  let save = sp.readCard(dir, 'xd');
+  assert.deepEqual(save.party.map(p => p?.species).slice(0, 2), [133, 755]);
+  assert.equal(save.boxes[0].pokemon[0].species, 761);
+  sp.editCard(dir, 'xd', ctx => { xdPokemon({ species: 25, rnd: 0x63, nickname: 'PIKACHU' }).copy(ctx.plain, ctx.sections.hero + 0x30 + 2 * 0xc4); return { changed: true }; });
+  const { copies } = sp.cardCopies(dir, 'xd');
+  assert.deepEqual(copies[0].ctx.plain.readUInt16BE(xdSave.BODY + SECTIONS.pcBox + 0x14), 761, 'the launcher reads its row');
+  const data = fs.readFileSync(path.join(dir, 'PokemonXD.dat'));
+  const best = xdSave.SLOTS.reduce((a, b) => (data.readInt32BE(b + 4) > data.readInt32BE(a + 4) ? b : a));
+  const { plain } = xdSave.decipher(data.subarray(best + xdSave.PACK, best + xdSave.SLOT_SIZE));
+  const box = xdSave.BODY + SECTIONS.pcBox + 0x14, party1 = xdSave.BODY + SECTIONS.hero + 0x30 + 0xc4;
+  assert.deepEqual([plain.readUInt16BE(box), ...plain.subarray(box + 0xc1, box + 0xc4)], [520, 0x46, 0x56, 1], 'Shaymin (492 + 26 + 2), Sky Forme');
+  assert.deepEqual([plain.readUInt16BE(party1), ...plain.subarray(party1 + 0xc1, party1 + 0xc4)], [507, 0x46, 0x56, 1]);
+  save = sp.readCard(dir, 'xd');
+  assert.deepEqual(save.party.map(p => p?.species).slice(0, 3), [133, 755, 25]);
+});

@@ -1,0 +1,89 @@
+'use strict';
+
+// The forms with stats of their own (Deoxys' Attack Forme, Rotom's appliances, Giratina's Origin Forme...): a species row
+// of their own in the game and in the launcher (generation 6's file, 722 on: src/generations.js; their number in the
+// game is that plus 26), but kept in a save, or anywhere else that outlives this version, as their base species and
+// their form, as the 3DS games keep a form. The form goes in the variant bytes the game's look reads (Colosseum's
+// 0x135-0x137 of a Pokémon, XD's 0xC1-0xC3: 'F' 'V' then the form, its number in the 3DS games, with 0x80 for a forced
+// female model: src/save-pokemon-edit.js, the game's host/pokemonlook.c), so a game from before this shows it as its base
+// species with the form's look, and this one reads it back as the form.
+//
+// The game turns its save's Pokémon so itself (host/formids.c, from the FROW chunk: src/pokemon-packs.js); the launcher
+// turns a Pokémon it reads (toRow) and one it writes (toStored). A form's row number is never written again, and never
+// means anything else: a save, team or file made before this keeps them, and they still read as those forms.
+//
+// Shared by the main process and the server's copy of src/formats.js, so it needs nothing but itself.
+(function (root) {
+  // [its number in generation 6's file, its base's National number, its form (the 3DS games' number, as PKHeX's)]
+  const FORMS = [
+    [722, 386, 1], [723, 386, 2], [724, 386, 3],   // Deoxys: Attack, Defense, Speed Forme
+    [725, 413, 1], [726, 413, 2],   // Wormadam: Sandy, Trash Cloak
+    [727, 479, 1], [728, 479, 2], [729, 479, 3], [730, 479, 4], [731, 479, 5],   // Rotom: Heat, Wash, Frost, Fan, Mow
+    [732, 487, 1],   // Giratina: Origin Forme
+    [733, 492, 1],   // Shaymin: Sky Forme
+    [734, 550, 1],   // Basculin: Blue-Striped Form
+    [735, 641, 1], [736, 642, 1], [737, 645, 1],   // Tornadus, Thundurus, Landorus: Therian Forme
+    [738, 646, 2], [739, 646, 1],   // Kyurem: Black, White
+    [740, 678, 1],   // Meowstic: female
+    [741, 710, 1], [742, 710, 2], [743, 710, 3],   // Pumpkaboo: Small, Large, Super Size
+    [744, 711, 1], [745, 711, 2], [746, 711, 3],   // Gourgeist: Small, Large, Super Size
+    [747, 720, 1]   // Hoopa: Unbound
+  ];
+  const LATER_OFFSET = 26, RULES_SPECIES = 413, XD_SHIFT = 2;
+  // Colosseum's number of a National number: the first 251 as they are, Hoenn's in the game's own order (the only base
+  // here among them is Deoxys, 410), the later generations' 26 past theirs
+  const HOENN = { 386: 410 };
+  const gameOfNational = national => (national <= 251 ? national : national <= 386 ? HOENN[national] || 0 : national + LATER_OFFSET);
+  // XD's number of one of Colosseum's (a later generation's Pokémon come 2 later: src/trade-convert.js)
+  const xdOf = species => (species >= RULES_SPECIES ? species + XD_SHIFT : species);
+  const colosseumOf = species => (species >= RULES_SPECIES + XD_SHIFT ? species - XD_SHIFT : species);
+
+  // each form in Colosseum's numbers: { file, national, row, base, form }
+  const ROWS = FORMS.map(([file, national, form]) => ({ file, national, form, row: file + LATER_OFFSET, base: gameOfNational(national) }));
+  const byRow = new Map(ROWS.map(each => [each.row, each]));
+  const byBase = new Map(ROWS.map(each => [`${each.base}:${each.form}`, each]));
+
+  // in Colosseum's numbers: a row's base and form (null for a species that isn't a form's row), and the row of a base's
+  // form (0 none)
+  const formOfRow = row => byRow.get(row) || null;
+  const rowOf = (base, form) => (form ? byBase.get(`${base}:${form & 0x7f}`)?.row || 0 : 0);
+  const isRow = species => byRow.has(species);
+  // the same in a game's numbers ('colosseum' or 'xd')
+  const inGame = (game, species) => (game === 'xd' ? xdOf(species) : species);
+  const fromGame = (game, species) => (game === 'xd' ? colosseumOf(species) : species);
+
+  // A Pokémon's bytes (Colosseum's 0x138, XD's 0xC4) as kept, edited in place: a form's row to its base and form
+  // (toStored), and its base and form back to its row (toRow). Each says whether it changed anything.
+  const SPECIES_AT = 0, VARIANT_AT = { colosseum: 0x135, xd: 0xc1 }, MARK = [0x46, 0x56], FEMALE = 0x80;
+  const marked = (bytes, at) => bytes[at] === MARK[0] && bytes[at + 1] === MARK[1];
+  function toStored(bytes, game) {
+    const at = VARIANT_AT[game];
+    if (at === undefined || bytes.length < at + 3) return false;
+    const each = formOfRow(fromGame(game, bytes.readUInt16BE(SPECIES_AT)));
+    if (!each) return false;
+    const female = marked(bytes, at) ? bytes[at + 2] & FEMALE : 0;
+    bytes.writeUInt16BE(inGame(game, each.base), SPECIES_AT);
+    bytes[at] = MARK[0]; bytes[at + 1] = MARK[1]; bytes[at + 2] = each.form | female;
+    return true;
+  }
+  function toRow(bytes, game) {
+    const at = VARIANT_AT[game];
+    if (at === undefined || bytes.length < at + 3 || !marked(bytes, at)) return false;
+    const variant = bytes[at + 2], row = rowOf(fromGame(game, bytes.readUInt16BE(SPECIES_AT)), variant & 0x7f);
+    if (!row) return false;
+    bytes.writeUInt16BE(inGame(game, row), SPECIES_AT);
+    if (variant & FEMALE) bytes[at + 2] = FEMALE;   // (its forced female model stays)
+    else bytes.fill(0, at, at + 3);
+    return true;
+  }
+  // copies: a Pokémon's bytes as kept, and as the launcher reads them
+  const stored = (bytes, game) => { const out = Buffer.from(bytes); toStored(out, game); return out; };
+  const asRow = (bytes, game) => { const out = Buffer.from(bytes); toRow(out, game); return out; };
+
+  // The FROW chunk's entries (host/formids.c): the forms whose rows `ids` (Colosseum's numbers) has
+  const chunkEntries = ids => ROWS.filter(each => ids.has(each.row)).map(({ row, base, form }) => ({ row, base, form }));
+
+  const api = { FORMS, ROWS, formOfRow, rowOf, isRow, toStored, toRow, stored, asRow, chunkEntries, VARIANT_AT };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.coloFormRows = api;
+})(typeof self !== 'undefined' ? self : this);

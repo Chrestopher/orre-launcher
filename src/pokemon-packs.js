@@ -16,6 +16,7 @@ const zlib = require('node:zlib');
 const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
+const formRows = require('./form-rows');
 
 const FIRST_ID = 252, LAST_ID = 276;
 // Past the gap, pack Pokémon go after the rows kept for later generations' Pokémon (src/generations.js: 413 up).
@@ -720,7 +721,8 @@ function loadPacks(dir, tables, registry) {
 
 // The game's file (host/pokemonpacks.c): chunks of Pokémon (SPEC), new moves (MOVE), battle rules (MECH, host/
 // mechanics.c), the game's own Pokémon as a later generation has them (ROWS, host/evolutions.c) and the game's own
-// Pokémon with models of their own (LOOK, host/packlooks.c), and the Fairy type (TYPE, host/types.c). `contents` is
+// Pokémon with models of their own (LOOK, host/packlooks.c), the Fairy type (TYPE, host/types.c) and the forms a save keeps
+// as their base species and form (FROW, host/formids.c). `contents` is
 // { pokemon, moves, rules, ownRows, relearner, looks, types } (src/generations.js build makes moves, rules and types,
 // ownRows its ownSpecies, ownModels the looks), or just the Pokémon. `relearner` has the Move Deleter offer to make a
 // Pokémon remember a move too.
@@ -832,6 +834,14 @@ function compile(contents) {
     const list = Buffer.alloc(expChanges.length * 4);
     expChanges.forEach((each, i) => { list.writeUInt16BE(each.id, i * 4); list.writeUInt16BE(each.exp, i * 4 + 2); });
     chunk('SPEX', [u32(expChanges.length), list]);
+  }
+  const kept = formRows.chunkEntries(new Set(pokemon.map(each => each.id)));
+  if (kept.length) {
+    // the forms with rows of their own that a save keeps as their base species and form (host/formids.c, src/form-rows.js):
+    // u32 count, then each: u16 its row, u16 its base, u8 its form, three 0
+    const list = Buffer.alloc(kept.length * 8);
+    kept.forEach((each, i) => { list.writeUInt16BE(each.row, i * 8); list.writeUInt16BE(each.base, i * 8 + 2); list[i * 8 + 4] = each.form; });
+    chunk('FROW', [u32(kept.length), list]);
   }
   const crying = pokemon.filter(each => each.cry);
   if (crying.length) {
