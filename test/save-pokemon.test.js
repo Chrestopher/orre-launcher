@@ -98,8 +98,10 @@ test('only a Shadow Pokémon can go, never an egg, and never the last one that c
   assert.match(sp.offerProblem(save, p({ species: 1100 })), /pack/);
   assert.deepEqual([sp.shadowtradeKind('colosseum', 485), sp.shadowtradeKind('xd', 487), sp.shadowtradeKind('xd', 413), sp.shadowtradeKind('colosseum', 413),
     sp.shadowtradeKind('colosseum', 520), sp.shadowtradeKind('colosseum', 791), sp.shadowtradeKind('colosseum', 792),
-    sp.shadowtradeKind('xd', 522), sp.shadowtradeKind('xd', 793), sp.shadowtradeKind('xd', 794), sp.shadowtradeKind('colosseum', 296)],
-    ['later', 'later', 'base', 'later', 'gen6', 'gen6', null, 'gen6', 'gen6', null, 'base']);
+    sp.shadowtradeKind('xd', 522), sp.shadowtradeKind('xd', 793), sp.shadowtradeKind('xd', 794), sp.shadowtradeKind('colosseum', 296),
+    sp.shadowtradeKind('colosseum', 887), sp.shadowtradeKind('colosseum', 888), sp.shadowtradeKind('xd', 889)],
+    ['later', 'later', 'base', 'later', 'gen6', 'gen6', 'gen7', 'gen6', 'gen6', 'gen7', 'base', 'gen7', null, 'gen7']);
+  assert.equal(sp.offerProblem(save, p({ species: 792 })), null, 'a randomizer\'s Gen 7 Shadow can go');
 });
 
 test('Colosseum: taking from the party closes the gap in every copy of the save', t => {
