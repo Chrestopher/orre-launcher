@@ -101,8 +101,26 @@ const CANON_WAYS = {
   697: 'In X and Y, it evolves at level 39 in the day. This game keeps no time of day, so level 39 alone does.',
   699: 'In X and Y, it evolves at level 39 at night. This game keeps no time of day, so level 39 alone does.',
   700: 'In X and Y, it evolves as it levels up knowing a Fairy-type move with two hearts of Affection in Pokémon-Amie. This game has no Affection, so high friendship stands in, as from Sword and Shield on.',
-  706: 'In X and Y, it evolves at level 50 while it rains. This game has no rain out of battle, so level 50 alone does.'
+  706: 'In X and Y, it evolves at level 50 while it rains. This game has no rain out of battle, so level 50 alone does.',
+  // (the forms with rows of their own, by their number: generations.js FIRST_FORM on)
+  10775: 'In Sun and Moon, it evolves at level 20 at night. This game keeps no time of day, so level 20 alone does.',
+  10778: 'In Sun and Moon, it evolves with an Ice Stone. This game has none, so it evolves at level 35.',
+  10780: 'In Sun and Moon, it evolves with an Ice Stone. This game has none, so it evolves at level 35.',
+  10879: 'In Ultra Sun and Ultra Moon, a Rockruff with Own Tempo evolves into it at level 25 in the evening. This game keeps no time of day, so level 25 alone does.'
 };
+// The forms with rows of their own that the 3DS games evolve a Pokémon into and this game doesn't, by the form's number
+// (generations.js FIRST_FORM on): what evolves into it there (its National Pokédex number), and how
+const REGIONAL_ONLY = {
+  10776: [25, 'In Sun and Moon, Pikachu evolves into it with a Thunder Stone in Alola. In this game, a Thunder Stone gives the usual Raichu.'],
+  10790: [102, 'In Sun and Moon, Exeggcute evolves into it with a Leaf Stone in Alola. In this game, a Leaf Stone gives the usual Exeggutor.'],
+  10791: [104, 'In Sun and Moon, Cubone evolves into it at level 28 at night in Alola. In this game, level 28 gives the usual Marowak.'],
+  10878: [744, 'In Sun and Moon, Rockruff evolves into it at level 25 at night. This game keeps no time of day, so Rockruff becomes the Midday Form.']
+};
+// Those evolutions into the form `into` (its number), shown as ones that can't happen here: [{ from, text, note }]
+function regionalOnly(into) {
+  const only = REGIONAL_ONLY[into];
+  return only ? [{ from: only[0], text: 'Can\'t evolve here', note: only[1], blocked: true }] : [];
+}
 // How Platinum has `from` evolve into `into` (National Pokédex numbers), when the game does it another way: an item, a
 // held item, a trade holding one, or a place. Null where the two are the same, or Platinum has no such evolution.
 // A generation 5 or 6 Pokémon's: as the 3DS and DS games have it (CANON_WAYS).
@@ -139,4 +157,4 @@ function platinumOnly(into) {
   return out;
 }
 
-module.exports = { describe, describeBytes, overlappingLevels, platinumWay, platinumOnly, ITEMS };
+module.exports = { describe, describeBytes, overlappingLevels, platinumWay, platinumOnly, regionalOnly, ITEMS };

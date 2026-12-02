@@ -1974,10 +1974,10 @@ function pokedexList(rom) {
       for (const entry of species)
         if (entry.evolutionWays?.some(way => way.gender)) entry.evolutionWays = evolutionWays.overlappingLevels(entry.evolutionWays, entry.evolutions.map(nameOf));
       // Platinum's evolutions into a later generation's Pokémon that the game can't make (Eevee's into Leafeon and
-      // Glaceon), shown as such
+      // Glaceon), and the 3DS games' into a form (Pikachu's into Alolan Raichu), shown as such
       for (const [i, target] of packs.entries()) {
         if (!all[i].generation) continue;
-        for (const only of evolutionWays.platinumOnly(all[i].national)) {
+        for (const only of [...evolutionWays.platinumOnly(all[i].national), ...evolutionWays.regionalOnly(all[i].national)]) {
           const from = species.find(entry => entry.national === only.from) || packs.find((entry, j) => all[j].generation && all[j].national === only.from);
           if (!from || from.evolutions.includes(target.key)) continue;
           from.evolutions = [...from.evolutions, typeof from.key === 'string' ? target.pack.key : target.key];

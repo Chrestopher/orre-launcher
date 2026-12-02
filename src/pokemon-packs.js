@@ -1453,6 +1453,19 @@ function rowEvolutions(row, start, pokemon, tables, from) {
 }
 
 // What the Pokédex shows of each: as its own entries do (pokedex.js), and where it's from.
+// A form with a row of its own (generations.js FIRST_FORM on: Alolan Vulpix, Rotom's appliances), for the Pokédex to show
+// under its base's Look menu: its base's National Pokédex number (formOf), its name in an evolution chain as the editor's
+// Form list has it ("Vulpix (Alola)"), and the look (formLooks' id, its folder) that is this form.
+function formRowOf(each) {
+  const generations = require('./generations');
+  if (!each.generation || !(each.national >= generations.FIRST_FORM)) return {};
+  const form = generations.formFile(each.national)?.species[each.national];
+  if (!form?.formOf) return {};
+  const [base, ...forme] = String(form.name || '').split('-');
+  return { formOf: form.formOf, ...(forme.length ? { formName: `${base} (${forme.join(' ')})` } : {}),
+    ...(form.folder && FORM_FOLDER.test(form.folder) ? { formLook: `${FORM_LOOK}${form.folder}` } : {}) };
+}
+
 function pokedexEntries(pokemon, tables) {
   const TYPES = pokedex.TYPE_NAMES;
   return pokemon.map(each => {
@@ -1468,7 +1481,7 @@ function pokedexEntries(pokemon, tables) {
       types: types[0] === types[1] ? types.slice(0, 1) : types, abilities: [...new Set(abilities)],
       height: `${Math.floor(height / 100)}'${String(height % 100).padStart(2, '0')}"`, weight: `${(row.readUInt16BE(ROW.weight) / 10).toFixed(1)} lbs`,
       catchRate: row[ROW.catchRate], stats: STATS.map((_, i) => row.readUInt16BE(ROW.stats + i * 2)),
-      evolutions, evolutionWays,
+      evolutions, evolutionWays, ...formRowOf(each),
       hasModel: Boolean(each.assets.model), hasShinyModel: Boolean(each.assets.modelShiny),
       status: each.generation
         ? { kind: 'generation', label: `Generation ${shownGeneration}`, locked: false,
