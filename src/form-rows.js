@@ -1,8 +1,8 @@
 'use strict';
 
 // The forms with stats of their own (Deoxys' Attack Forme, Rotom's appliances, Giratina's Origin Forme...): a species row
-// of their own in the game and in the launcher (generation 6's file, 722 on: src/generations.js; their number in the
-// game is that plus 26), but kept in a save, or anywhere else that outlives this version, as their base species and
+// of their own in the game and in the launcher (their number in the launcher's files is their row plus 10000:
+// src/generations.js FIRST_FORM), but kept in a save, or anywhere else that outlives this version, as their base species and
 // their form, as the 3DS games keep a form. The form goes in the variant bytes the game's look reads (Colosseum's
 // 0x135-0x137 of a Pokémon, XD's 0xC1-0xC3: 'F' 'V' then the form, its number in the 3DS games, with 0x80 for a forced
 // female model: src/save-pokemon-edit.js, the game's host/pokemonlook.c), so a game from before this shows it as its base
@@ -14,22 +14,22 @@
 //
 // Shared by the main process and the server's copy of src/formats.js, so it needs nothing but itself.
 (function (root) {
-  // [its number in generation 6's file, its base's National number, its form (the 3DS games' number, as PKHeX's)]
+  // [its row in the game (Colosseum's numbers), its base's National number, its form (the 3DS games' number, as PKHeX's)]
   const FORMS = [
-    [722, 386, 1], [723, 386, 2], [724, 386, 3],   // Deoxys: Attack, Defense, Speed Forme
-    [725, 413, 1], [726, 413, 2],   // Wormadam: Sandy, Trash Cloak
-    [727, 479, 1], [728, 479, 2], [729, 479, 3], [730, 479, 4], [731, 479, 5],   // Rotom: Heat, Wash, Frost, Fan, Mow
-    [732, 487, 1],   // Giratina: Origin Forme
-    [733, 492, 1],   // Shaymin: Sky Forme
-    [734, 550, 1],   // Basculin: Blue-Striped Form
-    [735, 641, 1], [736, 642, 1], [737, 645, 1],   // Tornadus, Thundurus, Landorus: Therian Forme
-    [738, 646, 2], [739, 646, 1],   // Kyurem: Black, White
-    [740, 678, 1],   // Meowstic: female
-    [741, 710, 1], [742, 710, 2], [743, 710, 3],   // Pumpkaboo: Small, Large, Super Size
-    [744, 711, 1], [745, 711, 2], [746, 711, 3],   // Gourgeist: Small, Large, Super Size
-    [747, 720, 1],   // Hoopa: Unbound
+    [748, 386, 1], [749, 386, 2], [750, 386, 3],   // Deoxys: Attack, Defense, Speed Forme
+    [751, 413, 1], [752, 413, 2],   // Wormadam: Sandy, Trash Cloak
+    [753, 479, 1], [754, 479, 2], [755, 479, 3], [756, 479, 4], [757, 479, 5],   // Rotom: Heat, Wash, Frost, Fan, Mow
+    [758, 487, 1],   // Giratina: Origin Forme
+    [759, 492, 1],   // Shaymin: Sky Forme
+    [760, 550, 1],   // Basculin: Blue-Striped Form
+    [761, 641, 1], [762, 642, 1], [763, 645, 1],   // Tornadus, Thundurus, Landorus: Therian Forme
+    [764, 646, 2], [765, 646, 1],   // Kyurem: Black, White
+    [766, 678, 1],   // Meowstic: female
+    [767, 710, 1], [768, 710, 2], [769, 710, 3],   // Pumpkaboo: Small, Large, Super Size
+    [770, 711, 1], [771, 711, 2], [772, 711, 3],   // Gourgeist: Small, Large, Super Size
+    [773, 720, 1],   // Hoopa: Unbound
     // the Alola forms (form 1 of each)
-    ...[19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105].map((national, i) => [748 + i, national, 1])
+    ...[19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105].map((national, i) => [774 + i, national, 1])
   ];
   const LATER_OFFSET = 26, RULES_SPECIES = 413, XD_SHIFT = 2;
   // Colosseum's number of a National number: the first 251 as they are, Hoenn's in the game's own order (the only base
@@ -40,8 +40,9 @@
   const xdOf = species => (species >= RULES_SPECIES ? species + XD_SHIFT : species);
   const colosseumOf = species => (species >= RULES_SPECIES + XD_SHIFT ? species - XD_SHIFT : species);
 
-  // each form in Colosseum's numbers: { file, national, row, base, form }
-  const ROWS = FORMS.map(([file, national, form]) => ({ file, national, form, row: file + LATER_OFFSET, base: gameOfNational(national) }));
+  // each form in Colosseum's numbers: { file (its number in the launcher's files), national, row, base, form }
+  const FIRST_FORM = 10000;   // a form's number in the launcher's files: its row plus this
+  const ROWS = FORMS.map(([row, national, form]) => ({ file: row + FIRST_FORM, national, form, row, base: gameOfNational(national) }));
   const byRow = new Map(ROWS.map(each => [each.row, each]));
   const byBase = new Map(ROWS.map(each => [`${each.base}:${each.form}`, each]));
 

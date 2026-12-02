@@ -136,7 +136,14 @@ function moveCategories(generation) {
 }
 
 const colosseumMove = number => number >= FIRST_NEW_MOVE ? number + MOVE_OFFSET : number;
-const speciesId = national => national + SPECIES_OFFSET;
+// A Pokémon's number in the game, from its number in these files: the National Pokédex's for a species (the fourth to
+// sixth generations' 26 past it; the seventh's past the Alola forms' rows, 792 on: SPECIES_OFFSET_7), and for a form
+// with stats of its own its row in the game plus FIRST_FORM (10748 is Deoxys' Attack Forme, the game's 748)
+const FIRST_FORM = 10000, FIRST_GEN7 = 722, SPECIES_OFFSET_7 = 70;
+const speciesId = number => number >= FIRST_FORM ? number - FIRST_FORM : number >= FIRST_GEN7 ? number + SPECIES_OFFSET_7 : number + SPECIES_OFFSET;
+// and back: a game number's number in these files (0 for none of theirs)
+const numberOfSpecies = id => id >= 387 + SPECIES_OFFSET && id <= 721 + SPECIES_OFFSET ? id - SPECIES_OFFSET
+  : id >= FIRST_GEN7 + SPECIES_OFFSET_7 && id <= 807 + SPECIES_OFFSET_7 ? id - SPECIES_OFFSET_7 : id > 721 + SPECIES_OFFSET && id < 1100 ? id + FIRST_FORM : 0;
 const isGenerationSpecies = id => id >= 387 + SPECIES_OFFSET && id < 1100;
 
 // What Colosseum's own moves tell about its move table: which byte each of the generation's ranges is, and "never
@@ -345,11 +352,15 @@ const levelUpMoves = (entry, usable) =>
   entry.levelUp.map(([level, move]) => [Math.max(1, level), usable(move)]).filter(([, move]) => move).slice(0, 60);
 
 // The generation a Pokémon came in, by its National Pokédex number (generation 6's file has the fifth's too)
-const GENERATION_STARTS = [[650, 6], [494, 5], [387, 4], [252, 3], [152, 2], [1, 1]];
-const FIRST_FORM = 722;   // generation 6's file's forms with stats of their own, 722 on (a form's generation is 6)
-const generationOf = number => (GENERATION_STARTS.find(([first]) => number >= first) || [0, 0])[1];
-// a form's base's National number (722 on), else the number itself
-const baseNational = number => (number >= FIRST_FORM ? (available().some(each => each.generation === 6) && load(6).species[number]?.formOf) || number : number);
+const GENERATION_STARTS = [[722, 7], [650, 6], [494, 5], [387, 4], [252, 3], [152, 2], [1, 1]];
+// (a form's: the file it's in, generation 6's to the Alola forms' rows, 791, the seventh's after)
+const FIRST_GEN7_FORM_ROW = 878;
+const generationOf = number => number >= FIRST_FORM ? (number - FIRST_FORM >= FIRST_GEN7_FORM_ROW ? 7 : 6)
+  : (GENERATION_STARTS.find(([first]) => number >= first) || [0, 0])[1];
+// the file of a form's number (FIRST_FORM on)
+const formFile = number => (available().some(each => each.generation === generationOf(number)) ? load(generationOf(number)) : null);
+// a form's base's National number (FIRST_FORM on), else the number itself
+const baseNational = number => (number >= FIRST_FORM ? formFile(number)?.species[number]?.formOf || number : number);
 
 // The generations whose Pokémon a generation's rules play (online, and the team builder's party of that generation):
 // it and each before it with Pokémon of their own (generation 6's: the fourth's, and the fifth's and sixth's)
@@ -438,7 +449,7 @@ function stageOf(data, number) {
 }
 
 // A Pokémon's name as the game has it: capitals, ten letters at most (a saved Pokémon's nickname holds ten), with a
-// shortening of its own for one that has more (Fletchinder, the only one to #721)
+// shortening of its own for one that has more (Fletchinder; Crabominable, Fletchinder and the others to #807)
 const SHORT_NAMES = { Fletchinder: 'FLETCHINDR' };
 const gameName = name => SHORT_NAMES[name] || name.toUpperCase().slice(0, 10);
 
@@ -466,7 +477,7 @@ function speciesSpec(tables, data, number, moves, ownAbilities, learnData = null
   return {
     // (a form of one of the game's own Pokémon, Alolan Ninetales or Deoxys' Formes: that Pokémon, until its model is made)
     base: entry.formOf && entry.formOf <= 386 && entry.gameName ? entry.gameName : (STAND_INS[types[0]] || STAND_INS.Normal)[stageOf(data, number) - 1],
-    // (a form, 722 on: its base's name in the game, and its base's National number in the description)
+    // (a form, FIRST_FORM on: its base's name in the game, and its base's National number in the description)
     name: gameName(entry.gameName || entry.name), national: number,
     description: entry.formOf ? `${entry.name}: a form of #${entry.formOf}, ${entry.gameName}.` : `Generation ${generationOf(number)}, National Pokédex #${number}.`,
     types, stats: entry.stats, ...(entry.evYield ? { evYield: entry.evYield } : {}),
@@ -545,7 +556,7 @@ function build(tables, settings) {
   const learnData = learned > COLOSSEUM_RULES ? load(learned) : null;
   for (const generation of chosen.generationPokemon) {
     const data = load(generation);
-    // (and the forms with stats of their own, past them: generation 6's file's, 722 on)
+    // (and the forms with stats of their own, past them: FIRST_FORM on)
     const numbers = [];
     for (let number = data.newSpecies[0]; number <= data.newSpecies[1]; number++) numbers.push(number);
     if (data.forms) for (let number = data.forms[0]; number <= data.forms[1]; number++) numbers.push(number);
@@ -614,5 +625,5 @@ function build(tables, settings) {
   return out;
 }
 
-module.exports = { gameName, baseNational, FIRST_FORM, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
+module.exports = { gameName, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
   newMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

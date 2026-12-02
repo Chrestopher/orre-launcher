@@ -3069,12 +3069,12 @@ function saveEditCatalog(game) {
 }
 
 // The editor's Form and Variant: families of a Pokémon and its forms that are Pokémon of their own (generation 6's
-// rows 722 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
+// numbers 10000 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
 // each Pokémon's looks the 3DS conversion made (src/pokemon-packs.js formModels' kinds: its other forms, its female
 // model), by National number: [{ value, label }], value as the game's forced variant (save-pokemon-edit.js).
 function editFormsCatalog(dex) {
   const byNational = new Map(), ids = new Set(dex.map(entry => entry.id));
-  for (const entry of dex) if (entry.national && entry.national <= 721 && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
+  for (const entry of dex) if (entry.national && entry.national < generations.FIRST_FORM && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
   const families = [];
   const g6 = generations.load(6);
   const grouped = new Map(), formNames = {};

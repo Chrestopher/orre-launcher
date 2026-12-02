@@ -133,10 +133,10 @@ function renderEntry(entry) {
   return button;
 }
 
-const isFormRow = entry => entry.status?.kind === 'generation' && entry.national >= 722;
+const isFormRow = entry => entry.status?.kind === 'generation' && entry.national >= 10000;
 function renderList() {
   const disc = species.filter(entry => !entry.pack), available = disc.filter(entry => !entry.status.locked).length;
-  // (a form with stats of its own, 722 on, is its base's: shown under its base's Look, not as an entry of its own)
+  // (a form with stats of its own, 10000 on, is its base's: shown under its base's Look, not as an entry of its own)
   const listed = species.filter(entry => !isFormRow(entry));
   const packs = species.filter(entry => entry.status.kind === 'pack').length, later = listed.filter(entry => entry.status.kind === 'generation').length;
   $('pokedex-summary').textContent = `${disc.length} Pokémon on your disc. ${available} can be obtained in the game; the rest are locked away.` +

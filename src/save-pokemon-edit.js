@@ -14,6 +14,7 @@
 const savePokemon = require('./save-pokemon');
 const convert = require('./trade-convert');
 const teamSets = require('./team-sets');
+const generations = require('./generations');
 const saveImport = require('./save-import');
 const entries = require('./shadow-entries');
 const gen4 = require('./generations/gen4.json');
@@ -604,7 +605,7 @@ function fallbackBattleData() {
   const species6 = {}, dex6 = [];
   for (const [natStr, entry] of Object.entries(gen6.species)) {
     const national = Number(natStr);
-    const id = national > 721 ? national + 26 : saveImport.speciesFromNational(national);
+    const id = national >= generations.FIRST_FORM ? generations.speciesId(national) : saveImport.speciesFromNational(national);
     if (!id) continue;
     const gender = genderRatioOf(entry);
     const own = (entry.abilities || []).map((name, slot) => {

@@ -5,14 +5,14 @@ const formRows = require('../src/form-rows');
 const gen6 = require('../src/generations/gen6.json');
 
 test('every form row of generation 6\'s file is listed, with its base', () => {
-  const rows = Object.entries(gen6.species).filter(([n, s]) => Number(n) >= 722 && s.formOf);
+  const rows = Object.entries(gen6.species).filter(([n, s]) => Number(n) >= 10000 && s.formOf);
   assert.strictEqual(formRows.ROWS.length, rows.length);
   for (const [n, s] of rows) {
-    const each = formRows.formOfRow(Number(n) + 26);
+    const each = formRows.formOfRow(Number(n) - 10000);
     assert.ok(each, `${s.name} is listed`);
     assert.strictEqual(each.national, s.formOf, s.name);
   }
-  assert.deepStrictEqual(formRows.formOfRow(748), { file: 722, national: 386, form: 1, row: 748, base: 410 });   // Deoxys: Hoenn's order
+  assert.deepStrictEqual(formRows.formOfRow(748), { file: 10748, national: 386, form: 1, row: 748, base: 410 });   // Deoxys: Hoenn's order
   assert.strictEqual(formRows.rowOf(410, 1), 748);
   assert.strictEqual(formRows.rowOf(672, 2), 764);   // Kyurem (646) Black
   assert.strictEqual(formRows.rowOf(410, 0), 0);

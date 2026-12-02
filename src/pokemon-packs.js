@@ -1029,7 +1029,7 @@ function formModels(tables, modelsDirectory, pokemon = []) {
   if (!modelsDirectory) return [];
   const ids = new Map(), names = new Map();
   for (const each of tables.species || []) if (each.national >= 1 && each.national <= 386) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
-  for (const each of pokemon) if (each.national && each.national <= 721 && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
+  for (const each of pokemon) if (each.national && each.national < require('./generations').FIRST_FORM && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
   const read = file => { try { const size = fs.statSync(file).size; return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(file) : null; } catch { return null; } };
   const readPng = file => { try { return fs.existsSync(file) ? fs.readFileSync(file) : null; } catch { return null; } };
   const faceHeader = tables?.headers?.face || null, bodyHeader = tables?.headers?.body || null;
@@ -1163,9 +1163,9 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
       const is3ds = generation >= 5 || number >= 494;
       const dir = modelsDirectories?.[generation] ?? (!is3ds ? modelsDirectory : null);
       let own = dir ? ownLooks(path.join(dir, String(number)), tables, { faceReader: is3ds ? decodePng : battleRevolutionFace }) : { assets: {}, images: {}, cry: null };
-      // a form (722 on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
+      // a form (FIRST_FORM on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
       // forms/NAME folder, or Battle Revolution's for a fourth-generation Pokémon's)
-      const form = number >= generationsLib.FIRST_FORM ? generationsLib.load(6).species[number] : null;
+      const form = number >= generationsLib.FIRST_FORM ? generationsLib.formFile(number)?.species[number] : null;
       if (form?.formOf) {
         const base3ds = form.formOf >= 494, faceReader = base3ds ? decodePng : battleRevolutionFace;
         const baseDir = base3ds ? (modelsDirectories?.[6] ?? modelsDirectories?.[5]) : (modelsDirectories?.[4] ?? modelsDirectory);

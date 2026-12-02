@@ -164,7 +164,7 @@
       const total = (entry.stats || []).reduce((sum, stat) => sum + stat, 0);
       row.append(sprite(entry.id, 36),
         el('span', { className: 'tb-dex-name' }, el('strong', { textContent: entry.name }),
-          el('small', { textContent: entry.pack ? 'Pack' : entry.national > 721 ? 'Form' : number(entry.national) })),
+          el('small', { textContent: entry.pack ? 'Pack' : entry.national >= 10000 ? 'Form' : number(entry.national) })),
         el('span', { className: 'tb-dex-types' }, ...(entry.types || []).map(typeChip)),
         el('span', { className: 'tb-dex-abilities', textContent: (entry.abilities || []).join(' / ') }),
         ...(entry.stats || [0, 0, 0, 0, 0, 0]).map(stat => el('span', { className: 'tb-dex-stat', textContent: stat })),
@@ -256,7 +256,7 @@
       if (draft.variant && (draft.variant & 0x7f)) draft.variant = null;
       pickSpecies(Number(form.value));
     });
-    const national = entry?.national > 721 ? session.byId.get(family?.[0])?.national : entry?.national;
+    const national = entry?.national >= 10000 ? session.byId.get(family?.[0])?.national : entry?.national;
     const looks = (session.catalog.variants || {})[national] || [];
 
     const shiny = el('input', { type: 'checkbox', checked: draft.shiny });
@@ -307,7 +307,7 @@
       el('div', { className: 'tb-identity-main' },
         el('div', { className: 'tb-species' },
           el('h2', { textContent: session.catalog.formNames?.[draft.species] || entry?.name || speciesName(draft.species) }),
-          el('span', { className: 'pokedex-number', textContent: entry ? (entry.pack ? 'Pack' : entry.national > 721 ? 'Form' : number(entry.national)) : '' }),
+          el('span', { className: 'pokedex-number', textContent: entry ? (entry.pack ? 'Pack' : entry.national >= 10000 ? 'Form' : number(entry.national)) : '' }),
           el('span', { className: 'pokedex-types' }, ...(entry?.types || []).map(typeChip)),
           draft.shadow ? el('span', { className: 'badge shadow-badge', textContent: 'Shadow Pokémon' }) : null,
           draft.edited ? el('span', { className: 'badge edited-badge', textContent: 'Edited', title: 'Modified with the save editor' }) : null,

@@ -27,7 +27,7 @@ const { Dex } = require('@pkmn/dex');
 
 const OUT = path.join(__dirname, '..', '..', 'src', 'generations');
 const POKEAPI = process.argv[2] || path.join(__dirname, '..', '..', '..', 'ref', 'pokeapi');
-const LAST_SPECIES = 721, FIRST_FORM = 722, LAST_MOVE = 621, LAST_ABILITY = 191, FIRST_NEW_SPECIES = 494, FIRST_NEW_MOVE = 468, FIRST_NEW_ABILITY = 124;
+const LAST_SPECIES = 721, FIRST_FORM = 10748, LAST_MOVE = 621, LAST_ABILITY = 191, FIRST_NEW_SPECIES = 494, FIRST_NEW_MOVE = 468, FIRST_NEW_ABILITY = 124;
 const KINDS = { M: 'tm', T: 'tutor', E: 'egg', S: 'event' };
 // The flags gen4.json gives a move, from Showdown's (the rest: Platinum's, which generation 6 kept)
 const FLAG_MAP = { contact: 'contact', protect: 'protect', reflectable: 'reflectable', snatch: 'snatch', mirror: 'mirror', sound: 'sound' };
@@ -91,7 +91,7 @@ function evolutionOf(into, dex) {
   return { ...out, level };
 }
 
-// The Alola forms of the first generation's Pokémon, each a Pokémon of its own after Hoopa Unbound (748 on, the game's
+// The Alola forms of the first generation's Pokémon, each a Pokémon of its own after Hoopa Unbound (10774 on, the game's
 // 774 on), with its own types, base stats, abilities and moves, and its own name in the 3DS games: its base's.
 const ALOLA_FORMS = ['Rattata-Alola', 'Raticate-Alola', 'Raichu-Alola', 'Sandshrew-Alola', 'Sandslash-Alola', 'Vulpix-Alola',
   'Ninetales-Alola', 'Diglett-Alola', 'Dugtrio-Alola', 'Meowth-Alola', 'Persian-Alola', 'Geodude-Alola', 'Graveler-Alola',
@@ -240,8 +240,8 @@ async function main() {
     learnsets[n] = { levelUp: learned.levelUp, ...learned.kinds };
   }
 
-  // The forms with stats, types or abilities of their own, each a Pokémon of its own after Volcanion (722 on, the game's
-  // 748 on): its form's data from Showdown, the rest (catch rate, experience, growth) its base's, its learnset its
+  // The forms with stats, types or abilities of their own, each a Pokémon of its own (the game's 748 on): numbered 10000
+  // past their row in the game (10748 on), so no form's number is a National Pokédex number (src/generations.js FIRST_FORM): its form's data from Showdown, the rest (catch rate, experience, growth) its base's, its learnset its
   // own and its base's, its in-game name its base's. A form changes as the player has the launcher change it (the
   // Pokémon page's Change form, for the Reveal Glass, DNA Splicers, Gracidea, Prison Bottle and Rotom's appliances);
   // Meowstic-F is a female Espurr's evolution. Battle forms (Aegislash, Darmanitan, Meloetta) stay the engine's.

@@ -49,11 +49,11 @@ const HOENN_OF_NATIONAL = new Map(Object.entries(transfer.species).map(([nationa
 const FORM_SPECIES = new Map([[386, 'Deoxys'], [413, 'Wormadam'], [479, 'Rotom'], [487, 'Giratina'], [492, 'Shaymin'],
   [641, 'Tornadus'], [642, 'Thundurus'], [645, 'Landorus'], [646, 'Kyurem'], [670, 'Floette'], [710, 'Pumpkaboo'], [711, 'Gourgeist'], [720, 'Hoopa']]);
 const ONLY_FORMS = new Map([[670, [5]]]);
-// The forms the game has as Pokémon of their own (generation 6's file, 722 on: src/generations.js), by the National
-// number and the save's form number (PKHeX's): the row's number past Volcanion
-const FORM_ROWS = new Map([[386, { 1: 722, 2: 723, 3: 724 }], [413, { 1: 725, 2: 726 }], [479, { 1: 727, 2: 728, 3: 729, 4: 730, 5: 731 }],
-  [487, { 1: 732 }], [492, { 1: 733 }], [550, { 1: 734 }], [641, { 1: 735 }], [642, { 1: 736 }], [645, { 1: 737 }],
-  [646, { 1: 739, 2: 738 }], [678, { 1: 740 }], [710, { 1: 741, 2: 742, 3: 743 }], [711, { 1: 744, 2: 745, 3: 746 }], [720, { 1: 747 }]]);
+// The forms the game has as Pokémon of their own (their row plus 10000: src/generations.js), by the National
+// number and the save's form number (PKHeX's): its row plus 10000
+const FORM_ROWS = new Map([[386, { 1: 10748, 2: 10749, 3: 10750 }], [413, { 1: 10751, 2: 10752 }], [479, { 1: 10753, 2: 10754, 3: 10755, 4: 10756, 5: 10757 }],
+  [487, { 1: 10758 }], [492, { 1: 10759 }], [550, { 1: 10760 }], [641, { 1: 10761 }], [642, { 1: 10762 }], [645, { 1: 10763 }],
+  [646, { 1: 10765, 2: 10764 }], [678, { 1: 10766 }], [710, { 1: 10767, 2: 10768, 3: 10769 }], [711, { 1: 10770, 2: 10771, 3: 10772 }], [720, { 1: 10773 }]]);
 const formRow = (national, form) => (form && FORM_ROWS.get(national)?.[form]) || 0;
 const formMissing = (national, form) => Boolean(form) && FORM_SPECIES.has(national) && !formRow(national, form) &&
   (!ONLY_FORMS.has(national) || ONLY_FORMS.get(national).includes(form));
@@ -83,7 +83,7 @@ function nationalOf(species) {
   if (species >= 1 && species <= 251) return species;
   if (species >= FIRST_HOENN && species <= LAST_HOENN) return NATIONAL_OF_HOENN.get(species) || 0;
   if (species >= 387 + LATER_OFFSET && species <= LAST_NATIONAL + LATER_OFFSET) return species - LATER_OFFSET;
-  if (species >= 722 + LATER_OFFSET && species <= 765 + LATER_OFFSET) return species - LATER_OFFSET;   /* (a form's own row: Deoxys' Formes to the Alola forms) */
+  if (species >= 722 + LATER_OFFSET && species <= 765 + LATER_OFFSET) return species + 10000;   /* (a form's own row: Deoxys' Formes to the Alola forms) */
   return 0;
 }
 const moveFromNational = n => (n >= 355 ? n + 3 : n);
@@ -410,7 +410,7 @@ function judge(entry, receiver) {
   const row = formRow(national, entry.form);
   if (row) {
     if (!receiver.gen6Pokemon) problems.push(`Its ${speciesData(row)?.name || 'form'} needs Generation 5 and 6 Pokémon (Settings → Gameplay).`);
-    else { p.species = row + LATER_OFFSET; finish(p, row); }
+    else { p.species = row - 10000; finish(p, row); }
   }
   notes.push(...(entry.notes || []));
   if (entry.heldLost) notes.push('It comes without its held item: the game doesn\'t have it.');
