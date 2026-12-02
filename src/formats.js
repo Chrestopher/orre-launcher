@@ -74,8 +74,8 @@
   // Generations 5 and 6's Pokémon (Victini to Volcanion, 26 past their National Pokédex numbers) and moves (Hone Claws
   // to Hyperspace Fury, 3 past theirs), which play only under X and Y's rules; the Fairy moves among them play wherever
   // the room has Gen 6 types. Victini to Genesect are the fifth's.
-  // (and past Volcanion, 748 to 773, the forms with stats of their own: Deoxys's to Hoopa Unbound, generations.js)
-  const GEN6_SPECIES = [520, 773], GEN6_MOVES = [471, 624], LAST_GEN5_SPECIES = 675;
+  // (and past Volcanion, 748 to 791, the forms with stats of their own: Deoxys's to Hoopa Unbound, and the Alola forms, generations.js)
+  const GEN6_SPECIES = [520, 791], GEN6_MOVES = [471, 624], LAST_GEN5_SPECIES = 675;
   const gen6Species = id => id >= GEN6_SPECIES[0] && id <= GEN6_SPECIES[1];
   const gen6Move = id => id >= GEN6_MOVES[0] && id <= GEN6_MOVES[1] && !fairyMove(id);
 

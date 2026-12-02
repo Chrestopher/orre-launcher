@@ -464,7 +464,8 @@ function speciesSpec(tables, data, number, moves, ownAbilities, learnData = null
   const evolutions = entry.evolutions.map(evolution => evolutionOf(data, evolution, usable, number)).filter(Boolean);
   const types = [...new Set(entry.types)];
   return {
-    base: (STAND_INS[types[0]] || STAND_INS.Normal)[stageOf(data, number) - 1],
+    // (a form of one of the game's own Pokémon, Alolan Ninetales or Deoxys' Formes: that Pokémon, until its model is made)
+    base: entry.formOf && entry.formOf <= 386 && entry.gameName ? entry.gameName : (STAND_INS[types[0]] || STAND_INS.Normal)[stageOf(data, number) - 1],
     // (a form, 722 on: its base's name in the game, and its base's National number in the description)
     name: gameName(entry.gameName || entry.name), national: number,
     description: entry.formOf ? `${entry.name}: a form of #${entry.formOf}, ${entry.gameName}.` : `Generation ${generationOf(number)}, National Pokédex #${number}.`,

@@ -83,7 +83,7 @@ function nationalOf(species) {
   if (species >= 1 && species <= 251) return species;
   if (species >= FIRST_HOENN && species <= LAST_HOENN) return NATIONAL_OF_HOENN.get(species) || 0;
   if (species >= 387 + LATER_OFFSET && species <= LAST_NATIONAL + LATER_OFFSET) return species - LATER_OFFSET;
-  if (species >= 722 + LATER_OFFSET && species <= 747 + LATER_OFFSET) return species - LATER_OFFSET;   /* (a form's own row) */
+  if (species >= 722 + LATER_OFFSET && species <= 765 + LATER_OFFSET) return species - LATER_OFFSET;   /* (a form's own row: Deoxys' Formes to the Alola forms) */
   return 0;
 }
 const moveFromNational = n => (n >= 355 ? n + 3 : n);

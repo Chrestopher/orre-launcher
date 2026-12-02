@@ -37,7 +37,7 @@
     const pack = session.packById.get(id);
     if (pack) return { gender: pack.gender, abilities: pack.abilities, learnset: [] };
     const b = battle(), gen6 = b.generations?.[6]?.species?.[id], gen4 = b.generations?.[4]?.species?.[id], own = b.species?.[id];
-    if (id >= 520 && id <= 773) return gen6 || { abilities: [], gender: T.GENDER.none, learnset: [] };
+    if (id >= 520 && id <= 791) return gen6 || { abilities: [], gender: T.GENDER.none, learnset: [] };
     const row = (rules() >= 6 || receiver().gen6Moves || receiver().hiddenAbilities) ? (gen6 || gen4 || own)
       : (rules() >= 4 || receiver().laterMoves) ? (gen4 || own || gen6)
         : (own || gen4 || gen6);
@@ -73,7 +73,7 @@
       const isGen3 = (id >= 1 && id <= 251) || (id >= 277 && id <= 411);
       const isXdOwn = isXd && (id === 464 || id === 472);
       const isGen4 = id >= 413 && id <= 519;
-      const isGen56 = id >= 520 && id <= 773;
+      const isGen56 = id >= 520 && id <= 791;
       if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || entry.pack) out.push(entry);
     }
     return out.sort((a, b) => (Boolean(a.pack) - Boolean(b.pack)) || ((a.national || 9999) - (b.national || 9999)) || a.name.localeCompare(b.name));
@@ -251,7 +251,11 @@
     else form.append(el('option', { value: draft.species, textContent: 'Only one' }));
     form.value = String(draft.species);
     form.disabled = !family || draft.shadow;
-    form.addEventListener('change', () => pickSpecies(Number(form.value)));
+    form.addEventListener('change', () => {
+      // (a forced form look goes with the form: Alolan Ninetales is its own row now, not Ninetales in its look)
+      if (draft.variant && (draft.variant & 0x7f)) draft.variant = null;
+      pickSpecies(Number(form.value));
+    });
     const national = entry?.national > 721 ? session.byId.get(family?.[0])?.national : entry?.national;
     const looks = (session.catalog.variants || {})[national] || [];
 

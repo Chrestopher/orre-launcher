@@ -499,13 +499,37 @@ test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, i
   assert.equal(fb.generations[4].dex.length, 107);
   assert.ok(fb.generations[6].moves.length >= 610, 'Gen 6 includes Gen 1-6 moves');
   assert.ok(fb.generations[6].items.some(item => item.id === 0x28a), 'Gen 6 includes Assault Vest');
-  assert.equal(fb.generations[6].dex.length, 107 + 228 + 26, 'Gen 6 dex includes Gen 4, Gen 5-6 and alternate forms');
+  assert.equal(fb.generations[6].dex.length, 107 + 228 + 44, 'Gen 6 dex includes Gen 4, Gen 5-6 and alternate forms');
   assert.equal(fb.generations[6].species[520]?.name, 'Victini');
   assert.equal(fb.generations[6].species[520]?.gender, teamSets.GENDER.none, 'Victini is genderless');
   assert.equal(fb.generations[6].species[684]?.name, 'Greninja');
   assert.equal(fb.generations[6].species[684]?.hidden?.name, 'Protean');
   assert.ok(fb.generations[6].species[684]?.learnset.length > 0);
   assert.equal(fb.generations[6].species[773]?.name, 'Hoopa-Unbound');
+  // an Alola form: its own types, ability and moves (Alolan Ninetales, 754 -> 780: Ice/Fairy, Snow Warning, no Fire moves)
+  const alolan = fb.generations[6].species[780];
+  assert.equal(alolan?.name, 'Ninetales-Alola');
+  assert.deepEqual(fb.generations[6].dex.find(entry => entry.id === 780)?.types, ['Ice', 'Fairy']);
+  assert.equal(alolan.hidden?.name, 'Snow Warning');
+  assert.ok(alolan.learnset.some(([move]) => move === 608), 'Dazzling Gleam');
+  assert.ok(!alolan.learnset.some(([move]) => move === 53), 'no Flamethrower');
+});
+
+test('an Alola form: Ninetales becomes Alolan Ninetales, with its own stats, hidden ability and moves', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ species: 38, level: 50 })] }]);
+  const ctx = sp.cardCopies(dir, 'colosseum').copies[0].ctx;
+  const opened = edit.readSlot(ctx, { area: 'party', box: 0, slot: 0 });
+  const receiver = { game: 'colosseum', laterPokemon: true, gen6Pokemon: true, gen6Moves: true, gen6Items: true, hiddenAbilities: true, gen6Stats: true, fairyType: true };
+  // (Alolan Ninetales: form row 754, the game's 780)
+  edit.applyEdit(ctx, opened.place, opened.identity, { species: 780, nickname: '', level: 50, nature: 0, ability: 2,
+    evs: [0, 0, 0, 0, 0, 0], ivs: [31, 31, 31, 31, 31, 31], moves: [{ id: 588, ppUps: 0 }, { id: 59, ppUps: 0 }] }, { receiver });
+  const alolan = edit.readSlot(ctx, opened.place);
+  assert.equal(alolan.pokemon.species, 780);
+  assert.equal(alolan.pokemon.rawNickname, 'NINETALES');
+  assert.equal(alolan.pokemon.stats[5], 129, 'its own base Speed, 109');
+  assert.deepEqual(alolan.pokemon.moves.map(m => m.id), [588, 59]);
+  assert.equal(alolan.pokemon.ability, 2, 'Snow Warning');
 });
 
 test('Gen 5 and Gen 6: editing species, forms, moves, items and hidden abilities works in Colosseum and XD', t => {

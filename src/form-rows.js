@@ -27,7 +27,9 @@
     [740, 678, 1],   // Meowstic: female
     [741, 710, 1], [742, 710, 2], [743, 710, 3],   // Pumpkaboo: Small, Large, Super Size
     [744, 711, 1], [745, 711, 2], [746, 711, 3],   // Gourgeist: Small, Large, Super Size
-    [747, 720, 1]   // Hoopa: Unbound
+    [747, 720, 1],   // Hoopa: Unbound
+    // the Alola forms (form 1 of each)
+    ...[19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105].map((national, i) => [748 + i, national, 1])
   ];
   const LATER_OFFSET = 26, RULES_SPECIES = 413, XD_SHIFT = 2;
   // Colosseum's number of a National number: the first 251 as they are, Hoenn's in the game's own order (the only base

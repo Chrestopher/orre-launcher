@@ -27,7 +27,7 @@ const gen6Items = require('./generations/gen6-items.json').items;
 
 const SHADOW_MOVES = { colosseum: [355, 357], xd: [355, 374] };
 const LATER_SPECIES = [413, 519];
-const GEN6_SPECIES = [520, 773];
+const GEN6_SPECIES = [520, 791];
 const LATER_MOVES = [358, 470];
 const GEN6_MOVES = [471, 624];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];

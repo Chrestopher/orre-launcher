@@ -1007,6 +1007,7 @@ function formRowDisplayName(showdownName) {
   if (dash < 1) return '';
   const base = raw.slice(0, dash).toUpperCase(), rest = raw.slice(dash + 1).toUpperCase();
   if (rest === 'F' || rest === 'BLUE-STRIPED' || /^(SMALL|LARGE|SUPER)$/.test(rest)) return '';
+  if (rest === 'ALOLA') return `ALOLA ${base}`;   /* (as its look is named: formDisplayName) */
   if (base === 'ROTOM') return `${rest} ROTOM`;
   if (base === 'KYUREM') return `${rest} KYUREM`;
   if (base === 'HOOPA') return `HOOPA ${rest}`;
@@ -1509,6 +1510,8 @@ const FORM_NOTES = {
   form: ['Other form', 'The game has no way to have this form: its model from your 3DS ROM, to look at.']
 };
 function formNote(each) {
+  // (an Alola form is a Pokémon of its own in the game: generation 6's file, src/generations.js)
+  if (each.folder === 'alola-form') return ['Alola form', 'A Pokémon of its own in the game, with these types, stats and abilities, when Generation 5 and 6 Pokémon are on (Settings → Gameplay). Change a saved Pokémon into it under Form when you edit it.'];
   if (each.kind === 'mega') {
     const what = String(each.name).startsWith('Primal') ? 'Primal Reversion' : 'Mega Evolution';
     return [what, `${what} isn't in the game, so no Pokémon becomes this: its model from your 3DS ROM, to look at.`];

@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Alola forms are Pokémon of their own: Alolan Ninetales is Ice and Fairy with Snow Cloak or Snow Warning, and each of the 18 Alola forms has its own types, stats, abilities and moves, in the game, the team builder and online. Turn on Generation 5 and 6 Pokémon under Settings → Gameplay, then choose it under Form when you edit a saved Pokémon, or pick it in the team builder. Alola forms evolve into Alola forms, Alolan Vulpix and Sandshrew at level 35 in place of the Ice Stone.",
       "The Pokémon tab, Edit Pokémon, Shadowtrade and trades read a Pokémon in a form with stats of its own (Rotom-Heat, Deoxys' Attack Forme, a Therian Forme...) whichever way your save keeps it, and write it back the new way, as its species and form.",
       "Fixed the screen flashing black in the middle of the faint of a Pokémon with a model from your 3DS ROM (Generation 5 and 6 Pokémon, Megas and other forms), in both games: the lightning now starts once the cut to the fainting Pokémon has faded in, as it does for the game's own Pokémon. The launcher remakes them by itself.",
       "Save model…: the Pokédex and Customize can now save the model on screen as a file, with all its motions, to open in a model tool such as Blender with the Gamecube Dat Model add-on. A Pokémon or a hero's battle model saves as the game disc's own archive (.fsys), or as the model inside it (.pkx) if you pick that type; a hero's walking model saves as a .dat, and a Battle Revolution, 3DS or pack model as its .pkx. The file has the disc's own textures, not your hero colours or the HD textures.",
@@ -77,6 +78,7 @@
       "Your saves, on the Saves tab: every save of the game you're playing, with its trainer and party, and which one the game plays next. Choose another to play, start a new save with the next New Game, or delete one (it's backed up first). The automatic backups now cover every save."
     ],
     "game": [
+      "Alolan Raichu's Surge Surfer, Alolan Sandslash's Slush Rush, Alolan Dugtrio's Tangling Hair, Alolan Golem's Galvanize and Alolan Muk's Power of Alchemy work in battle in both games, and Alolan Marowak gets the Thick Club's power under Diamond and Pearl or X and Y battle rules.",
       "Both games now save a Pokémon in a form with stats of its own (Rotom-Heat, Deoxys' Attack Forme, a Therian Forme...) as its species and form, as the 3DS games do, which leaves room for later Pokémon. Your save changes over the next time you save, and nothing changes in the game. A version from before this, such as Stable, shows that Pokémon as its plain species until you come back.",
       "Fixed Shellos and Gastrodon always being the blue East Sea form in battle while their portrait showed the pink West Sea one: each now gets the West or East Sea form with the matching portrait, as in the DS games. Their Battle Revolution models are made again the next time you play.",
       "Fixed Pokémon HQ in Pokémon XD playing the sad song from the meeting about Professor Krane every time you went back, after fast-forwarding through that scene; it now moves on to the next song as the game intends.",

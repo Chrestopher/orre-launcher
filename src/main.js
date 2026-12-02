@@ -3090,6 +3090,14 @@ function editFormsCatalog(dex) {
   }
   for (const [base, forms] of grouped) if (byNational.has(base)) families.push([byNational.get(base), ...forms]);
   const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
+  // the forms that are rows, by their base and folder: without generation 6's Pokémon on (no rows in the game), such a
+  // form is a look only, its base's types, stats and abilities kept (an Alola form's Ice type needs its row)
+  const rowFolders = new Map();
+  for (const [number, spec] of Object.entries(g6.species)) {
+    if (Number(number) < generations.FIRST_FORM || !spec.formOf || !spec.folder) continue;
+    if (!rowFolders.has(spec.formOf)) rowFolders.set(spec.formOf, new Set());
+    rowFolders.get(spec.formOf).add(spec.folder);
+  }
   for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
     let listed = [];
@@ -3109,7 +3117,9 @@ function editFormsCatalog(dex) {
       const hasShiny = fs.existsSync(path.join(dir, pokemonPacks.FILES.bodyShiny)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.faceShiny));
       const art = hasBody ? { sprite: `${TEXTURE_SCHEME}://form/${national}/${folder}/normal`, ...(hasShiny ? { spriteShiny: `${TEXTURE_SCHEME}://form/${national}/${folder}/shiny` } : {}) } : {};
       if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model', ...art });
-      else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || folder), ...art });
+      else if (!each.female && each.kind === 'form' && !withRows.has(national)) {
+        looks.push({ value: each.form, label: `${each.name || folder}${rowFolders.get(national)?.has(folder) ? ' (look only)' : ''}`, ...art });
+      }
       // a Mega Evolution's, a Primal Reversion's or a battle form's (Zen Mode, Blade Forme) as a look only: its model,
       // with the Pokémon's own stats, types and ability, as a Pokémon really in that form shows it in battle anyway
       else if (!each.female && (each.kind === 'mega' || each.kind === 'battle')) looks.push({ value: each.form, label: `${each.name || folder} (look only)`, ...art });
