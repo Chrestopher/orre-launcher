@@ -1008,6 +1008,8 @@ function formRowDisplayName(showdownName) {
   if (dash < 1) return '';
   const base = raw.slice(0, dash).toUpperCase(), rest = raw.slice(dash + 1).toUpperCase();
   if (rest === 'F' || rest === 'BLUE-STRIPED' || /^(SMALL|LARGE|SUPER)$/.test(rest)) return '';
+  // (generation 7's forms are their base's name in the 3DS games: Lycanroc, Oricorio, Necrozma, Zygarde, Greninja, Rockruff)
+  if (/^(LYCANROC|ORICORIO|NECROZMA|ZYGARDE|GRENINJA|ROCKRUFF)$/.test(base)) return '';
   if (rest === 'ALOLA') return `ALOLA ${base}`;   /* (as its look is named: formDisplayName) */
   if (base === 'ROTOM') return `${rest} ROTOM`;
   if (base === 'KYUREM') return `${rest} KYUREM`;

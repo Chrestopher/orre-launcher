@@ -183,6 +183,8 @@ async function main() {
   const statsOf = s => ({ hp: s.baseStats.hp, attack: s.baseStats.atk, defense: s.baseStats.def, spAttack: s.baseStats.spa,
     spDefense: s.baseStats.spd, speed: s.baseStats.spe });
   const abilitiesOf = s => [s.abilities[0], s.abilities[1]].filter(Boolean);
+  // (a special one, Power Construct, as Showdown's S: the hidden one of a Pokémon without one, as an event gives it)
+  const hiddenOf = s => s.abilities.H || s.abilities.S;
 
   // the first six generations' Pokémon: gen6.json's, with generation 7's types, stats, abilities and moves (a Pokémon
   // with no list for generation 7 keeps generation 6's moves: none in the 3DS games is left without one)
@@ -192,11 +194,11 @@ async function main() {
     if (!s.exists) throw new Error(`Showdown has no Pokémon ${entry.name}`);
     const learned = await learnsetOf(s);
     const levelUp = learned.levelUp.length ? learned.levelUp : entry.levelUp;
-    if (s.abilities.H) hidden++;
-    species[n] = { ...entry, types: s.types, stats: statsOf(s), abilities: abilitiesOf(s), ...(s.abilities.H ? { hidden: s.abilities.H } : {}),
+    if (hiddenOf(s)) hidden++;
+    species[n] = { ...entry, types: s.types, stats: statsOf(s), abilities: abilitiesOf(s), ...(hiddenOf(s) ? { hidden: hiddenOf(s) } : {}),
       levelUp, tm: learned.tm.length ? learned.tm : entry.tm, tutor: learned.tutor.length ? learned.tutor : entry.tutor,
       egg: learned.egg.length ? learned.egg : entry.egg };
-    if (!s.abilities.H) delete species[n].hidden;
+    if (!hiddenOf(s)) delete species[n].hidden;
     learnsets[n] = { levelUp, ...(learned.levelUp.length ? learned.kinds : {}) };
   }
   // generation 7's Pokémon
@@ -213,9 +215,9 @@ async function main() {
     const api = speciesRows.get(n), mon = pokemonRows.get(n);
     if (!s || !api || !mon) throw new Error(`no data for Pokémon #${n}`);
     const learned = await learnsetOf(s);
-    if (s.abilities.H) hidden++;
+    if (hiddenOf(s)) hidden++;
     species[n] = {
-      name: s.name, types: s.types, stats: statsOf(s), abilities: abilitiesOf(s), ...(s.abilities.H ? { hidden: s.abilities.H } : {}),
+      name: s.name, types: s.types, stats: statsOf(s), abilities: abilitiesOf(s), ...(hiddenOf(s) ? { hidden: hiddenOf(s) } : {}),
       gender: genderOf(s), height: Number(mon.height) / 10, weight: Number(mon.weight) / 10, eggGroups: s.eggGroups,
       evolutions: newEvolutions(n), levelUp: learned.levelUp, tm: learned.tm, tutor: learned.tutor, egg: learned.egg,
       catchRate: Number(api.capture_rate), baseExp: Number(mon.base_experience), evYield: evYields.get(Number(mon.id)),
@@ -239,10 +241,10 @@ async function main() {
     // Tempo one into Lycanroc's Dusk Form)
     const evolutions = old ? old.evolutions : newEvolutions(number);
     species[number] = { ...base, name: s.name, gameName: base.name, formOf: s.num, forme: s.forme, folder,
-      types: s.types, stats: statsOf(s), abilities: abilitiesOf(s), ...(s.abilities.H ? { hidden: s.abilities.H } : {}),
+      types: s.types, stats: statsOf(s), abilities: abilitiesOf(s), ...(hiddenOf(s) ? { hidden: hiddenOf(s) } : {}),
       gender: genderOf(s), height: s.heightm, weight: s.weightkg, evolutions,
       levelUp, tm: kinds.tm || [], tutor: kinds.tutor || [], egg: kinds.egg || [] };
-    if (!s.abilities.H) delete species[number].hidden;
+    if (!hiddenOf(s)) delete species[number].hidden;
     learnsets[number] = { levelUp, ...kinds };
   }
   // a female Espurr evolves into Meowstic-F, as generation 6's file has it
