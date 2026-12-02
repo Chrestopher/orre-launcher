@@ -76,6 +76,9 @@ function setColors(next) {
 const onlineHero = () => looks.online || (colors.hero(looks.saveHero) ? looks.saveHero : 'wes');
 
 function renderOnline() {
+  const appearanceOnly = colors.hero(looks.shown)?.playable === false;
+  $('customize-online').parentElement.hidden = appearanceOnly;
+  if (appearanceOnly) return;
   const hero = colors.hero(looks.shown), current = colors.hero(onlineHero()), button = $('customize-online');
   const mine = current.id === hero.id;
   button.disabled = mine;
@@ -88,6 +91,14 @@ function renderOnline() {
 // The story: every save played as the hero chosen for it (the main process reads it, chosenStoryHero), else as the hero
 // each save was made with
 function renderStory() {
+  const appearanceOnly = colors.hero(looks.shown)?.playable === false;
+  $('customize-story').parentElement.hidden = appearanceOnly;
+  if (appearanceOnly) {
+    $('customize-story-note').textContent = colors.hero(looks.shown).vehicle
+      ? "The motorcycle's colours apply the next time you launch the game. Classic restores its original colours."
+      : "Rui's colours apply the next time you launch the game. Classic restores her original colours.";
+    return;
+  }
   const hero = colors.hero(looks.shown), story = colors.storyHero(looks, looks.game), button = $('customize-story');
   const mine = story === hero.id, saveHero = colors.hero(looks.saveHero) ? colors.hero(looks.saveHero).label : null;
   button.disabled = mine;
@@ -186,7 +197,7 @@ async function show(id, motionId) {
     setStatus(`Reading ${hero.label} from your disc…`, { busy: true });
   }
   try {
-    const wesMoves = id !== 'wes' && $('customize-wes-moves').checked;
+    const wesMoves = hero.playable !== false && id !== 'wes' && $('customize-wes-moves').checked;
     const [data, played] = await Promise.all([sameModel ? null : window.colo.heroModel(id, kind), window.colo.heroClip(id, motionId, wesMoves)]);
     if (mine !== request || !visible || !startViewer()) return;
     if (data) {
@@ -205,7 +216,7 @@ async function show(id, motionId) {
     $('customize-motion-note').hidden = played.from !== 'wes';
     $('customize-motion-note').textContent = played.from !== 'wes' ? '' : wesMoves ? `Wes's moves, on ${hero.label}.`
       : `${hero.label}'s model has no motion of its own for this: these are Wes's moves, on ${hero.label}.`;
-    setStatus(played.clip ? '' : `${hero.label} has no such motion.`);
+    setStatus(played.clip || hero.vehicle ? '' : `${hero.label} has no such motion.`);
     if (!sameModel) requestAnimationFrame(() => requestAnimationFrame(() => $('customize-stage').classList.add('ready')));
   } catch (error) {
     if (mine === request) setStatus(message(error), { retry: true });
@@ -224,7 +235,9 @@ function showHero(id) {
   renderStory();
   motion = 'idle';
   renderMotions(id);
-  $('customize-wes-moves-field').hidden = id === 'wes';
+  $('customize-motion').disabled = Boolean(hero.vehicle);
+  $('customize-play').parentElement.hidden = Boolean(hero.vehicle);
+  $('customize-wes-moves-field').hidden = id === 'wes' || hero.playable === false;
   show(id, motion);
 }
 
@@ -303,13 +316,13 @@ $('customize-save-model').addEventListener('click', async () => {
   finally { button.disabled = false; }
 });
 $('customize-online').addEventListener('click', () => {
-  if (!looks) return;
+  if (!looks || colors.hero(looks.shown)?.playable === false) return;
   looks.online = looks.shown;
   save();
   renderOnline();
 });
 $('customize-story').addEventListener('click', () => {
-  if (!looks) return;
+  if (!looks || colors.hero(looks.shown)?.playable === false) return;
   looks.story = looks.shown;
   save();
   renderStory();

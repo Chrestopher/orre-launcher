@@ -86,6 +86,16 @@ function createReader(rom, game = 'colosseum') {
     const hero = colors.heroIn(id, game);
     if (!hero) throw new Error('There\'s no such hero.');
     const model = hsd.parseModel(fileOf(id, kind));
+    if (hero.vehicle) {
+      const keep = new Set(hero.previewTextures), map = new Map(hero.previewTextures.map((old, i) => [old, i]));
+      model.shapes = model.shapes.filter(shape => {
+        const layers = model.materials[shape.material].layers;
+        return layers.length && layers.every(layer => keep.has(layer.texture));
+      });
+      model.textures = hero.previewTextures.map(i => model.textures[i]);
+      model.materials = model.materials.map(material => ({ ...material,
+        layers: material.layers.filter(layer => keep.has(layer.texture)).map(layer => ({ ...layer, texture: map.get(layer.texture) })) }));
+    }
     const discs = model.textures.map(({ width, height }) => ({ width, height }));
     let hd = 0;
     for (const texture of model.textures) {
@@ -138,6 +148,8 @@ function createReader(rom, game = 'colosseum') {
     const hero = colors.heroIn(id, game), motion = colors.MOTIONS.find(each => each.id === motionId);
     if (!hero || !motion) throw new Error('There\'s no such motion.');
     const kind = colors.modelFor(id, motionId, game), own = modelOf(id, kind);
+    if (hero.vehicle) return { clip: null, from: null };
+    if (hero.companion) return { clip: motionId === 'idle' && own.model.animations.length ? hsd.parseClip(own.pkx, hero.stand.idle) : null, from: null };
     if (wesMoves && id !== 'wes') return fromWes(id, kind, motionId, motion.slot);
     if (motionId === 'idle') {
       const index = kind === 'stand' ? hero.stand.idle : own.slots[0] ?? idleOf(own.model);
