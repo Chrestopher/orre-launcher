@@ -62,7 +62,7 @@ const EVOLUTION_ITEMS = { 'sun stone': 93, 'moon stone': 94, 'fire stone': 95, '
   'metal coat': 199, 'dragon scale': 201, 'up-grade': 218,
   'prism scale': 0x2a2, 'whipped dream': 0x2a3, 'sachet': 0x2a4, 'nevermeltice': 212, 'never-melt ice': 212 };
 // The letters the game's font has for a name.
-const NAME_CHARACTERS = /^[A-Za-z0-9 .'\-♂♀éÉ]+$/u;
+const NAME_CHARACTERS = /^[A-Za-z0-9 .:'\-♂♀éÉ]+$/u;   // (: for Type: Null)
 
 const key = text => String(text).toLowerCase().replace(/[\s_]+/g, ' ').replace(/é/g, 'e').trim();
 
@@ -515,7 +515,7 @@ function buildRow(spec, tables, target) {
   // In capitals, as the game's own names are.
   const name = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
   if (!name) throw new Error('"name" is missing (only a form can go without, and keep its base\'s)');
-  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . ' - ♂ ♀ é`);
+  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
 
   if (spec.types !== undefined) {
     if (!Array.isArray(spec.types) || !spec.types.length || spec.types.length > 2) throw new Error('"types" must list one or two types');
