@@ -85,7 +85,8 @@
       "Shiny Pokémon show their shiny picture on the Pokémon tab, in the party, the boxes and trades, and ticking Shiny in the team builder or Edit Pokémon shows it for every Pokémon, not only later generations', in both games.",
       "Update both games in one go: with both installed, tick Also update Pokémon XD (or Colosseum) in the update window, and the other game updates right after this one, after the launcher's restart too. The box stays ticked for next time.",
       "Resolution goes up to 5× and 6× under Settings → Graphics, for 4K and larger screens. They need a strong graphics card with plenty of memory, more so with anti-aliasing.",
-      "Your saves, on the Saves tab: every save of the game you're playing, with its trainer and party, and which one the game plays next. Choose another to play, start a new save with the next New Game, or delete one (it's backed up first). The automatic backups now cover every save."
+      "Your saves, on the Saves tab: every save of the game you're playing, with its trainer and party, and which one the game plays next. Choose another to play, start a new save with the next New Game, or delete one (it's backed up first). The automatic backups now cover every save.",
+      "Holding B, X and START resets the game, as on a GameCube: the launcher starts it again from the beginning."
     ],
     "game": [
       "Dancer: a Pokémon with it joins in each dance move another Pokémon uses, at once, in both games.",
@@ -204,7 +205,9 @@
       "The game's own Settings screen lists Resolution 5x and 6x too, in both games, and a resolution too big for your graphics card now starts at the largest one it can draw instead of the game not opening.",
       "Item pictures in the bag and shops: the item under the cursor shows in a box above its description, in Colosseum and XD, with TMs as their move type's disc. They come from your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM, which you can now choose under Settings → Gameplay without turning on Generation 5 and 6 Pokémon; they're made the next time you play.",
       "Fixed online co-op battles in XD splitting at the start whenever a Shadow Pokémon was battled for the first time, which left the joining player only watching the host's battle: both games now make the trainers' Pokémon the same.",
-      "Keep more than one save, in Colosseum and XD: New Game asks whether to start on a new save of its own or over one of your saves, and Continue asks which save to play when you have more than one."
+      "Keep more than one save, in Colosseum and XD: New Game asks whether to start on a new save of its own or over one of your saves, and Continue asks which save to play when you have more than one.",
+      "Fixed Pokémon XD hanging on a black screen when you held B, X and START to reset.",
+      "Colosseum resets with B, X and START too, as XD does: hold them for half a second."
     ]
   },
   "releases": [
