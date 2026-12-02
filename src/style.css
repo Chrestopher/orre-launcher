@@ -511,6 +511,21 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .dolphin-save-drop[aria-disabled="true"] { opacity: .55; }
 .dolphin-save-drop .helper, .save-export .helper { display: block; margin: 4px 0 10px; }
 :is(#dolphin-import-result, #gci-export-result):not(:empty) { display: block; margin-top: 10px; }
+/* the Saves tab's list of saves (save slots) */
+.save-slot-list { display: grid; }
+.save-slot { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 0; border-top: 1px solid #eee9ef; }
+.save-slot-number { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; background: #eef1f0; color: #7c6775; font-size: 12px; font-weight: 800; }
+.save-slot.active .save-slot-number { background: #841d74; color: #fff; }
+.save-slot-text { flex: 1; display: grid; gap: 3px; min-width: 0; }
+.save-slot-text strong { display: flex; align-items: center; gap: 8px; min-width: 0; color: #4f3448; font-weight: 700; }
+.save-slot-text small { overflow: hidden; color: #8e7b89; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.save-slot-actions { display: flex; flex: none; gap: 6px; }
+.save-slot-actions button { padding: 7px 11px; font-size: 12px; }
+.dark .save-slot { border-color: #4d253c; }
+.dark .save-slot-number { background: #4d243d; color: #d0b7c8; }
+.dark .save-slot.active .save-slot-number { background: #9b218a; color: #fff; }
+.dark .save-slot-text strong { color: #f3e7f0; }
+.dark .save-slot-text small { color: #b295a9; }
 .save-export { padding: 16px; border: 2px solid #eadde6; border-radius: 14px; background: #fbf4f9; }
 .dark .dolphin-save-drop { border-color: #77395d; background: #3e152a; }
 .dark .save-export { border-color: #5a2a44; background: #3e152a; }

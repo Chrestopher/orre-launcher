@@ -646,7 +646,16 @@ function currentSaveDirectory() {
       if (moved) log(`Moved the XD save to XD's own memory card, ${moved.to}. The shared card was backed up first${moved.backup ? ` to ${moved.backup}` : ''}.`);
     } catch (error) { log(`Could not move the XD save to XD's own memory card: ${error.message}`); }
   }
-  return saves.saveDirectory(process.env, process.platform, config.game);
+  return cardDirectory(config.game);
+}
+
+// Save slots (saves.js) are the game's own: an older game, without host/saveslots.c, always plays card-a (slot 1).
+function playsSaveSlots(game = config.game) {
+  const repo = game === config.game ? config.repo : games.allFields(config)[game]?.repo;
+  return Boolean(repo) && fs.existsSync(path.join(repo, 'host', 'saveslots.c'));
+}
+function cardDirectory(game) {
+  return playsSaveSlots(game) ? saves.saveDirectory(process.env, process.platform, game) : saves.slotDirectory(process.env, process.platform, game, 1);
 }
 
 // The backups the launcher makes by itself, which Back up automatically (Saves) turns off. Back up saves, and the backups
@@ -660,10 +669,55 @@ function makeSaveBackup(reason) {
     log(`Saves not backed up ${AUTOMATIC_BACKUPS[reason]}: automatic backups are off under Saves.`);
     return { skipped: true };
   }
-  const result = saves.backupSaves(currentSaveDirectory(), saves.backupRoot(), reason);
-  log(result.empty ? result.message : `Saved ${result.count} memory card file(s) to ${result.directory}`);
-  return result;
+  // Every save of the game (save slots, saves.js), as the game's New Game can start over on any of them.
+  const current = currentSaveDirectory();
+  let result = null;
+  for (const item of saves.listSlots(process.env, process.platform, config.game)) {
+    if (!item.save && item.directory !== current) continue;
+    const made = saves.backupSaves(item.directory, saves.backupRoot(), reason);
+    if (item.directory === current) result = made;
+    log(made.empty ? made.message : `Saved ${made.count} memory card file(s) to ${made.directory}`);
+  }
+  return result || { empty: true, message: 'No memory card files to back up yet.' };
 }
+
+// The game's saves (save slots: saves.js), each with its trainer and party, for the Saves tab and the game's own list
+// of saves (save-info.txt, which the game reads). Read once per save as it is on the card.
+const slotSummaries = new Map();
+function slotSummary(item, game) {
+  if (!item.save) return null;
+  const key = `${game}|${item.directory}|${item.save.size}|${item.save.savedAt}`;
+  if (!slotSummaries.has(key)) {
+    let summary = null;
+    try {
+      const model = savePokemon.readCard(item.directory, game);
+      let randomized = false;
+      try { randomized = Boolean(saveRun(item.directory, game).run); } catch (_) { /* not a run */ }
+      if (model) summary = { trainer: model.trainer || '', randomized,
+        party: (model.party || []).filter(Boolean).map(pokemon => ({ name: pokemon.nickname, level: pokemon.level })) };
+    } catch (_) { /* a save the launcher can't read: the game still can */ }
+    if (slotSummaries.size > 200) slotSummaries.clear();
+    slotSummaries.set(key, summary);
+  }
+  return slotSummaries.get(key);
+}
+function saveSlots(game = config.game) {
+  if (!playsSaveSlots(game)) return [];
+  return saves.listSlots(process.env, process.platform, game).map(item => ({ slot: item.slot, active: item.active,
+    hasSave: Boolean(item.save), savedAt: item.save?.savedAt || null, ...(slotSummary(item, game) || {}) }));
+}
+function writeSlotInfos(game) {
+  if (!playsSaveSlots(game)) return;
+  for (const item of saves.listSlots(process.env, process.platform, game)) {
+    const summary = slotSummary(item, game);
+    if (!summary) continue;
+    const party = summary.party.map(pokemon => `${pokemon.name} Lv. ${pokemon.level}`).join(' · ');
+    try { saves.writeSlotInfo(item.directory, { trainer: summary.trainer, detail: `${summary.randomized ? 'Randomizer · ' : ''}${party}` }); }
+    catch (error) { log(`Could not write the list of saves: ${error.message}`); }
+  }
+}
+
+
 
 async function launch(command, args, options = {}, label = 'Task', isGame = false) {
   if (active) throw new Error(`Wait for ${active.label} to finish, or stop it first.`);
@@ -1101,7 +1155,7 @@ async function removeOldBuildTools() {
 async function removeOldVersions(shouldStop) {
   const every = games.allFields(config);
   // Each game's discs and folders are safe from the other's cleanup.
-  const protect = [...games.ids().map(id => saves.saveDirectory(process.env, process.platform, id)), ...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom, fields.repo])];
+  const protect = [...games.ids().flatMap(id => saves.listSlots(process.env, process.platform, id).map(item => item.directory)), ...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom, fields.repo])];
   for (const [id, fields] of Object.entries(every)) {
     if (shouldStop?.()) break;
     await removeOldGameVersions(id, fields, protect, shouldStop);
@@ -2167,6 +2221,7 @@ async function playGame(installation = null, battle = null) {
   if (supports('languagePacks')) await ensureLanguage(settings);
   // An online battle plays on no save: the memory card stays as it was.
   if (!battle) makeSaveBackup('before-play');
+  if (!battle) writeSlotInfos(chosen.id);   // what the game's list of saves shows (New Game, Continue)
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
   const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle);
@@ -2610,7 +2665,7 @@ function shadowtradeReady(game) {
   } catch (_) { return false; }
 }
 
-function saveDirectoryOf(game) { return game === config.game ? currentSaveDirectory() : saves.saveDirectory(process.env, process.platform, game); }
+function saveDirectoryOf(game) { return game === config.game ? currentSaveDirectory() : cardDirectory(game); }
 function saveRandomized(game) { try { return Boolean(saveRun(saveDirectoryOf(game), game).run); } catch (_) { return false; } }
 
 // How a game's save can be reached now: the running game's (once it has a save loaded and sends its live picture), the card
@@ -3299,7 +3354,7 @@ async function clean(dryRun) {
     log(`Free up space would remove the game's build (${gb(size(build))} GB). The next Play builds it again.`);
     return { ok: true };
   }
-  if (saves.cleanupWouldRemoveSaves(root, currentSaveDirectory()))
+  if (saves.listSlots(process.env, process.platform, config.game).some(item => saves.cleanupWouldRemoveSaves(root, item.directory)))
     throw new Error('Your memory card is inside a build folder. Move it outside the build folders before cleanup.');
   makeSaveBackup('before-cleanup');
   await fs.promises.rm(build, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -4192,7 +4247,7 @@ function state() {
       previousReady: Boolean(config.previousInstall && binaryReady(config.previousInstall.repo)) },
     otherGame: otherGameState(),
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
-    saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(),
+    saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
     crashReports: crashReports.summary(crashReports.directory()), directPlayFailure,
     // The run on the memory card, and whether the game on disk can play one.
@@ -4990,6 +5045,37 @@ function registerHandlers() {
     log(`Exported ${save.title} save to ${file}.`);
     return { file: path.basename(file), trainer: save.trainer, damaged: save.damaged, extraBoxPokemon: save.extraBoxPokemon, randomized: Boolean(saveRun(currentSaveDirectory(), config.game).run) };
   }));
+  // The Saves tab's list of saves: play on one from the next start, start a new one with the next New Game, or delete one
+  // (backed up first). The game's own title chooses too, while it runs: so none of this then.
+  ipcMain.handle('save-slot', async (_event, action, slot) => {
+    if (operation || active) throw new Error('Close the game first: it chooses its saves itself while it runs.');
+    if (!playsSaveSlots()) throw new Error('Update the game from the Play page to keep more than one save.');
+    const game = config.game, title = activeGame().name;
+    if (action === 'new') {
+      const made = saves.newSlot(process.env, process.platform, game);
+      log(`The next New Game in ${title} starts a new save (save ${made}). Your other saves stay as they are.`);
+      return { slot: made };
+    }
+    const item = saves.listSlots(process.env, process.platform, game).find(each => each.slot === slot);
+    if (!item) throw new Error('That save is no longer there.');
+    if (action === 'use') {
+      saves.useSlot(slot, process.env, process.platform, game);
+      log(`${title} plays save ${slot} from now on.`);
+      return { slot };
+    }
+    if (action === 'delete') {
+      const summary = slotSummary(item, game);
+      const answer = await dialog.showMessageBox(window, {
+        type: 'warning', buttons: ['Cancel', 'Delete save'], defaultId: 0, cancelId: 0,
+        message: `Delete save ${slot}${summary?.trainer ? ` (${summary.trainer})` : ''}?`,
+        detail: 'It is backed up first: Restore a backup brings it back, after choosing this save again.' });
+      if (answer.response !== 1) return { cancelled: true };
+      const result = saves.deleteSlot(slot, process.env, process.platform, game);
+      log(`Deleted ${title} save ${slot}.${result.backup ? ` Backed up to ${result.backup}.` : ''}`);
+      return result;
+    }
+    throw new Error('Unknown save action.');
+  });
   ipcMain.handle('restore-saves', async (_event, id) => {
     if (operation || active) throw new Error('Stop the running game or task before restoring saves.');
     if (!saves.listBackups().some(item => item.id === id && item.source === currentSaveDirectory()))
