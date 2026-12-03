@@ -66,6 +66,10 @@ test('XD: a character plays Michael\'s field clips at XD\'s numbers, with his Sn
   assert.ok(neck >= 2 && neck < fieldModel.joints.length && chest >= 2 && chest < neck, `neck ${neck}, chest ${chest}`);
   assert.ok(legs > 0.5 && legs < 3 && neckY > 5 && neckY < 30);
   assert.equal(made.battle.subarray(made.battle.length - 16, made.battle.length - 12).toString('latin1'), 'CHCS');
+  // what XD checks before it serves the file (host/xd/player.c snag_file): the kind of model, 0xC at 0x1A; and the head
+  // joint one of the character's
+  assert.equal(made.battle.readUInt16BE(0x1a), 0xc);
+  assert.ok(made.battle.readUInt16BE(0x6e) >= 2 && made.battle.readUInt16BE(0x6e) < fieldModel.joints.length);
   const battle = hsd.parseModel(colosseumPkx(made.battle.subarray(0, made.battle.length - 16)));
   assert.ok(battle.animations.length > hsd.parseModel(colosseumPkx(sources.wesBattleXd)).animations.length, 'Michael\'s snag clips added');
 });

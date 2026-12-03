@@ -27,7 +27,7 @@ const field = require('./hero-field');
 const snag = require('./hero-snag');
 
 // The files' version: made again when it changes (raise it whenever what these make changes)
-const VERSION = 2;
+const VERSION = 3;
 const PKX_HEADER = 0x40;
 const WES_FIELD = { file: 'field_common.fsys', entry: 0x00f70400 };
 const WES_BATTLE = { file: 'pkx_ken_a1.fsys' };
@@ -133,6 +133,10 @@ function buildBattleModel(heroPkx, wesBattlePkx, { remake = null } = {}) {
 const XD_MICHAEL_FIELD = 0x16c90400;   // rinto_0000, and his other field models' clips (hero-field-worker.js MICHAEL_MORE)
 const XD_MICHAEL_MORE = [0x169f0400, 0x20250400, 0x169e0400, 0x16a00400, 0x1edf0400, 0x1ee20400];
 const MICHAEL_NECK_Y = 10.27;   // rinto_0000's neck joint at rest (host/xd/player.c MICHAEL_NECK_Y)
+// XD's pkx header (xd-disc.js colosseumPkx, host/xd/packs.c xd_pkx): 0x84 bytes, the species from 0x18 (xdOf carries the
+// sizes and counts before it), four 19-byte eye and mouth animations from 0x1C (a flag, 16 bytes of 0xFF, the clip), the
+// head joint at 0x6E
+const XD_HEAD = 0x84, XD_HEADER_KEPT = 0x18, XD_PARTS = 0x1c, XD_PART = 19, XD_PARTS_N = 4, XD_HEAD_JOINT = 0x6e;
 
 // The joints Michael's field clips don't turn on the character (as stillJoints, against his field model)
 function stillAgainst(sourcePkx, heroPkx) {
@@ -153,7 +157,17 @@ function buildXdModels(heroPkx, { michaelPeople, more, wesBattleXd, snagXd, thro
   // the battle model: Colosseum's, with Wes's battle clips and slots (as Colosseum plays it), in XD's layout, with
   // Michael's snag clips and Poké Ball throw added as the five heroes have them
   const colosseum = buildBattleModel(heroPkx, colosseumPkx(wesBattleXd), { remake });
-  const battle = snag.buildSnagModel(snag.xdOf(colosseum), snagXd, { throwXd, cameraScale });
+  // XD's header past what xdOf carries over (it carries the sizes and slots): Wes's, whose model this stands in for (the
+  // kind of model, 0xC at 0x1A, which XD checks before it serves the file; the shiny filter), with no eye or mouth
+  // animations (the character's model has none) and its head joint (0x6E, Wes's 33) the character's joint nearest his
+  const heroXd = snag.xdOf(colosseum);
+  wesBattleXd.copy(heroXd, XD_HEADER_KEPT, XD_HEADER_KEPT, XD_HEAD);
+  for (let k = 0; k < XD_PARTS_N; k++) { heroXd[XD_PARTS + k * XD_PART] = 0; heroXd.fill(0xff, XD_PARTS + k * XD_PART + 2, XD_PARTS + k * XD_PART + 18); heroXd[XD_PARTS + k * XD_PART + 18] = 0; }
+  const wes = hsd.parseModel(colosseumPkx(wesBattleXd)), mine = hsd.parseModel(colosseum);
+  const map = jointMap(retarget.matchJoints(asDrawn(wes), asDrawn(mine)), wes.joints.length, mine.joints.length);
+  const head = heroXd.readUInt16BE(XD_HEAD_JOINT);
+  if (head < map.length && map[head] >= 0) heroXd.writeUInt16BE(map[head], XD_HEAD_JOINT);
+  const battle = snag.buildSnagModel(heroXd, snagXd, { throwXd, cameraScale });
   const fit = `${info.neck} ${info.chest} ${info.legScale.toFixed(4)} ${neckY.toFixed(3)}\n`;
   return { field: fieldDat, battle, fit, info: { ...info, neckY, cameraScale } };
 }
