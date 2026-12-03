@@ -69,6 +69,7 @@ const { pathToFileURL } = require('node:url');
 const battleData = require('./battle-data').create();
 const teamSets = require('./team-sets');
 const pokemonPacks = require('./pokemon-packs');
+const hdSprites = require('./hd-sprites');
 const generations = require('./generations');
 const modelSourcesLib = require('./model-sources');
 const mechanics = require('./mechanics');
@@ -1589,6 +1590,9 @@ async function ensureItemIcons() {
   } catch (error) { log(`Item pictures couldn't be made from your 3DS Pokémon ROM (${error.message}); the bag shows none.`); }
 }
 
+// The sprites of each file written that can be HD (pokemonPacks.hdSprites), by the file's path, for makeHdSprites.
+const packsSprites = new Map();
+
 // Writes the game's file of Pokémon (pokemonPacks.compile's contents) no bigger than the game reads
 // (port.packsFileLimit): a game handed a bigger one stops rather than play without it, which would have every saved
 // Pokémon that knows a later generation's move forget it. Replace all models' models go first, as they change only how
@@ -1597,6 +1601,7 @@ async function ensureItemIcons() {
 function writePacksFile(file, contents) {
   const limit = port.packsFileLimit(config.repo), mb = bytes => `${Math.ceil(bytes / 1e6)} MB`;
   const { bytes, looks, withLooks } = pokemonPacks.compileWithin(contents, limit);
+  packsSprites.set(file, pokemonPacks.hdSprites(bytes));
   if (withLooks) log(`Replace all models is left out of this game: with it, the game's Pokémon would come to ${mb(withLooks)}, more than the ${mb(limit)} the game can read. The game's own Pokémon look as on the disc.`);
   if (bytes.length > limit) {
     const error = new Error(`The Pokémon for this game come to ${mb(bytes.length)}, more than the ${mb(limit)} the game can read, so it wasn't started: without them, your saved Pokémon would forget their later generations' moves. Turn off a generation's Pokémon or some Pokémon packs, then play again.`);
@@ -1614,6 +1619,20 @@ function writePacksFile(file, contents) {
     throw error;
   }
   return looks;
+}
+
+// The HD images of the sprites in the game's file of Pokémon (`packsFile`, as writePacksFile wrote it) for `game`, in
+// `folder` (hd-sprites.js): the folder, or null when there are none or they couldn't be made, which only leaves them
+// as sharp as the game's own size.
+function makeHdSprites(packsFile, folder, game) {
+  try {
+    const made = hdSprites.writeFolder(folder, packsSprites.get(packsFile) || [], game);
+    if (made.written) log(`HD textures: ${made.written} battle faces and sprites of later generations' and packs' Pokémon made sharper for the game.`);
+    return made.folder;
+  } catch (error) {
+    log(`The HD battle faces of later generations' and packs' Pokémon couldn't be made (${error.message}); they show at the game's own size.`);
+    return null;
+  }
 }
 
 // The file of packs for the game to load, or null when there are none, and how many of its Pokémon are packs' own
@@ -2293,6 +2312,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
   const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle, settings);
+  // its Pokémon's faces and sprites in HD, with the HD textures on
+  const spriteFolder = packsFile && settings.textures && supports('hdTextures') ? makeHdSprites(packsFile, path.join(cacheFolder, `hd-sprites-${chosen.id}`), chosen.id) : null;
   // what a co-op room hosted from this story tells the other player's launcher (hostPokemon)
   if (!battle) storyPokemon = together.pokemonRules(withFairyType(settings));
   // XD's story played as another hero: their field models, made once for the disc (hero-field.js); Colosseum's: the
@@ -2346,6 +2367,9 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(supports('pbrAssets') && port.megaEffectFile(usumModels()) ? { COLO_MEGA_EFFECT: port.megaEffectFile(usumModels()) } : {}),
     // the bag's item pictures (ensureItemIcons); none made: none looked for
     COLO_ITEM_SPRITES: supports('pbrAssets') && port.itemIconsReady(itemIconsFolder()) ? itemIconsFolder() : '0' };
+  // the HD sprites, read after every HD pack, so a pack's own image of one (the Battle Revolution pack's faces) wins
+  if (spriteFolder && playEnv.SMS_TEXTURE_PACKS !== undefined)
+    playEnv.SMS_TEXTURE_PACKS = [...(playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0' ? [playEnv.SMS_TEXTURE_PACKS] : []), spriteFolder].join(';');
   // an online battle's players in their colours: the HD images made for them, read before the HD pack's
   if (battle?.looks?.length && playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0') playEnv.SMS_TEXTURE_PACKS = [...battle.looks, playEnv.SMS_TEXTURE_PACKS].join(';');
   // the story's heroes in their colours: their repainted textures, read before any other pack's (with no HD pack too)
