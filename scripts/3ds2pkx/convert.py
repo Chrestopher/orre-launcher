@@ -20,6 +20,7 @@ import math
 import os
 import sys
 
+import colour
 import mat4
 
 ADDON = os.environ.get('GAMECUBE_ADDON') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'addon')
@@ -399,6 +400,7 @@ def _make_ir_image(tex, image_id, max_size):
     ALPHA_KIND[(tex['name'], image_id)] = kind
     while max(w, h) > max_size and w >= 8 and h >= 8:
         px, w, h = textures.shrink(px, w, h), w // 2, h // 2
+    px = colour.vivid(px)
     grey = (px[0::4] == px[1::4] == px[2::4])
     alpha_now = px[3::4]
     fmt = GXTextureFormat.AUTO
