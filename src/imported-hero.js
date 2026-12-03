@@ -27,7 +27,7 @@ const field = require('./hero-field');
 const snag = require('./hero-snag');
 
 // The files' version: made again when it changes (raise it whenever what these make changes)
-const VERSION = 1;
+const VERSION = 2;
 const PKX_HEADER = 0x40;
 const WES_FIELD = { file: 'field_common.fsys', entry: 0x00f70400 };
 const WES_BATTLE = { file: 'pkx_ken_a1.fsys' };

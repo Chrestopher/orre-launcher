@@ -173,10 +173,14 @@
 
   // What the page can play. `slot` is a trainer's battle motion slot (the game's wazaSequenceTrainerCreate
   // sequence): a hero whose model has none in that slot plays Wes's, moved onto their skeleton (hero-retarget.js).
-  // Idle is the hero standing: Wes's field model, else the battle model's slot 0.
+  // Standing (idle) is the hero standing: Wes's field model, else the battle model's slot 0. `field` is a clip of Wes's
+  // field model (ken_b1: 1 standing, 2 walking, 3 running), which every other hero plays moved onto them; a game whose
+  // disc hasn't Wes's field model (XD's) has no walking or running.
   const MOTIONS = [
-    { id: 'idle', label: 'Idle' },
-    { id: 'stance', label: 'Battle stance', slot: 0 },
+    { id: 'idle', label: 'Standing', group: 'field' },
+    { id: 'walk', label: 'Walking', group: 'field', field: 2 },
+    { id: 'run', label: 'Running', group: 'field', field: 3 },
+    { id: 'stance', label: 'Battle stance', slot: 0, group: 'battle' },
     { id: 'throw', label: 'Poké Ball throw', slot: 1 },
     { id: 'snag', label: 'Snag Ball throw', slot: 7 },
     { id: 'snagReady', label: 'Snag Machine ready', slot: 6 },
@@ -190,15 +194,19 @@
   ];
   // An imported character's motions: its own animations (`own`, the clip's index), then Wes's, moved onto it; one with no
   // skeleton only stands still.
-  const importedMotions = found => (found.joints ? [...found.clips.map((clip, own) => ({ id: `own:${own}`, label: clip.name || `Animation ${own + 1}`, own })),
-    ...MOTIONS.map(motion => ({ ...motion, wes: true }))] : [{ id: 'still', label: 'Standing still', still: true }]);
-  const motionsOf = id => {
+  const MOTION_GROUP = { own: 'Its own animations', field: 'Field', battle: 'Battle' };
+  // the motions Wes's models give `game`: walking and running need his field model
+  const wesHas = (motion, game) => !motion.field || Boolean(heroIn('wes', game)?.stand);
+  const importedMotions = (found, game) => (found.joints ? [...found.clips.map((clip, own) => ({ id: `own:${own}`, label: clip.name || `Animation ${own + 1}`, own, group: 'own' })),
+    ...MOTIONS.filter(motion => wesHas(motion, game)).map(motion => ({ ...motion, wes: true, group: motion.group || 'battle' }))] : [{ id: 'still', label: 'Standing still', still: true }]);
+  const motionsOf = (id, game = 'colosseum') => {
     const found = hero(id);
-    if (found?.imported) return importedMotions(found);
-    return found?.playable === false ? MOTIONS.filter(motion => motion.id === 'idle') : MOTIONS.filter(motion => !motion.only || motion.only === id);
+    if (found?.imported) return importedMotions(found, game);
+    return found?.playable === false ? MOTIONS.filter(motion => motion.id === 'idle')
+      : MOTIONS.filter(motion => (!motion.only || motion.only === id) && wesHas(motion, game)).map(motion => ({ ...motion, group: motion.group || 'battle' }));
   };
-  // Which model a motion is played on: the battle model, but for a hero's idle when they have a model to stand as
-  const modelFor = (id, motion, game = 'colosseum') => (motion === 'idle' && heroIn(id, game)?.stand ? 'stand' : 'battle');
+  // Which model a motion is played on: the battle model, but for a hero's field motions when they have a model to stand as
+  const modelFor = (id, motion, game = 'colosseum') => ((motion === 'idle' || MOTIONS.find(each => each.id === motion)?.field) && heroIn(id, game)?.stand ? 'stand' : 'battle');
 
   // Vehicle atlas regions are spatial as well as chromatic: red bodywork and purple decals
   // share an atlas with tyres, radiator, engine, seat and pipes. Small reflection maps stay separate.
@@ -622,6 +630,6 @@
   const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum';
   const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && importedStory(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+  return { HEROES, MOTIONS, MOTION_GROUP, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
     PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });

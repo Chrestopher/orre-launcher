@@ -177,11 +177,14 @@ function matchJoints(source, target) {
   const map = target.joints.map(() => -1), next = target.joints.map(() => -1), sourceNext = new Map();
   // Each joint of a chain of the hero's goes to the nearest joint of Wes's chain (the skeletons are made the same
   // height): a chain that runs on past Wes's (a spine into a hat) leaves its last joints on his last.
+  // Two of Wes's joints in one place (a leg's fixed root and the thigh the game bends under it) go to the deeper, the one
+  // that turns; and the hips stay his hips (each leg's chain starts there, and would give them the leg's root).
   const pair = (tChain, sChain) => {
     if (!tChain.length || !sChain.length) return;
     tChain.forEach((j, i) => {
+      if (j === tl.hips) { map[j] = sl.hips; if (i + 1 < tChain.length) next[j] = tChain[i + 1]; return; }
       let best = sChain[0];
-      for (const k of sChain) if (Math.hypot(...sub(ss.at[k], ts.at[j])) < Math.hypot(...sub(ss.at[best], ts.at[j]))) best = k;
+      for (const k of sChain) if (Math.hypot(...sub(ss.at[k], ts.at[j])) <= Math.hypot(...sub(ss.at[best], ts.at[j])) + 1e-6) best = k;
       map[j] = best;
       if (i + 1 < tChain.length) next[j] = tChain[i + 1];
     });

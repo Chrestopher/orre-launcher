@@ -186,7 +186,7 @@ test('Customize lists an imported character with its own animations then Wes\'s;
   try {
     assert.deepEqual(colors.heroesFor('xd').slice(-2).map(hero => hero.id), ['import:tall-column-abc123', 'import:statue-def456']);
     const motions = colors.motionsOf('import:tall-column-abc123');
-    assert.deepEqual(motions.slice(0, 2).map(m => [m.id, m.label]), [['own:0', 'Bend'], ['idle', 'Idle']]);
+    assert.deepEqual(motions.slice(0, 2).map(m => [m.id, m.label]), [['own:0', 'Bend'], ['idle', 'Standing']]);
     assert.ok(motions.slice(1).every(m => m.wes));
     assert.deepEqual(colors.motionsOf('import:statue-def456').map(m => m.id), ['still']);
     const looks = colors.normalizeLooks({ shown: 'import:tall-column-abc123', online: 'import:tall-column-abc123', story: 'import:tall-column-abc123' });

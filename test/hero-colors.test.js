@@ -165,7 +165,12 @@ test('every motion is named once; Idle comes first and is played standing when a
   assert.equal(colors.modelFor('wes', 'idle'), 'stand');
   assert.equal(colors.modelFor('wes', 'snag'), 'battle');
   assert.equal(colors.modelFor('brendan', 'idle'), 'battle');
-  assert.ok(colors.MOTIONS.filter(motion => motion.id !== 'idle').every(motion => Number.isInteger(motion.slot)));
+  // walking and running are Wes's field clips (on his field model, moved over for the others), the rest battle slots
+  assert.equal(colors.modelFor('wes', 'walk'), 'stand');
+  assert.equal(colors.modelFor('may', 'run'), 'battle');
+  assert.ok(colors.MOTIONS.filter(motion => motion.id !== 'idle').every(motion => Number.isInteger(motion.slot) || Number.isInteger(motion.field)));
+  assert.deepEqual(colors.motionsOf('red', 'colosseum').slice(0, 3).map(motion => [motion.id, motion.group]), [['idle', 'field'], ['walk', 'field'], ['run', 'field']]);
+  assert.ok(!colors.motionsOf('michael', 'xd').some(motion => motion.field), 'XD\'s disc has no field model of Wes\'s to walk with');
 });
 
 test('the story\'s hero is kept when it\'s a hero, and plays only in a game that has them', () => {
