@@ -309,10 +309,39 @@ const threeDsFace = png => mirrored(decodePng(png));
 // Battle Revolution one's).
 function spriteFile(kind, header, png, shinyPng = null, read = decodePng) {
   const [width, height] = SPRITE_SIZE[kind];
-  const image = resize(read(png), width, height);
-  if (kind === 'body') return Buffer.concat([header, encodeRgba8(image)]);
-  const shiny = shinyPng ? resize(read(shinyPng), width, height) : image;
-  return Buffer.concat([header, encodeRgba8({ width, height: height * 2, rgba: Buffer.concat([image.rgba, shiny.rgba]) })]);
+  const source = read(png), image = resize(source, width, height);
+  const shiny = kind === 'face' && shinyPng ? resize(read(shinyPng), width, height) : image;
+  const file = Buffer.concat([header, encodeRgba8(kind === 'body' ? image : { width, height: height * 2, rgba: Buffer.concat([image.rgba, shiny.rgba]) })]);
+  const scale = Math.min(HD_MOST, Math.floor(Math.min(source.width / width, source.height / height)));
+  if (scale >= 2) HD_SPRITES.set(file, { kind, png, shinyPng: kind === 'face' ? shinyPng : null, read, scale });
+  return file;
+}
+
+// HD sprites: the game shows a sprite at the screen's size, so one made from a bigger picture (the 3DS converter's
+// 128x128 faces and bodies, a pack's own) looked soft, 42 pixels across stretched over a hundred or more. Each sprite
+// spriteFile makes from a picture at least twice its size remembers how to make itself again at a whole multiple of
+// its size, up to HD_MOST (3x for a 128x128 face, 2x for a body), and compile notes the ones it puts in the game's
+// file (hdSprites), for src/hd-sprites.js to write as HD textures named after them. Nothing is kept of the picture but
+// the PNG it came from, until it's wanted.
+const HD_MOST = 4, SPRITE_HEAD = 0x80;   // (the disc's sprite headers are 0x80 bytes, readGameTables)
+const HD_SPRITES = new WeakMap();   // sprite file -> { kind, png, shinyPng, read, scale }
+const SPRITES_IN = new WeakMap();   // compile's file -> the sprite files in it that HD_SPRITES has
+
+// The sprites in compile's file (`bytes`) that can be HD: [{ kind ('face' or 'body'), width, height (the texture's,
+// 42x84 for a face), data (its texels as the game has them, RGBA8), scale, image() (the HD picture, RGBA, scale times
+// the texture's size) }].
+function hdSprites(bytes) {
+  return (SPRITES_IN.get(bytes) || []).map(file => {
+    const { kind, png, shinyPng, read, scale } = HD_SPRITES.get(file), [w, h] = SPRITE_SIZE[kind];
+    const width = file.readUInt16BE(0), height = file.readUInt16BE(2), data = file.subarray(SPRITE_HEAD);
+    const image = () => {
+      const normal = resize(read(png), w * scale, h * scale);
+      if (kind === 'body') return normal;
+      const shiny = shinyPng ? resize(read(shinyPng), w * scale, h * scale) : normal;
+      return { width: w * scale, height: h * scale * 2, rgba: Buffer.concat([normal.rgba, shiny.rgba]) };
+    };
+    return { kind, width, height, data, scale, image };
+  });
 }
 
 // A face from Battle Revolution's menu icons as Colosseum's are. Its icon is a round picture inside a grey ring, with
@@ -745,8 +774,10 @@ function compile(contents) {
   const padded = buffer => Buffer.concat([buffer, Buffer.alloc((4 - buffer.length % 4) % 4)]);
   const utf16 = text => { const out = Buffer.alloc(text.length * 2); [...text].forEach((c, i) => out.writeUInt16BE(c.charCodeAt(0), i * 2)); return out; };
   const u32 = value => { const out = Buffer.alloc(4); out.writeUInt32BE(value >>> 0, 0); return out; };
-  const chunks = [];
+  const chunks = [], hd = new Set();
   const chunk = (tag, parts) => { const body = Buffer.concat(parts); chunks.push(Buffer.from(tag, 'latin1'), u32(body.length), padded(body)); };
+  // a sprite going into the file, noted when it can be HD (hdSprites)
+  const sprite = data => { if (data && HD_SPRITES.has(data)) hd.add(data); return data; };
   // a box icon's two images as ICON has them (normal, then shiny): u16 colours (0: none), u16 0, the colours (RGB5A3)
   // padded to 4, then the pixels' colours (a byte each) padded to 4
   const iconImages = icon => icon.images.map(image => {
@@ -765,7 +796,7 @@ function compile(contents) {
       head.writeUInt16BE(each.doll && !each.assets?.model ? DOLL_FLAG : 0, 6);
       parts.push(head, each.row, padded(utf16(each.name)));
       for (const asset of ASSETS) {
-        const data = each.assets[asset] || Buffer.alloc(0);
+        const data = (asset === 'model' || asset === 'modelShiny' ? each.assets[asset] : sprite(each.assets[asset])) || Buffer.alloc(0);
         parts.push(u32(data.length), padded(data));
       }
     }
@@ -913,7 +944,7 @@ function compile(contents) {
     for (const entry of formFaces) {
       const head = Buffer.alloc(8);
       head.writeUInt16BE(entry.id, 0); head.writeUInt16BE(entry.form, 2); head.writeUInt16BE(entry.name.length, 4);
-      const face = entry.face || Buffer.alloc(0);
+      const face = sprite(entry.face) || Buffer.alloc(0);
       parts.push(head, padded(utf16(entry.name)), u32(face.length), padded(face));
     }
     chunk('FFAC', parts);
@@ -928,7 +959,7 @@ function compile(contents) {
       const head = Buffer.alloc(4), size = Buffer.alloc(4);
       head.writeUInt16BE(form.id, 0); head.writeUInt16BE(form.form, 2);
       parts.push(head);
-      for (const data of [form.body || Buffer.alloc(0), form.bodyShiny || Buffer.alloc(0)]) parts.push(u32(data.length), padded(data));
+      for (const data of [sprite(form.body) || Buffer.alloc(0), sprite(form.bodyShiny) || Buffer.alloc(0)]) parts.push(u32(data.length), padded(data));
       if (form.icon) { size[0] = form.icon.width; size[1] = form.icon.height; }
       parts.push(size, ...(form.icon ? iconImages(form.icon) : []));
     }
@@ -961,7 +992,9 @@ function compile(contents) {
   }
   const header = Buffer.alloc(16);
   header.writeUInt32BE(MAGIC, 0); header.writeUInt32BE(VERSION, 4); header.writeUInt32BE(chunks.length / 3, 8);
-  return Buffer.concat([header, ...chunks]);
+  const file = Buffer.concat([header, ...chunks]);
+  SPRITES_IN.set(file, [...hd]);
+  return file;
 }
 
 // compile's file for a game that reads at most `limit` bytes of it: { bytes, looks, withLooks }. Over the limit, the
@@ -1652,7 +1685,7 @@ function formModelFile(folder, look) {
 }
 
 module.exports = { DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
-  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
+  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
   exportSpec, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };
