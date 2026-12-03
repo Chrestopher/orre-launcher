@@ -16,6 +16,7 @@ const heroSnag = require('./hero-snag');
 const texturePackLookup = require('./texture-pack-lookup');
 const { decodePng } = require('./pokemon-packs');
 const { colosseumPkx } = require('./xd-disc');
+const importStore = require('./model-import-store');
 
 const PKX_HEADER = 0x40;   // hsd-model.js's
 // A pkx's battle motion slots (sequence.c fn_801DD5E8, as hsd-model.js readHeader reads them)
@@ -58,15 +59,16 @@ function readFile(rom, label, { file, entry }, { game = 'colosseum', raw = false
   } finally { disc.close(); }
 }
 
-// Reads one disc's heroes (`game`'s, whose disc it is); each model's file is read once while the reader lasts.
-function createReader(rom, game = 'colosseum') {
+// Reads one disc's heroes (`game`'s, whose disc it is); each model's file is read once while the reader lasts. The
+// characters the player imported (model-import-store.js, in `userData`) are read from their own files.
+function createReader(rom, game = 'colosseum', userData = null) {
   const files = new Map(), models = new Map(), matches = new Map();
   const fileOf = (id, kind) => {
     const key = `${id}:${kind}`;
     if (!files.has(key)) {
       const hero = colors.heroIn(id, game);
       if (!hero) throw new Error('There\'s no such hero.');
-      files.set(key, readFile(rom, hero.label, hero[kind] || hero.battle, { game }));
+      files.set(key, hero.imported ? importStore.readModel(userData, id) : readFile(rom, hero.label, hero[kind] || hero.battle, { game }));
     }
     return files.get(key);
   };
@@ -86,6 +88,8 @@ function createReader(rom, game = 'colosseum') {
     const hero = colors.heroIn(id, game);
     if (!hero) throw new Error('There\'s no such hero.');
     const model = hsd.parseModel(fileOf(id, kind));
+    // an imported character: its own textures as converted, and no colour regions
+    if (hero.imported) return { id, kind, label: hero.label, model, hd: 0, refs: [], textures: [] };
     if (hero.vehicle) {
       const keep = new Set(hero.previewTextures), map = new Map(hero.previewTextures.map((old, i) => [old, i]));
       model.shapes = model.shapes.filter(shape => {
@@ -145,6 +149,7 @@ function createReader(rom, game = 'colosseum') {
   // A motion of a hero's, on the model modelFor says: { clip, from }, `from` 'wes' for one moved over from Wes's
   // (every one, with `wesMoves`, else those the hero hasn't); clip null when there's no such motion.
   function clip(id, motionId, { wesMoves = false } = {}) {
+    if (colors.hero(id)?.imported) return importedClip(id, motionId);
     const hero = colors.heroIn(id, game), motion = colors.MOTIONS.find(each => each.id === motionId);
     if (!hero || !motion) throw new Error('There\'s no such motion.');
     const kind = colors.modelFor(id, motionId, game), own = modelOf(id, kind);
@@ -159,6 +164,15 @@ function createReader(rom, game = 'colosseum') {
     if (index >= 0) return { clip: hsd.parseClip(own.pkx, index), from: null };
     if (id === 'wes') return { clip: null, from: null };
     return fromWes(id, kind, motionId, motion.slot);
+  }
+
+  // An imported character's motion: one of its own animations as converted, or Wes's moved onto its skeleton
+  function importedClip(id, motionId) {
+    const motion = colors.motionsOf(id).find(each => each.id === motionId);
+    if (!motion) throw new Error('There\'s no such motion.');
+    if (motion.still) return { clip: null, from: null };
+    if (motion.own !== undefined) return { clip: hsd.parseClip(modelOf(id, 'battle').pkx, motion.own), from: null };
+    return fromWes(id, 'battle', motionId, motion.slot);
   }
 
   return { hero, clip };

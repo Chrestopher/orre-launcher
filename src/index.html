@@ -407,7 +407,11 @@
       <section id="page-customize" class="page sheet pokedex-page customize-page" aria-labelledby="customize-title" hidden>
         <div class="modal-head"><div><h1 id="customize-title">Customize</h1><p>Each hero's colours, on their model from your disc. The story shows your heroes in these colours, and online battles show you as your hero in them.</p></div></div>
         <div class="customize-body">
-          <div id="customize-heroes" class="customize-heroes" role="tablist" aria-label="Heroes"></div>
+          <div class="customize-side">
+            <div id="customize-heroes" class="customize-heroes" role="tablist" aria-label="Heroes"></div>
+            <div class="customize-import"><button id="customize-import-model" class="subtle" type="button" title="Make a character from a rigged .glb model of your own, with its animations and Wes's moves">Import model…</button>
+              <p id="customize-import-note" class="helper" role="status" hidden></p></div>
+          </div>
           <div class="pokedex-stage-wrap customize-stage-wrap">
             <canvas id="customize-stage" class="pokedex-stage" tabindex="0" aria-label="The hero's model. Drag or use the arrow keys to turn it, scroll to zoom."></canvas>
             <div id="customize-status" class="pokedex-status" role="status" hidden><span class="pokedex-loader" aria-hidden="true"></span><span id="customize-status-text"></span><button id="customize-retry" class="solid" hidden>Try again</button></div>
@@ -418,6 +422,14 @@
           </div>
           <div class="customize-panel">
             <div class="customize-heading"><h2 id="customize-name"></h2><small id="customize-from"></small></div>
+            <div id="customize-imported" class="customize-imported" hidden>
+              <p id="customize-imported-stats" class="helper"></p>
+              <ul id="customize-imported-warnings" class="helper customize-imported-warnings"></ul>
+              <p id="customize-imported-motions" class="helper">Its own animations come first in Motion, then Wes's moves, moved onto its skeleton.</p>
+              <p class="helper">Only Customize shows it for now: the game can't play as it yet.</p>
+              <div class="customize-share"><button id="customize-remove-model" class="subtle" type="button">Remove…</button></div>
+            </div>
+            <div id="customize-hero-options">
             <div class="customize-online-row"><button id="customize-online" class="subtle customize-online" type="button"></button>
               <p id="customize-online-note" class="helper customize-online-note"></p></div>
             <div class="customize-online-row"><div class="customize-story-buttons"><button id="customize-story" class="subtle customize-online" type="button"></button>
@@ -431,6 +443,7 @@
             <h3 class="customize-label">Share colours</h3>
             <div class="customize-share"><button id="customize-copy" class="subtle" type="button" title="Copy this hero's colours as text, to paste for someone else">Copy</button><button id="customize-paste" class="subtle" type="button" title="Use colours copied from Customize, yours or someone else's">Paste</button><button id="customize-export" class="subtle" type="button" title="Save this hero's colours as a file to share">Save file…</button><button id="customize-import" class="subtle" type="button" title="Use the colours in a file saved from Customize">Open file…</button></div>
             <p id="customize-share-note" class="helper customize-share-note" role="status" hidden></p>
+            </div>
             <h3 class="customize-label">Model file</h3>
             <div class="customize-share"><button id="customize-save-model" class="subtle" type="button" title="Save the model shown, with all its motions, as your disc has it, to open in a model tool such as Blender">Save model…</button></div>
             <p id="customize-model-note" class="helper customize-share-note" role="status" hidden></p>

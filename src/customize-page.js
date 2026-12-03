@@ -43,9 +43,10 @@ function stopViewer() {
 
 const heroColors = () => looks.colors[shown.id];
 
-// Every texture of the shown hero repainted with its colours: once a frame however fast they change.
+// Every texture of the shown hero repainted with its colours: once a frame however fast they change. (An imported
+// character has no colour regions: it's drawn as converted.)
 function paint() {
-  if (paintQueued) return;
+  if (paintQueued || !colors.hero(shown?.id)?.regions.length) return;
   paintQueued = true;
   requestAnimationFrame(() => {
     paintQueued = false;
@@ -129,6 +130,7 @@ function markHero(id) {
     const current = button.dataset.hero === id;
     button.classList.toggle('selected', current);
     button.setAttribute('aria-selected', String(current));
+    if (current) button.scrollIntoView?.({ block: 'nearest' });
   }
 }
 
@@ -181,10 +183,29 @@ function renderRegions() {
   }));
 }
 
-// The motions the hero can play, Idle first: one moved over from Wes's says so once it's chosen.
+// The motions the hero can play, Idle first: one moved over from Wes's says so once it's chosen. An imported
+// character's own animations and Wes's moves are listed apart.
 function renderMotions(id) {
-  $('customize-motion').replaceChildren(...colors.motionsOf(id).map(motion => Object.assign(document.createElement('option'), { value: motion.id, textContent: motion.label })));
+  const option = each => Object.assign(document.createElement('option'), { value: each.id, textContent: each.label });
+  const list = colors.motionsOf(id);
+  if (colors.hero(id)?.imported && list.some(each => each.wes)) {
+    const group = (label, items) => { const element = Object.assign(document.createElement('optgroup'), { label }); element.append(...items.map(option)); return element; };
+    const own = list.filter(each => each.own !== undefined), wes = list.filter(each => each.wes);
+    $('customize-motion').replaceChildren(...(own.length ? [group('Its own animations', own)] : []), group('Wes\'s moves', wes));
+  } else $('customize-motion').replaceChildren(...list.map(option));
   $('customize-motion').value = motion;
+}
+
+// An imported character's details: what it has, and anything the import couldn't keep.
+function renderImported(id) {
+  const entry = (looks.imported || []).find(each => each.id === id);
+  if (!entry) return;
+  const count = (n, word) => `${Number(n || 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+  const textures = (entry.materials || []).map(each => `${each.width}×${each.height}`).join(', ');
+  $('customize-imported-stats').textContent = `${count(entry.triangles, 'triangle')}, ${count(entry.joints, 'joint')}, ${count((entry.clips || []).length, 'animation')}`
+    + `${textures ? `, textures ${textures}` : ''}. ${(entry.bytes / 1048576).toFixed(1)} MB in the game's format.`;
+  $('customize-imported-motions').hidden = !entry.joints;
+  $('customize-imported-warnings').replaceChildren(...(entry.warnings || []).map(text => Object.assign(document.createElement('li'), { textContent: text })));
 }
 
 // The hero playing `motionId`, on the model it's played on: Wes stands as his field model and battles as his battle
@@ -197,7 +218,7 @@ async function show(id, motionId) {
     setStatus(`Reading ${hero.label} from your disc…`, { busy: true });
   }
   try {
-    const wesMoves = hero.playable !== false && id !== 'wes' && $('customize-wes-moves').checked;
+    const wesMoves = hero.playable !== false && !hero.imported && id !== 'wes' && $('customize-wes-moves').checked;
     const [data, played] = await Promise.all([sameModel ? null : window.colo.heroModel(id, kind), window.colo.heroClip(id, motionId, wesMoves)]);
     if (mine !== request || !visible || !startViewer()) return;
     if (data) {
@@ -205,18 +226,21 @@ async function show(id, motionId) {
       shown = { id, kind, refs: data.refs, textures: data.textures, originals: data.model.textures.map(texture => texture.rgba.slice()),
         painted: data.model.textures.map(texture => new Uint8ClampedArray(texture.rgba.length)) };
       viewer.setModel(data.model, played.clip);
-      renderPresets();
-      renderRegions();
-      paint();
+      if (!hero.imported) {
+        renderPresets();
+        renderRegions();
+        paint();
+      }
       $('customize-hd').hidden = !data.hd;
     }
     viewer.setClip(played.clip);
     $('customize-frame').max = String(Math.max(0, (played.clip?.frames || 1) - 1));
     showFrameNumber(0, played.clip?.frames || 0);
     $('customize-motion-note').hidden = played.from !== 'wes';
-    $('customize-motion-note').textContent = played.from !== 'wes' ? '' : wesMoves ? `Wes's moves, on ${hero.label}.`
+    $('customize-motion-note').textContent = played.from !== 'wes' ? '' : wesMoves || hero.imported ? `Wes's moves, on ${hero.label}.`
       : `${hero.label}'s model has no motion of its own for this: these are Wes's moves, on ${hero.label}.`;
-    setStatus(played.clip || hero.vehicle ? '' : `${hero.label} has no such motion.`);
+    const still = colors.motionsOf(id).find(each => each.id === motionId)?.still;
+    setStatus(played.clip || hero.vehicle || still ? '' : `${hero.label} has no such motion.`);
     if (!sameModel) requestAnimationFrame(() => requestAnimationFrame(() => $('customize-stage').classList.add('ready')));
   } catch (error) {
     if (mine === request) setStatus(message(error), { retry: true });
@@ -233,11 +257,14 @@ function showHero(id) {
   $('customize-from').textContent = hero.from;
   renderOnline();
   renderStory();
-  motion = 'idle';
+  $('customize-hero-options').hidden = Boolean(hero.imported);
+  $('customize-imported').hidden = !hero.imported;
+  if (hero.imported) renderImported(id);
+  motion = hero.imported ? colors.motionsOf(id)[0].id : 'idle';
   renderMotions(id);
   $('customize-motion').disabled = Boolean(hero.vehicle);
   $('customize-play').parentElement.hidden = Boolean(hero.vehicle);
-  $('customize-wes-moves-field').hidden = id === 'wes' || hero.playable === false;
+  $('customize-wes-moves-field').hidden = id === 'wes' || hero.playable === false || Boolean(hero.imported);
   show(id, motion);
 }
 
@@ -315,6 +342,43 @@ $('customize-save-model').addEventListener('click', async () => {
   } catch (error) { note.textContent = message(error); note.hidden = false; }
   finally { button.disabled = false; }
 });
+// Import model…: a .glb of the player's own made into a character (the main process converts and keeps it), then shown
+function importNote(text) {
+  $('customize-import-note').textContent = text;
+  $('customize-import-note').hidden = !text;
+}
+async function refreshHeroes() {
+  const fresh = await window.colo.heroLooks();
+  colors.setImported(fresh.imported);
+  looks = { ...looks, heroes: fresh.heroes, imported: fresh.imported };
+  renderHeroes();
+}
+$('customize-import-model').addEventListener('click', async () => {
+  if (!looks) return;
+  const button = $('customize-import-model');
+  button.disabled = true;
+  importNote('Converting…');
+  try {
+    const entry = await window.colo.heroImportModel();
+    if (!entry) { importNote(''); return; }
+    await refreshHeroes();
+    importNote(`Imported ${entry.label}.`);
+    showHero(entry.id);
+  } catch (error) { importNote(message(error)); }
+  finally { button.disabled = false; }
+});
+$('customize-remove-model').addEventListener('click', async () => {
+  const hero = shown && colors.hero(shown.id);
+  if (!hero?.imported || !window.confirm(`Remove ${hero.label}? Its converted model is deleted; your .glb file stays where it is.`)) return;
+  try {
+    stopViewer();
+    shown = null;
+    await window.colo.heroRemoveModel(hero.id);
+    await refreshHeroes();
+    importNote(`Removed ${hero.label}.`);
+    showHero(looks.heroes.includes(looks.shown) && looks.shown !== hero.id ? looks.shown : 'wes');
+  } catch (error) { importNote(message(error)); }
+});
 $('customize-online').addEventListener('click', () => {
   if (!looks || colors.hero(looks.shown)?.playable === false) return;
   looks.online = looks.shown;
@@ -346,7 +410,8 @@ window.coloCustomize = {
     // the game chosen on the Play page decides whose disc, and so which heroes: its own each time the page shows
     try {
       const fresh = await window.colo.heroLooks();
-      looks = looks ? { ...looks, game: fresh.game, heroes: fresh.heroes, saveHero: fresh.saveHero } : fresh;
+      colors.setImported(fresh.imported);
+      looks = looks ? { ...looks, game: fresh.game, heroes: fresh.heroes, saveHero: fresh.saveHero, imported: fresh.imported } : fresh;
     }
     catch (error) { setStatus(message(error), { retry: true }); return; }
     if (!visible) return;

@@ -51,6 +51,8 @@ const storyParty = require('./story-party');
 const crossplay = require('./crossplay');
 const pokedexNames = require('./pokedex');
 const heroLook = require('./hero-look');
+const importStore = require('./model-import-store');
+const modelImport = require('./model-import');
 const heroBake = require('./hero-bake');
 const xdSave = require('./xd-save');
 const heroColors = require('./hero-colors');
@@ -2268,6 +2270,38 @@ function heroAsk(message) {
   return new Promise((resolve, reject) => {
     heroPending.set(request, { resolve, reject });
     heroWorker.postMessage({ id: request, ...message });
+  });
+}
+
+// The imported characters, for the Customize worker: their list and where they're kept
+function importedForWorker() {
+  const userData = app.getPath('userData'), imported = importStore.list(userData);
+  heroColors.setImported(imported);
+  return { userData, imported };
+}
+
+// A .glb made into the game's format in a worker of its own (model-import-worker.js). Its JPEG textures are decoded
+// here, as only Electron can; PNGs in the worker.
+function convertModel(glb) {
+  const images = {};
+  let wanted = {};
+  try { wanted = modelImport.baseColorImages(glb); } catch (error) { return Promise.reject(error); }
+  const { json, bin } = modelImport.readGlb(glb);
+  for (const [index, mimeType] of Object.entries(wanted)) {
+    if (!/jpe?g/i.test(mimeType)) continue;
+    const view = json.bufferViews?.[json.images[index].bufferView];
+    if (!view) continue;
+    const image = nativeImage.createFromBuffer(Buffer.from(bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength)));
+    if (image.isEmpty()) continue;
+    const { width, height } = image.getSize(), bgra = image.toBitmap(), rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < rgba.length; i += 4) { rgba[i] = bgra[i + 2]; rgba[i + 1] = bgra[i + 1]; rgba[i + 2] = bgra[i]; rgba[i + 3] = bgra[i + 3]; }
+    images[index] = { width, height, rgba };
+  }
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'model-import-worker.js'));
+    worker.once('message', message => { worker.terminate(); if (message.error) reject(new Error(message.error)); else resolve({ pkx: Buffer.from(message.pkx), info: message.info }); });
+    worker.once('error', error => { worker.terminate(); reject(error); });
+    worker.postMessage({ glb, images });
   });
 }
 
@@ -4860,17 +4894,37 @@ function registerHandlers() {
   // The Customize page: a hero's model with its textures sorted into colour regions, and the colours chosen.
   ipcMain.handle('hero-model', (_event, id, kind) => {
     requireFeature('customize', 'Customize');
-    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: kind === 'stand' ? 'stand' : 'battle', ...heroFolders() });
+    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: kind === 'stand' ? 'stand' : 'battle', ...heroFolders(), ...importedForWorker() });
   });
   ipcMain.handle('hero-clip', (_event, id, motion, wesMoves) => {
     requireFeature('customize', 'Customize');
-    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), motion: String(motion), wesMoves: Boolean(wesMoves) });
+    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), motion: String(motion), wesMoves: Boolean(wesMoves), ...importedForWorker() });
+  });
+  // Import model…: a .glb of the player's made into the game's format (model-import.js, in its own worker), kept as a
+  // character of the Customize page's (model-import-store.js). Returns its entry, or null when no file was chosen.
+  ipcMain.handle('hero-import-model', async () => {
+    requireFeature('customize', 'Customize');
+    const chosen = await dialog.showOpenDialog(window, { title: 'Import a character model', properties: ['openFile'],
+      filters: [{ name: 'glTF binary model', extensions: ['glb'] }, { name: 'All files', extensions: ['*'] }] });
+    if (chosen.canceled || !chosen.filePaths[0]) return null;
+    const file = chosen.filePaths[0], glb = fs.readFileSync(file);
+    const { pkx, info } = await convertModel(glb);
+    const entry = importStore.save(app.getPath('userData'), { label: path.basename(file).replace(/\.glb$/i, ''), glb, pkx, info });
+    log(`Customize: imported ${path.basename(file)} as ${entry.id} (${info.triangles} triangles, ${info.joints} joints, ${info.clips.length} animations)`);
+    return entry;
+  });
+  ipcMain.handle('hero-remove-model', (_event, id) => {
+    requireFeature('customize', 'Customize');
+    heroStopWorker();   // (it may hold the model read)
+    return importStore.remove(app.getPath('userData'), String(id));
   });
   ipcMain.handle('hero-close', () => heroStopWorker());
   // A hero's model as the page shows it (`kind` 'stand' or 'battle', as hero-look.js reads it): the battle model's own
   // archive (or the .pkx in it), or the field model's entry of the shared one it's in.
   ipcMain.handle('hero-save-model', async (_event, id, kind) => {
     requireFeature('customize', 'Customize');
+    const imported = importStore.list(app.getPath('userData')).find(each => each.id === String(id));
+    if (imported) return saveModel([{ name: modelFile.madeModelName(imported.label), data: importStore.readModel(app.getPath('userData'), imported.id) }]);
     const hero = heroColors.heroIn(String(id), config.game);
     if (!hero) throw new Error('There\'s no such hero.');
     const disc = new Disc(port.validateRom(config.rom, config.game));
@@ -4881,8 +4935,12 @@ function registerHandlers() {
   });
   // with the hero the save plays as, whom the player battles online as until they choose one
   // and the game whose heroes the page shows (its disc's)
-  ipcMain.handle('hero-looks', () => ({ ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game,
-    heroes: heroColors.heroesFor(config.game).map(hero => hero.id) }));
+  ipcMain.handle('hero-looks', () => {
+    const imported = importStore.list(app.getPath('userData'));
+    heroColors.setImported(imported);
+    return { ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game, imported,
+      heroes: heroColors.heroesFor(config.game).map(hero => hero.id) };
+  });
   ipcMain.handle('save-hero-looks', (_event, looks) => heroLook.saveLooks(app.getPath('userData'), looks));
   // Hero colour presets to share (hero-colors.js presetText): on the clipboard, or in a file of the player's choosing.
   const sharedText = text => String(text ?? '').slice(0, heroColors.PRESET_LIMIT);
