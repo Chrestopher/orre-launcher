@@ -1584,8 +1584,8 @@ function writePacksFile(file, contents) {
 // The file of packs for the game to load, or null when there are none, and how many of its Pokémon are packs' own
 // (not a later generation's). Each Pokémon keeps its row of the species table from then on (pokemon-packs.json, beside
 // the saves).
-function preparePokemonPacks(rom, folder) {
-  const loaded = readPokemonPacks(rom);
+function preparePokemonPacks(rom, folder, settings = config.settings) {
+  const loaded = readPokemonPacks(rom, settings);
   for (const problem of loaded.problems) log(`Pokémon pack ${packLabel(problem)}: ${problem.message}`);
   for (const name of loaded.missing) log(`Pokémon pack ${name} isn't in the packs folder: Pokémon of it in your saves stay hidden until it's back.`);
   const pokemon = [...loaded.pokemon, ...loaded.generationPokemon], { moves, rules, types, speciesChanges } = loaded.built, { ownRows } = loaded;
@@ -1593,7 +1593,7 @@ function preparePokemonPacks(rom, folder) {
   // unless turned off; XD's Move Teacher there is one of its own). It reminds a Pokémon of its own level-up moves, or a
   // later generation's when that's on, and the Fairy moves it's past the level for
   // with the Fairy type (Gardevoir's Moonblast).
-  const relearner = supports('moveRelearner') && config.settings.moveRelearner !== false;
+  const relearner = supports('moveRelearner') && settings.moveRelearner !== false;
   const ownLooks = pbrOwnModels(loaded.tables);
   if (!pokemon.length && !moves.length && !rules && !ownRows.length && !ownLooks.length && !relearner && !types && !speciesChanges.length && !formModelsFor(loaded.tables, pokemon).length) return { file: null, own: 0 };
   if (loaded.registryChanged) pokemonPacks.writeRegistry(currentSaveDirectory(), loaded.registry);
@@ -1602,10 +1602,11 @@ function preparePokemonPacks(rom, folder) {
   logOwnModels(writePacksFile(file, { pokemon, moves, rules, ownRows, relearner, looks: ownLooks, types, speciesChanges, forms }));
   logFormModels(forms);
   if (loaded.pokemon.length) log(`Pokémon packs: ${loaded.pokemon.map(each => `${pokedexNames.displayName(each.name)}${each.form ? ` (${each.form})` : ''} from ${each.key}`).join(', ')}.`);
-  if (config.settings.generationPokemon.length) log(`Later generations: ${generationCounts(config.settings.generationPokemon, loaded.generationPokemon)}, and ${moves.length} new moves.`);
-  if (rules) log(`Battle rules: generation ${rules.generation}${mechanicsLogText(generations.normalize(withFairyType(config.settings)).battleRules, loaded.built.mechanics)}.`);
+  const chosen = generations.normalize(withFairyType(settings));
+  if (chosen.generationPokemon.length) log(`Later generations: ${generationCounts(chosen.generationPokemon, loaded.generationPokemon)}, and ${moves.length} new moves.`);
+  if (rules) log(`Battle rules: generation ${rules.generation}${mechanicsLogText(chosen.battleRules, loaded.built.mechanics)}.`);
   if (types) log(`Gen 6 types: ${types.species.length} of the game's Pokémon and ${types.moves.length} of its moves are Fairy types, with ${moves.filter(move => move.row[generations.MV.type] === generations.FAIRY_TYPE).length} Fairy-type moves.`);
-  else if (config.settings.fairyType) log('Gen 6 types: this version of the game doesn\'t have them yet. Update the game to play with them.');
+  else if (settings.fairyType) log('Gen 6 types: this version of the game doesn\'t have them yet. Update the game to play with them.');
   return { file, own: loaded.pokemon.length };
 }
 
@@ -1700,7 +1701,7 @@ function prepareGenerations(rom, folder, settings = config.settings) {
 // The disc a game's packs and later generations are made from: Colosseum's own, or for another game Colosseum's disc,
 // whose rows its game turns into its own (XD: host/xd/packs.c).
 function packsDisc(rom, what) { return config.game === games.DEFAULT ? rom : teamDisc(what); }
-function preparePlayPacks(rom, folder, battle = null) {
+function preparePlayPacks(rom, folder, battle = null, settings = config.settings) {
   if (battle) {
     if ((battle.rules?.battleRules > generations.COLOSSEUM_RULES || battle.rules?.fairy || battle.rules?.mechanics) && supports('generations'))
       return { file: prepareBattleRules(packsDisc(rom, 'The room\'s battle rules are made'), folder, battle.rules.battleRules, Boolean(battle.rules.fairy),
@@ -1710,11 +1711,11 @@ function preparePlayPacks(rom, folder, battle = null) {
     catch (error) { if (error.stopsPlay) throw error; log(`Your Battle Revolution models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
   }
   if (supports('pokemonPacks')) {
-    try { return preparePokemonPacks(packsDisc(rom, `${activeGame().shortName}'s Pokémon packs and later generations are made`), folder); }
+    try { return preparePokemonPacks(packsDisc(rom, `${activeGame().shortName}'s Pokémon packs and later generations are made`), folder, settings); }
     catch (error) { if (error.stopsPlay) throw error; log(`Pokémon packs weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
   }
   if (!supports('generations')) return { file: null, own: 0 };
-  try { return { file: prepareGenerations(teamDisc(`${activeGame().shortName}'s later generations are made`), folder), own: 0 }; }
+  try { return { file: prepareGenerations(teamDisc(`${activeGame().shortName}'s later generations are made`), folder, settings), own: 0 }; }
   catch (error) { if (error.stopsPlay) throw error; log(`Later generations weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
 }
 
@@ -2225,7 +2226,11 @@ async function playGame(installation = null, battle = null, { restarted = false 
   const chosen = activeGame();
   if (battle && !supports('online')) throw new Error('Online battles are for Pokémon Colosseum for now.');
   // The player's choices, not the build's: an earlier install plays with them too.
-  const settings = installation ? { ...config.settings, textures: installation.settings?.textures ?? config.settings.textures } : config.settings;
+  const own = installation ? { ...config.settings, textures: installation.settings?.textures ?? config.settings.textures } : config.settings;
+  // Joining a co-op game: its Pokémon are the host's (together.withHostPokemon), so both games have the same ones
+  const hostPokemon = !battle && playingTogether?.mode === 'join' ? playingTogether.pokemon : null;
+  const settings = together.withHostPokemon(own, hostPokemon);
+  if (hostPokemon) log(`Co-op: this game has the host's Pokémon (${together.pokemonText(withFairyType(settings))}); your own settings stay as they are for your own games.`);
   const rom = port.validateRom(installation?.rom || config.rom, chosen.id);
   if (!binaryReady(root)) throw new Error('Set up this version of the game before playing.');
   if (!hdVisualsReady(root, settings))
@@ -2238,7 +2243,9 @@ async function playGame(installation = null, battle = null, { restarted = false 
   if (!battle) writeSlotInfos(chosen.id);   // what the game's list of saves shows (New Game, Continue)
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
-  const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle);
+  const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle, settings);
+  // what a co-op room hosted from this story tells the other player's launcher (hostPokemon)
+  if (!battle) storyPokemon = together.pokemonRules(withFairyType(settings));
   // XD's story played as another hero: their field models, made once for the disc (hero-field.js); Colosseum's: the
   // Game Boy Advance heroes' battle models with Wes's Snag Machine motions (hero-snag.js)
   const heroFields = supports('playAs') && !battle ? await makeFieldModels(rom, chosen.id) : null;
@@ -2360,6 +2367,7 @@ function keepGameSettings(file) {
 let storyGame = null;            // the game whose story is running ('colosseum' or 'xd'), or null
 let storyLive = null;            // its live picture and commands (shadowtrade.LiveGame), while it runs
 let storyCoop = null;            // live co-op room controller (together.wireLiveHost) for the running story
+let storyPokemon = null;         // the running story's Pokémon (together.pokemonRules), for a co-op room hosted from it
 let playingTogetherRelay = null; // relay for a game launched via playTogether()
 let playingTogetherState = null; // active room snapshot while playTogether() is running
 let shadowtradeTrades = null;
@@ -2418,7 +2426,9 @@ function wireStoryLive(link, gameId) {
         build,
         version: installed?.gameVersion || '',
         launcher: app.getVersion(),
-        listed: options.listed !== undefined ? Boolean(options.listed) : Boolean(config.together?.listed)
+        listed: options.listed !== undefined ? Boolean(options.listed) : Boolean(config.together?.listed),
+        // the Pokémon the running game was started with, which the joining game then has too
+        pokemon: storyPokemon || together.pokemonRules(withFairyType(config.settings))
       };
     },
     createRelay: () => new CoopRelay({ fetch: (...args) => net.fetch(...args) }),
@@ -3285,7 +3295,9 @@ async function playTogether(value) {
   const chosen = activeGame();
   const build = together.coopBuild(chosen.id, game.installed(config.repo, config.game));
   const listed = request.mode === 'host' ? Boolean(request.listed) : false;
-  const hello = { name: request.name, game: chosen.id, build, version: game.installed(config.repo, config.game)?.gameVersion || '', launcher: app.getVersion(), ...(request.mode === 'host' ? { listed } : {}) };
+  // a host's Pokémon go with its hello: the joining launcher gives its game the same (playGame's hostPokemon)
+  const hello = { name: request.name, game: chosen.id, build, version: game.installed(config.repo, config.game)?.gameVersion || '', launcher: app.getVersion(),
+    ...(request.mode === 'host' ? { listed, pokemon: together.pokemonRules(withFairyType(config.settings)) } : {}) };
   const relay = new CoopRelay({ fetch: (...args) => net.fetch(...args) });
   playingTogetherRelay = relay;
   const tell = state => { playingTogetherState = state; broadcastTogether(state); };
@@ -3307,10 +3319,10 @@ async function playTogether(value) {
       tell({ code: formatCode(code), hosting: true, listed, playing: false });
       log(`Hosting co-op: the other player joins with the code ${formatCode(code)}${listed ? ' (public lobby)' : ''}.`);
     } else {
-      const { relayPort, host } = await relay.join(request.code, hello);
+      const { relayPort, host, pokemon } = await relay.join(request.code, hello);
       config.together = together.remembered({ ...config.together, code: request.code });
       saveConfig();
-      playingTogether = { mode: 'join', port: relayPort, name: request.name, build };
+      playingTogether = { mode: 'join', port: relayPort, name: request.name, build, pokemon };
       tell({ code: formatCode(request.code), hosting: false, playing: true, peer: host });
       log(`Joining ${host}'s co-op game.`);
     }
