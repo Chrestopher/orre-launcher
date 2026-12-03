@@ -738,4 +738,6 @@ module.exports = {
   rigFor, fieldClip, addClip, readDat, writeDat, Added, reader, sceneSet, jointOffsets, worlds, restValues, steadyTurns,
   // for the tests
   fieldDat, compactDat, clipSlots, encodeTrack, keyFrames, movedChannels, softReach, placeGroups, legJoints, matchPlaces, asPkx,
+  // for imported-hero.js, which moves Wes's field and battle clips onto an imported character
+  longerClips,
 };

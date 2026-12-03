@@ -30,7 +30,7 @@ const FALLBACK_HEIGHT = 16;          // a model whose units can't be metres is m
 const MAX_TRIANGLES = 150000;
 const MAX_TEXTURE = 1024, MAX_ALPHA_TEXTURE = 512;
 const FRAME_RATE = 30, MAX_FRAMES = 3600;
-const WEIGHT_STEPS = 10, WEIGHT_JOINTS = 3, ENVELOPES_PER_MESH = 10;
+const ENVELOPES_PER_MESH = 10;
 const TRIANGLES_PER_MESH = 20000;    // a display list counts its vertices in 16 bits
 // JObj flags: a skeleton joint, the mesh owner (skeleton root, envelope model, lit, texture coordinates, opaque; with the
 // translucent pass when a material is), the root (opaque, translucent)
@@ -313,7 +313,8 @@ function readJoints(json, scene) {
 
 // Every triangle of every mesh at rest, in the model's game-sized space: { positions, normals, uvs, envelopes (each a
 // list of [joint, weight]), triangles: [a, b, c, material] }
-function readMeshes(gltf, scene, skeleton, restWorld, scale, warnings) {   // (scale: 1, and the caller scales once it knows the height)
+// `fold(j)`: the joint a vertex weighted to joint j is weighted to instead (itself, unless it's folded into one above)
+function readMeshes(gltf, scene, skeleton, restWorld, scale, warnings, fold = j => j, weightCut = undefined) {   // (scale: 1, and the caller scales once it knows the height)
   const { json } = gltf;
   const positions = [], normals = [], uvs = [], envelopes = [], triangles = [];
   for (const n of scene.order) {
@@ -367,10 +368,12 @@ function readMeshes(gltf, scene, skeleton, restWorld, scale, warnings) {   // (s
           const m = new Array(16).fill(0);
           for (const [k, w] of weights) for (let e = 0; e < 16; e++) m[e] += skinMatrices[k][e] * w / total;
           at = point(m, ...p); normal = vector(normalMatrix(m), ...q);
-          envelope = quantize([...weights].map(([k, w]) => [skeleton.index.get(skin.joints[k]), w / total]));
+          const folded = new Map();
+          for (const [k, w] of weights) { const j = fold(skeleton.index.get(skin.joints[k])); folded.set(j, (folded.get(j) || 0) + w / total); }
+          envelope = quantize([...folded], weightCut);
         } else {
           at = point(meshWorld, ...p); normal = vector(normalMatrix(meshWorld), ...q);
-          envelope = [[riderJoint, 1]];
+          envelope = [[riderJoint >= 0 ? fold(riderJoint) : -1, 1]];
         }
         positions.push(at[0] * scale, at[1] * scale, at[2] * scale);
         normals.push(...unit(normal));
@@ -384,8 +387,8 @@ function readMeshes(gltf, scene, skeleton, restWorld, scale, warnings) {   // (s
   return { positions, normals, uvs, envelopes, triangles };
 }
 
-// A vertex's weights: its WEIGHT_JOINTS heaviest joints, in tenths that add up to one
-function quantize(parts) {
+// A vertex's weights: its `joints` heaviest joints, in shares of `steps` that add up to one
+function quantize(parts, { steps: WEIGHT_STEPS = 10, joints: WEIGHT_JOINTS = 3 } = {}) {
   const top = parts.filter(([j]) => j !== undefined).sort((a, b) => b[1] - a[1]).slice(0, WEIGHT_JOINTS);
   const total = top.reduce((s, [, w]) => s + w, 0) || 1;
   const shares = top.map(([j, w]) => [j, w / total * WEIGHT_STEPS]), whole = shares.map(([, x]) => Math.floor(x));
@@ -717,13 +720,19 @@ function writeDat({ skeleton, rest, mesh, materials, clips }) {
 
 // --- all of it --------------------------------------------------------------------------------------------------------
 
-function convert(file, { decodeImage }) {
+// `still`: joints (their indices in the skeleton) that no animation the model will play turns from their rest under
+// their parent, as Wes's moves leave a hand's fingers and a coat's tails. A joint like that moves as its parent does,
+// so its vertices are weighted to the nearest joint above it that does move instead: the model looks the same, with
+// fewer envelopes and so fewer meshes (the game's object heap holds every mesh and envelope; host/player.c).
+// `weights`: { steps, joints } a vertex's weights are cut to (tenths of three joints, unless it says)
+function convert(file, { decodeImage, still = null, weights = undefined }) {
   const gltf = readGlb(Buffer.from(file)), { json } = gltf, warnings = [];
   if (!(json.meshes || []).length) fail('That model has no meshes.');
   if ((json.skins || []).length > 1) warnings.push('That model has more than one skin; each joint keeps the first one\'s rest pose.');
   const scene = sceneNodes(json), restWorld = worldsOf(json, scene), skeleton = readJoints(json, scene);
   // the size it's drawn at: metres made the game's units, unless the model is no person's height in metres
-  const mesh = readMeshes(gltf, scene, skeleton, restWorld, 1, warnings);
+  const fold = j => { let k = j; while (k >= 0 && still?.has(k) && skeleton.joints[k].parent >= 0) k = skeleton.joints[k].parent; return still?.has(k) ? -1 : k; };
+  const mesh = readMeshes(gltf, scene, skeleton, restWorld, 1, warnings, still ? fold : undefined, weights);
   if (!mesh.triangles.length) fail('That model has no triangles to draw.');
   if (mesh.triangles.length > MAX_TRIANGLES) fail(`That model has ${mesh.triangles.length.toLocaleString('en')} triangles, more than the ${MAX_TRIANGLES.toLocaleString('en')} this can take. Reduce it first (Blender's Decimate modifier does), then import it again.`);
   let lo = Infinity, hi = -Infinity;

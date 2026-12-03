@@ -179,7 +179,7 @@ test('imported characters are kept in their own folder, listed, read and removed
   } finally { fs.rmSync(userData, { recursive: true, force: true }); }
 });
 
-test('Customize lists an imported character with its own animations then Wes\'s, and never plays the game as it', () => {
+test('Customize lists an imported character with its own animations then Wes\'s; it plays Colosseum\'s story, not XD\'s or online battles', () => {
   const colors = require('../src/hero-colors');
   colors.setImported([{ id: 'import:tall-column-abc123', label: 'Tall Column', joints: 2, clips: [{ name: 'Bend', frames: 31 }] },
     { id: 'import:statue-def456', label: 'Statue', joints: 0, clips: [] }, { id: 'wes', label: 'not an import' }]);
@@ -190,7 +190,20 @@ test('Customize lists an imported character with its own animations then Wes\'s,
     assert.ok(motions.slice(1).every(m => m.wes));
     assert.deepEqual(colors.motionsOf('import:statue-def456').map(m => m.id), ['still']);
     const looks = colors.normalizeLooks({ shown: 'import:tall-column-abc123', online: 'import:tall-column-abc123', story: 'import:tall-column-abc123' });
-    assert.deepEqual([looks.shown, looks.online, looks.story], ['import:tall-column-abc123', null, null]);
+    assert.deepEqual([looks.shown, looks.online, looks.story], ['import:tall-column-abc123', null, 'import:tall-column-abc123']);
+    assert.equal(colors.storyHero(looks, 'colosseum'), 'import:tall-column-abc123');
+    assert.equal(colors.storyHero(looks, 'xd'), null);
     assert.equal(colors.hero('wes').imported, undefined);
   } finally { colors.setImported([]); }
+});
+
+test('joints the game\'s moves leave still weigh their vertices on the joint above, so the model looks the same with fewer envelopes', () => {
+  const full = modelImport.convert(makeGlb(), { decodeImage }), folded = modelImport.convert(makeGlb(), { decodeImage, still: new Set([1]) });
+  const a = hsd.parseModel(full.pkx), b = hsd.parseModel(folded.pkx);
+  assert.ok(b.draw.length < a.draw.length);
+  assert.ok(b.draw.every(({ parts }) => parts.every(({ joint }) => joint !== 3)), 'nothing on the chest joint');
+  for (const p of drawn(a)) assert.ok(near(drawn(b), p), `the same at rest: ${p}`);
+  // two fifths at most
+  const coarse = hsd.parseModel(modelImport.convert(makeGlb(), { decodeImage, weights: { steps: 5, joints: 2 } }).pkx);
+  assert.ok(coarse.draw.every(({ parts }) => parts.length <= 2 && parts.every(({ weight }) => Math.abs(weight * 5 - Math.round(weight * 5)) < 1e-6)));
 });

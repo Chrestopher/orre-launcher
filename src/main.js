@@ -2280,13 +2280,9 @@ function importedForWorker() {
   return { userData, imported };
 }
 
-// A .glb made into the game's format in a worker of its own (model-import-worker.js). Its JPEG textures are decoded
-// here, as only Electron can; PNGs in the worker.
-function convertModel(glb) {
-  const images = {};
-  let wanted = {};
-  try { wanted = modelImport.baseColorImages(glb); } catch (error) { return Promise.reject(error); }
-  const { json, bin } = modelImport.readGlb(glb);
+// A .glb's JPEG textures, by image index, decoded here as only Electron can (the workers decode PNGs themselves)
+function decodeJpegs(glb) {
+  const images = {}, wanted = modelImport.baseColorImages(glb), { json, bin } = modelImport.readGlb(glb);
   for (const [index, mimeType] of Object.entries(wanted)) {
     if (!/jpe?g/i.test(mimeType)) continue;
     const view = json.bufferViews?.[json.images[index].bufferView];
@@ -2297,6 +2293,13 @@ function convertModel(glb) {
     for (let i = 0; i < rgba.length; i += 4) { rgba[i] = bgra[i + 2]; rgba[i + 1] = bgra[i + 1]; rgba[i + 2] = bgra[i]; rgba[i + 3] = bgra[i + 3]; }
     images[index] = { width, height, rgba };
   }
+  return images;
+}
+
+// A .glb made into the game's format in a worker of its own (model-import-worker.js)
+function convertModel(glb) {
+  let images;
+  try { images = decodeJpegs(glb); } catch (error) { return Promise.reject(error); }
   return new Promise((resolve, reject) => {
     const worker = new Worker(path.join(__dirname, 'model-import-worker.js'));
     worker.once('message', message => { worker.terminate(); if (message.error) reject(new Error(message.error)); else resolve({ pkx: Buffer.from(message.pkx), info: message.info }); });
@@ -2396,7 +2399,10 @@ async function playGame(installation = null, battle = null, { restarted = false 
   // Game Boy Advance heroes' battle models with Wes's Snag Machine motions (hero-snag.js)
   const heroFields = supports('playAs') && !battle ? await makeFieldModels(rom, chosen.id) : null;
   // the Customize page's hero for the story, played whatever hero the save was made with
-  const storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
+  let storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
+  // an imported character takes Wes's place: the story plays as Wes, with the character's models in place of his
+  const importedHero = storyHero && heroColors.hero(storyHero)?.imported ? await makeImportedHero(rom, storyHero) : null;
+  if (storyHero && heroColors.hero(storyHero)?.imported && !importedHero) storyHero = null;
   if (storyHero) log(`The story plays as ${heroColors.hero(storyHero).label} (Customize).`);
   // the heroes in their Customize colours in the story (an online battle has each player's own: hero-bake.js)
   const storyColors = !battle && supports('customize') ? await makeStoryColors(rom, chosen.id, settings, root) : null;
@@ -2425,7 +2431,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(!battle && supports('ecard') && config.ecardFolder ? { COLO_ECARD: config.ecardFolder, COLO_ECARD_NEXT: ecardNextFile() } : {}),
     ...(supports('randomizer') ? { COLO_RANDOMIZER_LOG: spoilerFile() } : {}),
     ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
-    ...(storyHero ? { COLO_PLAYER: storyHero } : {}),
+    ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
     SMS_GX_SHADER_CACHE: path.join(cacheFolder, chosen.id === games.DEFAULT ? 'gx-programs.bin' : `gx-programs-${chosen.id}.bin`),
@@ -3963,9 +3969,31 @@ function makeStoryColors(rom, game, settings, root) {
   });
 }
 
+// An imported character's files for the story (imported-hero-worker.js), made once for the character and disc: the
+// folder the game reads them from (COLO_HERO_MODEL, host/player.c), or null when they can't be made (the story then
+// plays as the save's own hero).
+function makeImportedHero(rom, id) {
+  const userData = app.getPath('userData');
+  let paths, images;
+  try { paths = importStore.paths(userData, id); images = decodeJpegs(fs.readFileSync(paths.glb)); }
+  catch (error) { log(`The imported character couldn't be read for the story (${error.message}).`); return Promise.resolve(null); }
+  return new Promise(done => {
+    const worker = new Worker(path.join(__dirname, 'imported-hero-worker.js'), { workerData: { rom, model: paths.model, glb: paths.glb, root: paths.game, images } });
+    worker.once('message', ({ folder, error }) => {
+      worker.terminate();
+      if (error) log(`The imported character couldn't be made for the story (${error}); it plays as the save's own hero.`);
+      done(error ? null : folder);
+    });
+    worker.once('error', error => { log(`The imported character couldn't be made for the story (${error.message}).`); done(null); });
+  });
+}
+
 // The hero the Customize page says every story save plays as in `game`, or null (each save's own)
 function chosenStoryHero(game) {
-  try { return heroColors.storyHero(heroLook.readLooks(app.getPath('userData')), game); } catch (_) { return null; }
+  try {
+    heroColors.setImported(importStore.list(app.getPath('userData')));   // (an imported character may be the one)
+    return heroColors.storyHero(heroLook.readLooks(app.getPath('userData')), game);
+  } catch (_) { return null; }
 }
 
 // The hero the player's save plays as (the game's own stamp in it): Colosseum's Wes, or XD's Michael, for a save without
@@ -4941,7 +4969,10 @@ function registerHandlers() {
     return { ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game, imported,
       heroes: heroColors.heroesFor(config.game).map(hero => hero.id) };
   });
-  ipcMain.handle('save-hero-looks', (_event, looks) => heroLook.saveLooks(app.getPath('userData'), looks));
+  ipcMain.handle('save-hero-looks', (_event, looks) => {
+    heroColors.setImported(importStore.list(app.getPath('userData')));   // (the story may be an imported character's)
+    return heroLook.saveLooks(app.getPath('userData'), looks);
+  });
   // Hero colour presets to share (hero-colors.js presetText): on the clipboard, or in a file of the player's choosing.
   const sharedText = text => String(text ?? '').slice(0, heroColors.PRESET_LIMIT);
   ipcMain.handle('hero-preset-copy', async (_event, text) => { await clipboard.writeText(sharedText(text)); return true; });

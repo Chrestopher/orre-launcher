@@ -907,8 +907,8 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .customize-imported .helper { margin: 0; }
 .customize-imported-warnings { margin: 0; padding-left: 16px; }
 .customize-imported-warnings:empty { display: none; }
-#customize-hero-options { display: flex; flex-direction: column; gap: 8px; }
-#customize-hero-options[hidden] { display: none; }
+#customize-hero-options, .customize-colour-sections { display: flex; flex-direction: column; gap: 8px; }
+#customize-hero-options[hidden], .customize-colour-sections[hidden], #customize-online-row[hidden] { display: none; }
 .customize-hero { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: inherit; text-align: left; }
 .customize-hero span { font-weight: 700; font-size: 13px; }
 .customize-hero small { color: var(--dex-muted); font-size: 10.5px; white-space: normal; line-height: 1.3; }

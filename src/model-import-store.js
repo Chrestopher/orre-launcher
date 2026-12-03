@@ -2,8 +2,8 @@
 
 // The characters the player imported on the Customize page (model-import.js), kept in the launcher's own folder:
 // <userData>/imported-models/<folder>/ holds model.pkx (the model in the game's format), info.json (its name, what it
-// has, any warnings) and source.glb (the file it was made from, to make it again when the converter changes). Each is
-// known to the page as `import:<folder>`.
+// has, any warnings), source.glb (the file it was made from, to make it again when the converter changes) and game/,
+// the files the story plays it with (imported-hero.js). Each is known to the page as `import:<folder>`.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,4 +62,11 @@ function readModel(userData, id) {
   catch (_) { throw new Error('That imported model\'s file is missing. Import it again.'); }
 }
 
-module.exports = { PREFIX, directory, folderOf, list, save, remove, readModel };
+// Where a character's model and its game files are
+function paths(userData, id) {
+  const folder = folderOf(userData, id);
+  if (!folder) throw new Error('There\'s no such imported model.');
+  return { model: path.join(folder, 'model.pkx'), glb: path.join(folder, 'source.glb'), game: path.join(folder, 'game') };
+}
+
+module.exports = { PREFIX, directory, folderOf, list, save, remove, readModel, paths };

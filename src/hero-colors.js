@@ -590,9 +590,9 @@
   function normalizeLooks(saved) {
     const colors = {};
     for (const { id } of HEROES) colors[id] = normalizeColors(id, saved?.colors?.[id]);
-    // (an imported character is only shown here: the game can't play as one yet)
-    const playable = id => Boolean(hero(id)) && hero(id).playable !== false && !hero(id).imported;
-    return { colors, shown: hero(saved?.shown) ? saved.shown : 'wes', online: playable(saved?.online) ? saved.online : null,
+    // (an imported character plays the story, in Wes's place, but not online battles)
+    const playable = id => Boolean(hero(id)) && hero(id).playable !== false;
+    return { colors, shown: hero(saved?.shown) ? saved.shown : 'wes', online: playable(saved?.online) && !hero(saved.online).imported ? saved.online : null,
       story: playable(saved?.story) ? saved.story : null };
   }
   // A colour preset to share: heroes' chosen colours ({ wes: { coat: '#…' }, … }) as text, for a file or the clipboard.
@@ -618,8 +618,10 @@
 
   // The hero the story plays as in `game` whatever its save says, or null for the save's own: the looks' choice, when
   // that game has the hero (Michael is only XD's)
-  const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && !hero(looks.story).imported ? looks.story : null);
+  // (an imported character plays Colosseum's story for now: host/player.c's COLO_HERO_MODEL)
+  const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum';
+  const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && importedStory(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+  return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
     PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });

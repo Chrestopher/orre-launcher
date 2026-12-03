@@ -77,7 +77,8 @@ function setColors(next) {
 const onlineHero = () => looks.online || (colors.hero(looks.saveHero) ? looks.saveHero : 'wes');
 
 function renderOnline() {
-  const appearanceOnly = colors.hero(looks.shown)?.playable === false;
+  // (an imported character plays the story, not online battles)
+  const appearanceOnly = colors.hero(looks.shown)?.playable === false || Boolean(colors.hero(looks.shown)?.imported);
   $('customize-online').parentElement.hidden = appearanceOnly;
   if (appearanceOnly) return;
   const hero = colors.hero(looks.shown), current = colors.hero(onlineHero()), button = $('customize-online');
@@ -102,11 +103,14 @@ function renderStory() {
   }
   const hero = colors.hero(looks.shown), story = colors.storyHero(looks, looks.game), button = $('customize-story');
   const mine = story === hero.id, saveHero = colors.hero(looks.saveHero) ? colors.hero(looks.saveHero).label : null;
-  button.disabled = mine;
+  // an imported character plays Colosseum's story for now
+  const elsewhere = !colors.importedStory(hero.id, looks.game);
+  button.disabled = mine || elsewhere;
   button.textContent = mine ? `You play the story as ${hero.label}` : `Play the story as ${hero.label}`;
   $('customize-story-clear').hidden = !story;
-  $('customize-story-note').textContent = story
-    ? `Every save, new or old, plays as ${colors.hero(story).label}, whoever it was made with. A New Game doesn't ask.`
+  $('customize-story-note').textContent = elsewhere ? `${hero.label} plays Pokémon Colosseum's story for now. Choose Colosseum on the Play page.`
+    : story && colors.hero(story).imported ? `Every save, new or old, plays as ${colors.hero(story).label} in Wes's place, whoever it was made with. A New Game doesn't ask.`
+    : story ? `Every save, new or old, plays as ${colors.hero(story).label}, whoever it was made with. A New Game doesn't ask.`
     : `Each save plays as the hero it was made with${saveHero ? ` (yours: ${saveHero})` : ''}.`;
 }
 
@@ -257,7 +261,7 @@ function showHero(id) {
   $('customize-from').textContent = hero.from;
   renderOnline();
   renderStory();
-  $('customize-hero-options').hidden = Boolean(hero.imported);
+  $('customize-colour-sections').hidden = Boolean(hero.imported);
   $('customize-imported').hidden = !hero.imported;
   if (hero.imported) renderImported(id);
   motion = hero.imported ? colors.motionsOf(id)[0].id : 'idle';
