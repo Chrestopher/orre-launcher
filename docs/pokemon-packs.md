@@ -91,7 +91,7 @@ without a model, a cry or sprites of its own looks and sounds like its base.
 | `form` | Makes it a form of its base, such as `"Storm"`. Without a `name` it keeps its base's. The Pokédex lists it under its base. |
 | `description` | Shown in the launcher's Pokédex. |
 | `types` | One or two of the game's types. `"Fairy"` works with Gen 6 types on (Settings → Gameplay); with it off, the Pokémon is its other type, or Normal. |
-| `abilities` | One or two abilities, by name or by number. |
+| `abilities` | One or two abilities, by name or by number. A later generation's works when your settings bring it into the game (see below); without, it's its stand-in among the game's own where it has one (Tangled Feet is Keen Eye), and with none at all it keeps its base's. |
 | `stats` | Base stats, 1 to 255: `hp`, `attack`, `defense`, `spAttack`, `spDefense`, `speed`. Leave one out to keep its base's. |
 | `evYield` | Effort values it gives when defeated, 0 to 3, with the same names. |
 | `catchRate`, `baseExp`, `baseFriendship` | Numbers, as in the main series. |
@@ -99,11 +99,16 @@ without a model, a cry or sprites of its own looks and sounds like its base.
 | `gender` | How many in 100 are female (0 to 100), or `"genderless"`. |
 | `height`, `weight` | In metres and kilograms. |
 | `cry` | Another Pokémon whose cry it uses, when it has no `cry.wav` of its own. |
-| `moves` | The moves it learns by level, up to 20, as `[level, "Move"]`, the move by name or number. Replaces its base's list. |
+| `moves` | The moves it learns by level, up to 20, as `[level, "Move"]`, the move by name or number. Replaces its base's list. A later generation's move works when your settings bring it into the game (see below), and is left out when they don't; with none left, it keeps its base's. |
 | `tms` | The TMs and HMs it can learn, such as `"TM06"` or `"HM01"`. Replaces its base's. |
 | `tmMoves` | Moves it can learn from a TM or HM in any game, by name or number: it can learn those this game's TMs and HMs teach, and the rest are let go. Replaces its base's, unless `tms` is there too. |
 | `evolutions` | Up to 5, replacing its base's. Each has `into`, and one of the ways below. |
 | `evolvesFrom` | Up to 5 of the game's own Pokémon that evolve into this one. Each has `from`, the game's Pokémon by name or number, and one of the ways below, such as `{ "from": "Kirlia", "item": "Moon Stone" }`. That Pokémon keeps its own evolutions, and this one is added to them. |
+
+Moves and abilities from Generation 4 on are the game's only when your settings bring them in (Settings → Gameplay). A
+generation's moves come with its Pokémon, its battle rules or its learnsets, and its abilities with its battle rules.
+Moonblast, Play Rough and the other Fairy moves come with Gen 6 types too. Name them as the main series does, such as
+`"Play Rough"`, or by their main-series number (583). A name no generation has, or a typo, still keeps the Pokémon out.
 
 How a Pokémon evolves, for `evolutions` and `evolvesFrom`:
 

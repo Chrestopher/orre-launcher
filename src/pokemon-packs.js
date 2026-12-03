@@ -45,6 +45,8 @@ const ROW = {
 const ABILITY_COUNT = 77;   // Stench to Cacophony; the messages after them are other text
 const TM_TABLE = 0x80368018;
 const TM_COUNT = 50, HM_COUNT = 8, EVOLUTIONS = 5, LEVEL_MOVES = 20;
+// The first move a later generation brings, by its own number (Roost; the game numbers it 3 more: generations.colosseumMove)
+const FIRST_LATER_MOVE = 355;
 // What a row has no room for goes in the MORE chunk (host/evolutions.c): up to these many more of each
 const MORE_EVOLUTIONS = 20, MORE_MOVES = 40;
 const MOVES = { offset: 0x11c7c4, count: 358, size: 0x38, name: 0x20 };
@@ -472,6 +474,24 @@ function named(map, value, what) {
   return id;
 }
 
+// A pack's move or ability: the disc's, else a later generation's (tables.later: generations.laterNames, which loadPacks's
+// tables have) where the settings give the game it. One they don't is left out (null), as the later generations' own
+// Pokémon leave it out; an ability then is its stand-in among the disc's, where it has one.
+function packMove(tables, value) {
+  try { return named(tables.moves, value, 'move'); } catch (error) {
+    const later = tables.later?.move(value);
+    if (!later) throw error;
+    return later.loaded ? later.id : null;
+  }
+}
+function packAbility(tables, value) {
+  try { return named(tables.abilities, value, 'ability'); } catch (error) {
+    const later = tables.later?.ability(value);
+    if (!later) throw error;
+    return later.loaded ? later.id : (later.standIn && tables.abilities.get(key(later.standIn))) || null;
+  }
+}
+
 // One evolution of a pokemon.json, as the 6 bytes of a row's: its way, what that needs, and what it evolves into
 // (`target` finds it). "level" (with one of "gender": "male" or "female" for one gender, "stats": "attack", "equal" or
 // "defense" for Attack above, equal to or below Defense as Tyrogue's, "personality": 1 or 2 for one half of
@@ -526,7 +546,9 @@ function evolutionBytes(evolution, tables, target) {
     }
   } else if (methods[0] === 'knowsMove') {
     method = EVOLVE.knowsMove;
-    condition = typeof evolution.knowsMove === 'string' ? tables.moves.get(key(evolution.knowsMove)) : evolution.knowsMove;
+    condition = typeof evolution.knowsMove === 'string' ? tables.moves.get(key(evolution.knowsMove)) ?? tables.later?.move(evolution.knowsMove)?.id
+      // (a pack's later move by its own number)
+      : evolution.knowsMove >= FIRST_LATER_MOVE && tables.later?.move(evolution.knowsMove) ? tables.later.move(evolution.knowsMove).id : evolution.knowsMove;
     if (!Number.isInteger(condition) || condition < 1 || condition > 0xffff) throw new Error(`"knowsMove": "${evolution.knowsMove}" isn't a move`);
   } else if (methods[0] === 'withPokemon') {
     method = EVOLVE.withPokemon;
@@ -576,8 +598,9 @@ function buildRow(spec, tables, target) {
   }
   if (spec.abilities !== undefined) {
     if (!Array.isArray(spec.abilities) || !spec.abilities.length || spec.abilities.length > 2) throw new Error('"abilities" must list one or two abilities');
-    const ids = spec.abilities.map(ability => named(tables.abilities, ability, 'ability'));
-    row[ROW.abilities] = ids[0]; row[ROW.abilities + 1] = ids[1] ?? 0;
+    // (none the game has: its base's)
+    const ids = [...new Set(spec.abilities.map(ability => packAbility(tables, ability)).filter(Boolean))];
+    if (ids.length) { row[ROW.abilities] = ids[0]; row[ROW.abilities + 1] = ids[1] ?? 0; }
   }
   for (const [field, at] of [['stats', ROW.stats], ['evYield', ROW.evYield]]) {
     if (spec[field] === undefined) continue;
@@ -619,11 +642,13 @@ function buildRow(spec, tables, target) {
   if (spec.moves !== undefined) {
     const most = LEVEL_MOVES + MORE_MOVES;
     if (!Array.isArray(spec.moves) || !spec.moves.length || spec.moves.length > most) throw new Error(`"moves" must list 1 to ${most} [level, "Move"] pairs`);
-    row.fill(0, ROW.moves, ROW.moves + LEVEL_MOVES * 4);
-    spec.moves.map(pair => {
+    const pairs = spec.moves.map(pair => {
       if (!Array.isArray(pair) || pair.length !== 2) throw new Error('each of "moves" must be [level, "Move"]');
-      return [integer(pair[0], 1, 100, 'a move\'s level'), named(tables.moves, pair[1], 'move')];
-    }).sort((a, b) => a[0] - b[0]).forEach(([level, move], i) => {
+      return [integer(pair[0], 1, 100, 'a move\'s level'), packMove(tables, pair[1])];
+    }).filter(([, move]) => move);
+    // (none the game has: its base's)
+    if (pairs.length) row.fill(0, ROW.moves, ROW.moves + LEVEL_MOVES * 4);
+    pairs.sort((a, b) => a[0] - b[0]).forEach(([level, move], i) => {
       if (i >= LEVEL_MOVES) { more.moves.push([level, move]); return; }
       row[ROW.moves + i * 4] = level;
       row.writeUInt16BE(move, ROW.moves + i * 4 + 2);

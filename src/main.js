@@ -1288,9 +1288,10 @@ function readPokemonPacks(rom, settings = config.settings, { respectBinary = tru
   if (respectBinary) settings = withFairyType(settings);
   const { tables } = packTables;
   const built = generations.build(tables, settings);
-  // packs' Pokémon can be Fairy type where the game has it (Gen 6 types)
+  // packs' Pokémon can be Fairy type where the game has it (Gen 6 types), and have the later generations' moves and
+  // abilities the settings give the game
   const packs = fs.existsSync(pokemonPacksDirectory())
-    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), built.typeNames ? { ...tables, types: built.typeNames } : tables,
+    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), { ...tables, ...(built.typeNames ? { types: built.typeNames } : {}), later: generations.laterNames(built) },
       pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
   const fromGenerations = pokemonPacks.generationPokemon(tables, built, { ...modelLooks(settings), listing });

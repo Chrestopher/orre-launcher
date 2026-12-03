@@ -634,5 +634,33 @@ function build(tables, settings) {
   return out;
 }
 
-module.exports = { gameName, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
+// Every later generation's move and ability (and the Fairy type's moves), for a pack's pokemon.json to name: by name and
+// by its own number (the same in every game from Ruby and Sapphire on), each with the game's number and whether `built`
+// (build's, for the settings) gives the game it. An ability it doesn't has its stand-in among the disc's (the
+// generation's colosseum file's), where there is one.
+//   { moves: { names: Map, numbers: Map }, abilities: { names: Map, numbers: Map }, each to { id, name, loaded, standIn } }
+function laterNames(built) {
+  const loose = text => key(text).replace(/[\s-]/g, '');
+  const loadedMoves = new Set((built?.moves || []).map(move => move.id)), loadedAbilities = new Set((built?.abilities || []).map(([, id]) => id));
+  const moves = { names: new Map(), numbers: new Map() }, abilities = { names: new Map(), numbers: new Map() };
+  const add = (into, number, entry) => { into.numbers.set(number, entry); into.names.set(loose(entry.name), entry); };
+  for (const { generation } of available()) {
+    const data = load(generation);
+    for (let number = data.newMoves[0]; number <= data.newMoves[1]; number++) {
+      const move = data.moves[number];
+      if (move) add(moves, number, { id: colosseumMove(number), name: move.name, loaded: loadedMoves.has(colosseumMove(number)) });
+    }
+    for (let number = data.newAbilities[0]; number <= data.newAbilities[1]; number++) {
+      const ability = data.abilities[number];
+      if (ability) add(abilities, number, { id: colosseumAbility(number), name: ability.name, loaded: loadedAbilities.has(colosseumAbility(number)),
+        standIn: data.colosseum.abilities?.[ability.name] || null });
+    }
+  }
+  for (const [number, move] of Object.entries(loadFairy().newMoves))
+    add(moves, Number(number), { id: colosseumMove(Number(number)), name: move.name, loaded: loadedMoves.has(colosseumMove(Number(number))) });
+  const find = into => value => (typeof value === 'string' ? into.names.get(loose(value)) : Number.isInteger(value) ? into.numbers.get(value) : null) || null;
+  return { moves, abilities, move: find(moves), ability: find(abilities) };
+}
+
+module.exports = { gameName, laterNames, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
   newMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

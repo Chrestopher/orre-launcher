@@ -65,6 +65,26 @@ test('a Fairy type is the game\'s 18 with Gen 6 types on, and its other type or 
   assert.throws(() => types({ types: ['Fairy', 'Sound'] }, game), /type "Sound"/);
 });
 
+test('a later generation\'s moves and abilities are the game\'s where the settings give it them, and left out where not', () => {
+  const generations = require('../src/generations');
+  // Play Rough (583, the game's 586) and Pixilate loaded; Moonblast and Tangled Feet not (Tangled Feet's stand-in is Keen Eye)
+  const game = { ...tables(), later: generations.laterNames({ moves: [{ id: 586 }], abilities: [['Pixilate', 183]] }) };
+  game.abilities.set('keen eye', 51);
+  const make = spec => packs.buildRow({ base: 'Umbreon', name: 'X', ...spec }, game, () => 26);
+  const { row } = make({ moves: [[1, 'Tackle'], [9, 'Play Rough'], [12, 'Moonblast'], [20, 583]], abilities: ['Pixilate', 'Tangled Feet'],
+    evolutions: [{ into: 'Raichu', knowsMove: 'Play Rough' }, { into: 'Raichu', knowsMove: 583 }] });
+  assert.deepEqual([0, 1, 2, 3].map(i => [row[0xba + i * 4], row.readUInt16BE(0xbc + i * 4)]), [[1, 33], [9, 586], [20, 586], [0, 0]], 'Moonblast left out');
+  assert.deepEqual([row[0x32], row[0x33]], [183, 51], 'Tangled Feet as Keen Eye');
+  assert.equal(row.readUInt16BE(0x9c + 2), 586, 'knows Play Rough, by name');
+  assert.equal(row.readUInt16BE(0x9c + 6 + 2), 586, 'and by number');
+  // nothing the game has: its base's
+  const base = make({ moves: [[1, 'Moonblast']], abilities: ['Bulletproof'] }).row;
+  assert.deepEqual([base[0xba], base.readUInt16BE(0xbc), base[0x32]], [1, 33, 0]);
+  assert.throws(() => make({ moves: [[1, 'Hyper Moonbeam']] }), /move "Hyper Moonbeam" isn't one the game has/);
+  // without the later names (the later generations' own Pokémon, by the game's numbers), only the disc's
+  assert.throws(() => packs.buildRow({ base: 'Umbreon', name: 'X', moves: [[1, 'Play Rough']] }, tables(), noTarget), /move "Play Rough"/);
+});
+
 test('moves and abilities can be given by number, and TM moves by the moves they teach', () => {
   const game = tables();
   const { row } = packs.buildRow({ base: 'Umbreon', name: 'X', abilities: [26], moves: [[1, 33], [7, 'Bite']],
