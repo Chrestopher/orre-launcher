@@ -90,7 +90,7 @@ without a model, a cry or sprites of its own looks and sounds like its base.
 | `name` | Required, except for a form. Up to 10 letters, numbers, spaces and `. ' - ♂ ♀ é`. The game shows it in capitals. |
 | `form` | Makes it a form of its base, such as `"Storm"`. Without a `name` it keeps its base's. The Pokédex lists it under its base. |
 | `description` | Shown in the launcher's Pokédex. |
-| `types` | One or two of the game's types. |
+| `types` | One or two of the game's types. `"Fairy"` works with Gen 6 types on (Settings → Gameplay); with it off, the Pokémon is its other type, or Normal. |
 | `abilities` | One or two abilities, by name or by number. |
 | `stats` | Base stats, 1 to 255: `hp`, `attack`, `defense`, `spAttack`, `spDefense`, `speed`. Leave one out to keep its base's. |
 | `evYield` | Effort values it gives when defeated, 0 to 3, with the same names. |

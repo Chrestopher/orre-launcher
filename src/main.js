@@ -1287,10 +1287,13 @@ function readPokemonPacks(rom, settings = config.settings, { respectBinary = tru
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   if (respectBinary) settings = withFairyType(settings);
   const { tables } = packTables;
+  const built = generations.build(tables, settings);
+  // packs' Pokémon can be Fairy type where the game has it (Gen 6 types)
   const packs = fs.existsSync(pokemonPacksDirectory())
-    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), tables, pokemonPacks.readRegistry(currentSaveDirectory()))
+    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), built.typeNames ? { ...tables, types: built.typeNames } : tables,
+      pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
-  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, { ...modelLooks(settings), listing });
+  const fromGenerations = pokemonPacks.generationPokemon(tables, built, { ...modelLooks(settings), listing });
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
   const own = pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
