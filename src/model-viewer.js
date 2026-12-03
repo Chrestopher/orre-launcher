@@ -139,7 +139,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     // A material's shader depends on its mesh too (vertex colours, bump vectors): one for each kind it's used with
     const materials = data.materials.map(() => []), variants = new Map();
     const materialFor = shape => {
-      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}`;
+      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}:${shape.farSide ? 1 : 0}`;
       if (!variants.has(key)) {
         const source = data.materials[shape.material], material = createMaterial(source, textures, lighting, { shape, shiny });
         source.layers.forEach((layer, i) => { if (material.uniforms[`xform${i}`]) placeTexture(material.uniforms[`xform${i}`].value, layer, layer.translate[0], layer.translate[1], layer.scale[0], layer.scale[1]); });
