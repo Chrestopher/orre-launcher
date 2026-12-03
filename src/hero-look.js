@@ -16,6 +16,7 @@ const heroSnag = require('./hero-snag');
 const texturePackLookup = require('./texture-pack-lookup');
 const { decodePng } = require('./pokemon-packs');
 const { colosseumPkx } = require('./xd-disc');
+const importStore = require('./model-import-store');
 
 const PKX_HEADER = 0x40;   // hsd-model.js's
 // A pkx's battle motion slots (sequence.c fn_801DD5E8, as hsd-model.js readHeader reads them)
@@ -58,15 +59,16 @@ function readFile(rom, label, { file, entry }, { game = 'colosseum', raw = false
   } finally { disc.close(); }
 }
 
-// Reads one disc's heroes (`game`'s, whose disc it is); each model's file is read once while the reader lasts.
-function createReader(rom, game = 'colosseum') {
+// Reads one disc's heroes (`game`'s, whose disc it is); each model's file is read once while the reader lasts. The
+// characters the player imported (model-import-store.js, in `userData`) are read from their own files.
+function createReader(rom, game = 'colosseum', userData = null) {
   const files = new Map(), models = new Map(), matches = new Map();
   const fileOf = (id, kind) => {
     const key = `${id}:${kind}`;
     if (!files.has(key)) {
       const hero = colors.heroIn(id, game);
       if (!hero) throw new Error('There\'s no such hero.');
-      files.set(key, readFile(rom, hero.label, hero[kind] || hero.battle, { game }));
+      files.set(key, hero.imported ? importStore.readModel(userData, id) : readFile(rom, hero.label, hero[kind] || hero.battle, { game }));
     }
     return files.get(key);
   };
@@ -86,6 +88,8 @@ function createReader(rom, game = 'colosseum') {
     const hero = colors.heroIn(id, game);
     if (!hero) throw new Error('There\'s no such hero.');
     const model = hsd.parseModel(fileOf(id, kind));
+    // an imported character: its own textures as converted, and no colour regions
+    if (hero.imported) return { id, kind, label: hero.label, model, hd: 0, refs: [], textures: [] };
     if (hero.vehicle) {
       const keep = new Set(hero.previewTextures), map = new Map(hero.previewTextures.map((old, i) => [old, i]));
       model.shapes = model.shapes.filter(shape => {
@@ -125,12 +129,18 @@ function createReader(rom, game = 'colosseum') {
 
   // Wes's motion on another hero's model: his standing idle (from his field model, where the disc has it, else his battle
   // model's stance) or a battle slot's.
+  // Field motions (standing, walking, running) are the game's own hero's, from their field model: Wes's in Colosseum,
+  // Michael's in XD (colors.fieldHero), whose field clips the game plays on an imported character; Wes's battle stance
+  // stands in for standing where his isn't on the disc.
   function fromWes(id, kind, motionId, slot) {
-    const stands = motionId === 'idle' && colors.heroIn('wes', game).stand;
-    const sourceKind = stands ? 'stand' : 'battle', wes = modelOf('wes', sourceKind), own = modelOf(id, kind);
-    const index = stands ? colors.heroIn('wes', game).stand.idle : wes.slots[motionId === 'idle' ? 0 : slot] ?? -1;
+    const motion = colors.MOTIONS.find(each => each.id === motionId), field = Boolean(motion?.field) || motionId === 'idle';
+    const fieldId = colors.fieldHero(game), fieldHero = field && id !== fieldId && colors.heroIn(fieldId, game)?.stand ? fieldId : null;
+    const stands = field && (fieldHero || colors.heroIn('wes', game).stand);
+    if (motion?.field && !stands) return { clip: null, from: null };
+    const sourceId = fieldHero || 'wes', sourceKind = stands ? 'stand' : 'battle', wes = modelOf(sourceId, sourceKind), own = modelOf(id, kind);
+    const index = stands ? colors.fieldClip(motion, game) : wes.slots[motionId === 'idle' ? 0 : slot] ?? -1;
     if (index < 0) return { clip: null, from: null };
-    const key = `${id}:${kind}:${sourceKind}`;
+    const key = `${id}:${kind}:${sourceId}:${sourceKind}`;
     // Both models matched and moved as the game draws them: their bent limbs' joints (and Wes's pinned pelvis) set to
     // where the game puts them, at rest and in Wes's clip, since a bent limb's own values aren't what's seen
     const source = asDrawn(wes.model), hero = asDrawn(own.model);
@@ -139,12 +149,13 @@ function createReader(rom, game = 'colosseum') {
     const moved = retarget.retarget(source, clip, hero, match);
     // then the hero's own limb targets put where the moved limbs end, so the game's way of bending them bends them there
     const { values } = heroSnag.withTargets(own.model, heroSnag.rigOfModel(own.model), { ...moved, samples: moved.frames }, j => match.map[j] >= 0);
-    return { clip: { ...moved, values }, from: 'wes' };
+    return { clip: { ...moved, values }, from: sourceId };
   }
 
   // A motion of a hero's, on the model modelFor says: { clip, from }, `from` 'wes' for one moved over from Wes's
   // (every one, with `wesMoves`, else those the hero hasn't); clip null when there's no such motion.
   function clip(id, motionId, { wesMoves = false } = {}) {
+    if (colors.hero(id)?.imported) return importedClip(id, motionId);
     const hero = colors.heroIn(id, game), motion = colors.MOTIONS.find(each => each.id === motionId);
     if (!hero || !motion) throw new Error('There\'s no such motion.');
     const kind = colors.modelFor(id, motionId, game), own = modelOf(id, kind);
@@ -155,10 +166,21 @@ function createReader(rom, game = 'colosseum') {
       const index = kind === 'stand' ? hero.stand.idle : own.slots[0] ?? idleOf(own.model);
       return { clip: index >= 0 ? hsd.parseClip(own.pkx, index) : null, from: null };
     }
+    // walking and running: Wes's own field clips on his field model, moved over from them for everyone else
+    if (motion.field) return kind === 'stand' && id === colors.fieldHero(game) ? { clip: hsd.parseClip(own.pkx, colors.fieldClip(motion, game)), from: null } : fromWes(id, kind, motionId, motion.slot);
     const index = own.slots[motion.slot] ?? -1;
     if (index >= 0) return { clip: hsd.parseClip(own.pkx, index), from: null };
     if (id === 'wes') return { clip: null, from: null };
     return fromWes(id, kind, motionId, motion.slot);
+  }
+
+  // An imported character's motion: one of its own animations as converted, or Wes's moved onto its skeleton
+  function importedClip(id, motionId) {
+    const motion = colors.motionsOf(id, game).find(each => each.id === motionId);
+    if (!motion) throw new Error('There\'s no such motion.');
+    if (motion.still) return { clip: null, from: null };
+    if (motion.own !== undefined) return { clip: hsd.parseClip(modelOf(id, 'battle').pkx, motion.own), from: null };
+    return fromWes(id, 'battle', motionId, motion.slot);
   }
 
   return { hero, clip };

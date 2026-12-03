@@ -120,6 +120,8 @@ contextBridge.exposeInMainWorld('colo', {
   heroSaveModel: (id, kind) => ipcRenderer.invoke('hero-save-model', id, kind),
   heroClip: (id, motion, wesMoves) => ipcRenderer.invoke('hero-clip', id, motion, wesMoves),
   heroClose: () => ipcRenderer.invoke('hero-close'),
+  heroImportModel: () => ipcRenderer.invoke('hero-import-model'),
+  heroRemoveModel: id => ipcRenderer.invoke('hero-remove-model', id),
   heroLooks: () => ipcRenderer.invoke('hero-looks'),
   saveHeroLooks: looks => ipcRenderer.invoke('save-hero-looks', looks),
   heroPresetCopy: text => ipcRenderer.invoke('hero-preset-copy', text),

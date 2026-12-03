@@ -196,8 +196,9 @@ function assignIds(names, registry) {
 
 // --- PNG -----------------------------------------------------------------------------------
 
-// RGBA from a PNG of 8 bits a channel (or a palette of up to 8 bits), not interlaced.
-function decodePng(file) {
+// RGBA from a PNG of 8 bits a channel (or a palette of up to 8 bits), not interlaced, at most `maxSide` pixels a side
+// (an imported model's textures are bigger than any the game has: model-import.js makes them smaller).
+function decodePng(file, { maxSide = 1024 } = {}) {
   if (file.length < 8 || file.readUInt32BE(0) !== 0x89504e47) throw new Error('isn\'t a PNG image');
   let at = 8, width = 0, height = 0, depth = 0, color = 0, interlace = 0, palette = null, alpha = null;
   const data = [];
@@ -214,7 +215,7 @@ function decodePng(file) {
     else if (type === 'IEND') break;
   }
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color];
-  if (!width || !height || width > 1024 || height > 1024) throw new Error('has no size, or is over 1024 pixels on a side');
+  if (!width || !height || width > maxSide || height > maxSide) throw new Error(`has no size, or is over ${maxSide} pixels on a side`);
   if (!channels || interlace || (color === 3 ? ![1, 2, 4, 8].includes(depth) : depth !== 8) || (color === 3 && !palette))
     throw new Error('is a kind of PNG this can\'t read: save it as 8-bit RGBA, not interlaced');
   const raw = zlib.inflateSync(Buffer.concat(data)), bits = depth * channels, stride = Math.ceil(width * bits / 8), step = Math.max(1, bits >> 3);
