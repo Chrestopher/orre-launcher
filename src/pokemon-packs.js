@@ -562,11 +562,16 @@ function buildRow(spec, tables, target) {
 
   if (spec.types !== undefined) {
     if (!Array.isArray(spec.types) || !spec.types.length || spec.types.length > 2) throw new Error('"types" must list one or two types');
-    const ids = spec.types.map(type => {
-      const id = tables.types.indexOf(key(type));
-      if (id < 0 || key(type) === '???') throw new Error(`type "${type}" isn't one the game has`);
-      return id;
-    });
+    for (const type of spec.types)
+      if (key(type) !== 'fairy' && (!tables.types.includes(key(type)) || key(type) === '???')) throw new Error(`type "${type}" isn't one the game has`);
+    // Fairy is the game's only with Gen 6 types on (the tables then have it: src/generations.js build). Without, a Fairy
+    // Pokémon is its other type, or Normal, as the later generations' own are then.
+    let names = spec.types;
+    if (!tables.types.includes('fairy') && names.some(type => key(type) === 'fairy')) {
+      names = names.filter(type => key(type) !== 'fairy');
+      if (!names.length) names = ['Normal'];
+    }
+    const ids = names.map(type => tables.types.indexOf(key(type)));
     row[ROW.types] = ids[0]; row[ROW.types + 1] = ids[1] ?? ids[0];
   }
   if (spec.abilities !== undefined) {

@@ -55,6 +55,16 @@ test('a Pokémon starts as its base and changes what its pokemon.json says', () 
   assert.equal(game.species[2].row.readUInt16BE(0x84), 95, 'the base\'s own row is left as it was');
 });
 
+test('a Fairy type is the game\'s 18 with Gen 6 types on, and its other type or Normal without', () => {
+  const game = tables(), withFairy = { ...game, types: [...game.types, 'fairy'] };
+  const types = (spec, from) => { const { row } = packs.buildRow({ base: 'Umbreon', name: 'X', ...spec }, from, noTarget); return [row[0x30], row[0x31]]; };
+  assert.deepEqual(types({ types: ['Fairy', 'Dark'] }, withFairy), [18, 17]);
+  assert.deepEqual(types({ types: ['fairy'] }, withFairy), [18, 18]);
+  assert.deepEqual(types({ types: ['Fairy', 'Dark'] }, game), [17, 17], 'its other type');
+  assert.deepEqual(types({ types: ['Fairy'] }, game), [0, 0], 'Normal');
+  assert.throws(() => types({ types: ['Fairy', 'Sound'] }, game), /type "Sound"/);
+});
+
 test('moves and abilities can be given by number, and TM moves by the moves they teach', () => {
   const game = tables();
   const { row } = packs.buildRow({ base: 'Umbreon', name: 'X', abilities: [26], moves: [[1, 33], [7, 'Bite']],
