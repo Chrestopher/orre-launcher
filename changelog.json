@@ -214,7 +214,8 @@
       "Fixed online co-op battles going out of step when a Pokémon grew a level and wanted to learn a new move: both players were asked and could answer differently, which left the host choosing for both. The host now answers for both, in Colosseum and XD, and the joining player sees \"The host is choosing...\" meanwhile.",
       "Fixed online co-op leaving the party in a different order in each game when one player rearranged it in a menu while the other went to another area, so the next battle sent out different Pokémon on each screen.",
       "Online co-op uses the host's Heal after battle and Skip move prompt settings for both players, so one game no longer heals the party after a battle while the other doesn't, which split the next battle.",
-      "Fixed Gastly casting a square shadow with Replace all models on: its gas no longer casts a shadow, as in Battle Revolution, and a few other Pokémon's see-through parts (Jumpluff's cotton, Raikou's fur) are made the same way with your next update."
+      "Fixed Gastly casting a square shadow with Replace all models on: its gas no longer casts a shadow, as in Battle Revolution, and a few other Pokémon's see-through parts (Jumpluff's cotton, Raikou's fur) are made the same way with your next update.",
+      "Fixed Shadow Pokémon being drawn over trainers and anything else standing in front of them for the whole battle with the Shadow aura on, in both games: what stands in front of a Shadow Pokémon hides it again, and the aura still shows behind it."
     ]
   },
   "releases": [
