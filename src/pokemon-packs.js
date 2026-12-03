@@ -1171,31 +1171,37 @@ function dollLooks(tables, images = {}) {
 function withDollModel(row) { const out = Buffer.from(row); out.writeUInt32BE(DOLL_MODEL, ROW.model); return out; }
 
 // A converted Pokémon's own model, icons and cry, as a pack's are, or none. A cry that can't be read is left out.
-function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
+// listing: only what a list of Pokémon shows (the Pokédex's, the team builder's), so it can't be written into the game's
+// files: the game's sprite files and box icon, which take most of the time, are left out, and its models and cry are
+// their files' paths, to be read when one is shown or played (a few hundred models are well over a hundred megabytes).
+function ownLooks(folder, tables, { faceReader = battleRevolutionFace, listing = false } = {}) {
   const file = name => { const at = path.join(folder, name); return fs.existsSync(at) ? fs.readFileSync(at) : null; };
-  const cryAt = path.join(folder, FILES.cry), wav = fs.existsSync(cryAt) && fs.statSync(cryAt).size <= MAX_WAV ? fs.readFileSync(cryAt) : null;
+  const modelFile = listing ? name => { const at = path.join(folder, name); return fs.existsSync(at) ? at : null; } : file;
+  const cryAt = path.join(folder, FILES.cry), cryFits = fs.existsSync(cryAt) && fs.statSync(cryAt).size <= MAX_WAV;
   let cry = null;
-  try { cry = wav && { ...readCry(wav), wav }; } catch (_) { cry = null; }
-  const model = file(FILES.model);
+  if (listing) cry = cryFits ? { file: cryAt } : null;
+  else try { const wav = cryFits ? fs.readFileSync(cryAt) : null; cry = wav && { ...readCry(wav), wav }; } catch (_) { cry = null; }
+  const model = modelFile(FILES.model);
   if (!model) return { assets: {}, images: {}, cry };
   const body = file(FILES.body), bodyShiny = file(FILES.bodyShiny), face = file(FILES.face), faceShiny = file(FILES.faceShiny);
-  const sprite = make => { try { return make(); } catch (_) { return undefined; } };
+  const sprite = make => { if (listing) return undefined; try { return make(); } catch (_) { return undefined; } };
   // its form 1, where the conversion made it: the form it changes into in battle (Cherrim's Sunshine Form: the game's
   // host/gen4.c), or the East Sea's Shellos and Gastrodon (host/pokemonlook.c gives a Pokémon its sea), with that sea's
   // face (Battle Revolution's)
-  const formModel = file(FILES.formModel), formModelShiny = file(FILES.formModelShiny), formFace = file(FILES.formFace);
-  const forms = formModel && formModel.length >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null,
+  const formModel = modelFile(FILES.formModel), formModelShiny = modelFile(FILES.formModelShiny), formFace = file(FILES.formFace);
+  const formSize = formModel ? (listing ? fs.statSync(formModel).size : formModel.length) : 0;
+  const forms = formSize >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null,
     ...(formFace ? { face: sprite(() => spriteFile('face', tables.headers.face, formFace, file(FILES.formFaceShiny), faceReader)) } : {}) }] : [];
   // a female one's model, where the conversion made one (Battle Revolution's: Shinx's mane, Pikachu's tail)
-  const female = femaleLooks(folder);
+  const female = femaleLooks(folder, { listing });
   if (female) forms.push({ form: FORM_FEMALE, ...female });
   return {
     forms,
-    assets: { model, modelShiny: file(FILES.modelShiny) || undefined,
+    assets: { model, modelShiny: modelFile(FILES.modelShiny) || undefined,
       body: body ? sprite(() => spriteFile('body', tables.headers.body, body)) : undefined,
       bodyShiny: bodyShiny ? sprite(() => spriteFile('body', tables.headers.body, bodyShiny)) : undefined,
       face: face ? sprite(() => spriteFile('face', tables.headers.face, face, faceShiny, faceReader)) : undefined },
-    images: { body, bodyShiny, face }, icon: boxIconOrNone(body, bodyShiny), cry, converted: true
+    images: { body, bodyShiny, face }, icon: listing ? null : boxIconOrNone(body, bodyShiny), cry, converted: true, ...(listing ? { listing: true } : {})
   };
 }
 
@@ -1224,13 +1230,13 @@ function ownModels(tables, modelsDirectory, numbers = OWN_NATIONALS) {
 
 // A Battle Revolution Pokémon's female models in its folder (make_pack.py's model-female.pkx and its shiny one), as
 // { model, modelShiny }, or null where the conversion made none (a Pokémon whose female one looks like a male one, or
-// models made before the converter made them)
-function femaleLooks(folder) {
+// models made before the converter made them). listing: their files' paths (ownLooks).
+function femaleLooks(folder, { listing = false } = {}) {
   const read = name => {
     const at = path.join(folder, name);
     try {
       const size = fs.statSync(at).size;
-      return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(at) : null;
+      return size >= 0x100 && size <= MAX_MODEL ? (listing ? at : fs.readFileSync(at)) : null;
     } catch { return null; }
   };
   const model = read(FILES.femaleModel);
@@ -1249,7 +1255,8 @@ function femaleLooks(folder) {
 // A Pokémon with no model there is Substitute's doll (dollLooks), but a form of one of the game's own Pokémon, which is
 // that Pokémon until its own model is made; dollImages: the doll's pictures (dollLooks). modelsDirectory: the older
 // option, Generation 4's folder.
-function generationPokemon(tables, built, { modelsDirectory = null, modelsDirectories = null, sources = null, formsDirectory = null, ownDirectory = null, ownSource = null, dollImages = null } = {}) {
+// listing: each Pokémon's looks as a list shows them (ownLooks), not to be written into the game's files.
+function generationPokemon(tables, built, { modelsDirectory = null, modelsDirectories = null, sources = null, formsDirectory = null, ownDirectory = null, ownSource = null, dollImages = null, listing = false } = {}) {
   const generationsLib = require('./generations');
   // the generation's moves, and its abilities where its rules are on (the game has them then: host/gen4.c)
   const withMoves = { ...tables, ...(built.typeNames ? { types: built.typeNames } : {}),
@@ -1271,7 +1278,7 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
     try {
       const made = buildRow(spec, withMoves, target);
       const source = sourceFor(generation), dir = dirFor(generation);
-      let own = dir ? ownLooks(path.join(dir, String(number)), tables, { faceReader: readerFor(source) }) : none();
+      let own = dir ? ownLooks(path.join(dir, String(number)), tables, { faceReader: readerFor(source), listing }) : none();
       // a form (FIRST_FORM on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
       // forms/NAME folder, or Battle Revolution's for a fourth-generation Pokémon's)
       const form = number >= generationsLib.FIRST_FORM ? generationsLib.formFile(number)?.species[number] : null;
@@ -1281,12 +1288,12 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
         const baseSource = ownBase ? ownSource : sourceFor(generationOf(form.formOf));
         const baseDir = ownBase ? (ownSource && ownSource !== 'original' ? ownDirectory : null) : dirFor(generationOf(form.formOf));
         assetSource = baseSource;
-        own = baseDir ? ownLooks(path.join(baseDir, String(form.formOf)), tables, { faceReader: readerFor(baseSource) }) : none();
+        own = baseDir ? ownLooks(path.join(baseDir, String(form.formOf)), tables, { faceReader: readerFor(baseSource), listing }) : none();
         own = { ...own, forms: (own.forms || []).filter(each => !(each.form & FORM_FEMALE)) };   /* (its base's female model isn't the form's) */
         for (const formDir of [forms3ds, baseDir].filter(Boolean)) {
           const folder = form.folder && path.join(formDir, String(form.formOf), 'forms', form.folder);
           if (!folder || !fs.existsSync(path.join(folder, FILES.model))) continue;
-          const looks = ownLooks(folder, tables, { faceReader: formDir === forms3ds ? threeDsFace : readerFor(baseSource) });
+          const looks = ownLooks(folder, tables, { faceReader: formDir === forms3ds ? threeDsFace : readerFor(baseSource), listing });
           own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images } };
           if (formDir === forms3ds) assetSource = '3ds';
           break;
