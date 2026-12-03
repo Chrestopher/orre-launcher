@@ -253,7 +253,13 @@ test('XD gets the later generations the settings ask for, and its packs, made fr
   const read = [], built = [], originals = { readGameTables: pokemonPacks.readGameTables, generationPokemon: pokemonPacks.generationPokemon, ownRows: pokemonPacks.ownRows, build: generations.build };
   t.after(() => { Object.assign(pokemonPacks, { readGameTables: originals.readGameTables, generationPokemon: originals.generationPokemon, ownRows: originals.ownRows }); generations.build = originals.build; });
   pokemonPacks.readGameTables = rom => { read.push(rom); return { rom }; };
-  pokemonPacks.generationPokemon = (_tables, _built, options) => { assert.ok(options?.modelsDirectory, 'with the Battle Revolution models, as Colosseum\'s'); return { pokemon: [], problems: [] }; };
+  pokemonPacks.generationPokemon = (_tables, _built, options) => {
+    // each generation's models from the source Pokémon models chooses, as Colosseum's: Generation 4 Battle Revolution's
+    // (auto, without either file), the later ones the 3DS games'
+    assert.equal(JSON.stringify(options?.sources), JSON.stringify({ 4: 'pbr', 5: '3ds', 6: '3ds', 7: '3ds' }));
+    assert.ok(options.modelsDirectories[4] && options.modelsDirectories[6]);
+    return { pokemon: [], problems: [] };
+  };
   // the game's own Pokémon as Platinum has them (Yanma: its evolutions and level-up moves), which XD takes too (host/evolutions.c)
   pokemonPacks.ownRows = (_tables, built) => ({ rows: built.rules ? [{ id: 193, evolutions: Buffer.alloc(30), moves: Buffer.alloc(40) }] : [], problems: [] });
   generations.build = (tables, settings) => {

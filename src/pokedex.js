@@ -339,8 +339,8 @@ function create() {
     if (!entry?.forms.some(item => item.id === form)) throw new Error('That Pokémon has no such model on this disc.');
     return `pkx_${form.startsWith(SHINY_FILTER) ? form.slice(SHINY_FILTER.length) : form}.fsys`;
   };
-  const pkxOf = (rom, national, form) => {
-    const file = archiveOf(rom, national, form);
+  const pkxOf = (rom, national, form) => pkxIn(rom, archiveOf(rom, national, form), form);
+  const pkxIn = (rom, file, form) => {
     if (shown?.rom === rom && shown.form === form) return shown;
     const disc = new Disc(rom);
     try {
@@ -358,9 +358,15 @@ function create() {
     // The disc's archive a look's model is in, for Save model…
     archive: archiveOf,
     model: (rom, national, form) => ({ ...hsd.parseModel(pkxOf(rom, national, form).pkx), shinyFilter: form.startsWith(SHINY_FILTER) }),
-    clip: (rom, national, form, index) => hsd.parseClip(pkxOf(rom, national, form).pkx, index)
+    clip: (rom, national, form, index) => hsd.parseClip(pkxOf(rom, national, form).pkx, index),
+    // Substitute's doll, which a later generation's Pokémon without a model of its own is (pokemon-packs.js dollLooks)
+    dollModel: rom => hsd.parseModel(pkxIn(rom, DOLL_ARCHIVE, 'doll').pkx),
+    dollClip: (rom, index) => hsd.parseClip(pkxIn(rom, DOLL_ARCHIVE, 'doll').pkx, index)
   };
 }
 
-module.exports = { create, readPokedex, discLooks, classify, displayName, messageText, png, relData, readMessages, readDol, dolOffset, spritesOf, withShinySprite,
+// Substitute's doll's model, in both games' discs
+const DOLL_ARCHIVE = 'pkx_migawari.fsys';
+
+module.exports = { DOLL_ARCHIVE, create, readPokedex, discLooks, classify, displayName, messageText, png, relData, readMessages, readDol, dolOffset, spritesOf, withShinySprite,
   SPECIES, TYPES, TYPE_NAMES, ABILITY_MESSAGES, GIFTS, BONUS_DISC_GIFTS };

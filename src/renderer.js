@@ -7,6 +7,10 @@ let wizardStep = null;
 // The failure of a game `--play` started, shown once when the launcher opens instead.
 let directPlayShown = null;
 let setupPending = false;
+// The setup guide's page, and what finishing it does next (openSetupGuide)
+let guidePage = 0, guideThen = null;
+// Gen 4 or Gen 5-6 turned on in the setup guide: their models' disc or ROM is asked for once the game is set up
+const pendingModelOffers = { pbr: false, usum: false };
 // The activity while a game runs: "Play Pokémon Colosseum", or "Play" and the other game's name (main.js playLabel).
 const isGameLabel = label => typeof label === 'string' && label.startsWith('Play Pokémon ');
 // The game chosen on the Play page (games.js summary), and whether it has one of the launcher's features. A state
@@ -717,6 +721,7 @@ function renderPlayMenu(data) {
 // A task shows its progress under Play and in the status bar; the activity log opens by itself only
 // when something fails (setMessage, appendLog).
 function renderActivity(active) {
+  renderGuideBuild(active);
   if (active && !consoleWasActive) consoleFailed = false;
   consoleWasActive = Boolean(active);
   renderConsoleState(active);
@@ -790,7 +795,7 @@ function pokedexKey(data) {
     gens,
     Boolean(settings.fairyType),
     changes,
-    Boolean(settings.pbrReplaceAll),
+    `${settings.ownModels}/${settings.gen4Models}/${settings.laterModels}`,
     Boolean(settings.textures),
     data.pbr?.made || 0,
     data.usum?.made || 0
@@ -846,14 +851,15 @@ function renderGenerationsText(data, chosen) {
   $('battle-rules-gen3').textContent = `${chosen.shortName} (Gen 3)`;
   // another game's story gives none yet, but its randomizer can choose them
   const story = gameHas(data, 'randomizer') ? 'The randomizer can choose them.' : `Nothing in ${chosen.shortName}'s story gives you one yet.`;
-  const looks = gameHas(data, 'pbrAssets') || own ? 'Their models and cries come from your Pokémon Battle Revolution disc, if you have one.'
+  // where their models come from is Pokémon models' choice, below: without one each is Substitute's doll
+  const looks = gameHas(data, 'pbrAssets') ? 'Their models come from your choice under Pokémon models; until one is made, each is a Substitute doll.'
     : `Each one looks and sounds like a Pokémon of ${chosen.shortName} standing in for it.`;
   $('generation4-note').textContent = own
     ? `Adds the 107 Pokémon from Turtwig to Arceus and their moves, for the randomizer and the Pokédex. ${looks}`
     : `Adds the 107 Pokémon from Turtwig to Arceus and their moves. ${story} ${looks}`;
   // generations 5 and 6's play their own moves and abilities only under X and Y battle rules
   const xy = 'Their own moves and abilities play only under X and Y battle rules.';
-  const usumLooks = `Their models, icons and cries come from your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM, asked for when you turn this on; without it, a ${chosen.shortName} Pokémon stands in for each one's looks and cry.`;
+  const usumLooks = looks;
   $('generation6-note').textContent = own
     ? `Adds the 228 Pokémon from Victini to Volcanion and their moves, for the Pokédex. ${xy} ${usumLooks}`
     : `Adds the 228 Pokémon from Victini to Volcanion and their moves. ${story} ${xy} ${usumLooks}`;
@@ -1211,13 +1217,19 @@ function refresh(data) {
   renderRandomizer(data);
   renderPbr(data);
   renderUsum(data);
+  renderModelSources(data);
   renderDependents(Boolean(data.active));
+  $('open-setup-guide').disabled = Boolean(data.active);
+  // the disc and ROM's checks, and the game set up, as the open guide says them
+  if ($('setup-guide').open) renderGuide();
+  renderDollIcons(data);
   changing = false;
+  offerPendingModels();
 }
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
-const SELECTS = ['difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'pbrReplaceAll', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
+const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
+const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1590,11 +1602,14 @@ function pbrAssets(pbr, icons = false) { return pbr.cries ? (icons ? 'models, ic
 // is chosen, when the switch is turned on and with each update, so Make now only shows when some are left to make.
 function renderPbr(data) {
   const pbr = data.pbr || {}, usable = pbrDiscUsable(pbr), left = (pbr.wanted || 0) - (pbr.made || 0);
-  $('pbr-row').hidden = !pbr.wanted;
+  // (one of Pokémon models' two sources: there whether or not a range is theirs now)
+  $('pbr-row').hidden = !pbr.supported && !pbr.wanted;
   $('pbr-note').textContent = pbrProgress(data.active)
     || (!pbr.supported ? 'Update your game to make models from your own Pokémon Battle Revolution disc.'
-      : !pbr.disc ? `Choose your own Pokémon Battle Revolution disc (RVZ, ISO or WBFS) for their ${pbrAssets(pbr, true)}. Until then, each has a Colosseum Pokémon standing in.`
+      : !pbr.disc && !pbr.wanted ? 'Your own Pokémon Battle Revolution disc (RVZ, ISO or WBFS): models, icons and cries for Generation 4 Pokémon, and the game\'s own if you choose.'
+      : !pbr.disc ? `Choose your own Pokémon Battle Revolution disc (RVZ, ISO or WBFS) for their ${pbrAssets(pbr, true)}. Until then, each is a Substitute doll.`
         : !usable ? `${fileName(pbr.disc)} can't be used. Choose your disc again.`
+          : !pbr.wanted ? `${fileName(pbr.disc)}: no Pokémon are Battle Revolution's under Pokémon models now.`
           : !left ? `${fileName(pbr.disc)}: all ${pbr.wanted} Pokémon have their ${pbrAssets(pbr, true)}.`
             : !pbr.outdated && pbr.noCry === left ? `${fileName(pbr.disc)}: ${pbr.noCry === 1 ? '1 Pokémon has' : `${pbr.noCry} Pokémon have`} a model but no cry of ${pbr.noCry === 1 ? 'its' : 'their'} own yet, added with your next update.`
             : pbr.outdated ? `${fileName(pbr.disc)}: ${pbr.made} of ${pbr.wanted} made. A fix changed ${pbr.outdated === 1 ? '1 Pokémon\'s model' : `${pbr.outdated} Pokémon's models`}, made again with your next update.`
@@ -1604,13 +1619,27 @@ function renderPbr(data) {
   $('make-pbr-models').disabled = Boolean(data.active);
   $('choose-pbr-disc').textContent = pbr.disc ? 'Change' : 'Choose disc';
   $('choose-pbr-disc').disabled = Boolean(data.active);
-  // Replace all models: the game's own Pokémon too, once the game can show them
-  $('pbrReplaceAll').disabled = Boolean(data.active) || !pbr.ownModels;
-  $('pbr-replace-all-note').textContent = !pbr.supported || !pbr.ownModels
-    ? 'Update your game to give its own Pokémon their Battle Revolution models.'
-    : `Gives the game's own Pokémon, Bulbasaur to Deoxys, their Battle Revolution models too, so every Pokémon looks as it does there, in the game and the Pokédex. Off unless you choose it: ${pbrReplaceAllCost(pbr)}`;
   renderPbrCheck('pbr-check', pbr);
   renderPbrBanner(data);
+}
+
+// Pokémon models (src/model-sources.js): a choice for each range, what each means, and the game's own Pokémon's other
+// models only once the game can show them.
+function renderModelSources(data) {
+  const pbr = data.pbr || {}, busy = Boolean(data.active);
+  for (const key of MODEL_SELECTS) $(key).disabled = busy;
+  if (!pbr.ownModels) $('ownModels').disabled = true;
+  $('own-models-note').textContent = !pbr.ownModels ? 'Update your game to give its own Pokémon other models.'
+    : 'Bulbasaur to Deoxys as on your disc, or each with its Battle Revolution or 3DS model, in the game and the Pokédex. That\'s 386 more Pokémon to make, a one-time wait.';
+  $('gen4-models-note').textContent = 'Turtwig to Arceus. Battle Revolution\'s look closest to the game\'s own; the 3DS games\' match Generations 5 to 7.';
+  $('later-models-note').textContent = 'Victini to Zeraora. Battle Revolution has none of them, so they\'re the 3DS games\' or the doll.';
+}
+// How much longer making a source's models takes with the game's own Pokémon too, as a multiple of making what it makes
+// without them: each Pokémon takes about as long. `without`: how many it makes now.
+function ownModelsTimes(without, own = 386) {
+  if (!without) return null;
+  const times = Math.max(1.5, Math.round((without + own) / without * 2) / 2);
+  return `${Math.floor(times)}${times % 1 ? '½' : ''}`;
 }
 
 // What HD textures (Settings → Graphics) says of the Pokémon models' own packs: each downloads once, when its models are
@@ -1626,20 +1655,6 @@ function modelTexturesNote(data) {
   return notes.length ? ` ${notes.join(' ')}` : '';
 }
 
-// How much longer making the assets takes with Replace all models, as a multiple of making it without: each Pokémon takes about
-// as long, so Generation 4's 107 and the game's own 386 take about 4½ times as long as Generation 4's alone. Without a
-// later generation, it's compared with making Generation 4's.
-function pbrReplaceAllTimes(pbr) {
-  const own = pbr.ownCount || 386, without = pbr.generationCount || 0, base = without || pbr.generation4Count || 107;
-  const times = Math.max(1.5, Math.round((without + own) / base * 2) / 2);
-  return `${Math.floor(times)}${times % 1 ? '½' : ''}`;
-}
-function pbrReplaceAllCost(pbr) {
-  const own = pbr.ownCount || 386, without = pbr.generationCount || 0;
-  return without
-    ? `it's ${own} more Pokémon to make from your disc, so making them takes about ${pbrReplaceAllTimes(pbr)} times as long as without it (${without + own} Pokémon instead of ${without}), and uses about 500 MB more space.`
-    : `it's ${own} Pokémon to make from your disc, so making them takes about ${pbrReplaceAllTimes(pbr)} times as long as making Generation 4's ${pbr.generation4Count || 107}, and uses about 500 MB of space.`;
-}
 
 // The disc chosen is there and is Battle Revolution
 function pbrDiscUsable(pbr) { return Boolean(pbr?.discFound && !pbr.discProblem); }
@@ -1786,8 +1801,8 @@ function renderUsum(data) {
   $('usum-row').hidden = !usum.wanted && !usum.supported;
   $('usum-note').textContent = usumProgress(data.active)
     || (!usum.supported ? '3DS model converter scripts are missing from this launcher build.'
-      : !usum.rom && !usum.wanted ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for item pictures in the bag and shops. With Generation 5 and 6 or Generation 7 Pokémon on, it gives them their models, icons and cries too.'
-      : !usum.rom ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for their models, icons and cries, and item pictures in the bag and shops. Until then, each has a Colosseum Pokémon standing in.'
+      : !usum.rom && !usum.wanted ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for item pictures in the bag and shops. It gives models, icons and cries to the Pokémon whose models are 3DS above, too.'
+      : !usum.rom ? 'Choose your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM for their models, icons and cries, and item pictures in the bag and shops. Until then, each is a Substitute doll.'
         : !usable ? `${fileName(usum.rom)} can't be used. Choose your ROM again.`
           : !usum.wanted ? `${fileName(usum.rom)}: the bag and shops show its item pictures.`
           : !left ? `${fileName(usum.rom)}: all ${usum.wanted} Pokémon have their models, icons and cries, and the bag its item pictures.`
@@ -1823,9 +1838,22 @@ function offerUsumModels() {
 }
 
 // What the randomizer will do, and what the save on the card already is: the save wins until updated.
+// Choose starters asks nothing in a randomized run that chooses the starters itself (host/starters.c), so while the
+// randomizer's Starters is on it's greyed out, saying why and how to have it back (Settings and the setup guide)
+function startersLockedText() {
+  return `Your randomizer chooses your ${$('randomizer-starters-title').textContent.toLowerCase()}. Turn off its ${$('randomizer-starters-title').textContent} to pick ${$('randomizer-starters-title').textContent === 'Starter' ? 'yours' : 'them'} yourself.`;
+}
+function renderStartersLock(settings, data) {
+  const locked = gameHas(data, 'randomizer') && Boolean(settings.randomizer && settings.randomizerStarters);
+  $('chooseStarters').disabled = locked;
+  $('choose-starters-locked').hidden = !locked;
+  if (locked) $('choose-starters-locked').textContent = startersLockedText();
+}
+
 function renderRandomizer(data) {
   const { run, exists } = data.randomizerSave || {}, ready = data.randomizerReady !== false, apply = data.randomizerApply || null;
   $('randomizer-options').hidden = !data.config.settings.randomizer;
+  renderStartersLock(data.config.settings, data);
   $('randomizer-spoilers').hidden = !run;
   $('randomizer-spoilers').disabled = Boolean(data.active);
   $('randomizer-apply').hidden = !apply;
@@ -2285,8 +2313,340 @@ $('steam-add-confirm').addEventListener('click', async () => {
 });
 refreshSteamBanner().then(offerSteamFix);
 
+// The Substitute doll's pictures (a later generation's Pokémon without a model is the doll), rendered once for each
+// game's disc from its own model there (doll-icons.js), quietly: without them a doll shows its base's pictures.
+let dollIconsTried = null;
+function renderDollIcons(data) {
+  const key = `${data.config?.game}\0${data.config?.rom}`;
+  if (!data.dollIconsDue || dollIconsTried === key || !window.colo.dollModel) return;
+  dollIconsTried = key;
+  Promise.all([import('./doll-icons.js'), window.colo.dollModel()])
+    .then(async ([icons, doll]) => refresh(await window.colo.saveDollIcons(await icons.renderDollIcons(doll))))
+    .catch(error => console.warn(`Substitute doll pictures: ${errorText(error)}`));
+}
+
+// --- The setup guide (Choose how you play): a new player's Begin setup starts the game's build and shows the guide over
+// it, so the features they would otherwise only find in Settings are offered while they wait, before they ever press
+// Play. Each switch on it stands for the Settings switch of the same name (guide-<setting>); they save together when the
+// guide finishes, which they can while the game builds, as none of them is a build's (port.withGuideSettings). The pages
+// and cards a game hasn't got are left out. Settings → Gameplay opens it again. guideThen: what finishing it does next:
+// 'build' (the game is setting up behind it), 'play' (a first Play), or nothing (opened from Settings).
+const GUIDE_PAGES = [
+  { id: 'generations', feature: 'generations', title: 'Pokémon from later generations', lead: 'Bring Pokémon from newer games to Orre, for the randomizer, the Pokédex and online battles.' },
+  // each range of Pokémon's models (Pokémon models: src/model-sources.js), and the disc or ROM the ones chosen need
+  { id: 'models', feature: 'pbrAssets', title: 'Choose your Pokémon models',
+    lead: 'Each range can have models, icons and cries made from your own copy of Pokémon Battle Revolution or a 3DS Pokémon game. A Pokémon without one is a Substitute doll, with no cry.' },
+  { id: 'randomizer', feature: 'randomizer', title: 'Randomize your adventure', lead: 'Meet different Pokémon every playthrough. A seed picks them when you start a New Game.' },
+  { id: 'extras', title: 'Handy extras', lead: 'Conveniences from later Pokémon games. Turn on the ones you like.' },
+  { id: 'ready', title: "You're all set", lead: "Here's how your game will play. Everything can be changed later in Settings." }
+];
+// each switch, with the game feature it needs
+const GUIDE_GENERATIONS = { generation4Pokemon: 'generations', generation6Pokemon: 'generations', generation7Pokemon: 'generations' };
+const GUIDE_RANDOMIZER = { randomizer: 'randomizer', randomizerShadow: 'randomizer', randomizerStarters: 'randomizer', randomizerTrainers: 'randomizer', randomizerGifts: 'randomizer' };
+const GUIDE_EXTRAS = { expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
+const GUIDE_SWITCHES = { ...GUIDE_GENERATIONS, ...GUIDE_RANDOMIZER, ...GUIDE_EXTRAS };
+const GUIDE_RULES = ['3', '4', '6', '7'];
+const guideRules = () => GUIDE_RULES.find(rules => $(`guide-rules-${rules}`).checked) || '3';
+const guideOn = key => $(`guide-${key}`).checked && gameHas(current, GUIDE_SWITCHES[key]);
+// The story gives no Pokémon of a later generation: the randomizer is how they turn up in it. Adding one in the guide
+// turns the randomizer on with it (the player can still turn it off), and its generation goes into the mix.
+const GUIDE_RANDOMIZER_GENS = { generation4Pokemon: ['randomizerGen4'], generation6Pokemon: ['randomizerGen5', 'randomizerGen6'], generation7Pokemon: ['randomizerGen7'] };
+for (const key of Object.keys(GUIDE_RANDOMIZER_GENS)) $(`guide-${key}`).addEventListener('change', () => {
+  if ($(`guide-${key}`).checked && gameHas(current, 'randomizer')) $('guide-randomizer').checked = true;
+});
+const shownGuidePages = () => GUIDE_PAGES.filter(each => (!each.feature || gameHas(current, each.feature)) && (!each.when || each.when()));
+// The later generations on, by number: 'Generation 4, 5, 6 and 7' (or '' for none)
+const GUIDE_GENERATION_NUMBERS = { generation4Pokemon: [4], generation6Pokemon: [5, 6], generation7Pokemon: [7] };
+function guideGenerations(keys = Object.keys(GUIDE_GENERATION_NUMBERS)) {
+  const numbers = keys.filter(guideOn).flatMap(key => GUIDE_GENERATION_NUMBERS[key]);
+  return !numbers.length ? '' : `Generation ${numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}` : numbers[0]}`;
+}
+// Pokémon models (src/model-sources.js): a choice for each range shown (the game's own always, Generation 4 and 5 to 7
+// with them on), then the disc and ROM those choices need, which can be chosen here even while the game builds. The
+// guide shows Generation 4's 'auto' as what it is now (Battle Revolution's with the disc, else the 3DS ROM's), and keeps
+// it 'auto' unless the player picks another (guideGen4Auto).
+const GUIDE_RANGES = { own: ['original', 'pbr', '3ds'], gen4: ['pbr', '3ds', 'substitute'], later: ['3ds', 'substitute'] };
+const guideRange = name => GUIDE_RANGES[name].find(value => $(`guide-${name}-${value}`).checked) || GUIDE_RANGES[name][0];
+let guideGen4Auto = null;
+// the generations on in the guide each range covers
+const guideLaterOn = () => guideOn('generation6Pokemon') || guideOn('generation7Pokemon');
+// Each source: which ranges use it, their counts, and its file
+const GUIDE_SOURCES = {
+  pbr: { value: 'pbr', state: () => current?.pbr, usable: pbr => pbrDiscUsable(pbr), check: pbr => pbrCheck(pbr),
+    file: pbr => pbr.disc, method: 'choosePbrDisc', name: 'your Battle Revolution disc', choose: 'Choose disc', what: 'A file of your own Wii disc: .rvz, .iso or .wbfs.' },
+  usum: { value: '3ds', state: () => current?.usum, usable: usum => usumRomUsable(usum), check: usum => usumCheck(usum),
+    file: usum => usum.rom, method: 'chooseUsumRom', name: 'your 3DS ROM', choose: 'Choose ROM',
+    what: 'Your own game as a decrypted .3ds file. It gives the bag and shops their item pictures too.' }
+};
+// the ranges a source's models are for, as the guide has them: [{ who, count }]
+function guideRangesOf(kind) {
+  const value = GUIDE_SOURCES[kind].value, out = [];
+  if (guideRange('own') === value) out.push({ who: 'the game\'s own', count: 386 });
+  if (guideOn('generation4Pokemon') && guideRange('gen4') === value) out.push({ who: 'Generation 4', count: 107 });
+  if (guideRange('later') === value) {
+    if (guideOn('generation6Pokemon')) out.push({ who: 'Generation 5 and 6', count: 228 });
+    if (guideOn('generation7Pokemon')) out.push({ who: 'Generation 7', count: 86 });
+  }
+  return out;
+}
+// the sources the guide's choices use, where this game makes models from them
+const guideSources = () => !gameHas(current, 'pbrAssets') ? []
+  : Object.keys(GUIDE_SOURCES).filter(kind => guideRangesOf(kind).length && GUIDE_SOURCES[kind].state()?.supported);
+// whether the guide's generations and model choices are the ones saved (then what's made is all a source makes)
+function guideMatchesSaved() {
+  const settings = current?.config.settings || {};
+  return Object.keys(GUIDE_GENERATIONS).every(key => Boolean(settings[key]) === guideOn(key)) && guideModelValues().ownModels === settings.ownModels
+    && guideModelValues().gen4Models === settings.gen4Models && guideModelValues().laterModels === settings.laterModels;
+}
+function guideModelValues() {
+  const gen4 = guideRange('gen4');
+  return { ownModels: guideRange('own'), gen4Models: guideGen4Auto && gen4 === guideGen4Auto ? 'auto' : gen4, laterModels: guideRange('later') };
+}
+// what each source has: { kind: 'ok' | 'warn' | 'error', text }
+function guideSourceStatus(kind) {
+  const source = GUIDE_SOURCES[kind], state = source.state() || {};
+  const check = source.check(state);
+  if (check?.kind === 'error' || (check?.kind === 'warn' && !source.usable(state))) return { kind: 'error', text: `${check.title}. ${check.detail}` };
+  if (guideMatchesSaved() && state.wanted && state.made >= state.wanted) return { kind: 'ok', text: '✓ Already made' };
+  if (source.usable(state)) {
+    const when = guideThen === 'build' && !current?.binaryReady ? 'once your game is set up' : 'when you finish';
+    return { kind: 'ok', text: `✓ ${fileName(source.file(state))}: their models are made from it ${when}.` };
+  }
+  return { kind: 'warn', text: 'Not chosen: they\'re Substitute dolls until you choose it.' };
+}
+function renderGuideSources() {
+  const wanted = guideSources();
+  // the ranges shown: Generation 4's and 5 to 7's with them on
+  $('guide-range-gen4').hidden = !guideOn('generation4Pokemon');
+  $('guide-range-later').hidden = !guideLaterOn();
+  const later = [guideOn('generation6Pokemon') && [5, 6], guideOn('generation7Pokemon') && [7]].filter(Boolean).flat();
+  if (later.length) {
+    $('guide-later-title').textContent = `Generation ${later.length > 1 ? `${later.slice(0, -1).join(', ')} and ${later.at(-1)}` : later[0]} Pokémon`;
+    $('guide-later-range').textContent = `${later[0] === 5 ? 'Victini' : 'Rowlet'} to ${later.at(-1) === 7 ? 'Zeraora' : 'Volcanion'}`;
+  }
+  for (const [kind, source] of Object.entries(GUIDE_SOURCES)) {
+    $(`guide-source-${kind}`).hidden = !wanted.includes(kind);
+    if (!wanted.includes(kind)) continue;
+    const list = items => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0];
+    const ranges = guideRangesOf(kind), own = ranges.some(range => range.count === 386);
+    const added = ranges.filter(range => range.count !== 386).map(range => `${range.count} ${range.who}`);
+    const who = [own && 'the game\'s own 386 Pokémon', added.length && `your ${list(added)} Pokémon`].filter(Boolean);
+    $(`guide-source-${kind}-for`).textContent = `For ${who.join(', and ')}. ${source.what}`;
+    const status = guideSourceStatus(kind);
+    $(`guide-source-${kind}-status`).textContent = status.text;
+    for (const each of ['ok', 'warn', 'error']) $(`guide-source-${kind}-status`).classList.toggle(each, status.kind === each);
+    $(`guide-source-${kind}`).classList.toggle('chosen', status.kind === 'ok');
+    $(`guide-choose-${kind}`).textContent = source.file(source.state() || {}) ? 'Choose another' : source.choose;
+  }
+}
+
+function openSetupGuide(then = null) {
+  // already open: a second Begin setup or Open guide (a controller, a key) mustn't start it again over itself
+  if (!current || $('setup-guide').open) return;
+  guideThen = then;
+  guidePage = 0;
+  for (const key of Object.keys(GUIDE_SWITCHES)) $(`guide-${key}`).checked = $(key).checked;
+  const rules = String(Number($('battleRules').value) || 3);
+  for (const each of GUIDE_RULES) $(`guide-rules-${each}`).checked = each === rules;
+  // as the chosen game words them (renderPokemonText, renderGenerationsText)
+  $('guide-rules-gen3').textContent = chosenGame(current).shortName;
+  $('guide-randomizerStarters-name').textContent = $('randomizer-starters-title').textContent;
+  $('guide-starters-note').textContent = $('randomizer-starters-note').textContent;
+  $('guide-chooseStarters-name').textContent = $('choose-starters-title').textContent;
+  $('guide-generations-note').hidden = $('generations-disc-note').hidden;
+  $('guide-generations-note').textContent = $('generations-disc-note').textContent;
+  // Pokémon models as Settings has them, Generation 4's auto as what it is now
+  const settings = current.config.settings || {};
+  const gen4 = settings.gen4Models === 'auto' ? (current.pbr?.disc ? 'pbr' : current.usum?.rom ? '3ds' : 'pbr') : settings.gen4Models || 'pbr';
+  guideGen4Auto = settings.gen4Models === 'auto' ? gen4 : null;
+  const chosen = { own: settings.ownModels || 'original', gen4, later: settings.laterModels || '3ds' };
+  for (const [name, values] of Object.entries(GUIDE_RANGES)) for (const value of values) $(`guide-${name}-${value}`).checked = value === chosen[name];
+  $('guide-own-game').textContent = chosenGame(current).shortName;
+  // (the game's own Pokémon keep their own models in a game that can't show others)
+  for (const value of ['pbr', '3ds']) $(`guide-own-${value}`).disabled = !current.pbr?.ownModels;
+  renderGuide();
+  renderGuideBuild(current.active);
+  closeModal();
+  $('setup-guide').showModal();
+}
+
+function renderGuide() {
+  const pages = shownGuidePages();
+  guidePage = Math.max(0, Math.min(guidePage, pages.length - 1));
+  const shown = pages[guidePage];
+  for (const each of GUIDE_PAGES) $(`guide-page-${each.id}`).hidden = each !== shown;
+  $('guide-title').textContent = shown.title;
+  $('guide-lead').textContent = typeof shown.lead === 'function' ? shown.lead() : shown.lead;
+  $('guide-eyebrow').textContent = `CHOOSE HOW YOU PLAY · ${guidePage + 1} OF ${pages.length}`;
+  $('guide-dots').replaceChildren(...pages.map((_, index) => {
+    const dot = document.createElement('i');
+    dot.classList.toggle('current', index === guidePage);
+    dot.classList.toggle('complete', index < guidePage);
+    return dot;
+  }));
+  const last = guidePage === pages.length - 1;
+  $('guide-back').hidden = guidePage === 0;
+  $('guide-skip').hidden = last;
+  $('guide-next').textContent = !last ? 'Next' : guideThen === 'play' ? '▶  Play' : 'Done';
+  // the randomizer's parts only count with it on
+  const randomize = $('guide-randomizer').checked;
+  $('guide-randomizer-options').classList.toggle('off', !randomize);
+  for (const key of Object.keys(GUIDE_RANDOMIZER)) if (key !== 'randomizer') $(`guide-${key}`).disabled = !randomize;
+  // a generation's own moves and abilities play only under rules as new as it
+  const rules = Number(guideRules());
+  const unplayed = [guideOn('generation7Pokemon') && rules < 7 && 'Generation 7 Pokémon use their own moves and abilities only under Sun and Moon rules',
+    guideOn('generation6Pokemon') && rules < 6 && 'Generation 5 and 6 Pokémon use theirs only under X and Y or Sun and Moon rules'].filter(Boolean);
+  $('guide-rules-note').hidden = !unplayed.length;
+  $('guide-rules-note').textContent = `${unplayed.join('; ')}.`;
+  renderGuideStory(guideGenerations(), randomize);
+  $('guide-doll-note').hidden = !guideGenerations() || !gameHas(current, 'pbrAssets');
+  // (Choose starters waits while the randomizer chooses them: renderStartersLock)
+  const startersLocked = guideOn('randomizer') && guideOn('randomizerStarters');
+  $('guide-chooseStarters').disabled = startersLocked;
+  $('guide-chooseStarters-card').classList.toggle('locked', startersLocked);
+  $('guide-chooseStarters-locked').hidden = !startersLocked;
+  if (startersLocked) $('guide-chooseStarters-locked').textContent = startersLockedText();
+  renderGuideSources();
+  if (last) renderGuideSummary();
+}
+
+// What the randomizer means for the later generations chosen: without it the story keeps its own Pokémon, so they're
+// mostly in the Pokédex and online.
+function renderGuideStory(added, randomize) {
+  const shown = Boolean(added) && gameHas(current, 'randomizer');
+  for (const id of ['guide-story-note', 'guide-randomizer-gens']) {
+    $(id).hidden = !shown;
+    $(id).classList.toggle('warn', !randomize);
+  }
+  if (!shown) return;
+  const missing = `Without the randomizer, the story's Pokémon stay the original game's, so you'll mostly see your ${added} Pokémon in the Pokédex and online battles.`;
+  $('guide-story-note').textContent = randomize
+    ? `The story's own Pokémon are all from the original game, so the randomizer is what puts ${added} Pokémon in it. It's turned on for you.`
+    : missing;
+  $('guide-randomizer-gens').textContent = randomize
+    ? `On for your ${added} Pokémon: the randomizer is how you'll meet and catch them in the story.`
+    : missing;
+}
+
+// The last page: what's on, by the cards' own names, and the battle rules when they aren't the game's own.
+function renderGuideSummary() {
+  const name = key => $(`guide-${key}-name`).textContent;
+  const items = [];
+  const generations = guideGenerations();
+  if (generations) items.push(`${generations} Pokémon`);
+  const rules = guideRules();
+  if (rules !== '3' && gameHas(current, 'generations')) items.push(`${{ 4: 'Diamond and Pearl', 6: 'X and Y', 7: 'Sun and Moon' }[rules]} battle rules`);
+  if (guideOn('randomizer')) {
+    const parts = Object.keys(GUIDE_RANDOMIZER).filter(key => key !== 'randomizer' && guideOn(key)).map(name);
+    items.push(parts.length ? `Randomizer: ${parts.join(', ')}` : 'Randomizer');
+  }
+  items.push(...Object.keys(GUIDE_EXTRAS).filter(key => guideOn(key) && !(key === 'chooseStarters' && $('guide-chooseStarters').disabled)).map(name));
+  $('guide-summary').replaceChildren(...(items.length ? items : ['Nothing extra: the game plays as the original did']).map(text => {
+    const item = document.createElement('li');
+    item.textContent = text;
+    return item;
+  }));
+  // the models: each source's ranges, made from the disc or ROM chosen, or Substitute dolls until it is; and the ranges
+  // chosen to be dolls
+  const sources = guideSources(), whoOf = kind => {
+    const names = guideRangesOf(kind).map(range => range.who);
+    const text = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    return `${text[0].toUpperCase()}${text.slice(1)} Pokémon`;
+  };
+  const lines = sources.map(kind => guideSourceStatus(kind).kind === 'ok' ? `${whoOf(kind)} get their models from ${GUIDE_SOURCES[kind].name}.`
+    : `${whoOf(kind)} are Substitute dolls until you choose ${GUIDE_SOURCES[kind].name}, under Settings → Gameplay → Pokémon models.`);
+  const dolls = [guideOn('generation4Pokemon') && guideRange('gen4') === 'substitute' && 'Generation 4', guideLaterOn() && guideRange('later') === 'substitute' && guideGenerations(['generation6Pokemon', 'generation7Pokemon'])].filter(Boolean);
+  if (dolls.length) lines.push(`${dolls.join(' and ')} Pokémon are Substitute dolls.`);
+  $('guide-summary-models').hidden = !lines.length || !gameHas(current, 'pbrAssets');
+  $('guide-summary-models').textContent = lines.join(' ');
+  $('guide-summary-models').classList.toggle('warn', sources.some(kind => guideSourceStatus(kind).kind !== 'ok'));
+}
+
+// The guide's choices save as one change, even with the game building (save-guide-settings).
+async function applyGuide() {
+  const before = current?.config.settings || {};
+  const value = Object.fromEntries(Object.keys(GUIDE_SWITCHES).map(key => [key, $(`guide-${key}`).checked]));
+  value.battleRules = Number(guideRules());
+  if (gameHas(current, 'pbrAssets')) Object.assign(value, guideModelValues());
+  // a generation added here is one the randomizer chooses from
+  if (value.randomizer) for (const [key, gens] of Object.entries(GUIDE_RANDOMIZER_GENS))
+    if (value[key] && !before[key]) for (const gen of gens) value[gen] = true;
+  try { refresh(await window.colo.saveGuideSettings(value)); }
+  catch (error) { showError(error); return; }
+  // the disc or ROM chosen on the models page makes its models after the game is set up (setupGame makes them itself
+  // when the guide is done first)
+  for (const kind of guideSources()) pendingModelOffers[kind] = true;
+}
+
+async function finishGuide({ apply, then }) {
+  $('setup-guide').close();
+  if (apply) await applyGuide();
+  window.colo.setupGuideSeen().catch(() => {});
+  if (current) current.setupGuideDue = false;
+  // (Play makes the models first itself, as it updates; without updates they're made now, and Play waits)
+  if (then === 'play' && !(current?.config.settings.autoUpdate === false && pendingModels().length)) {
+    pendingModelOffers.pbr = pendingModelOffers.usum = false;
+    if (!askBeforePlay() && !offerSteam()) runWizardAction('launchGame');
+  } else offerPendingModels();
+}
+
+// Asked when nothing else is: not during setup or a game, and not over another dialog.
+// Only those with their disc or ROM chosen: the guide's models page was the offer, so a source left unchosen isn't
+// asked for again (its Settings row and the stand-ins' banner still are).
+const pendingModels = () => Object.keys(pendingModelOffers).filter(kind => pendingModelOffers[kind] && GUIDE_SOURCES[kind].usable(GUIDE_SOURCES[kind].state()));
+function offerPendingModels() {
+  if (!current?.binaryReady || current.active || setupPending || wizardStep !== 0) return;
+  if ([...document.querySelectorAll('.launcher-modal')].some(dialog => dialog.open)) return;
+  // one at a time: the next once this one's made (refresh asks again when the task ends)
+  const pending = pendingModels();
+  for (const kind of Object.keys(pendingModelOffers)) pendingModelOffers[kind] = pending.slice(1).includes(kind);
+  // (made at once, as the disc or ROM is chosen)
+  if (pending[0] === 'pbr') offerPbrModels();
+  else if (pending[0] === 'usum') offerUsumModels();
+}
+// The game setting up behind the guide: how far it has got, in the guide's footer (renderActivity), and that it's done.
+function renderGuideBuild(active) {
+  const building = guideThen === 'build' && Boolean(active) && !isGameLabel(active.label);
+  const done = guideThen === 'build' && !active && Boolean(current?.binaryReady);
+  $('guide-build').hidden = !building && !done;
+  $('guide-build').classList.toggle('done', done);
+  if (done) { $('guide-build-text').textContent = 'Your game is ready'; $('guide-build-fill').style.width = '100%'; return; }
+  if (!building) return;
+  const known = Number.isFinite(active.percent);
+  $('guide-build-text').textContent = `${taskName(active.label)} in the background${known ? ` · ${active.percent}%` : '…'}`;
+  $('guide-build-fill').style.width = known ? `${active.percent}%` : '';
+  $('guide-build').classList.toggle('indeterminate', !known);
+}
+
+// the guide's disc and ROM, chosen even while the game builds (they're only read when their models are made)
+for (const [kind, source] of Object.entries(GUIDE_SOURCES)) $(`guide-choose-${kind}`).addEventListener('click', async () => {
+  $(`guide-choose-${kind}`).disabled = true;
+  try { await action(source.method); }
+  finally { $(`guide-choose-${kind}`).disabled = false; renderGuide(); }
+});
+
+$('setup-guide').addEventListener('change', renderGuide);
+$('guide-next').addEventListener('click', () => {
+  if (guidePage < shownGuidePages().length - 1) { guidePage += 1; renderGuide(); $('guide-next').focus(); }
+  else finishGuide({ apply: true, then: guideThen });
+});
+$('guide-back').addEventListener('click', () => { guidePage -= 1; renderGuide(); });
+// Skip keeps the settings as they are and carries on with setup or Play; it isn't offered again.
+$('guide-skip').addEventListener('click', () => finishGuide({ apply: false, then: guideThen }));
+$('guide-all-settings').addEventListener('click', async () => {
+  await finishGuide({ apply: true, then: null });
+  showPage('settings');
+  showSettingsTab('gameplay');
+});
+// Closed with × or Esc: nothing changes and nothing starts (only Next, Skip and View more features carry on), and
+// Begin setup shows the guide again.
+$('open-setup-guide').addEventListener('click', () => openSetupGuide());
+
 $('play').addEventListener('click', () => {
-  if (wizardStep === 0) { if (!askBeforePlay() && !offerSteam()) runWizardAction('launchGame'); }
+  if (wizardStep === 0) {
+    if (current.setupGuideDue) openSetupGuide('play');
+    else if (!askBeforePlay() && !offerSteam()) runWizardAction('launchGame');
+  }
   else if (wizardStep === 1) {
     if (current.platform.id === 'macos' && !current.tools.appleReady) { showMacHelp(); return; }
     if (current.repoReady && current.tools.ready) { wizardStep = 2; refresh(current); }
@@ -2294,7 +2654,11 @@ $('play').addEventListener('click', () => {
   } else if (wizardStep === 2) {
     if (current.romReady) { wizardStep = 3; refresh(current); }
     else runWizardAction('chooseRom');
-  } else runWizardAction('setupGame');
+  } else {
+    runWizardAction('setupGame');
+    // the game builds behind the guide (not when the build is refused at once, as in a folder it can't build in)
+    if (current.setupGuideDue && !current.pathProblem) openSetupGuide('build');
+  }
 });
 for (const button of document.querySelectorAll('[data-setup-back]')) button.addEventListener('click', () => {
   if (wizardStep > 1) { wizardStep -= 1; refresh(current); }
@@ -2430,7 +2794,8 @@ $('usum-banner-make').addEventListener('click', () => {
   else { showPage('settings'); showSettingsTab('gameplay'); }
 });
 $('open-languages').addEventListener('click', () => window.colo.openLanguages().catch(showError));
-for (const key of [...SELECTS, ...SWITCHES]) if (key !== 'generation4Pokemon' && key !== 'generation6Pokemon' && key !== 'generation7Pokemon' && key !== 'pbrReplaceAll' && key !== 'textures') $(key).addEventListener('change', saveSettings);
+const MODEL_SELECTS = ['ownModels', 'gen4Models', 'laterModels'];
+for (const key of [...SELECTS, ...SWITCHES]) if (key !== 'generation4Pokemon' && key !== 'generation6Pokemon' && key !== 'generation7Pokemon' && key !== 'textures' && !MODEL_SELECTS.includes(key)) $(key).addEventListener('change', saveSettings);
 // HD textures turned on with the game's pack already there: the Pokémon models' packs download now, unless something
 // else is running (then they download when you play)
 $('textures').addEventListener('change', async () => {
@@ -2450,27 +2815,36 @@ $('generation7Pokemon').addEventListener('change', async () => {
   await saveSettings();
   if (current?.config.settings.generation7Pokemon) offerUsumModels();
 });
-// Replace all models turned on with the disc chosen makes the models at once, as choosing the disc does; without the
-// disc, the Settings row asks for it
-// Turning it on asks first, saying how much longer making the models takes; turning it off doesn't.
-$('pbrReplaceAll').addEventListener('change', async () => {
-  if (!$('pbrReplaceAll').checked) { await saveSettings(); return; }
-  $('pbrReplaceAll').checked = false;
-  const pbr = current?.pbr || {};
-  $('pbr-replace-all-title').textContent = `Make models for ${(pbr.generationCount || 0) + (pbr.ownCount || 386)} Pokémon?`;
-  $('pbr-replace-all-times').textContent = `About ${pbrReplaceAllTimes(pbr)} times as long`;
-  $('pbr-replace-all-lead').textContent = `The game's own Pokémon, Bulbasaur to Deoxys, get their Battle Revolution models, in the game and the Pokédex. ${pbrReplaceAllCost(pbr).replace(/^it's/, 'That\'s')}`;
-  $('pbr-replace-all-confirm').textContent = pbrDiscUsable(pbr) ? 'Turn on and make them' : 'Turn on';
+// Pokémon models: a range's source chosen asks for its file when it isn't chosen yet, or makes what's missing from it.
+// Giving the game's own Pokémon other models asks first, saying how many more that is to make; going back doesn't.
+const offerSource = source => source === 'pbr' ? offerPbrModels() : source === '3ds' ? offerUsumModels() : null;
+$('ownModels').addEventListener('change', async () => {
+  const chosen = $('ownModels').value, before = current?.config.settings.ownModels || 'original';
+  if (chosen === 'original') { await saveSettings(); return; }
+  $('ownModels').value = before;
+  const pbr = chosen === 'pbr', state = (pbr ? current?.pbr : current?.usum) || {};
+  const without = before === chosen ? 0 : pbr ? (state.generationCount ?? state.wanted ?? 0) : (state.wanted || 0);
+  const times = ownModelsTimes(without);
+  $('pbr-replace-all-from').textContent = pbr ? 'From your own copy of Pokémon Battle Revolution.' : 'From your own decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon ROM.';
+  $('pbr-replace-all-title').textContent = `Make models for ${without + 386} Pokémon?`;
+  $('pbr-replace-all-times').textContent = times ? `About ${times} times as long` : 'A longer wait, once';
+  $('pbr-replace-all-lead').textContent = `The game's own Pokémon, Bulbasaur to Deoxys, get their ${pbr ? 'Battle Revolution' : '3DS'} models, in the game and the Pokédex. That's 386 Pokémon to make from your ${pbr ? 'disc' : 'ROM'}${without ? `, on top of the ${without} it makes now` : ''}, and about ${pbr ? '500' : '700'} MB more space.`;
+  $('pbr-replace-all-confirm').textContent = (pbr ? pbrDiscUsable(state) : usumRomUsable(state)) ? 'Choose and make them' : 'Choose';
+  $('pbr-replace-all-confirm').dataset.source = chosen;
   closeModal();
   $('pbr-replace-all-warn').showModal();
 });
 $('pbr-replace-all-confirm').addEventListener('click', async () => {
   $('pbr-replace-all-warn').close();
-  $('pbrReplaceAll').checked = true;
+  $('ownModels').value = $('pbr-replace-all-confirm').dataset.source;
   await saveSettings();
-  const pbr = current?.pbr || {};
-  if (current?.config.settings.pbrReplaceAll && !current.active && pbr.supported && pbrDiscUsable(pbr) && pbr.made < pbr.wanted) action('makePbrModels');
+  offerSource(current?.config.settings.ownModels);
 });
+for (const [key, source] of [['gen4Models', () => ({ auto: current?.pbr?.disc ? 'pbr' : current?.usum?.rom ? '3ds' : 'pbr' })[$('gen4Models').value] || $('gen4Models').value], ['laterModels', () => $('laterModels').value]])
+  $(key).addEventListener('change', async () => {
+    await saveSettings();
+    offerSource(source());
+  });
 // The offer stays open until a disc passes the check, showing why a file was turned away, so the player can choose
 // another without finding the setting
 $('pbr-offer-confirm').addEventListener('click', async () => {

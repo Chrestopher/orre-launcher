@@ -147,7 +147,7 @@ Pokémon.
 PNG images. Any size works, and each is scaled to the game's size:
 
 - `body.png`: the 64×64 picture the PC shows.
-- `face.png`: the 42×42 face icon the party and battle screens show.
+- `face.png`: the 42×42 face icon the party and battle screens show, looking to the picture's right as the game's own do. The game mirrors it in the box on the left of the screen, so it always looks towards the Pokémon's name.
 
 Transparent pixels stay transparent. A shiny Pokémon uses `body-shiny.png` and `face-shiny.png`, or the normal ones when there
 aren't any.
