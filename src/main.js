@@ -1279,14 +1279,16 @@ function withFairyType(settings) {
 // The packs in their folder, and the later generations' Pokémon, moves and rules the settings ask for.
 // respectBinary: when writing for a launch, clamp to what the installed game binary supports; the Pokédex passes false
 // so it always reflects the player's current settings even before the next build/update.
-function readPokemonPacks(rom, settings = config.settings, { respectBinary = true } = {}) {
+// listing: for a list of them (the Pokédex's), which leaves out the later generations' game sprites and box icons
+// (pokemonPacks.ownLooks): what's read this way can't be written into the game's files.
+function readPokemonPacks(rom, settings = config.settings, { respectBinary = true, listing = false } = {}) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   if (respectBinary) settings = withFairyType(settings);
   const { tables } = packTables;
   const packs = fs.existsSync(pokemonPacksDirectory())
     ? pokemonPacks.loadPacks(pokemonPacksDirectory(), tables, pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
-  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, modelLooks(settings));
+  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, { ...modelLooks(settings), listing });
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
   const own = pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
@@ -1850,10 +1852,40 @@ function withHdSprites(rom, species) {
   });
 }
 
+// A picture a list shows (a pack's or a later generation's Pokémon's sprite) as a link the page loads it from,
+// colo-texture://image/<its SHA-1>, rather than in the list itself: a list of a thousand Pokémon then carries only
+// links, and the page reads the pictures it shows as they come on screen. Kept for the session, by their bytes, so a
+// changed picture gets a link of its own.
+const listImages = new Map();
+function listImageUrl(png) {
+  if (!png?.length) return null;
+  const id = crypto.createHash('sha1').update(png).digest('hex');
+  if (!listImages.has(id)) listImages.set(id, png);
+  return `${TEXTURE_SCHEME}://image/${id}`;
+}
+// A disc sprite's data URL (pokedex.js) as a list's link, the same link each time
+const listLinks = new Map();
+function asListImage(url) {
+  if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) return url;
+  let link = listLinks.get(url);
+  if (!link) listLinks.set(url, link = listImageUrl(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')));
+  return link;
+}
+// The picture behind a list's link (listImageUrl) or a data URL, for the main process to read it
+function listImageBytes(url) {
+  const id = String(url || '').startsWith(`${TEXTURE_SCHEME}://image/`) ? url.slice(`${TEXTURE_SCHEME}://image/`.length) : null;
+  if (id) return listImages.get(id) || null;
+  return /^data:image\/png;base64,/.test(url || '') ? Buffer.from(url.slice(url.indexOf(',') + 1), 'base64') : null;
+}
+
 function hdSpriteResponse(request) {
   const missing = () => new Response(null, { status: 404 });
   try {
     const url = new URL(request.url);
+    if (url.hostname === 'image') {
+      const png = listImages.get(url.pathname.slice(1));
+      return png ? new Response(png, { headers: { 'Content-Type': 'image/png' } }) : missing();
+    }
     if (url.hostname === 'form') {
       const [, natText, folder, kind] = url.pathname.split('/');
       const national = Number(natText);
@@ -1883,6 +1915,7 @@ let pokedexPacks = new Map();   // key -> the pack Pokémon, for its model
 // id, name, national, types, abilities, stats, sprite), whether or not its Pokémon are turned on for the story: the
 // icon made from the player's Battle Revolution disc, else its stand-in's.
 const generationDexCache = new Map();
+let generationBuilt = { tables: null, built: new Map() };
 function generationDex(rom, generation = 4) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   const sources = modelSources();
@@ -1903,20 +1936,26 @@ function generationDex(rom, generation = 4) {
   const fairyType = Boolean(generations.normalize(withFairyType(config.settings || {})).fairyType);
   // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's (a Generation 7
   // party the seventh's too)
-  const built = generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType });
-  const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built, modelLooks());
-  const stamp = `${rom}:${generation}:${fairyType}:${JSON.stringify(sources)}:${pokemon.filter(each => made(each.national)).map(each => each.national).join(',')}`;
+  // (the generation's rows, built once for the disc's tables and the Fairy type setting: the same each time)
+  const buildKey = `${generation}:${fairyType}`;
+  if (generationBuilt.tables !== packTables.tables) generationBuilt = { tables: packTables.tables, built: new Map() };
+  if (!generationBuilt.built.has(buildKey))
+    generationBuilt.built.set(buildKey, generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType }));
+  const built = generationBuilt.built.get(buildKey);
+  // (what's made of the generation's Pokémon, checked before their looks are read: the list is kept until it changes)
+  const stamp = `${rom}:${generation}:${fairyType}:${JSON.stringify(sources)}:${built.species.filter(each => made(each.number)).map(each => each.number).join(',')}`;
   if (generationDexCache.get(generation)?.stamp === stamp) return generationDexCache.get(generation).list;
-  const disc = withHdSprites(rom, pokedexData.list(rom));
+  const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built, { ...modelLooks(), listing: true });
+  const disc = withHdSprites(rom, pokedexData.list(rom)), discByNational = new Map(disc.map(item => [item.national, item]));
   const list = pokemonPacks.pokedexEntries(pokemon, packTables.tables).map((entry, i) => {
     const each = pokemon[i], folder = folderOf(each.national), ok = made(each.national);
+    const picture = name => { try { return listImageUrl(fs.readFileSync(path.join(folder, name))); } catch (_) { return null; } };
     // (the doll's icon, without a model of its own)
-    const sprite = ok ? `data:image/png;base64,${fs.readFileSync(path.join(folder, pokemonPacks.FILES.body)).toString('base64')}`
-      : each.doll && each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}`
-        : disc.find(item => item.national === each.base.national)?.sprite || null;
-    const shinyFile = path.join(folder, pokemonPacks.FILES.bodyShiny);
-    const spriteShiny = ok ? (fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null)
-      : each.doll ? null : disc.find(item => item.national === each.base.national)?.spriteShiny || null;
+    const sprite = ok ? picture(pokemonPacks.FILES.body)
+      : each.doll && each.images.body ? listImageUrl(each.images.body)
+        : asListImage(discByNational.get(each.base.national)?.sprite) || null;
+    const spriteShiny = ok ? picture(pokemonPacks.FILES.bodyShiny)
+      : each.doll ? null : asListImage(discByNational.get(each.base.national)?.spriteShiny) || null;
     return { id: each.id, name: entry.name, national: each.national, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite, spriteShiny, generation };
   });
   generationDexCache.set(generation, { stamp, list });
@@ -1990,7 +2029,7 @@ function pokedexList(rom) {
   const own = config.game === games.DEFAULT;
   try {
     if (own || teamDiscReady()) {
-      const loaded = readPokemonPacks(packsDisc(rom, 'The Pokédex\'s packs and later generations are read'), config.settings, { respectBinary: false });
+      const loaded = readPokemonPacks(packsDisc(rom, 'The Pokédex\'s packs and later generations are read'), config.settings, { respectBinary: false, listing: true });
       problems = loaded.problems.map(problem => `${packLabel(problem)}: ${problem.message}`);
       const all = [...loaded.pokemon, ...loaded.generationPokemon];
       const entries = pokemonPacks.pokedexEntries(all, loaded.tables);
@@ -2002,8 +2041,8 @@ function pokedexList(rom) {
           files: { model: each.assets.model, modelShiny: each.assets.modelShiny, modelFemale: female?.model, modelFemaleShiny: female?.modelShiny },
           cry: own ? each.row.readUInt16BE(pokemonCries.VOICE) : pokedexCries.soundOf(rom, each.base.national), ownCry: ownCry(each) });
         const listed = { ...entry, key: `pack:${entry.pack.key}`,
-          sprite: each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}` : base?.sprite || null,
-          spriteShiny: each.images.bodyShiny ? `data:image/png;base64,${each.images.bodyShiny.toString('base64')}` : each.images.body ? null : base?.spriteShiny || null,
+          sprite: each.images.body ? listImageUrl(each.images.body) : base?.sprite || null,
+          spriteShiny: each.images.bodyShiny ? listImageUrl(each.images.bodyShiny) : each.images.body ? null : base?.spriteShiny || null,
           forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : []),
             ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : each.doll ? [{ id: 'doll', label: 'Substitute doll' }] : base?.forms || [] };
         // a later generation's Pokémon's 3DS forms (a pack of the player's own is only its own looks)
@@ -2054,17 +2093,19 @@ function pokedexList(rom) {
   species = species.map(entry => withUsumForms(entry));
   // canMakePacks: Make a pack is offered for the game's own Pokémon. A pack's speciesId is its number in the chosen game's
   // saves (XD's Generation 4 Pokémon are numbered 2 past Colosseum's), for the Pokémon tab to find it by.
-  return { species: species.map(entry => ({ ...entry, hasCry: hasCry(entry.national) })),
-    packs: packs.map(entry => ({ ...entry, speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
+  return { species: species.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny), hasCry: hasCry(entry.national) })),
+    packs: packs.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny),
+      speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
     canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()) };
 }
 
 // A pack Pokémon's own cry.wav (or its Battle Revolution one), where the game plays it (host/packcries.c), else null: an
 // older game plays its row's, so the Pokédex does too.
 // XD's game plays them from host/xd/cries.c.
+// (a later generation's Pokémon's is its file's path, read when it's played: pokemonPacks.ownLooks's listing)
 function ownCry(each) {
   const plays = root => (config.game === games.DEFAULT ? port.playsPackCries(root) : fs.existsSync(path.join(root, 'host', 'xd', 'cries.c')));
-  return each.cry && config.repo && plays(config.repo) ? each.cry.wav : null;
+  return each.cry && config.repo && plays(config.repo) ? each.cry.wav || each.cry.file || null : null;
 }
 
 // The sound id of a Pokédex entry's cry: a disc Pokémon's own, or what its pack's row has (its base's, unless the pack
@@ -2120,7 +2161,8 @@ function pokedexLook(key, form) {
   if (form === 'doll') return { doll: true };
   if (!['model', 'modelShiny', 'modelFemale', 'modelFemaleShiny'].includes(form)) return { national: entry.base };
   if (!entry.files[form]) throw new Error('That Pokémon has no such model.');
-  return { pkx: entry.files[form] };
+  // (a later generation's Pokémon's is its file, read now: pokemonPacks.ownLooks's listing)
+  return { pkx: typeof entry.files[form] === 'string' ? fs.readFileSync(entry.files[form]) : entry.files[form] };
 }
 
 // Language packs, in the launcher's own folder: every game version uses them; each game has its own (language-packs.js).
@@ -2715,7 +2757,8 @@ function arrivalData(game) {
 // A Pokédex sprite as the game takes it: RGBA, no larger than 192 pixels across
 function arrivalArt(url) {
   if (!url) return null;
-  let image = /^data:/.test(url) ? nativeImage.createFromDataURL(url) : nativeImage.createFromPath(url.replace(/^file:\/\//, ''));
+  const listed = listImageBytes(url);
+  let image = listed ? nativeImage.createFromBuffer(listed) : /^data:/.test(url) ? nativeImage.createFromDataURL(url) : nativeImage.createFromPath(url.replace(/^file:\/\//, ''));
   if (image.isEmpty()) return null;
   const { width, height } = image.getSize(), scale = Math.min(1, 192 / Math.max(width, height));
   if (scale < 1) image = image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'best' });
@@ -4863,7 +4906,9 @@ function registerHandlers() {
   });
   ipcMain.handle('pokedex-cry', (_event, key) => {
     const own = String(key).startsWith('pack:') ? pokedexPacks.get(String(key).slice('pack:'.length))?.ownCry : null;
-    if (own) return own;
+    if (Buffer.isBuffer(own)) return own;
+    // (a later generation's Pokémon's file, played as the game would: its disc cry when the file isn't a cry it can read)
+    if (own) try { const wav = fs.readFileSync(own); pokemonPacks.readCry(wav); return wav; } catch (_) { /* its row's */ }
     const rom = port.validateRom(config.rom, config.game), wav = pokedexCries.wav(rom, pokedexCry(rom, key));
     if (!wav) throw new Error('That Pokémon has no cry on this disc.');
     return wav;

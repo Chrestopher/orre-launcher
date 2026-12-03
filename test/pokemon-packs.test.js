@@ -569,6 +569,33 @@ test('the models of the form a Battle Revolution Pokémon changes into go to the
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// The Pokédex and the team builder list hundreds of these: listing leaves out the game's sprite files and box icons, and
+// names the models' and cry's files rather than reading them, so a list doesn't read every model (well over 100 MB).
+test('listing a later generation\'s Pokémon reads only what a list shows: models and cry by their paths, no game sprites', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-listing-'));
+  try {
+    const model = byte => Buffer.alloc(0x100, byte), body = pokedex.png(2, 2, Buffer.alloc(16, 0xff));
+    const folder = path.join(root, '421');
+    fs.mkdirSync(folder, { recursive: true });
+    const files = { 'model.pkx': model(1), 'model-shiny.pkx': model(2), 'model-form1.pkx': model(3), 'model-female.pkx': model(7), 'body.png': body, 'cry.wav': Buffer.from('not a cry') };
+    for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), data);
+    const built = { species: [{ id: 447, number: 421, generation: 4, spec: { base: 'Umbreon', name: 'Cherrim' } }], moves: [] };
+    const [full] = packs.generationPokemon(tables(), built, { modelsDirectory: root }).pokemon;
+    const [listed] = packs.generationPokemon(tables(), built, { modelsDirectory: root, listing: true }).pokemon;
+    assert.ok(Buffer.isBuffer(full.assets.model) && full.assets.body && full.icon, 'as the game\'s file has it');
+    assert.equal(listed.listing, true);
+    assert.equal(listed.assets.model, path.join(folder, 'model.pkx'));
+    assert.equal(listed.assets.modelShiny, path.join(folder, 'model-shiny.pkx'));
+    assert.equal(listed.assets.body, undefined, 'no game sprite');
+    assert.equal(listed.icon, null, 'no box icon');
+    assert.deepEqual(listed.images.body, body, 'its picture, for the list to show');
+    assert.deepEqual(listed.forms.map(each => [each.form, each.model]),
+      [[1, path.join(folder, 'model-form1.pkx')], [packs.FORM_FEMALE, path.join(folder, 'model-female.pkx')]]);
+    assert.equal(full.cry, null, 'a cry that can\'t be read is left out of the game\'s file');
+    assert.deepEqual(listed.cry, { file: path.join(folder, 'cry.wav') }, 'read when it\'s played');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // Issue #296: Shellos and Gastrodon. pbr2pkx (version 28) makes model.pkx and face.png the West Sea's and model-form1 the
 // East Sea's with face-form1.png its face; the game gives a Pokémon its sea by its personality (host/pokemonlook.c), and
 // a form's face comes from FFAC, so the East Sea's model is shown with the East Sea's face, not the West Sea's.
