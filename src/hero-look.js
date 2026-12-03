@@ -129,14 +129,18 @@ function createReader(rom, game = 'colosseum', userData = null) {
 
   // Wes's motion on another hero's model: his standing idle (from his field model, where the disc has it, else his battle
   // model's stance) or a battle slot's.
+  // Field motions (standing, walking, running) are the game's own hero's, from their field model: Wes's in Colosseum,
+  // Michael's in XD (colors.fieldHero), whose field clips the game plays on an imported character; Wes's battle stance
+  // stands in for standing where his isn't on the disc.
   function fromWes(id, kind, motionId, slot) {
-    const field = colors.MOTIONS.find(each => each.id === motionId)?.field;
-    const stands = (motionId === 'idle' || field) && colors.heroIn('wes', game).stand;
-    if (field && !stands) return { clip: null, from: null };   // (walking and running are from his field model)
-    const sourceKind = stands ? 'stand' : 'battle', wes = modelOf('wes', sourceKind), own = modelOf(id, kind);
-    const index = stands ? field ?? colors.heroIn('wes', game).stand.idle : wes.slots[motionId === 'idle' ? 0 : slot] ?? -1;
+    const motion = colors.MOTIONS.find(each => each.id === motionId), field = Boolean(motion?.field) || motionId === 'idle';
+    const fieldId = colors.fieldHero(game), fieldHero = field && id !== fieldId && colors.heroIn(fieldId, game)?.stand ? fieldId : null;
+    const stands = field && (fieldHero || colors.heroIn('wes', game).stand);
+    if (motion?.field && !stands) return { clip: null, from: null };
+    const sourceId = fieldHero || 'wes', sourceKind = stands ? 'stand' : 'battle', wes = modelOf(sourceId, sourceKind), own = modelOf(id, kind);
+    const index = stands ? colors.fieldClip(motion, game) : wes.slots[motionId === 'idle' ? 0 : slot] ?? -1;
     if (index < 0) return { clip: null, from: null };
-    const key = `${id}:${kind}:${sourceKind}`;
+    const key = `${id}:${kind}:${sourceId}:${sourceKind}`;
     // Both models matched and moved as the game draws them: their bent limbs' joints (and Wes's pinned pelvis) set to
     // where the game puts them, at rest and in Wes's clip, since a bent limb's own values aren't what's seen
     const source = asDrawn(wes.model), hero = asDrawn(own.model);
@@ -145,7 +149,7 @@ function createReader(rom, game = 'colosseum', userData = null) {
     const moved = retarget.retarget(source, clip, hero, match);
     // then the hero's own limb targets put where the moved limbs end, so the game's way of bending them bends them there
     const { values } = heroSnag.withTargets(own.model, heroSnag.rigOfModel(own.model), { ...moved, samples: moved.frames }, j => match.map[j] >= 0);
-    return { clip: { ...moved, values }, from: 'wes' };
+    return { clip: { ...moved, values }, from: sourceId };
   }
 
   // A motion of a hero's, on the model modelFor says: { clip, from }, `from` 'wes' for one moved over from Wes's
@@ -163,7 +167,7 @@ function createReader(rom, game = 'colosseum', userData = null) {
       return { clip: index >= 0 ? hsd.parseClip(own.pkx, index) : null, from: null };
     }
     // walking and running: Wes's own field clips on his field model, moved over from them for everyone else
-    if (motion.field) return kind === 'stand' && id === 'wes' ? { clip: hsd.parseClip(own.pkx, motion.field), from: null } : fromWes(id, kind, motionId, motion.slot);
+    if (motion.field) return kind === 'stand' && id === colors.fieldHero(game) ? { clip: hsd.parseClip(own.pkx, colors.fieldClip(motion, game)), from: null } : fromWes(id, kind, motionId, motion.slot);
     const index = own.slots[motion.slot] ?? -1;
     if (index >= 0) return { clip: hsd.parseClip(own.pkx, index), from: null };
     if (id === 'wes') return { clip: null, from: null };

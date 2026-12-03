@@ -173,13 +173,13 @@
 
   // What the page can play. `slot` is a trainer's battle motion slot (the game's wazaSequenceTrainerCreate
   // sequence): a hero whose model has none in that slot plays Wes's, moved onto their skeleton (hero-retarget.js).
-  // Standing (idle) is the hero standing: Wes's field model, else the battle model's slot 0. `field` is a clip of Wes's
-  // field model (ken_b1: 1 standing, 2 walking, 3 running), which every other hero plays moved onto them; a game whose
-  // disc hasn't Wes's field model (XD's) has no walking or running.
+  // Standing (idle) is the hero standing: their field model, else the battle model's slot 0. `field` is a clip of the
+  // game's own hero's field model, by game (Colosseum's Wes, ken_b1: 2 walking, 3 running; XD's Michael, rinto_0000: 5
+  // walking, 8 running), which every other hero plays moved onto them, as the game does for an imported character.
   const MOTIONS = [
     { id: 'idle', label: 'Standing', group: 'field' },
-    { id: 'walk', label: 'Walking', group: 'field', field: 2 },
-    { id: 'run', label: 'Running', group: 'field', field: 3 },
+    { id: 'walk', label: 'Walking', group: 'field', field: { colosseum: 2, xd: 5 } },
+    { id: 'run', label: 'Running', group: 'field', field: { colosseum: 3, xd: 8 } },
     { id: 'stance', label: 'Battle stance', slot: 0, group: 'battle' },
     { id: 'throw', label: 'Poké Ball throw', slot: 1 },
     { id: 'snag', label: 'Snag Ball throw', slot: 7 },
@@ -195,8 +195,9 @@
   // An imported character's motions: its own animations (`own`, the clip's index), then Wes's, moved onto it; one with no
   // skeleton only stands still.
   const MOTION_GROUP = { own: 'Its own animations', field: 'Field', battle: 'Battle' };
-  // the motions Wes's models give `game`: walking and running need his field model
-  const wesHas = (motion, game) => !motion.field || Boolean(heroIn('wes', game)?.stand);
+  // whose field moves a game's other heroes play: its own hero's (battle moves are always Wes's)
+  const fieldHero = (game = 'colosseum') => (game === 'xd' ? 'michael' : 'wes');
+  const wesHas = (motion, game) => !motion.field || Boolean(heroIn(fieldHero(game), game)?.stand);
   const importedMotions = (found, game) => (found.joints ? [...found.clips.map((clip, own) => ({ id: `own:${own}`, label: clip.name || `Animation ${own + 1}`, own, group: 'own' })),
     ...MOTIONS.filter(motion => wesHas(motion, game)).map(motion => ({ ...motion, wes: true, group: motion.group || 'battle' }))] : [{ id: 'still', label: 'Standing still', still: true }]);
   const motionsOf = (id, game = 'colosseum') => {
@@ -207,6 +208,8 @@
   };
   // Which model a motion is played on: the battle model, but for a hero's field motions when they have a model to stand as
   const modelFor = (id, motion, game = 'colosseum') => ((motion === 'idle' || MOTIONS.find(each => each.id === motion)?.field) && heroIn(id, game)?.stand ? 'stand' : 'battle');
+  // a field motion's clip in the field hero's model (fieldHero), or its standing idle
+  const fieldClip = (motion, game = 'colosseum') => (motion.field ? motion.field[game] ?? -1 : heroIn(fieldHero(game), game)?.stand?.idle ?? -1);
 
   // Vehicle atlas regions are spatial as well as chromatic: red bodywork and purple decals
   // share an atlas with tyres, radiator, engine, seat and pipes. Small reflection maps stay separate.
@@ -626,10 +629,10 @@
 
   // The hero the story plays as in `game` whatever its save says, or null for the save's own: the looks' choice, when
   // that game has the hero (Michael is only XD's)
-  // (an imported character plays Colosseum's story for now: host/player.c's COLO_HERO_MODEL)
-  const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum';
+  // (an imported character plays either game's story, in Wes's place: host/player.c and host/xd/player.c's COLO_HERO_MODEL)
+  const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum' || game === 'xd';
   const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && importedStory(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, MOTION_GROUP, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+  return { HEROES, MOTIONS, MOTION_GROUP, fieldHero, fieldClip, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
     PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });

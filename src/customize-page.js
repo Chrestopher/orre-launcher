@@ -105,11 +105,13 @@ function renderStory() {
   const mine = story === hero.id, saveHero = colors.hero(looks.saveHero) ? colors.hero(looks.saveHero).label : null;
   // an imported character plays Colosseum's story for now
   const elsewhere = !colors.importedStory(hero.id, looks.game);
-  button.disabled = mine || elsewhere;
+  // (not offered at all where it can't be: a button that can't be pressed looks like the one already chosen)
+  button.hidden = elsewhere;
+  button.disabled = mine;
   button.textContent = mine ? `You play the story as ${hero.label}` : `Play the story as ${hero.label}`;
   $('customize-story-clear').hidden = !story;
   $('customize-story-note').textContent = elsewhere ? `${hero.label} plays Pokémon Colosseum's story for now. Choose Colosseum on the Play page.`
-    : story && colors.hero(story).imported ? `Every save, new or old, plays as ${colors.hero(story).label} in Wes's place, whoever it was made with. A New Game doesn't ask.`
+    : story && colors.hero(story).imported ? `Every save, new or old, plays as ${colors.hero(story).label} in ${colors.hero(colors.fieldHero(looks.game)).label}'s place, whoever it was made with. A New Game doesn't ask.`
     : story ? `Every save, new or old, plays as ${colors.hero(story).label}, whoever it was made with. A New Game doesn't ask.`
     : `Each save plays as the hero it was made with${saveHero ? ` (yours: ${saveHero})` : ''}.`;
 }
@@ -194,7 +196,8 @@ function renderMotions(id) {
   const list = colors.motionsOf(id, looks.game), imported = colors.hero(id)?.imported;
   const groups = [...new Set(list.map(each => each.group).filter(Boolean))];
   if (groups.length > 1) {
-    const label = key => (imported && key !== 'own' ? `Wes's ${colors.MOTION_GROUP[key].toLowerCase()} moves` : colors.MOTION_GROUP[key]);
+    const mover = key => (key === 'field' ? colors.hero(colors.fieldHero(looks.game)).label : 'Wes');
+    const label = key => (imported && key !== 'own' ? `${mover(key)}'s ${colors.MOTION_GROUP[key].toLowerCase()} moves` : colors.MOTION_GROUP[key]);
     $('customize-motion').replaceChildren(...groups.map(key => {
       const element = Object.assign(document.createElement('optgroup'), { label: label(key) });
       element.append(...list.filter(each => each.group === key).map(option));
@@ -244,9 +247,11 @@ async function show(id, motionId) {
     viewer.setClip(played.clip);
     $('customize-frame').max = String(Math.max(0, (played.clip?.frames || 1) - 1));
     showFrameNumber(0, played.clip?.frames || 0);
-    $('customize-motion-note').hidden = played.from !== 'wes';
-    $('customize-motion-note').textContent = played.from !== 'wes' ? '' : wesMoves || hero.imported ? `Wes's moves, on ${hero.label}.`
-      : `${hero.label}'s model has no motion of its own for this: these are Wes's moves, on ${hero.label}.`;
+    // (moved over from Wes's, or in XD the field's from Michael's)
+    const mover = played.from && colors.hero(played.from)?.label;
+    $('customize-motion-note').hidden = !mover;
+    $('customize-motion-note').textContent = !mover ? '' : wesMoves || hero.imported ? `${mover}'s moves, on ${hero.label}.`
+      : `${hero.label}'s model has no motion of its own for this: these are ${mover}'s moves, on ${hero.label}.`;
     const still = colors.motionsOf(id, looks.game).find(each => each.id === motionId)?.still;
     setStatus(played.clip || hero.vehicle || still ? '' : `${hero.label} has no such motion.`);
     if (!sameModel) requestAnimationFrame(() => requestAnimationFrame(() => $('customize-stage').classList.add('ready')));

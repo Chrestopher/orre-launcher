@@ -179,7 +179,7 @@ test('imported characters are kept in their own folder, listed, read and removed
   } finally { fs.rmSync(userData, { recursive: true, force: true }); }
 });
 
-test('Customize lists an imported character with its own animations then Wes\'s; it plays Colosseum\'s story, not XD\'s or online battles', () => {
+test('Customize lists an imported character with its own animations then Wes\'s; it plays either game\'s story, not online battles', () => {
   const colors = require('../src/hero-colors');
   colors.setImported([{ id: 'import:tall-column-abc123', label: 'Tall Column', joints: 2, clips: [{ name: 'Bend', frames: 31 }] },
     { id: 'import:statue-def456', label: 'Statue', joints: 0, clips: [] }, { id: 'wes', label: 'not an import' }]);
@@ -192,7 +192,7 @@ test('Customize lists an imported character with its own animations then Wes\'s;
     const looks = colors.normalizeLooks({ shown: 'import:tall-column-abc123', online: 'import:tall-column-abc123', story: 'import:tall-column-abc123' });
     assert.deepEqual([looks.shown, looks.online, looks.story], ['import:tall-column-abc123', null, 'import:tall-column-abc123']);
     assert.equal(colors.storyHero(looks, 'colosseum'), 'import:tall-column-abc123');
-    assert.equal(colors.storyHero(looks, 'xd'), null);
+    assert.equal(colors.storyHero(looks, 'xd'), 'import:tall-column-abc123');
     assert.equal(colors.hero('wes').imported, undefined);
   } finally { colors.setImported([]); }
 });

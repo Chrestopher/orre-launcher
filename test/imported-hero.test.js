@@ -42,3 +42,30 @@ test('a character plays Wes\'s field and battle clips, at his clip indices, with
     assert.ok(joint === -1 || (joint >= 2 && joint < battleModel.joints.length), `slot ${i} joint ${joint}`);
   }
 });
+
+const xdRom = process.env.COLO_TEST_XD_ROM || '';
+test('XD: a character plays Michael\'s field clips at XD\'s numbers, with his Snag clips, and says its joints for the game', { skip: !(fs.existsSync(xdRom) && fs.existsSync(glbFile)) }, () => {
+  const { Disc } = require('../src/disc'), fsys = require('../src/fsys'), snag = require('../src/hero-snag'), { colosseumPkx } = require('../src/xd-disc');
+  const { decodePng } = require('../src/pokemon-packs');
+  const decodeImage = bytes => { const i = decodePng(Buffer.from(bytes), { maxSide: 8192 }); return { width: i.width, height: i.height, rgba: i.rgba }; };
+  const glb = fs.readFileSync(glbFile), { pkx } = modelImport.convert(glb, { decodeImage });
+  const remake = still => modelImport.convert(glb, { decodeImage, still, weights: importedHero.GAME_WEIGHTS }).pkx;
+  const disc = new Disc(xdRom);
+  let sources;
+  try {
+    const first = name => Buffer.from(fsys.entries(disc.file(name))[0].data());
+    const people = fsys.entries(disc.file('people_archive.fsys')), entry = id => Buffer.from(people.find(e => e.id === id).data());
+    sources = { michaelPeople: entry(importedHero.XD_MICHAEL_FIELD), more: importedHero.XD_MICHAEL_MORE.map(entry),
+      wesBattleXd: first('pkx_ken_a1.fsys'), snagXd: first(snag.MICHAEL_SNAG), throwXd: first(snag.MICHAEL_BATTLE) };
+  } finally { disc.close(); }
+  const made = importedHero.buildXdModels(pkx, sources, { remake });
+  const fieldModel = hsd.parseModel(field.asPkx(made.field));
+  assert.equal(fieldModel.animations.length, field.CLIP_SLOTS);
+  for (const index of [3, 5, 8]) assert.ok(fieldModel.animations[index] > 0, `XD's people clip ${index}`);
+  const [neck, chest, legs, neckY] = made.fit.trim().split(' ').map(Number);
+  assert.ok(neck >= 2 && neck < fieldModel.joints.length && chest >= 2 && chest < neck, `neck ${neck}, chest ${chest}`);
+  assert.ok(legs > 0.5 && legs < 3 && neckY > 5 && neckY < 30);
+  assert.equal(made.battle.subarray(made.battle.length - 16, made.battle.length - 12).toString('latin1'), 'CHCS');
+  const battle = hsd.parseModel(colosseumPkx(made.battle.subarray(0, made.battle.length - 16)));
+  assert.ok(battle.animations.length > hsd.parseModel(colosseumPkx(sources.wesBattleXd)).animations.length, 'Michael\'s snag clips added');
+});

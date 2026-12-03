@@ -2401,7 +2401,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
   // the Customize page's hero for the story, played whatever hero the save was made with
   let storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
   // an imported character takes Wes's place: the story plays as Wes, with the character's models in place of his
-  const importedHero = storyHero && heroColors.hero(storyHero)?.imported ? await makeImportedHero(rom, storyHero) : null;
+  const importedHero = storyHero && heroColors.hero(storyHero)?.imported ? await makeImportedHero(rom, storyHero, chosen.id) : null;
   if (storyHero && heroColors.hero(storyHero)?.imported && !importedHero) storyHero = null;
   if (storyHero) log(`The story plays as ${heroColors.hero(storyHero).label} (Customize).`);
   // the heroes in their Customize colours in the story (an online battle has each player's own: hero-bake.js)
@@ -3972,13 +3972,14 @@ function makeStoryColors(rom, game, settings, root) {
 // An imported character's files for the story (imported-hero-worker.js), made once for the character and disc: the
 // folder the game reads them from (COLO_HERO_MODEL, host/player.c), or null when they can't be made (the story then
 // plays as the save's own hero).
-function makeImportedHero(rom, id) {
+function makeImportedHero(rom, id, game = 'colosseum') {
   const userData = app.getPath('userData');
   let paths, images;
   try { paths = importStore.paths(userData, id); images = decodeJpegs(fs.readFileSync(paths.glb)); }
   catch (error) { log(`The imported character couldn't be read for the story (${error.message}).`); return Promise.resolve(null); }
   return new Promise(done => {
-    const worker = new Worker(path.join(__dirname, 'imported-hero-worker.js'), { workerData: { rom, model: paths.model, glb: paths.glb, root: paths.game, images } });
+    // (each game's files in a folder of their own: the worker keeps one set a folder)
+    const worker = new Worker(path.join(__dirname, 'imported-hero-worker.js'), { workerData: { rom, model: paths.model, glb: paths.glb, root: path.join(paths.game, game), images, game } });
     worker.once('message', ({ folder, error }) => {
       worker.terminate();
       if (error) log(`The imported character couldn't be made for the story (${error}); it plays as the save's own hero.`);

@@ -10,7 +10,7 @@
 // Each clip is moved onto the character's skeleton as the Customize page shows it (hero-look.js fromWes): Wes's model
 // and the character's at rest as the game draws them, Wes's bent limbs set where the game puts them, the joints matched
 // limb by limb (hero-retarget.js). The joints that move in any clip are keyed in every clip, as the game blends clips.
-// The character's own animations aren't used in the game yet.
+// The character's own animations aren't used in the game yet. XD's files are at the end (buildXdModels).
 //
 // The game holds every mesh and envelope of its models as objects in a small heap, and an imported model has many more
 // than the game's own (a Mixamo rig's fingers and extra bones make envelopes of their own): a character's full model ran
@@ -125,4 +125,37 @@ function buildBattleModel(heroPkx, wesBattlePkx, { remake = null } = {}) {
   return Buffer.concat([head, dat, Buffer.alloc(align32(dat.length) - dat.length), slots]);
 }
 
-module.exports = { VERSION, GAME_WEIGHTS, WES_FIELD, WES_BATTLE, buildFieldModel, buildBattleModel, movedClips, jointMap, asDrawn, stillJoints };
+// --- XD -------------------------------------------------------------------------------------------------------------
+// XD's story played as the character, in Michael's place, as XD plays it as Wes, Brendan, May, Red or Leaf
+// (host/xd/player.c): the launcher makes the five a field model with Michael's field clips (hero-field.js) and a battle
+// model with Michael's Snag Machine clips (hero-snag.js), and XD's game reads the character's in Wes's place when
+// COLO_HERO_MODEL names its folder, with the numbers its people code and cameras need of its skeleton (fit.txt).
+const XD_MICHAEL_FIELD = 0x16c90400;   // rinto_0000, and his other field models' clips (hero-field-worker.js MICHAEL_MORE)
+const XD_MICHAEL_MORE = [0x169f0400, 0x20250400, 0x169e0400, 0x16a00400, 0x1edf0400, 0x1ee20400];
+const MICHAEL_NECK_Y = 10.27;   // rinto_0000's neck joint at rest (host/xd/player.c MICHAEL_NECK_Y)
+
+// The joints Michael's field clips don't turn on the character (as stillJoints, against his field model)
+function stillAgainst(sourcePkx, heroPkx) {
+  const source = hsd.parseModel(sourcePkx), hero = hsd.parseModel(heroPkx);
+  const { map } = retarget.matchJoints(asDrawn(source), asDrawn(hero)), still = new Set();
+  for (let j = 2; j < hero.joints.length; j++) if (map[j] < 0) still.add(j - 2);
+  return still;
+}
+
+// XD's files of the character: { field, battle, fit }. `discFile(name)` / `peopleEntry(id)` read XD's disc.
+function buildXdModels(heroPkx, { michaelPeople, more, wesBattleXd, snagXd, throwXd }, { remake = null } = {}) {
+  const { colosseumPkx } = require('./xd-disc');
+  const fieldModel = remake ? remake(stillAgainst(field.asPkx(michaelPeople), heroPkx)) : heroPkx;
+  const fieldDat = field.buildFieldModel(null, michaelPeople, { more, heroPkx: fieldModel });
+  const info = field.fieldInfo(null, michaelPeople, { heroPkx: fieldModel });
+  const model = hsd.parseModel(fieldModel), world = field.worlds(model, field.restValues(model), 0);
+  const neckY = world[info.neck][13], cameraScale = Math.min(2.4, Math.max(0.6, neckY / MICHAEL_NECK_Y));
+  // the battle model: Colosseum's, with Wes's battle clips and slots (as Colosseum plays it), in XD's layout, with
+  // Michael's snag clips and Poké Ball throw added as the five heroes have them
+  const colosseum = buildBattleModel(heroPkx, colosseumPkx(wesBattleXd), { remake });
+  const battle = snag.buildSnagModel(snag.xdOf(colosseum), snagXd, { throwXd, cameraScale });
+  const fit = `${info.neck} ${info.chest} ${info.legScale.toFixed(4)} ${neckY.toFixed(3)}\n`;
+  return { field: fieldDat, battle, fit, info: { ...info, neckY, cameraScale } };
+}
+
+module.exports = { VERSION, XD_MICHAEL_FIELD, XD_MICHAEL_MORE, buildXdModels, GAME_WEIGHTS, WES_FIELD, WES_BATTLE, buildFieldModel, buildBattleModel, movedClips, jointMap, asDrawn, stillJoints };
