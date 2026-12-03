@@ -47,7 +47,8 @@ print('ok')
 test('3DS reader: real LZSS streams still decompress', { skip: !python }, () => {
   assert.equal(run(`
 import rom3ds
-print(rom3ds.decompress_lzss11(bytes.fromhex("11080000" "20" "6162" "5001")).decode())
-print(rom3ds.decompress_lzss11(bytes.fromhex("11050000" "00" "68656c6c6f" "000000")).decode())
-`), 'abababab\nhello');
+a = rom3ds.decompress_lzss11(bytes.fromhex("11080000" "20" "6162" "5001")).decode()
+b = rom3ds.decompress_lzss11(bytes.fromhex("11050000" "00" "68656c6c6f" "000000")).decode()
+print(a + ' ' + b)
+`), 'abababab hello');
 });
