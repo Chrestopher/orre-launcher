@@ -36,7 +36,7 @@ function fakeDocument() {
 }
 
 // The page with a stand-in 3D view that records what it's told, and a disc with one Pokémon whose idle has 40 frames.
-async function page({ frames = 40 } = {}) {
+async function page({ frames = 40, list = null } = {}) {
   const document = fakeDocument(), viewers = [];
   const createViewer = (canvas, options = {}) => {
     const viewer = { options, calls: [], setModel() {}, setClip(clip) { viewer.calls.push(['clip', clip?.frames]); },
@@ -49,7 +49,7 @@ async function page({ frames = 40 } = {}) {
   const model = { textures: [], animations: [frames, frames], motions: [{ index: 0, kind: 'idle' }, { index: 1, kind: 'physical' }], blink: -1 };
   const window = {
     colo: {
-      pokedex: async () => ({ species: [entry], packs: [], problems: [], canMakePacks: false }),
+      pokedex: async () => list || ({ species: [entry], packs: [], problems: [], canMakePacks: false }),
       pokedexModel: async () => model,
       pokedexClip: async (_key, _form, index) => ({ frames: index ? frames + 10 : frames, fps: 30, values: new Float32Array(0), materials: [] }),
     },
@@ -128,4 +128,70 @@ test('another motion keeps the pause and sets the slider to its own length', asy
 test('a model with a one-frame pose has no slider', async () => {
   const { $ } = await page({ frames: 1 });
   assert.equal($('pokedex-playback').hidden, true);
+});
+
+// --- Evolutions -----------------------------------------------------------------------
+
+// Vulpix and Ninetales on the disc, each with its Alola form's look (a 3DS form), and those forms' rows (pokemon-packs.js
+// pokedexEntries: not listed, each its base's look), as main.js's pokedexList gives them
+function alolaList() {
+  const status = { kind: 'available', label: 'Obtainable', note: '', locked: false };
+  const alola = { id: 'form:alola-form', label: 'Alola Form', title: 'Alola form', note: 'A Pokémon of its own in the game.', info: { types: ['Ice'] } };
+  const disc = (national, name, evolutions, evolutionWays) => ({ national, id: national, name, sprite: `${national}.png`, types: ['Fire'], stats: [38, 41, 40, 50, 65, 65], height: '', weight: '',
+    abilities: ['Flash Fire'], evolutions, evolutionWays, status, forms: [{ id: 'normal', label: 'Normal' }, alola, { ...alola, id: 'form:alola-form:shiny', label: 'Shiny Alola Form' }] });
+  const row = (national, name, formOf, formName, evolutions, evolutionWays) => ({ national, name, sprite: `${national}.png`, formOf, formName, formLook: 'form:alola-form',
+    key: `pack:generation:${national}`, pack: { key: `generation:${national}` }, types: ['Ice'], stats: [38, 41, 40, 50, 65, 65], height: '', weight: '', abilities: ['Snow Cloak'],
+    evolutions, evolutionWays, status: { kind: 'generation', label: 'Generation 6', note: '', locked: false }, forms: [{ id: 'model', label: 'Normal' }] });
+  return { species: [disc(37, 'Vulpix', [38], [{ text: 'Fire Stone' }]), disc(38, 'Ninetales', [], [])],
+    packs: [row(10779, 'Vulpix', 37, 'Vulpix (Alola)', ['generation:10780'], [{ text: 'Level 35', note: 'In Sun and Moon, it evolves with an Ice Stone.' }]),
+      row(10780, 'Ninetales', 38, 'Ninetales (Alola)', [], [])],
+    problems: [], canMakePacks: false };
+}
+// The family shown: each stage's number and name, and each arrow's text, in order; and the stage marked as the one shown
+const texts = node => [...(node.textContent ? [node.textContent] : []), ...(node.children || []).flatMap(texts)];
+const stages = node => [...(String(node.className || '').includes('pokedex-chain-stage') ? [node] : []), ...(node.children || []).flatMap(stages)];
+const chainOf = $ => ({ texts: texts($('pokedex-chain')), current: texts(stages($('pokedex-chain')).find(node => node.className.includes('current'))).join(' ') });
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+test('an Alola form chosen under Look shows its own family: Alolan Vulpix evolves into Alolan Ninetales, not Ninetales', async () => {
+  const { $ } = await page({ list: alolaList() });
+  // the usual Vulpix: Fire Stone to Ninetales
+  assert.deepEqual(chainOf($), { texts: ['#037', 'Vulpix', 'Fire Stone', '#038', 'Ninetales'], current: '#037 Vulpix' });
+
+  $('pokedex-form').value = 'form:alola-form';
+  $('pokedex-form').dispatch('change');
+  await settle();
+  assert.equal($('pokedex-types').children[0].textContent, 'Ice');
+  assert.deepEqual(chainOf($), { texts: ['#037', 'Vulpix (Alola)', 'Level 35', '#038', 'Ninetales (Alola)'], current: '#037 Vulpix (Alola)' });
+  assert.deepEqual(texts($('pokedex-evolution-notes')), ['Vulpix (Alola) to Ninetales (Alola): In Sun and Moon, it evolves with an Ice Stone.']);
+
+  // its shiny look too
+  $('pokedex-shiny').click();
+  await settle();
+  assert.deepEqual(chainOf($).current, '#037 Vulpix (Alola)');
+  $('pokedex-shiny').click();
+  await settle();
+
+  // Alolan Ninetales' stage opens Ninetales in its Alola form's look
+  stages($('pokedex-chain')).find(node => texts(node).includes('Ninetales (Alola)')).click();
+  await settle();
+  assert.equal($('pokedex-name').textContent, 'Ninetales');
+  assert.equal($('pokedex-form').value, 'form:alola-form');
+  assert.deepEqual(chainOf($), { texts: ['#037', 'Vulpix (Alola)', 'Level 35', '#038', 'Ninetales (Alola)'], current: '#038 Ninetales (Alola)' });
+
+  // and back to its usual look: the usual family
+  $('pokedex-form').value = 'normal';
+  $('pokedex-form').dispatch('change');
+  await settle();
+  assert.deepEqual(chainOf($), { texts: ['#037', 'Vulpix', 'Fire Stone', '#038', 'Ninetales'], current: '#038 Ninetales' });
+});
+
+test('a form with a row of its own and no family says so under its own name', async () => {
+  const list = alolaList();
+  list.packs = list.packs.map(entry => ({ ...entry, evolutions: [], evolutionWays: [] }));
+  const { $ } = await page({ list });
+  $('pokedex-form').value = 'form:alola-form';
+  $('pokedex-form').dispatch('change');
+  await settle();
+  assert.deepEqual(texts($('pokedex-chain')), ['Vulpix (Alola) doesn\'t evolve.']);
 });

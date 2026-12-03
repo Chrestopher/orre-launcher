@@ -743,3 +743,28 @@ test('the Pokédex overlays Gen 5/6 Fairy types, updated abilities, hidden abili
   assert.deepEqual(findPack(700).abilities, ['Cute Charm']);
   assert.equal(findPack(700).hiddenAbility, 'Pixilate');
 });
+
+test('on the disc, each Alola form\'s row evolves into the next Alola form, as the Pokédex shows under its base\'s look', withDisc, () => {
+  const pokemonPacks = require('../src/pokemon-packs');
+  const generations = require('../src/generations');
+  const tables = pokemonPacks.readGameTables(disc);
+  const built = generations.build(tables, { battleRules: 6, generationPokemon: [4, 6] });
+  const { pokemon } = pokemonPacks.generationPokemon(tables, built);
+  const entries = pokemonPacks.pokedexEntries(pokemon, tables);
+  const shown = {};
+  for (const entry of entries) if (entry.formLook === 'form:alola-form')
+    shown[entry.formName] = entry.evolutions.map((into, i) => `${entry.evolutionWays[i].text} -> ${entries.find(other => `generation:${other.national}` === into)?.formName}`);
+  assert.deepEqual(shown, {
+    'Rattata (Alola)': ['Level 20 -> Raticate (Alola)'], 'Raticate (Alola)': [], 'Raichu (Alola)': [],
+    'Sandshrew (Alola)': ['Level 35 -> Sandslash (Alola)'], 'Sandslash (Alola)': [],
+    'Vulpix (Alola)': ['Level 35 -> Ninetales (Alola)'], 'Ninetales (Alola)': [],
+    'Diglett (Alola)': ['Level 26 -> Dugtrio (Alola)'], 'Dugtrio (Alola)': [],
+    'Meowth (Alola)': ['High friendship -> Persian (Alola)'], 'Persian (Alola)': [],
+    'Geodude (Alola)': ['Level 25 -> Graveler (Alola)'], 'Graveler (Alola)': ['Trade -> Golem (Alola)'], 'Golem (Alola)': [],
+    'Grimer (Alola)': ['Level 38 -> Muk (Alola)'], 'Muk (Alola)': [], 'Exeggutor (Alola)': [], 'Marowak (Alola)': []
+  });
+  // each the look of its base's 3DS forms, and the usual Vulpix still evolves with a Fire Stone into Ninetales
+  assert.equal(entries.find(entry => entry.formName === 'Ninetales (Alola)').formOf, 38);
+  const vulpix = pokedex.readPokedex(disc).find(entry => entry.name === 'Vulpix');
+  assert.deepEqual([vulpix.evolutions, vulpix.evolutionWays.map(way => way.text)], [[38], ['Fire Stone']]);
+});
