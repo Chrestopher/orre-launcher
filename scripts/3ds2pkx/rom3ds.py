@@ -12,9 +12,15 @@ PRODUCT_CODES = {
     'CTR-P-BNEA': ('Pokémon Moon', False),
 }
 
+# GARCs whose entries are plain tables, never LZSS: personal data, level-up moves, evolutions and text. Their first byte
+# is ordinary data, so a 0x11 there is not a compression mark (Fearow's moves start with Drill Run, move 0x211).
+PLAIN_GARCS = {'/a/0/1/3', '/a/0/1/4', '/a/0/1/7', '/a/0/3/2'}
+
 
 def decompress_lzss11(data):
-    """Decompress Nintendo 3DS LZSS (type 0x11) stream."""
+    """Decompress Nintendo 3DS LZSS (type 0x11) stream. Raises ValueError if the data isn't a whole LZSS stream (a
+    back-reference before the start, or the input ends early), so plain data that happens to start with 0x11 isn't
+    taken for one."""
     if not data or data[0] != 0x11:
         return data
     decomp_sz = data[1] | (data[2] << 8) | (data[3] << 16)
@@ -52,6 +58,8 @@ def decompress_lzss11(data):
                     pos += 2
                     length = top + 1
                     disp = (((b0 & 0xF) << 8) | b1) + 1
+                if pos > n or disp > out_pos:
+                    raise ValueError('not an LZSS stream')
                 if out_pos + length > decomp_sz:
                     length = decomp_sz - out_pos
                 if disp >= length:
@@ -62,6 +70,8 @@ def decompress_lzss11(data):
                     for _ in range(length):
                         out[out_pos] = out[out_pos - disp]
                         out_pos += 1
+    if out_pos < decomp_sz:
+        raise ValueError('LZSS stream ends early')
     return bytes(out[:out_pos])
 
 
@@ -84,8 +94,9 @@ def parse_mini(data):
 
 
 class GARCReader:
-    def __init__(self, f, abs_off, sz):
+    def __init__(self, f, abs_off, sz, plain=False):
         self.f = f
+        self.plain = plain
         self.abs_off = abs_off
         self.sz = sz
         f.seek(abs_off)
@@ -120,8 +131,11 @@ class GARCReader:
 
     def get_entry(self, idx, sub_idx=0, decomp=True):
         raw = self.get_entry_raw(idx, sub_idx)
-        if decomp and raw and raw[0] == 0x11:
-            return decompress_lzss11(raw)
+        if decomp and not self.plain and raw and raw[0] == 0x11:
+            try:
+                return decompress_lzss11(raw)
+            except (ValueError, IndexError):
+                return raw
         return raw
 
 
@@ -209,7 +223,7 @@ class Rom3DS:
     def garc(self, romfs_path):
         if romfs_path not in self._garcs:
             off, sz = self.files[romfs_path]
-            self._garcs[romfs_path] = GARCReader(self.f, off, sz)
+            self._garcs[romfs_path] = GARCReader(self.f, off, sz, plain=romfs_path in PLAIN_GARCS)
         return self._garcs[romfs_path]
 
     def model_index(self):
