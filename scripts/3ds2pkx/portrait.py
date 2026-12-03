@@ -10,7 +10,8 @@ size and averaged down.
 render(parts, head) -> (body PNG, face PNG)
   parts: dicts with 'vertices' (model space), 'faces' (triangles), 'normals' and 'uvs' (one per corner),
          'image' (IRImage, bottom-up RGBA, or None), 'wrap' ((s, t) WrapMode names), 'kind' ('opaque', 'cut',
-         'blend' or 'add'), 'lit', 'cull', 'head' (a weight on the head for each vertex, 0..1), 'eye' (an eye's),
+         'blend' or 'add'), 'lit', 'cull', optionally 'cull_front' (its far side
+         only), 'head' (a weight on the head for each vertex, 0..1), 'eye' (an eye's),
          optionally 'limb' (a weight on its arms, legs, wings or tail for each vertex: bones off the chain from
          the root to the head), and optionally 'mask' ((IRImage, wrap) whose alpha the part's is multiplied by, read at 'mask_uvs')
 """
@@ -155,7 +156,7 @@ def _raster(tri, size, depth, color, solid):
     if abs(area) < 1e-9:
         return
     # the IR's triangles go anticlockwise seen from the front; screen Y runs down, so the front's area is negative
-    if part['cull'] and area > 0:
+    if part['cull'] and area > 0 or part.get('cull_front') and area < 0:
         return
     minx, maxx = max(int(min(ax, bx, cx)), 0), min(int(max(ax, bx, cx)) + 1, size - 1)
     miny, maxy = max(int(min(ay, by, cy)), 0), min(int(max(ay, by, cy)) + 1, size - 1)

@@ -184,6 +184,18 @@ test('triangles wind the other way round for WebGL', () => {
   assert.deepEqual([...shape.index], [0, 1, 2]);
   assert.deepEqual([...shape.position.subarray(3, 9)], [0, 1, 0, 1, 0, 0]);
   assert.equal(shape.doubleSided, false);
+  assert.equal(shape.farSide, false);
+});
+
+test('a mesh that culls its front draws only its far side (3DS Gastly\'s gas around its ball)', () => {
+  const frontCulled = (data, pointer) => {
+    const root = triangleModel(data, pointer);
+    data.writeUInt16BE(0x4000, 0x80 + 0x0c);  // the POBJ culls its front, not its back
+    return root;
+  };
+  const [shape] = hsd.parseModel(pkx(frontCulled)).shapes;
+  assert.equal(shape.doubleSided, false);
+  assert.equal(shape.farSide, true);
 });
 
 test('display list vertices read attributes in GX hardware order even when the descriptor table lists TEX0 before CLR0', () => {

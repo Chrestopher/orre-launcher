@@ -535,7 +535,23 @@ def _nearest_on_triangle(p, a, b, c):
     return 1.0 - wb - wc, wb, wc
 
 
-def _stencil_fires(gf, gf_mats, tex_dict):
+# Shells (FireSten shaders) whose colour _stencil_fires works out by hand: the fire of Charizard and the rest
+# ('lizardon'), and Gastly's gas ('ghos'). The others, Torkoal's and Koffing's and Weezing's smoke, are run through
+# their own combiner (tev.py).
+HAND_SHELLS = ('lizardon', 'ghos')
+
+
+def _smoke_colour(prog, shell, tex_dict, u, v, prim):
+    """A smoke shell's colour at its coordinates (u, v): its combiner (tev.run) with its two scrolling noise textures
+    at their average and its mask where it is, and `prim` as the vertex colour."""
+    units = shell['tex_coords']
+    noise = [_average(tex_dict[units[k]['name'].lower()], sphere=False) for k in (0, 1)]
+    mask = _sample(tex_dict[units[2]['name'].lower()], units[2], u, v)
+    c = tev.run(prog, [noise[0], noise[1], mask], prim=prim)
+    return (c[0], c[1], c[2], 1.0)
+
+
+def _stencil_fires(gf, gf_mats, tex_dict, shader_regs=None):
     """The 3DS games' fire (Mega Charizard X and Y, Mega Blaziken, Alolan Marowak, Braixen, Delphox...), which the
     GameCube can't draw as they do: it has no stencil buffer. A flame's core (a FireCore shader) is drawn cut out
     where its two textures' red adds up to more than nothing, and marks the stencil with a number; then a shell
@@ -546,7 +562,12 @@ def _stencil_fires(gf, gf_mats, tex_dict):
 
     Here the shell isn't drawn, and its colour goes on the core's points: each takes the shell's at the point of
     the shell nearest it, with the noise at its average (it scrolls). Returns (the shells' material names, the
-    core submeshes' point colours by (mesh index, submesh index))."""
+    core submeshes' point colours by (mesh index, submesh index)).
+
+    Smoke (a shell not in HAND_SHELLS) takes its combiner's colour instead (_smoke_colour, with `shader_regs`, its
+    shaders' registers), which mixes a pale colour and a dark one by how thick the smoke is. The shell has no vertex
+    colours of its own to say that; its core does, light in the middle and dark at the edges, and stands in for them.
+    Drawn by the fire's formula, Torkoal's smoke was a flat white shape."""
     shells = {}
     for name, m in gf_mats.items():
         st, units = m.get('stencil'), m.get('tex_coords') or []
@@ -589,8 +610,14 @@ def _stencil_fires(gf, gf_mats, tex_dict):
             tris = triangles.get(shell)
             if not tris:
                 continue
+            m = gf_mats[shell]
+            regs = (shader_regs or {}).get(m.get('fsh'))
+            smoke = (tev.program(regs, m) if regs and not any(h in m['shader'].lower() for h in HAND_SHELLS)
+                     else None)
+            core_colours = sm['colors'] if sm.get('has_color') and len(sm.get('colors') or []) == len(sm['positions']) \
+                else None
             out = []
-            for p in sm['positions']:
+            for vi, p in enumerate(sm['positions']):
                 best = None
                 for a, b, c, ua, ub, uc in tris:
                     wa, wb, wc = _nearest_on_triangle(p, a, b, c)
@@ -598,9 +625,40 @@ def _stencil_fires(gf, gf_mats, tex_dict):
                     d = sum((q[k] - p[k]) ** 2 for k in range(3))
                     if best is None or d < best[0]:
                         best = (d, wa * ua[0] + wb * ub[0] + wc * uc[0], wa * ua[1] + wb * ub[1] + wc * uc[1])
-                out.append(shell_colour(shell, best[1], best[2]))
+                if smoke is not None:
+                    prim = tuple(core_colours[vi]) if core_colours else (1.0, 1.0, 1.0, 0.5)
+                    out.append(_smoke_colour(smoke, m, tex_dict, best[1], best[2], prim))
+                else:
+                    out.append(shell_colour(shell, best[1], best[2]))
             colours[(mi, si)] = out
     return set(cores.values()), colours
+
+
+def _enclosing_cores(gf, gf_mats, fire):
+    """The flame cores (_stencil_fires) that are a cloud around a body, as Gastly's gas is around its ball: they
+    write no depth, and their box holds a whole other part's. The 3DS draws such a core before the body, so the body
+    covers it and the cloud shows only around it; drawn solid here, the core hid the body. These draw only their far
+    side, which the body is in front of, so the cloud still shows all around it. (Weezing's smoke writes depth: a
+    flame, not a cloud.)"""
+    def box(points):
+        axes = list(zip(*points))
+        return [min(a) for a in axes[:3]], [max(a) for a in axes[:3]]
+
+    out = set()
+    for mi, si in fire:
+        core = gf['meshes'][mi]['submeshes'][si]
+        if (gf_mats.get(core['name']) or {}).get('depth_write', True):
+            continue
+        lo, hi = box(core['positions'])
+        for mj, mesh in enumerate(gf['meshes']):
+            for sj, sm in enumerate(mesh['submeshes']):
+                shader = ((gf_mats.get(sm['name']) or {}).get('shader') or '').lower()
+                if (mj, sj) == (mi, si) or not sm['positions'] or 'fire' in shader:
+                    continue
+                inner_lo, inner_hi = box(sm['positions'])
+                if all(lo[k] <= inner_lo[k] and inner_hi[k] <= hi[k] for k in range(3)):
+                    out.add((mi, si))
+    return out
 
 
 def _alpha_image(tex, images, max_size):
@@ -948,7 +1006,11 @@ def _goo_units(gf_mat, tex_dict):
 
 
 def _draws_nothing(gf_mat):
-    """The material is one _special_material draws as nothing."""
+    """The material is one _special_material draws as nothing, or points a geometry shader makes puffs or twinkles
+    of as it draws them, facing the view (Gastly's gas, Koffing's and Weezing's smoke, Cosmog's sparkles): the
+    GameCube has no geometry shader, and drawn as triangles they were strips of black and white streaks."""
+    if gf_mat and (gf_mat.get('fsh') or '').lower().startswith('firegeom'):
+        return True
     special = _special_material(gf_mat)
     return special is not None and special.fragment_blending.effect == OutputBlendEffect.INVISIBLE
 
@@ -1401,6 +1463,25 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     index = {nm: i for i, nm in enumerate(names)}
     heads = [i for i, nm in enumerate(names) if nm.lower() == 'head'] or \
             [i for i, nm in enumerate(names) if 'head' in nm.lower() and 'skin' not in nm.lower()]
+    eyes_elsewhere = False
+    if not heads and index.get('Jaw') is not None and bone_fields[index['Jaw']]['parent_index'] is not None:
+        # no Head bone, and its Eye material is on another head than its mouth: Weezing's is its small head's (the
+        # big one's eyes are in its body's texture), and its face picture was the small head from the side. Its face
+        # is the bone its jaw hangs from.
+        face = bone_fields[index['Jaw']]['parent_index']
+        eye_bones = set()
+        for (mn, mat_name, _fields), m in zip(geometry, meshes):
+            if 'eye' in (mat_name or '').lower():
+                bw = m.bone_weights
+                eye_bones |= ({index[bn] for _vi, lw in bw.assignments for bn, _w in lw if bn in index}
+                              if bw.type == SkinType.WEIGHTED else {index.get(bw.bone_name, m.parent_bone_index)})
+
+        def under_face(i):
+            while i is not None and i != face:
+                i = bone_fields[i]['parent_index']
+            return i == face
+        if eye_bones and not any(under_face(i) for i in eye_bones):
+            heads, eyes_elsewhere = [face], True
     head = names[heads[0]] if heads else None
     # Its limbs: bones off the chain from the root to the head (arms, legs, wings, tails), each below a bone of that
     # chain other than the root (not the mesh nodes, pm..._BodySkin, under the root itself), which the face picture
@@ -1478,8 +1559,8 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
         parts.append(dict(vertices=vertices, faces=m.faces, normals=normals, uvs=m.uv_layers[0].uvs,
                           image=layer.image if layer else None,
                           wrap=(layer.wrap_s.value, layer.wrap_t.value) if layer else ('REPEAT', 'REPEAT'),
-                          kind=kind, lit=mat.lighting == LightingModel.LIT, cull=m.cull_back, head=on_head,
-                          eye='eye' in (mat_name or '').lower(), limb=on_limbs,
+                          kind=kind, lit=mat.lighting == LightingModel.LIT, cull=m.cull_back, cull_front=m.cull_front, head=on_head,
+                          eye='eye' in (mat_name or '').lower() and not eyes_elsewhere, limb=on_limbs,
                           mask=(seen.image, (seen.wrap_s.value, seen.wrap_t.value)) if seen else None,
                           mask_uvs=m.uv_layers[1].uvs if seen else None,
                           mask_adds=bool(seen and seen.alpha_blend == LayerBlendMode.ADD),
@@ -1835,13 +1916,15 @@ def _merged(tracks):
     return list(out.values())
 
 
-def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None):
+def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
+          smoke_regs=None):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
     the matching shiny variant (3DS shiny Pokémon share 100% of geometry, skeleton, and motions).
     `portraits`, a dict, gets the model's menu pictures drawn from it (portrait.py): 'body' and 'face' PNGs.
     `shader_regs`: its shaders' registers (tev.shaders), for the materials drawn from their combiner (_bake_plan).
+    `smoke_regs`: the same, for its smoke's colour (_stencil_fires), whatever its generation.
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
@@ -1896,7 +1979,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
 
         geometry = []
         fire_layers = {}
-        shells, fire = _stencil_fires(gf, gf_mats, tex_dict)
+        shells, fire = _stencil_fires(gf, gf_mats, tex_dict, smoke_regs)
+        clouds = _enclosing_cores(gf, gf_mats, fire)
         plan = _bake_plan(gf, gf_mats, tex_dict, shader_regs or {})
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']
@@ -1982,6 +2066,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     weights = IRBoneWeights(type=SkinType.WEIGHTED, assignments=assignments)
 
                 cull_back = (gf_mat.get('cull_mode', 2) != 0) if gf_mat else True
+                cull_front = (mi, si) in clouds   # its far side only (_enclosing_cores)
+                if cull_front:
+                    cull_back = False
                 mesh_id = '%s_%d_%d' % (mn or 'mesh', mi, si)
                 fields = dict(
                     name=mesh_id,
@@ -1994,6 +2081,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     bone_weights=weights,
                     parent_bone_index=parent_bi,
                     cull_back=cull_back,
+                    cull_front=cull_front,
                 )
                 if glow and mn in hideable and len(gf_mat['tex_coords']) > 1:
                     # a flame shown only in some motions (Salandit's and Salazzle's): drawn twice, each cut out by
@@ -2150,8 +2238,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
 def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False):
     """`bake`: draw the materials _bake_plan picks from their combiner's result (generation 7's Pokémon, so far)"""
     tex_blobs = slot_data['shiny_tex_pc'] if shiny else slot_data['normal_tex_pc']
+    regs = tev.shaders(slot_data['model_pc'][1:])
     return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log,
-                 shader_regs=tev.shaders(slot_data['model_pc'][1:]) if bake else None)[0]
+                 shader_regs=regs if bake else None, smoke_regs=regs)[0]
 
 
 def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None, bake=False):
@@ -2161,10 +2250,12 @@ def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portra
     battle = slot_data['battle_motions']
     normal = {} if portraits is not None else None
     shiny = {} if portraits is not None else None
-    regs = tev.shaders(slot_data['model_pc'][1:]) if bake else None
-    first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs)
+    every = tev.shaders(slot_data['model_pc'][1:])
+    regs = every if bake else None
+    first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
+                        smoke_regs=every)
     second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log, reuse=made, portraits=shiny,
-                      shader_regs=regs)
+                      shader_regs=regs, smoke_regs=every)
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second
