@@ -683,9 +683,13 @@ test('a pack\'s cry.wav and a Battle Revolution one are read beside their Pokém
     const spec = name => ({ base: 'Umbreon', name });
     const built = { species: [{ id: 413, number: 387, generation: 4, spec: spec('Turtwig') }, { id: 414, number: 388, generation: 4, spec: spec('Grotle') }], moves: [] };
     const { pokemon } = packs.generationPokemon(tables(), built, { modelsDirectory: models });
-    assert.deepEqual(pokemon.map(each => [each.national, Boolean(each.cry), Boolean(each.assets.model)]), [[387, true, false], [388, false, false]]);
-    const [entry] = packs.pokedexEntries([pokemon[0]], tables());
-    assert.match(entry.status.note, /with its cry from your Battle Revolution disc\. Umbreon stands in for its looks until its Battle Revolution assets are made\./);
+    // without a model each is Substitute's doll: its own cry where it has one, else silence
+    assert.deepEqual(pokemon.map(each => [each.national, each.cry?.samples.length, Boolean(each.assets.model), Boolean(each.doll)]), [[387, 2, false, true], [388, 400, false, true]]);
+    assert.ok(pokemon[1].cry.samples.every(sample => sample === 0));
+    assert.equal(pokemon[0].row.readUInt32BE(0x2c), packs.DOLL_MODEL);
+    const [own, silent] = packs.pokedexEntries(pokemon, tables());
+    assert.match(own.status.note, /it's a Substitute doll: choose where its models come from under Settings → Gameplay → Pokémon models\./);
+    assert.match(silent.status.note, /it's a Substitute doll, with no cry: choose/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -914,4 +918,12 @@ test('form display names and faces go into FFAC alongside FORM, keeping FORM unc
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// The game's faces look to the picture's right (it mirrors them in the box on the left of the screen); the 3DS
+// converter draws its faces turned to the left, so they're mirrored on the way into the game.
+test('a 3DS conversion\'s face is mirrored to look right, as the game\'s own faces do', () => {
+  const image = { width: 2, height: 1, rgba: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]) };
+  assert.deepEqual([...packs.mirrored(image).rgba], [5, 6, 7, 8, 1, 2, 3, 4]);
+  assert.deepEqual([...image.rgba], [1, 2, 3, 4, 5, 6, 7, 8], 'the image read stays as it was');
 });

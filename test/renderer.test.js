@@ -11,6 +11,7 @@ const games = require('../src/games');
 function state() {
   return {
     config: { repo: '/installed/port', settings: port.normalizeSettings({ autoUpdate: true }), completedSetup: true },
+    setupGuideDue: false,
     platform: port.platformInfo(), tools: { ready: true, appleReady: true },
     repoReady: true, romReady: true, binaryReady: true, hdVisualsReady: true, texturePack: { size: 2e9, unpacked: 2e9 },
     game: { needsUpdate: true, installedVersion: 'older', availableVersion: 'newer', launcherVersion: '0.1.39' },
@@ -48,6 +49,9 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     const node = element(match[0].match(/class="([^"]+)"/)?.[1]);
     node.hidden = /\bhidden\b/.test(match[0]);
     node.id = match[1];
+    // an element holding only text starts with it, as the page does
+    const inner = html.slice(match.index + match[0].length).match(/^([^<]*)<\//)?.[1];
+    if (inner?.trim()) node.textContent = inner;
     const feature = match[0].match(/data-feature="([^"]+)"/)?.[1];
     if (feature) { node.dataset = { feature }; featured.push(node); }
     elements.set(match[1], node);
@@ -64,6 +68,8 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     changelog: async () => notes, markChangelogSeen: async () => { changelogSeen.push(true); },
     openDiscord: async () => { calls.push('openDiscord'); },
     play: async () => { calls.push('play'); }, launchGame: async () => { calls.push('launchGame'); },
+    setupGame: async () => { calls.push('setupGame'); }, setupGuideSeen: async () => { calls.push('setupGuideSeen'); },
+    saveGuideSettings: async value => { calls.push(['saveGuideSettings', value]); return { ...data, config: { ...data.config, settings: port.withGuideSettings(data.config.settings, value, host(data.platform)) } }; },
     removeBuildTools: async () => { calls.push('removeBuildTools'); },
     updateAndPlay: async () => { calls.push('updateAndPlay'); },
     checkAppUpdate: async () => { calls.push('checkAppUpdate'); return data.appUpdate; },
@@ -105,6 +111,324 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
 }
 
 const offered = ui => ['menu-update-play', 'menu-update-only', 'menu-play-now'].filter(id => !ui.elements.get(id).hidden);
+
+// A new player at the last setup step: files downloaded, disc chosen, nothing built yet.
+function newPlayer() {
+  const data = state();
+  Object.assign(data, { binaryReady: false, hdVisualsReady: true, game: { ...data.game, needsUpdate: false } });
+  data.config = { ...data.config, completedSetup: false };
+  data.setupGuideDue = true;
+  return data;
+}
+const saved = ui => ui.calls.filter(call => Array.isArray(call) && call[0] === 'saveGuideSettings').map(call => call[1]);
+
+test("a new player's Begin setup builds the game with the setup guide over it, whose choices save while it builds", async () => {
+  const data = newPlayer();
+  // later generations left out of the randomizer's mix: adding them in the guide puts them in
+  data.config.settings = port.normalizeSettings({ autoUpdate: true, randomizerGen4: false, randomizerGen5: false, randomizerGen6: false });
+  const ui = await renderer(data);
+  assert.equal(ui.elements.get('play').textContent, 'Begin setup');
+  await ui.click('play');
+  assert.equal(ui.elements.get('setup-guide').open, true);
+  // the game builds behind it
+  assert.deepEqual(ui.calls, ['setupGame']);
+  assert.equal(ui.elements.get('guide-title').textContent, 'Pokémon from later generations');
+  assert.equal(ui.elements.get('guide-eyebrow').textContent, 'CHOOSE HOW YOU PLAY · 1 OF 5');
+  assert.equal(ui.elements.get('guide-back').hidden, true);
+  // the switches start as Settings has them
+  assert.equal(ui.elements.get('guide-expAll').checked, false);
+  assert.equal(ui.elements.get('guide-chooseHero').checked, true);
+  assert.equal(ui.elements.get('guide-rules-3').checked, true);
+  assert.equal(ui.elements.get('guide-randomizer').checked, false);
+  ui.elements.get('guide-generation4Pokemon').checked = true;
+  ui.elements.get('guide-generation4Pokemon').dispatch('change');
+  ui.elements.get('guide-generation6Pokemon').checked = true;
+  ui.elements.get('guide-generation6Pokemon').dispatch('change');
+  ui.run('renderGuide()');
+  // the story gives none of them: the randomizer comes on with them, and says why
+  assert.equal(ui.elements.get('guide-randomizer').checked, true);
+  assert.equal(ui.elements.get('guide-story-note').hidden, false);
+  assert.match(ui.elements.get('guide-story-note').textContent, /the randomizer is what puts Generation 4, 5 and 6 Pokémon in it/);
+  // Gen 5-6's own moves need X and Y rules: said until they're chosen
+  assert.equal(ui.elements.get('guide-rules-note').hidden, false);
+  ui.elements.get('guide-rules-3').checked = false;
+  ui.elements.get('guide-rules-6').checked = true;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-rules-note').hidden, true);
+  // they're dolls until they have models: chosen on the next page
+  assert.equal(ui.elements.get('guide-doll-note').hidden, false);
+  await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-title').textContent, 'Choose your Pokémon models');
+  await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-title').textContent, 'Randomize your adventure');
+  assert.match(ui.elements.get('guide-randomizer-gens').textContent, /how you'll meet and catch them/);
+  // turned off, it warns, and its parts wait for it
+  ui.elements.get('guide-randomizer').checked = false;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-randomizerShadow').disabled, true);
+  assert.equal(ui.elements.get('guide-randomizer-gens').classList.contains('warn'), true);
+  assert.match(ui.elements.get('guide-randomizer-gens').textContent, /mostly see your Generation 4, 5 and 6 Pokémon in the Pokédex/);
+  ui.elements.get('guide-randomizer').checked = true;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-randomizerShadow').disabled, false);
+  assert.equal(ui.elements.get('guide-randomizer-gens').classList.contains('warn'), false);
+  await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-title').textContent, 'Handy extras');
+  ui.elements.get('guide-expAll').checked = true;
+  ui.elements.get('guide-healAfterBattle').checked = true;
+  await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-title').textContent, "You're all set");
+  assert.equal(ui.elements.get('guide-next').textContent, 'Done');
+  assert.equal(ui.elements.get('guide-skip').hidden, true);
+  const summary = ui.elements.get('guide-summary').textContent;
+  for (const item of ['Generation 4, 5 and 6 Pokémon', 'X and Y battle rules', 'Randomizer: Shadow Pokémon, Starters', 'Exp All', 'Heal after each battle'])
+    assert.ok(summary.includes(item), `${item} in ${summary}`);
+  assert.equal(saved(ui).length, 0);
+  await ui.click('guide-next');
+  assert.equal(ui.elements.get('setup-guide').open, false);
+  const [settings] = saved(ui);
+  assert.equal(settings.generation4Pokemon, true);
+  assert.equal(settings.generation6Pokemon, true);
+  assert.equal(settings.battleRules, 6);
+  assert.equal(settings.randomizer, true);
+  // the generations added are in the randomizer's mix
+  assert.equal(settings.randomizerGen4, true);
+  assert.equal(settings.randomizerGen5, true);
+  assert.equal(settings.randomizerGen6, true);
+  assert.equal(settings.expAll, true);
+  assert.equal(settings.healAfterBattle, true);
+  assert.equal(settings.infiniteTms, false);
+  assert.deepEqual(ui.calls.filter(call => typeof call === 'string'), ['setupGame', 'setupGuideSeen']);
+});
+
+test('the setup guide chooses each range\'s Pokémon models, and the disc or ROM they need, even while the game builds', async () => {
+  const data = newPlayer();
+  data.config.settings = port.normalizeSettings({ autoUpdate: true, randomizerGen7: false });
+  data.pbr = { supported: true, ownModels: true, wanted: 0, made: 0, disc: null, discFound: false };
+  data.usum = { supported: true, wanted: 0, made: 0, rom: null, romFound: false };
+  const ui = await renderer(data);
+  ui.window.colo.chooseUsumRom = async () => {
+    ui.calls.push('chooseUsumRom');
+    data.usum = { ...data.usum, rom: '/games/UltraMoon.3ds', romFound: true, choice: { ok: true, file: '/games/UltraMoon.3ds', message: 'Pokémon Ultra Moon.', at: 1 } };
+    return data;
+  };
+  ui.window.colo.makeUsumModels = async () => { ui.calls.push('makeUsumModels'); return data; };
+  ui.window.colo.makePbrModels = async () => { ui.calls.push('makePbrModels'); return data; };
+  await ui.click('play');
+  // Generation 7 and Generation 4, under Sun and Moon's rules
+  ui.elements.get('guide-generation7Pokemon').checked = true;
+  ui.elements.get('guide-generation7Pokemon').dispatch('change');
+  ui.elements.get('guide-generation4Pokemon').checked = true;
+  ui.run('renderGuide()');
+  assert.match(ui.elements.get('guide-story-note').textContent, /puts Generation 4 and 7 Pokémon in it/);
+  assert.equal(ui.elements.get('guide-rules-note').textContent, 'Generation 7 Pokémon use their own moves and abilities only under Sun and Moon rules.');
+  ui.elements.get('guide-rules-3').checked = false;
+  ui.elements.get('guide-rules-7').checked = true;
+  await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-title').textContent, 'Choose your Pokémon models');
+  // as Settings has them: the game's own as on the disc, Generation 4 on auto (Battle Revolution without either file), 5 to 7 the 3DS games'
+  assert.equal(ui.elements.get('guide-own-original').checked, true);
+  assert.equal(ui.elements.get('guide-gen4-pbr').checked, true);
+  assert.equal(ui.elements.get('guide-later-3ds').checked, true);
+  assert.equal(ui.elements.get('guide-range-gen4').hidden, false);
+  assert.equal(ui.elements.get('guide-range-later').hidden, false);
+  assert.equal(ui.elements.get('guide-later-title').textContent, 'Generation 7 Pokémon');
+  assert.equal(ui.elements.get('guide-source-pbr').hidden, false);
+  assert.match(ui.elements.get('guide-source-pbr-for').textContent, /^For your 107 Generation 4 Pokémon\./);
+  assert.match(ui.elements.get('guide-source-usum-for').textContent, /^For your 86 Generation 7 Pokémon\./);
+  assert.equal(ui.elements.get('guide-source-usum-status').textContent, 'Not chosen: they\'re Substitute dolls until you choose it.');
+  // everything from the 3DS ROM: the game's own too, and Generation 4; then the disc isn't needed
+  ui.elements.get('guide-own-original').checked = false;
+  ui.elements.get('guide-own-3ds').checked = true;
+  ui.elements.get('guide-gen4-pbr').checked = false;
+  ui.elements.get('guide-gen4-3ds').checked = true;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-source-pbr').hidden, true);
+  assert.match(ui.elements.get('guide-source-usum-for').textContent, /^For the game's own 386 Pokémon, and your 107 Generation 4 and 86 Generation 7 Pokémon\./);
+  // the ROM chosen while the game builds
+  await ui.click('guide-choose-usum');
+  for (let i = 0; i < 3; i++) await new Promise(setImmediate);
+  assert.equal(ui.elements.get('guide-source-usum-status').textContent, '✓ UltraMoon.3ds: their models are made from it once your game is set up.');
+  for (let page = 0; page < 3; page++) await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-title').textContent, "You're all set");
+  assert.ok(ui.elements.get('guide-summary').textContent.includes('Sun and Moon battle rules'));
+  assert.equal(ui.elements.get('guide-summary-models').textContent, 'The game\'s own, Generation 4 and Generation 7 Pokémon get their models from your 3DS ROM.');
+  await ui.click('guide-next');
+  const [settings] = saved(ui);
+  assert.equal(settings.generation7Pokemon, true);
+  assert.equal(settings.battleRules, 7);
+  assert.equal(settings.randomizerGen7, true);
+  assert.equal(settings.ownModels, '3ds');
+  assert.equal(settings.gen4Models, '3ds');
+  assert.equal(settings.laterModels, '3ds');
+  // once the game is set up: the ROM's models are made
+  Object.assign(data, { binaryReady: true, active: null });
+  data.usum = { ...data.usum, wanted: 579 };
+  data.config = { ...data.config, completedSetup: true, settings: port.withGuideSettings(data.config.settings, settings, host(data.platform)) };
+  await ui.run('sync()');
+  for (let i = 0; i < 3; i++) await new Promise(setImmediate);
+  assert.deepEqual(ui.calls.filter(call => typeof call === 'string'), ['setupGame', 'chooseUsumRom', 'setupGuideSeen', 'makeUsumModels']);
+});
+
+test('Generation 4 left on auto in the setup guide stays auto; a range chosen as the doll needs no file', async () => {
+  const data = newPlayer();
+  data.pbr = { supported: true, ownModels: true, wanted: 0, made: 0, disc: null, discFound: false };
+  data.usum = { supported: true, wanted: 0, made: 0, rom: null, romFound: false };
+  const ui = await renderer(data);
+  await ui.click('play');
+  ui.elements.get('guide-generation4Pokemon').checked = true;
+  ui.elements.get('guide-generation6Pokemon').checked = true;
+  await ui.click('guide-next');
+  ui.elements.get('guide-later-3ds').checked = false;
+  ui.elements.get('guide-later-substitute').checked = true;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-source-usum').hidden, true);
+  assert.equal(ui.elements.get('guide-source-pbr').hidden, false);
+  for (let page = 0; page < 3; page++) await ui.click('guide-next');
+  assert.match(ui.elements.get('guide-summary-models').textContent, /^Generation 4 Pokémon are Substitute dolls until you choose your Battle Revolution disc, under Settings → Gameplay → Pokémon models\. Generation 5 and 6 Pokémon are Substitute dolls\.$/);
+  assert.equal(ui.elements.get('guide-summary-models').classList.contains('warn'), true);
+  await ui.click('guide-next');
+  const [settings] = saved(ui);
+  assert.equal(settings.gen4Models, 'auto');
+  assert.equal(settings.laterModels, 'substitute');
+  assert.equal(settings.ownModels, 'original');
+});
+
+test('the setup guide shows the build behind it; Skip keeps the settings, and closing it shows it again at the first Play', async () => {
+  const data = newPlayer();
+  const ui = await renderer(data);
+  await ui.click('play');
+  assert.equal(ui.elements.get('setup-guide').open, true);
+  await ui.emitActivity({ label: 'Build Pokémon Colosseum', detail: 'Compiling', percent: 42, startedAt: Date.now() });
+  assert.equal(ui.elements.get('guide-build').hidden, false);
+  assert.equal(ui.elements.get('guide-build-text').textContent, 'Setting up your game in the background · 42%');
+  assert.equal(ui.elements.get('guide-build-fill').style.width, '42%');
+  // closed: nothing saved, and not seen
+  ui.elements.get('setup-guide').close();
+  assert.equal(ui.calls.includes('setupGuideSeen'), false);
+  // the game is set up: the first Play shows it, and a second open over it leaves it be
+  Object.assign(data, { binaryReady: true, active: null });
+  data.config = { ...data.config, completedSetup: true };
+  await ui.emitActivity(null);
+  await ui.refresh();
+  await ui.click('play');
+  assert.equal(ui.elements.get('setup-guide').open, true);
+  ui.run("openSetupGuide(null)");
+  assert.equal(ui.run('guideThen'), 'play');
+  ui.elements.get('guide-expAll').checked = true;
+  await ui.click('guide-skip');
+  assert.equal(ui.elements.get('setup-guide').open, false);
+  assert.equal(saved(ui).length, 0);
+  assert.deepEqual(ui.calls.filter(call => typeof call === 'string'), ['setupGame', 'setupGuideSeen', 'launchGame']);
+});
+
+test("an existing player is shown the setup guide once, at their next Play, with their own settings in it", async () => {
+  const data = state();
+  Object.assign(data, { setupGuideDue: true, game: { ...data.game, needsUpdate: false } });
+  data.config.settings = port.normalizeSettings({ autoUpdate: true, expAll: true, generation4Pokemon: true, battleRules: 4 });
+  const ui = await renderer(data);
+  await ui.click('play');
+  assert.equal(ui.elements.get('setup-guide').open, true);
+  assert.equal(ui.run('guideThen'), 'play');
+  // what they chose before is what the guide starts from
+  assert.equal(ui.elements.get('guide-expAll').checked, true);
+  assert.equal(ui.elements.get('guide-generation4Pokemon').checked, true);
+  assert.equal(ui.elements.get('guide-rules-4').checked, true);
+  assert.deepEqual(ui.calls, []);
+  await ui.click('guide-skip');
+  assert.deepEqual(ui.calls.filter(call => typeof call === 'string'), ['setupGuideSeen', 'launchGame']);
+  // and not again
+  await ui.click('play');
+  assert.equal(ui.elements.get('setup-guide').open, false);
+});
+
+test('Pokémon models in Settings: the game\'s own Pokémon\'s other models ask first, and a range\'s source asks for its file', async () => {
+  const data = state();
+  data.pbr = { supported: true, ownModels: true, wanted: 0, made: 0, generationCount: 107, disc: null, discFound: false };
+  data.usum = { supported: true, wanted: 228, made: 0, rom: null, romFound: false };
+  const ui = await renderer(data);
+  assert.equal(ui.elements.get('ownModels').value, 'original');
+  assert.equal(ui.elements.get('gen4Models').value, 'auto');
+  assert.equal(ui.elements.get('laterModels').value, '3ds');
+  assert.equal(ui.elements.get('pbr-row').hidden, false, 'the disc row shows though no range is Battle Revolution\'s yet');
+  // the game's own from Battle Revolution: asked first, with how many more that is
+  ui.elements.get('ownModels').value = 'pbr';
+  ui.elements.get('ownModels').dispatch('change');
+  await new Promise(setImmediate);
+  assert.equal(ui.elements.get('pbr-replace-all-warn').open, true);
+  assert.equal(ui.elements.get('ownModels').value, 'original', 'not chosen until confirmed');
+  assert.equal(ui.elements.get('pbr-replace-all-title').textContent, 'Make models for 493 Pokémon?');
+  assert.equal(ui.elements.get('pbr-replace-all-times').textContent, 'About 4½ times as long');
+  await ui.click('pbr-replace-all-confirm');
+  await new Promise(setImmediate);
+  const saves = ui.calls.filter(call => Array.isArray(call) && call[0] === 'saveSettings');
+  assert.equal(saves.at(-1)[1].ownModels, 'pbr');
+  assert.equal(saves.at(-1)[1].pbrReplaceAll, undefined, 'no switch of its own any more');
+  // Generations 5 to 7 as dolls: saved, nothing asked
+  ui.elements.get('laterModels').value = 'substitute';
+  ui.elements.get('laterModels').dispatch('change');
+  await new Promise(setImmediate);
+  assert.equal(ui.calls.filter(call => Array.isArray(call) && call[0] === 'saveSettings').at(-1)[1].laterModels, 'substitute');
+  assert.equal(ui.elements.get('usum-offer').open, false);
+});
+
+test('the Substitute doll\'s pictures are rendered once for a disc that has none yet, and a failure is quiet', async () => {
+  const data = { ...state(), dollIconsDue: true };
+  const ui = await renderer(data);
+  let asked = 0;
+  ui.window.colo.dollModel = async () => { asked++; throw new Error('no disc'); };
+  ui.window.colo.saveDollIcons = async () => { throw new Error('not reached'); };
+  await ui.refresh();
+  await ui.refresh();
+  for (let i = 0; i < 3; i++) await new Promise(setImmediate);
+  assert.equal(asked, 1);
+});
+
+test('Choose starters is greyed out, saying why, while the randomizer chooses the starters, in Settings and the setup guide', async () => {
+  const data = state();
+  data.config.settings = port.normalizeSettings({ autoUpdate: true, randomizer: true, randomizerStarters: true, chooseStarters: true });
+  const ui = await renderer(data);
+  assert.equal(ui.elements.get('chooseStarters').disabled, true);
+  assert.equal(ui.elements.get('chooseStarters').checked, true, 'its own choice is kept for when it counts again');
+  assert.equal(ui.elements.get('choose-starters-locked').hidden, false);
+  assert.equal(ui.elements.get('choose-starters-locked').textContent, 'Your randomizer chooses your starters. Turn off its Starters to pick them yourself.');
+  // the randomizer's Starters off: it counts again
+  ui.elements.get('randomizerStarters').checked = false;
+  ui.elements.get('randomizerStarters').dispatch('change');
+  for (let i = 0; i < 3; i++) await new Promise(setImmediate);
+  assert.equal(ui.elements.get('chooseStarters').disabled, false);
+  assert.equal(ui.elements.get('choose-starters-locked').hidden, true);
+  // the guide: locked while its randomizer and Starters are on, and not in the summary then
+  await ui.click('open-setup-guide');
+  ui.elements.get('guide-randomizer').checked = true;
+  ui.elements.get('guide-randomizerStarters').checked = true;
+  ui.elements.get('guide-chooseStarters').checked = true;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-chooseStarters').disabled, true);
+  assert.equal(ui.elements.get('guide-chooseStarters-card').classList.contains('locked'), true);
+  assert.equal(ui.elements.get('guide-chooseStarters-locked').hidden, false);
+  for (let page = 0; page < 4; page++) await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-summary').textContent.includes('Choose starters'), false);
+  // the randomizer off in the guide: Choose starters counts again
+  ui.elements.get('guide-randomizer').checked = false;
+  ui.run('renderGuide()');
+  assert.equal(ui.elements.get('guide-chooseStarters').disabled, false);
+  assert.equal(ui.elements.get('guide-summary').textContent.includes('Choose starters'), true);
+});
+
+test('a player who has seen the setup guide goes straight to setup, and can open it again from Settings', async () => {
+  const data = newPlayer();
+  data.setupGuideDue = false;
+  const ui = await renderer(data);
+  await ui.click('play');
+  assert.equal(ui.elements.get('setup-guide').open, false);
+  assert.deepEqual(ui.calls, ['setupGame']);
+  await ui.click('open-setup-guide');
+  assert.equal(ui.elements.get('setup-guide').open, true);
+  for (let page = 0; page < 4; page++) await ui.click('guide-next');
+  assert.equal(ui.elements.get('guide-next').textContent, 'Done');
+  assert.equal(ui.elements.get('guide-summary').textContent.includes('Choose your hero'), true);
+});
 
 test('a waiting update makes Update & play the default, with Update only and Play now under ▾', async () => {
   const ui = await renderer();
@@ -964,7 +1288,7 @@ test('XD\'s later generations explain where they come from, and need Colosseum\'
   const text = id => ui.elements.get(id).textContent, off = id => ui.elements.get(id).classList.contains('feature-off');
   assert.equal(text('battle-rules-gen3'), 'Colosseum (Gen 3)');
   assert.equal(text('battle-rules-note'), 'Colosseum\'s own battle rules. Online battles use the room\'s rules.');
-  assert.match(text('generation4-note'), /Battle Revolution disc/);
+  assert.match(text('generation4-note'), /Their models come from your choice under Pokémon models; until one is made, each is a Substitute doll\./);
   assert.equal(ui.elements.get('generations-disc-note').hidden, true);
   assert.equal(off('pbr-row'), false);
   data.teamDiscReady = false;
@@ -972,7 +1296,7 @@ test('XD\'s later generations explain where they come from, and need Colosseum\'
   assert.equal(off('pbr-row'), false, 'Battle Revolution assets for XD\'s Gen 4 Pokémon too');
   assert.equal(text('battle-rules-gen3'), 'XD (Gen 3)');
   assert.equal(text('battle-rules-note'), 'XD\'s own battle rules. XD\'s online battles use Gen 3 rules for now.');
-  assert.match(text('generation4-note'), /The randomizer can choose them\. Their models and cries come from your Pokémon Battle Revolution disc, if you have one\./);
+  assert.match(text('generation4-note'), /The randomizer can choose them\. Their models come from your choice under Pokémon models/);
   assert.equal(ui.elements.get('generations-disc-note').hidden, false);
   assert.match(text('generations-disc-note'), /made from your Pokémon Colosseum disc/);
   data.teamDiscReady = true;

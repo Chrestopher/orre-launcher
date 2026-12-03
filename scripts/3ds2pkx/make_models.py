@@ -7,8 +7,9 @@ WORK is the launcher's folder for it, where this keeps:
   addon/     StarsMmd's Blender-Addon-Gamecube-Models at the commit downloads.json pins
              (reused from GAMECUBE_ADDON or sibling ../battle-revolution/addon when already present)
   models/N/  each Pokémon's pokemon.json, model.pkx, model-shiny.pkx, icons and cry.wav, and its other forms in forms/
-             (make_pack.py); and models/N/forms/ for each Pokémon below 494 the ROM has other models of (Megas, Primal
-             Reversion, Alola forms, female models), which the disc's or Battle Revolution's model is the base of
+             (make_pack.py), for each NUMBER, any Pokémon to Zeraora; and models/N/forms/ for each other Pokémon below 494
+             the ROM has other models of (Megas, Primal Reversion, Alola forms, female models), which the disc's or
+             Battle Revolution's model is the base of
   models/mega-evolution.bin   the 3DS games' Mega Evolution and Primal Reversion effects, which the game plays as a
              Pokemon Mega Evolves or undergoes Primal Reversion (megafx.py)
 """
@@ -112,8 +113,12 @@ def main():
             say('Made the Mega Evolution effect')
         except Exception as error:   # (the models don't need it: Mega Evolution shows as it did without)
             say("The Mega Evolution effect couldn't be made: %s" % error)
+    # the ones below 494 asked for by number are made whole (the player chose 3DS models for them: Pokémon models); the
+    # rest of those below 494 only their forms
+    whole = [n for n in numbers if n < 494 and n not in earlier]
     say('Making models for %d Pokémon' % len(numbers))
-    sys.argv = [sys.argv[0], '--by-number', '--keep', rom_path, os.path.join(work, 'models'), 'Ultra Sun / Ultra Moon'] + [str(n) for n in numbers]
+    sys.argv = [sys.argv[0], '--by-number', '--keep'] + (['--whole=' + ','.join(map(str, whole))] if whole else []) + \
+        [rom_path, os.path.join(work, 'models'), 'Ultra Sun / Ultra Moon'] + [str(n) for n in numbers]
     import make_pack
     make_pack.main()
     say('Done')

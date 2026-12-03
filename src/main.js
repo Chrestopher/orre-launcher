@@ -70,6 +70,7 @@ const battleData = require('./battle-data').create();
 const teamSets = require('./team-sets');
 const pokemonPacks = require('./pokemon-packs');
 const generations = require('./generations');
+const modelSourcesLib = require('./model-sources');
 const mechanics = require('./mechanics');
 const evolutionWays = require('./evolution-ways');
 const forms = require('./forms');
@@ -316,6 +317,9 @@ function loadConfig() {
     shadowAuraOff: true,
     // Only once Metal is on offer: a Mac still on a Rosetta game moves when its game turns native.
     movedToMetal: Boolean(saved.movedToMetal) || port.platformInfo().renderers[0] === 'metal',
+    // The newest setup guide (Choose how you play) the player has been through: SETUP_GUIDE_VERSION's is shown once to
+    // everyone, new and existing players alike, so each reviews the choices it explains (and settings moved to new ones).
+    setupGuideVersion: Number.isInteger(saved.setupGuideVersion) ? saved.setupGuideVersion : 0,
     // The newest launcher version whose changelog the player has been shown.
     changelogSeen: changelog.baseVersion(saved.changelogSeen),
     // Which wording of Beta's notes a Beta build last showed.
@@ -582,6 +586,14 @@ async function steamStatus() {
 // Play offers Add to Steam on SteamOS only once, and opening the launcher
 // offers to fix a shortcut without --no-sandbox only once, whatever the player
 // chooses: once for each game, as each has its own shortcut (games.FIELDS).
+// The setup guide: raise SETUP_GUIDE_VERSION to show it to everyone once more (a new choice it should explain).
+const SETUP_GUIDE_VERSION = 1;
+const setupGuideDue = () => config.setupGuideVersion < SETUP_GUIDE_VERSION;
+function markSetupGuideSeen() {
+  if (!setupGuideDue()) return;
+  config.setupGuideVersion = SETUP_GUIDE_VERSION;
+  saveConfig();
+}
 function markSteamOffered(prompt) {
   config[prompt === 'fix' ? 'steamFixOffered' : 'steamOffered'] = true;
   saveConfig();
@@ -1273,7 +1285,7 @@ function readPokemonPacks(rom, settings = config.settings, { respectBinary = tru
   const packs = fs.existsSync(pokemonPacksDirectory())
     ? pokemonPacks.loadPacks(pokemonPacksDirectory(), tables, pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
-  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels(), 7: usumModels() } });
+  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, modelLooks(settings));
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
   const own = pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
@@ -1345,25 +1357,54 @@ function pbrDiscProblem() {
   return pbrDiscProblemCache.problem;
 }
 function pbrModels() { return path.join(pbrWork(), 'models'); }
-// Whether the game's own Pokémon get Battle Revolution models too: Replace all models is on, and the game shows them
-// (an older game skips them, so they aren't made for it)
-function pbrReplacing(settings = config.settings) { return Boolean(settings.pbrReplaceAll && config.repo && port.playsOwnModels(config.repo)); }
-// The National Pokédex numbers a model is wanted for: the Pokémon of each generation imported, then with Replace all
-// models the game's own, Bulbasaur to Deoxys
-const PBR_LAST_NATIONAL = 493;
-function pbrWanted(settings = config.settings) {
-  const numbers = [];
-  for (const generation of settings.generationPokemon || []) {
-    // (Battle Revolution has the Pokémon to Arceus: generations 5 and 6's have none there)
-    const [first, last] = generations.load(generation).newSpecies;
-    for (let n = first; n <= Math.min(last, PBR_LAST_NATIONAL); n++) numbers.push(n);
-  }
-  if (pbrReplacing(settings)) numbers.push(...pokemonPacks.OWN_NATIONALS);
-  return numbers;
+
+// --- Where each range of Pokémon's models comes from (Settings → Gameplay → Pokémon models: src/model-sources.js), as it
+// plays now: the game's own Pokémon (as on the disc, or the player's Battle Revolution or 3DS models of them, where the
+// game can show them), Generation 4's and Generations 5 to 7's. A Pokémon whose source's model isn't made is Substitute's
+// doll (pokemonPacks.dollLooks).
+function pbrDiscReady() { return Boolean(config.pbrDisc && fs.existsSync(config.pbrDisc) && !pbrDiscProblem()); }
+function usumRomReady() { return Boolean(config.usumRom && fs.existsSync(config.usumRom) && !usumRomProblem()); }
+function modelSources(settings = config.settings) {
+  return modelSourcesLib.resolve(settings, { pbr: pbrDiscReady(), usum: usumRomReady(), ownLooks: Boolean(config.repo && port.playsOwnModels(config.repo)) });
 }
-// The game's own Pokémon's Battle Revolution models made so far, for the game's file (its LOOK chunk), where Replace all
-// models is on; [] otherwise
-function pbrOwnModels(tables) { return pbrReplacing() ? pokemonPacks.ownModels(tables, pbrModels()) : []; }
+// a source's models folder (none for the doll, or the game's own)
+function sourceModels(source) { return source === 'pbr' ? pbrModels() : source === '3ds' ? usumModels() : null; }
+// The Substitute doll's pictures, rendered from its model on the player's disc by the launcher's page (doll-icons.js)
+// and kept for each game: { face, body } PNGs, each null until rendered
+function dollIconsFolder() { return path.join(app.getPath('userData'), 'substitute-doll', config.game); }
+function dollImages() {
+  const read = name => { try { return fs.readFileSync(path.join(dollIconsFolder(), name)); } catch { return null; } };
+  return { face: read('face.png'), body: read('body.png') };
+}
+const dollIconsReady = () => ['face.png', 'body.png'].every(name => fs.existsSync(path.join(dollIconsFolder(), name)));
+// The looks pokemonPacks.generationPokemon gives the later generations' Pokémon: each generation's source and folder, the
+// 3DS forms, the game's own Pokémon's (for a form of one of them), and the doll's pictures
+function modelLooks(settings = config.settings) {
+  const sources = modelSources(settings), each = [4, 5, 6, 7], dolls = dollImages();
+  if (!supports('pbrAssets')) return { sources: Object.fromEntries(each.map(n => [n, 'substitute'])), modelsDirectories: {}, dollImages: dolls };
+  return { sources: Object.fromEntries(each.map(n => [n, sources[n]])), modelsDirectories: Object.fromEntries(each.map(n => [n, sourceModels(sources[n])])),
+    formsDirectory: usumModels(), ownDirectory: sourceModels(sources.own), ownSource: sources.own, dollImages: dolls };
+}
+// The National Pokédex numbers a source's models are wanted for: the generations turned on whose source it is, and the
+// game's own where it's theirs
+function sourceWanted(source, settings = config.settings) {
+  const ranges = Object.fromEntries((settings.generationPokemon || []).map(generation => [generation, generations.load(generation).newSpecies]));
+  return modelSourcesLib.wanted(modelSources(settings), source, settings.generationPokemon || [], ranges);
+}
+// Whether the game's own Pokémon get Battle Revolution models: the Pokémon models choice is theirs, and the game shows
+// them (an older game skips them, so they aren't made for it)
+function pbrReplacing(settings = config.settings) { return modelSources(settings).own === 'pbr'; }
+// the game's own Pokémon with models of the player's (Battle Revolution's or the 3DS games')
+function ownModelsOn(settings = config.settings) { return ['pbr', '3ds'].includes(modelSources(settings).own); }
+// The National Pokédex numbers a Battle Revolution model is wanted for (it has the Pokémon to Arceus)
+const PBR_LAST_NATIONAL = 493;
+function pbrWanted(settings = config.settings) { return sourceWanted('pbr', settings).filter(n => n <= PBR_LAST_NATIONAL); }
+// The game's own Pokémon's models made so far from the source chosen for them, for the game's file (its LOOK chunk); []
+// with them as on the disc
+function ownModelLooks(tables) {
+  const folder = ownModelsOn() ? sourceModels(modelSources().own) : null;
+  return folder ? pokemonPacks.ownModels(tables, folder) : [];
+}
 // Made: a model of it is there, no fix to the converter since has changed it (those count once they're made
 // again), and its cry is there, where the game makes cries (noCry: those with a model and no cry yet)
 function pbrState() {
@@ -1377,9 +1418,9 @@ function pbrState() {
     textures: { installed: port.pbrTexturesInstalled(pbrWork()), size: port.PBR_TEXTURE_PACK.size, wanted: pbrTexturesWanted() },
     supported: Boolean(config.repo && fs.existsSync(port.pbrModelsScript(config.repo))),
     // Replace all models: chosen, and whether the game can show them (else the switch asks for an update)
-    replaceAll: Boolean(config.settings.pbrReplaceAll), ownModels: Boolean(config.repo && port.playsOwnModels(config.repo)),
+    replaceAll: pbrReplacing(), ownModels: Boolean(config.repo && port.playsOwnModels(config.repo)),
     // what the switch adds, and what's made without it, for its warning of how much longer making them takes
-    ownCount: pokemonPacks.OWN_NATIONALS.length, generationCount: pbrWanted({ ...config.settings, pbrReplaceAll: false }).length,
+    ownCount: pokemonPacks.OWN_NATIONALS.length, generationCount: pbrWanted({ ...config.settings, ownModels: 'original' }).length,
     generation4Count: generations.load(4).newSpecies[1] - generations.load(4).newSpecies[0] + 1 };
 }
 async function makePbrModels() {
@@ -1420,15 +1461,9 @@ function usumRomProblem() {
   return usumRomProblemCache.problem;
 }
 function usumModels() { return path.join(usumWork(), 'models'); }
-function usumWanted(settings = config.settings) {
-  const numbers = [];
-  for (const generation of settings.generationPokemon || []) {
-    if (generation < 5) continue;
-    const [first, last] = generations.load(generation).newSpecies;
-    for (let n = first; n <= last; n++) numbers.push(n);
-  }
-  return numbers;
-}
+// The National Pokédex numbers a 3DS model is wanted for: the generations whose source it is (Generations 5 to 7, and
+// Generation 4 where chosen), and the game's own where 3DS is theirs
+function usumWanted(settings = config.settings) { return sourceWanted('3ds', settings); }
 function usumState() {
   const wanted = usumWanted(), present = wanted.filter(n => fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.model)));
   const outdated = port.usumOutdated(usumModels(), present);
@@ -1594,7 +1629,7 @@ function preparePokemonPacks(rom, folder, settings = config.settings) {
   // later generation's when that's on, and the Fairy moves it's past the level for
   // with the Fairy type (Gardevoir's Moonblast).
   const relearner = supports('moveRelearner') && settings.moveRelearner !== false;
-  const ownLooks = pbrOwnModels(loaded.tables);
+  const ownLooks = ownModelLooks(loaded.tables);
   if (!pokemon.length && !moves.length && !rules && !ownRows.length && !ownLooks.length && !relearner && !types && !speciesChanges.length && !formModelsFor(loaded.tables, pokemon).length) return { file: null, own: 0 };
   if (loaded.registryChanged) pokemonPacks.writeRegistry(currentSaveDirectory(), loaded.registry);
   const file = path.join(folder, 'pokemon-packs.bin');
@@ -1618,11 +1653,11 @@ function prepareBattleRules(rom, folder, battleRules, fairyType = false, mechani
   // the generation's Pokémon and each earlier one's: generation 6's rules play the fourth's, fifth's and sixth's
   const generationPokemon = battleRules > generations.COLOSSEUM_RULES ? generations.pokemonGenerations(battleRules) : [];
   const built = generations.build(packTables.tables, { battleRules, generationPokemon, fairyType, mechanicChanges });
-  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels(), 7: usumModels() } });
+  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, modelLooks());
   for (const problem of problems) log(`Generation ${battleRules} Pokémon ${packLabel(problem)}: ${problem.message}`);
   const file = path.join(folder, 'online-rules.bin');
   const forms = formModelsFor(packTables.tables, pokemon);
-  const looks = writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, looks: pbrOwnModels(packTables.tables), types: built.types, speciesChanges: built.speciesChanges, forms });
+  const looks = writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, looks: ownModelLooks(packTables.tables), types: built.types, speciesChanges: built.speciesChanges, forms });
   logFormModels(forms);
   log(`Battle rules: generation ${battleRules}, the room's, with its ${pokemon.length} Pokémon${built.types ? ', with Gen 6 types' : ''}${mechanicsLogText(battleRules, built.mechanics)}.`);
   logOwnModels(looks);
@@ -1635,13 +1670,13 @@ function mechanicsLogText(battleRules, chosen) {
   return Object.entries(changes).map(([id, on]) => `, ${on ? 'with' : 'without'} ${mechanics.get(id)?.name || id}`).join('');
 }
 
-// An online battle by Colosseum's own rules: no packs and no later generation, only the player's Battle Revolution models
-// of the game's own Pokémon where Replace all models is on (how a Pokémon looks is each player's own: it changes nothing
+// An online battle by Colosseum's own rules: no packs and no later generation, only the player's Battle Revolution or 3DS
+// models of the game's own Pokémon where Pokémon models chooses them (how a Pokémon looks is each player's own: it changes nothing
 // in the battle). null when there are none.
 function prepareOwnModels(rom, folder) {
-  if (!pbrReplacing() || !supports('pbrAssets')) return null;
+  if (!ownModelsOn() || !supports('pbrAssets')) return null;
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
-  const looks = pbrOwnModels(packTables.tables);
+  const looks = ownModelLooks(packTables.tables);
   if (!looks.length) return null;
   const file = path.join(folder, 'online-rules.bin');
   const written = writePacksFile(file, { looks });
@@ -1660,9 +1695,11 @@ function generationCounts(chosen, pokemon) {
 let formModelsCache = null;
 function formModelsFor(tables, pokemon) {
   if (!supports('pbrAssets')) return [];
-  const key = `${usumModels()}\0${pokemon.map(each => `${each.id}:${each.national}`).join(',')}`;
+  const sources = modelSources();
+  const key = `${usumModels()}\0${JSON.stringify(sources)}\0${pokemon.map(each => `${each.id}:${each.national}`).join(',')}`;
   if (formModelsCache?.key === key && formModelsCache.tables === tables) return formModelsCache.forms;
-  const forms = pokemonPacks.formModels(tables, usumModels(), pokemon);
+  // (female models to Arceus are the 3DS games' where 3DS is those Pokémon's source)
+  const forms = pokemonPacks.formModels(tables, usumModels(), pokemon, { female3ds: national => modelSourcesLib.sourceOf(sources, national) === '3ds' });
   formModelsCache = { key, tables, forms };
   return forms;
 }
@@ -1673,7 +1710,7 @@ function logFormModels(forms) {
 }
 
 function logOwnModels(looks) {
-  if (looks.length) log(`Battle Revolution models: ${looks.length} of the game's own Pokémon look as they do in Battle Revolution.`);
+  if (looks.length) log(`${modelSources().own === '3ds' ? '3DS' : 'Battle Revolution'} models: ${looks.length} of the game's own Pokémon look as they do there.`);
 }
 
 // A game without packs of its own but with later generations (XD, games.js): the player's battle rules, and the later
@@ -1685,7 +1722,7 @@ function prepareGenerations(rom, folder, settings = config.settings) {
   if (chosen.battleRules <= generations.COLOSSEUM_RULES && !chosen.generationPokemon.length && !chosen.fairyType && !chosen.mechanics.length) return null;
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   const built = generations.build(packTables.tables, chosen);
-  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built);
+  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, modelLooks(settings));
   for (const problem of problems) log(`Later generation's Pokémon ${packLabel(problem)}: ${problem.message}`);
   const file = path.join(folder, 'generations.bin');
   writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, types: built.types, speciesChanges: built.speciesChanges });
@@ -1706,9 +1743,9 @@ function preparePlayPacks(rom, folder, battle = null, settings = config.settings
     if ((battle.rules?.battleRules > generations.COLOSSEUM_RULES || battle.rules?.fairy || battle.rules?.mechanics) && supports('generations'))
       return { file: prepareBattleRules(packsDisc(rom, 'The room\'s battle rules are made'), folder, battle.rules.battleRules, Boolean(battle.rules.fairy),
         { ...(battle.rules.mechanics || {}), gen6Types: Boolean(battle.rules.fairy) }), own: 0 };
-    if (!pbrReplacing() || !supports('pbrAssets')) return { file: null, own: 0 };
-    try { return { file: prepareOwnModels(packsDisc(rom, 'Your Battle Revolution models are given to the game'), folder), own: 0 }; }
-    catch (error) { if (error.stopsPlay) throw error; log(`Your Battle Revolution models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
+    if (!ownModelsOn() || !supports('pbrAssets')) return { file: null, own: 0 };
+    try { return { file: prepareOwnModels(packsDisc(rom, 'Your models of the game\'s own Pokémon are given to the game'), folder), own: 0 }; }
+    catch (error) { if (error.stopsPlay) throw error; log(`Your models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
   }
   if (supports('pokemonPacks')) {
     try { return preparePokemonPacks(packsDisc(rom, `${activeGame().shortName}'s Pokémon packs and later generations are made`), folder, settings); }
@@ -1829,7 +1866,8 @@ let pokedexPacks = new Map();   // key -> the pack Pokémon, for its model
 const generationDexCache = new Map();
 function generationDex(rom, generation = 4) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
-  const dirOf = n => (n >= 494 ? usumModels() : pbrModels());
+  const sources = modelSources();
+  const dirOf = n => sourceModels(modelSourcesLib.sourceOf(sources, n)) || (n >= 494 ? usumModels() : pbrModels());
   const folderOf = n => {
     // (a form's from the generation file it's in: generation 6's to the Alola forms', generation 7's after)
     const form = n >= generations.FIRST_FORM ? generations.formFile(n)?.species[n] : null;
@@ -1847,17 +1885,19 @@ function generationDex(rom, generation = 4) {
   // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's (a Generation 7
   // party the seventh's too)
   const built = generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType });
-  const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built);
-  const stamp = `${rom}:${generation}:${fairyType}:${pokemon.filter(each => made(each.national)).map(each => each.national).join(',')}`;
+  const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built, modelLooks());
+  const stamp = `${rom}:${generation}:${fairyType}:${JSON.stringify(sources)}:${pokemon.filter(each => made(each.national)).map(each => each.national).join(',')}`;
   if (generationDexCache.get(generation)?.stamp === stamp) return generationDexCache.get(generation).list;
   const disc = withHdSprites(rom, pokedexData.list(rom));
   const list = pokemonPacks.pokedexEntries(pokemon, packTables.tables).map((entry, i) => {
     const each = pokemon[i], folder = folderOf(each.national), ok = made(each.national);
+    // (the doll's icon, without a model of its own)
     const sprite = ok ? `data:image/png;base64,${fs.readFileSync(path.join(folder, pokemonPacks.FILES.body)).toString('base64')}`
-      : disc.find(item => item.national === each.base.national)?.sprite || null;
+      : each.doll && each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}`
+        : disc.find(item => item.national === each.base.national)?.sprite || null;
     const shinyFile = path.join(folder, pokemonPacks.FILES.bodyShiny);
     const spriteShiny = ok ? (fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null)
-      : disc.find(item => item.national === each.base.national)?.spriteShiny || null;
+      : each.doll ? null : disc.find(item => item.national === each.base.national)?.spriteShiny || null;
     return { id: each.id, name: entry.name, national: each.national, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite, spriteShiny, generation };
   });
   generationDexCache.set(generation, { stamp, list });
@@ -1900,7 +1940,8 @@ function fairyBattleData(rom) {
 function usumForms(national) {
   if (!Number.isInteger(national) || national < 1 || !usumWanted().length) return [];
   // (a female one to Arceus has Battle Revolution's female model in the game, or looks like a male one: femaleForms)
-  return pokemonPacks.formLooks(path.join(usumModels(), String(national)), { female: national >= pokemonPacks.FIRST_3DS });
+  return pokemonPacks.formLooks(path.join(usumModels(), String(national)),
+    { female: national >= pokemonPacks.FIRST_3DS || modelSourcesLib.sourceOf(modelSources(), national) === '3ds' });
 }
 // A Pokémon's Battle Revolution female looks, as the game shows a female one (pokemonPacks.femaleLooks): ids `id` and
 // `shinyId`, where `files` has them
@@ -1945,7 +1986,7 @@ function pokedexList(rom) {
           sprite: each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}` : base?.sprite || null,
           spriteShiny: each.images.bodyShiny ? `data:image/png;base64,${each.images.bodyShiny.toString('base64')}` : each.images.body ? null : base?.spriteShiny || null,
           forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : []),
-            ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : base?.forms || [] };
+            ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : each.doll ? [{ id: 'doll', label: 'Substitute doll' }] : base?.forms || [] };
         // a later generation's Pokémon's 3DS forms (a pack of the player's own is only its own looks)
         return each.generation ? withUsumForms(listed, each.national) : listed;
       });
@@ -2017,19 +2058,25 @@ function pokedexCry(rom, key) {
 }
 
 // A disc Pokémon's looks with Replace all models: its Battle Revolution models, as the game shows it (pokedexLook)
-const PBR_FORMS = { 'battle-revolution': pokemonPacks.FILES.model, 'battle-revolution-shiny': pokemonPacks.FILES.modelShiny,
-  'battle-revolution-female': pokemonPacks.FILES.femaleModel, 'battle-revolution-female-shiny': pokemonPacks.FILES.femaleModelShiny };
-// The disc's Pokémon with their Battle Revolution models first, where Replace all models has made them: those take the
-// place of its own normal and shiny ones, and any other looks it has (Unown's letters, Castform's weather) stay.
+// The game's own Pokémon's looks of the player's models (Pokémon models: Battle Revolution's or the 3DS games'): each id's
+// source and file in that source's folder for the Pokémon
+const OWN_FORMS = { 'battle-revolution': ['pbr', pokemonPacks.FILES.model], 'battle-revolution-shiny': ['pbr', pokemonPacks.FILES.modelShiny],
+  'battle-revolution-female': ['pbr', pokemonPacks.FILES.femaleModel], 'battle-revolution-female-shiny': ['pbr', pokemonPacks.FILES.femaleModelShiny],
+  '3ds-model': ['3ds', pokemonPacks.FILES.model], '3ds-model-shiny': ['3ds', pokemonPacks.FILES.modelShiny] };
+// The disc's Pokémon with the player's models of them first, where Pokémon models chooses them and they're made: those
+// take the place of its own normal and shiny ones, and any other looks it has (Unown's letters, Castform's weather) stay.
+// (A 3DS one's female model is among its 3DS forms: withUsumForms.)
 function withPbrForms(species) {
-  if (!pbrReplacing()) return species;
+  const source = ownModelsOn() ? modelSources().own : null;
+  if (!source) return species;
+  const prefix = source === 'pbr' ? 'battle-revolution' : '3ds-model';
   return species.map(entry => {
-    const folder = path.join(pbrModels(), String(entry.national));
-    if (!entry.national || !fs.existsSync(path.join(folder, pokemonPacks.FILES.model))) return entry;
-    const own = [{ id: 'battle-revolution', label: 'Normal' },
-      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: 'battle-revolution-shiny', label: 'Shiny' }] : []),
-      ...femaleForms({ model: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModel)), modelShiny: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModelShiny)) },
-        'battle-revolution-female', 'battle-revolution-female-shiny')];
+    const folder = path.join(sourceModels(source), String(entry.national));
+    if (!entry.national || entry.national > modelSourcesLib.OWN_LAST || !fs.existsSync(path.join(folder, pokemonPacks.FILES.model))) return entry;
+    const own = [{ id: prefix, label: 'Normal' },
+      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: `${prefix}-shiny`, label: 'Shiny' }] : []),
+      ...(source === 'pbr' ? femaleForms({ model: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModel)), modelShiny: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModelShiny)) },
+        'battle-revolution-female', 'battle-revolution-female-shiny') : [])];
     const forms = entry.forms || [], rest = forms[0]?.label === 'Normal' && forms[1]?.label === 'Shiny' ? forms.slice(2) : forms;
     return { ...entry, forms: [...own, ...rest] };
   });
@@ -2041,15 +2088,17 @@ function pokedexLook(key, form) {
   const name = String(key);
   if (!name.startsWith('pack:')) {
     if (form.startsWith(pokemonPacks.FORM_LOOK)) return usumFormLook(Number(name), form);
-    const pbr = PBR_FORMS[form];
-    if (!pbr) return { national: Number(name) };
-    const file = path.join(pbrModels(), String(Number(name)), pbr);
-    if (!fs.existsSync(file)) throw new Error('That Pokémon\'s Battle Revolution model isn\'t made yet.');
+    const [source, own] = OWN_FORMS[form] || [];
+    if (!own) return { national: Number(name) };
+    const file = path.join(sourceModels(source), String(Number(name)), own);
+    if (!fs.existsSync(file)) throw new Error(`That Pokémon's ${source === 'pbr' ? 'Battle Revolution' : '3DS'} model isn't made yet.`);
     return { pkx: fs.readFileSync(file) };
   }
   const entry = pokedexPacks.get(name.slice('pack:'.length));
   if (!entry) throw new Error('That Pokémon isn\'t in your packs any more.');
   if (form.startsWith(pokemonPacks.FORM_LOOK) && entry.national) return usumFormLook(entry.national, form);
+  // Substitute's doll, the game's own model (for a later generation's Pokémon without a model of its own)
+  if (form === 'doll') return { doll: true };
   if (!['model', 'modelShiny', 'modelFemale', 'modelFemaleShiny'].includes(form)) return { national: entry.base };
   if (!entry.files[form]) throw new Error('That Pokémon has no such model.');
   return { pkx: entry.files[form] };
@@ -3140,12 +3189,13 @@ function editFormsCatalog(dex) {
     const looks = [];
     // a female one's model to Arceus: Battle Revolution's, where the game shows it (a Generation 4 Pokémon's, or with
     // Replace all models the game's own Pokémon's), as pokemonPacks.formModels leaves the 3DS games' out
-    const pbrFemale = national < pokemonPacks.FIRST_3DS && (national > pokemonPacks.OWN_NATIONALS.length || pbrReplacing())
+    const sourceOf = modelSourcesLib.sourceOf(modelSources(), national);
+    const pbrFemale = national < pokemonPacks.FIRST_3DS && sourceOf === 'pbr'
       && fs.existsSync(path.join(pbrModels(), String(national), pokemonPacks.FILES.femaleModel));
     if (pbrFemale) looks.push({ value: 0x80, label: 'Female model' });
     for (const each of Array.isArray(listed) ? listed : []) {
       if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
-      if (each.female && national < pokemonPacks.FIRST_3DS) continue;
+      if (each.female && national < pokemonPacks.FIRST_3DS && sourceOf !== '3ds') continue;
       const folder = String(each.folder || ''), dir = path.join(usumModels(), String(national), 'forms', folder);
       if (!fs.existsSync(path.join(dir, pokemonPacks.FILES.model))) continue;
       const hasBody = fs.existsSync(path.join(dir, pokemonPacks.FILES.body)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.face));
@@ -4267,6 +4317,10 @@ function state() {
   const rCanApply = Boolean(rSave.exists && (rPlanned ? rReady : true) && !randomizer.runsEqual(rSave.run, rPlanned));
   return {
     config, platform: info,
+    // the setup guide is still to be shown (a new player's Begin setup, or anyone's next Play)
+    setupGuideDue: setupGuideDue(),
+    // the Substitute doll's pictures are still to be rendered, from the chosen game's disc (doll-icons.js)
+    dollIconsDue: Boolean(supports('generations') && romError === '' && config.rom && !dollIconsReady()),
     // The game chosen on the Play page, the others to choose from, and what the chosen one has of the launcher's
     // features; and its release's repositories, for Game source's placeholders.
     currentGame: { ...games.summary(config.game), release: { repository: release.repository, branch: release.branch,
@@ -4714,8 +4768,9 @@ function registerHandlers() {
         .map(each => [each.generation, generations.moveCategories(each.generation)])) };
   });
   ipcMain.handle('pokedex-model', (_event, key, form) => {
-    const look = pokedexLook(key, String(form));
-    return withHdTextures(look.pkx ? hsdModel.parseModel(look.pkx) : pokedexData.model(port.validateRom(config.rom, config.game), look.national, String(form)));
+    const look = pokedexLook(key, String(form)), rom = port.validateRom(config.rom, config.game);
+    if (look.doll) return withHdTextures(pokedexData.dollModel(rom));
+    return withHdTextures(look.pkx ? hsdModel.parseModel(look.pkx) : pokedexData.model(rom, look.national, String(form)));
   });
   // Save model…: the model on screen saved where the player chooses (model-file.js), answered with the file's name, or
   // null when they cancel. `files` are the ways it can be saved, the first offered first; the type chosen picks one.
@@ -4731,7 +4786,7 @@ function registerHandlers() {
     if (look.pkx) return saveModel([{ name: modelFile.madeModelName(label), data: look.pkx }]);
     const rom = port.validateRom(config.rom, config.game), disc = new Disc(rom);
     let files;
-    try { files = modelFile.discModelFiles(disc, String(label || 'That Pokémon'), { file: pokedexData.archive(rom, look.national, String(form)) }); }
+    try { files = modelFile.discModelFiles(disc, String(label || 'That Pokémon'), { file: look.doll ? pokedexNames.DOLL_ARCHIVE : pokedexData.archive(rom, look.national, String(form)) }); }
     finally { disc.close(); }
     return saveModel(files);
   });
@@ -4801,8 +4856,9 @@ function registerHandlers() {
   ipcMain.handle('jukebox-playlists', () => { requireFeature('jukebox', 'The Jukebox'); return readJukeboxPlaylists()[config.game] ?? []; });
   ipcMain.handle('jukebox-playlists-save', (_event, list) => saveJukeboxPlaylists(list));
   ipcMain.handle('pokedex-clip', (_event, key, form, index) => {
-    const look = pokedexLook(key, String(form));
-    return look.pkx ? hsdModel.parseClip(look.pkx, Number(index)) : pokedexData.clip(port.validateRom(config.rom, config.game), look.national, String(form), Number(index));
+    const look = pokedexLook(key, String(form)), rom = port.validateRom(config.rom, config.game);
+    if (look.doll) return pokedexData.dollClip(rom, Number(index));
+    return look.pkx ? hsdModel.parseClip(look.pkx, Number(index)) : pokedexData.clip(rom, look.national, String(form), Number(index));
   });
   // The Jukebox's Purification Chamber dances Ludicolo round the edge and Miror B. in the middle, read straight from the disc's own files (the Pokédex's
   // way would read the whole species list first, which takes a fifth of a second, to find the one file). Miror B. is in XD's disc only (null in Colosseum's).
@@ -4877,6 +4933,33 @@ function registerHandlers() {
     }
     return state();
   });
+  // The setup guide's settings, which no task depends on (port.withGuideSettings): saved even while the game is being
+  // set up, so a new player chooses how to play while it builds.
+  // The Substitute doll's model on the game's disc and its idle's first frame, for the page to render its pictures
+  // (doll-icons.js), and the pictures it renders, kept for this game.
+  ipcMain.handle('doll-model', () => {
+    const rom = port.validateRom(config.rom, config.game), model = pokedexData.dollModel(rom);
+    const idle = model.motions?.find(motion => motion.kind === 'idle') || model.motions?.[0];
+    return { model, clip: idle ? pokedexData.dollClip(rom, idle.index) : null };
+  });
+  ipcMain.handle('save-doll-icons', (_event, icons) => {
+    const png = value => {
+      const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
+      const data = match && Buffer.from(match[1], 'base64');
+      if (!data || data.length > 1 << 20 || !data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) throw new Error('The Substitute doll\'s pictures couldn\'t be made.');
+      return data;
+    };
+    const face = png(icons?.face), body = png(icons?.body);
+    fs.mkdirSync(dollIconsFolder(), { recursive: true });
+    fs.writeFileSync(path.join(dollIconsFolder(), 'face.png'), face);
+    fs.writeFileSync(path.join(dollIconsFolder(), 'body.png'), body);
+    return state();
+  });
+  ipcMain.handle('save-guide-settings', (_event, input) => {
+    config.settings = port.withGuideSettings(config.settings, input);
+    saveConfig();
+    return state();
+  });
   ipcMain.handle('update-channels', () => updateChannels());
   ipcMain.handle('choose-rom', async () => {
     if (operation || active) throw new Error('Finish the current task before changing game files.');
@@ -4902,8 +4985,13 @@ function registerHandlers() {
     broadcastOnline();
     return state();
   });
+  // The Battle Revolution disc and the 3DS ROM are read only when their assets are made (setupGame makes them after the
+  // build, ensureModelAssets), so the setup guide can have them chosen while the game builds; not while they're made.
+  const refuseWhileMaking = (label, what) => {
+    if (active?.label === label) throw new Error(`Wait for the ${what} to be made, or stop it first.`);
+  };
   ipcMain.handle('choose-pbr-disc', async () => {
-    if (operation || active) throw new Error('Finish the current task before changing game files.');
+    refuseWhileMaking('Make Battle Revolution assets', 'Battle Revolution assets');
     const chosen = await dialog.showOpenDialog(window, {
       title: 'Choose a file from your own Pokémon Battle Revolution disc',
       properties: ['openFile'],
@@ -4926,7 +5014,7 @@ function registerHandlers() {
     return state();
   });
   ipcMain.handle('choose-usum-rom', async () => {
-    if (operation || active) throw new Error('Finish the current task before changing game files.');
+    refuseWhileMaking('Make 3DS Pokémon assets', '3DS Pokémon assets');
     const chosen = await dialog.showOpenDialog(window, {
       title: 'Choose your decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM',
       properties: ['openFile'],
@@ -5180,6 +5268,7 @@ function registerHandlers() {
   ipcMain.handle('open-discord', () => shell.openExternal(DISCORD_INVITE));
   ipcMain.handle('steam-status', () => steamStatus());
   ipcMain.handle('steam-offered', (_event, prompt) => markSteamOffered(prompt));
+  ipcMain.handle('setup-guide-seen', () => markSetupGuideSeen());
   ipcMain.handle('add-to-steam', (_event, options) => exclusive('Add to Steam', () => addToSteam(options)));
   ipcMain.handle('copy-crash-report', () => {
     const report = crashReports.list(crashReports.directory())[0];

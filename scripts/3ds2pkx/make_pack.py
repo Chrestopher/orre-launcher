@@ -16,7 +16,8 @@ number, as the launcher keeps them) with:
   model-form1.pkx, model-form1-shiny.pkx   The form it changes into in battle (BATTLE_FORMS), which the game shows
   models-version.txt Converter version stamp (remade.json)
 
-A NUMBER below 494 (a Pokémon the game has a model of already) gets only its forms/.
+A NUMBER below 494 (a Pokémon the game has a model of already) gets only its forms/, unless --whole=N,N,... names it: the
+player chose the 3DS games' models for it too (the launcher's Pokémon models), so it gets everything above.
 """
 import json
 import os
@@ -188,19 +189,19 @@ def pokemon_json(game, number, folders):
 
 
 def start(setup):
-    rom_path, out, by_number, keep, numbers, cry_map, pokepic_index = setup
+    rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole = setup
     rom = rom3ds.Rom3DS(rom_path)
     game = usumdata.USUMData(rom)
     game._pokepic_index = pokepic_index
     folders = {n: str(n) if by_number else game.species(n)['name'].lower().replace(' ', '-') for n in numbers}
-    here.update(rom=rom, game=game, out=out, keep=keep, folders=folders, cry_map=cry_map)
+    here.update(rom=rom, game=game, out=out, keep=keep, folders=folders, cry_map=cry_map, whole=whole)
 
 
 def make_one(n):
     rom, game, folders = here['rom'], here['game'], here['folders']
     folder = os.path.join(here['out'], folders[n])
     os.makedirs(folder, exist_ok=True)
-    if n < FIRST_3DS:
+    if n < FIRST_3DS and n not in here['whole']:
         lines = ['#%d %s: its forms' % (n, game.species(n)['name'])]
         make_forms(n, folder, lines)
         with open(os.path.join(folder, STAMP), 'w', encoding='utf-8') as f:
@@ -289,7 +290,9 @@ def main():
     args = sys.argv[1:]
     by_number = '--by-number' in args
     keep = '--keep' in args or bool(os.environ.get('KEEP_MODELS'))
-    args = [a for a in args if a not in ('--by-number', '--keep')]
+    # the Pokémon below 494 to make whole, not only their forms (see above)
+    whole = {int(n) for a in args if a.startswith('--whole=') for n in a[len('--whole='):].split(',') if n.strip()}
+    args = [a for a in args if a not in ('--by-number', '--keep') and not a.startswith('--whole=')]
     rom_path, out, pack_name, numbers = args[0], args[1], args[2], [int(n) for n in args[3:]]
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'pack.json'), 'w', encoding='utf-8') as f:
@@ -303,7 +306,7 @@ def main():
 
     count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(4, os.cpu_count() or 1)
     count = max(1, min(count, len(numbers)))
-    setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index)
+    setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
     if count == 1:
         start(setup)
         done = map(make_one, numbers)
