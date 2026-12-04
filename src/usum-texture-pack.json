@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.03",
+  "version": "2026.12.04",
   "folder": "usum-upscale-4x",
-  "url": "https://github.com/chasem-dev/pokemon-colosseum-extras/releases/download/usum-texture-pack-2026.12.03/usum-texture-pack-2026-12-03.zip",
-  "sha256": "64a184c39d6f9f3e467aa86755a2e2691746b9ebb73b62ffafffc9a4b911b8c1",
-  "size": 1129869028,
-  "unpacked": 1129187618
+  "url": "https://github.com/chasem-dev/pokemon-colosseum-extras/releases/download/usum-texture-pack-2026.12.04/usum-texture-pack-2026-12-04.zip",
+  "sha256": "4d6a2e94202a40402306c411e30c42af3d482557a914c8e9dadf2e4d7d1152ee",
+  "size": 1133335005,
+  "unpacked": 1132653467
 }

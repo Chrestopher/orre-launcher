@@ -9,12 +9,26 @@ median over 81 of them of the OKLab chroma of what is drawn), and their most col
 vivid() multiplies each texel's chroma by CHROMA in OKLab, keeping its hue: greys (masks, white and black) don't
 change. A pale red or orange has no room in sRGB to be that colourful as light as it is, so it comes out a little
 darker as well (_vivid). With 1.5, the 81 come out as colourful as the disc's (median 0.97 of them) and as light.
+
+The textures paint their shading in: Fennekin's yellow fur has tan patches under its tail, legs and ears, a darker
+and warmer yellow. Pale, they read as shade; 1.5 times as colourful, they read as orange-gold patches. So a colour
+that is a shade of another in its texture (_gain: up to SHADE_HUE degrees of hue from a colour the texture has
+much of, darker, and no more colourful) gets less: the full CHROMA down to SHADE_FROM darker than that colour in
+OKLab, nothing more from SHADE_TO darker. Only clear shades: Pikachu's face texture has a little of a brighter
+yellow, and its fur, a shade of that by a hair, came out paler than the same fur on its body (a ring round the
+cheeks).
 """
+import math
 
 CHROMA = 1.5
 DARKER = 0.1
 STEPS = 10
 LIGHTNESS = 0.5
+SHADE_HUE = 25.0
+SHADE_FROM = 0.06
+SHADE_TO = 0.22
+SHADE_SHARE = 0.002
+SHADE_GREY = 0.03
 _CBRT = 1.0 / 3.0
 _INV_GAMMA = 1.0 / 2.4
 
@@ -127,30 +141,72 @@ def _vivid(r, g, b, chroma):
     return _srgb(best_L2, a * best_f, bb * best_f)
 
 
+def _lch(r, g, b):
+    L, a, bb = _oklab(r, g, b)
+    return L, math.hypot(a, bb), math.degrees(math.atan2(bb, a))
+
+
+def bases(pixels):
+    """The colours a texture (RGBA bytes) has much of, as OKLab (lightness, chroma, hue in degrees): what _gain
+    takes a colour to be a shade of. Texels with no alpha aren't counted."""
+    counts = {}
+    for i in range(0, len(pixels), 4):
+        if pixels[i + 3]:
+            key = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]
+            counts[key] = counts.get(key, 0) + 1
+    least = max(16, sum(counts.values()) * SHADE_SHARE)
+    out = []
+    for key, n in counts.items():
+        r, g, b = key >> 16, (key >> 8) & 255, key & 255
+        if n >= least and not r == g == b:
+            lch = _lch(r, g, b)
+            if lch[1] >= SHADE_GREY:
+                out.append(lch)
+    return out
+
+
+def _gain(r, g, b, of, chroma):
+    """The chroma to give a colour in a texture whose bases() are `of`: less than `chroma` for a shade of one."""
+    if chroma <= 1.0:
+        return chroma
+    L, c, h = _lch(r, g, b)
+    if c < SHADE_GREY:
+        return chroma
+    top = L
+    for bl, bc, bh in of:
+        if bl > top and bc >= c and abs((bh - h + 180.0) % 360.0 - 180.0) <= SHADE_HUE:
+            top = bl
+    if top - L <= SHADE_FROM:
+        return chroma
+    return 1.0 + (chroma - 1.0) * min(1.0, max(0.0, (SHADE_TO - (top - L)) / (SHADE_TO - SHADE_FROM)))
+
+
 # Persist colour mapping across textures within each worker process
-_CACHES = {}
+_CACHE = {}
 
 
-def vivid(pixels, chroma=None):
-    """RGBA bytes with each pixel's chroma times `chroma` (CHROMA when None; alpha kept)"""
+def vivid(pixels, chroma=None, of=None):
+    """RGBA bytes with each pixel's chroma times `chroma` (CHROMA when None; alpha kept), less for shades of the
+    texture's own bases (`of`: bases(pixels) when None)"""
     chroma = CHROMA if chroma is None else chroma
-    done = _CACHES.get(chroma)
-    if done is None:
-        done = _CACHES[chroma] = {}
-    elif len(done) > 200000:
-        done.clear()
+    if len(_CACHE) > 400000:
+        _CACHE.clear()
     out = bytearray(pixels)
-    n = len(out)
-    get = done.get
-    for i in range(0, n, 4):
+    of = bases(out) if of is None else of
+    gains = {}
+    get = _CACHE.get
+    for i in range(0, len(out), 4):
         r = out[i]
         g = out[i + 1]
         b = out[i + 2]
         if r == g == b:
             continue
         key = (r << 16) | (g << 8) | b
-        to = get(key)
+        k = gains.get(key)
+        if k is None:
+            k = gains[key] = round(_gain(r, g, b, of, chroma), 3)
+        to = get((key, k))
         if to is None:
-            to = done[key] = bytes(_vivid(r, g, b, chroma))
+            to = _CACHE[(key, k)] = bytes(_vivid(r, g, b, k))
         out[i:i + 3] = to
     return out

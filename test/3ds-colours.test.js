@@ -49,3 +49,32 @@ assert 'colour.vivid(px)' in src
 print('ok')
 `), 'ok');
 });
+
+test('3DS colours: painted shading stays a shade, not an orange patch, and a hair darker gets the full change', { skip: !python }, () => {
+  const [fur, shade, hair, plainShade] = JSON.parse(run(`
+import colour, json
+# Fennekin's fur (most of the texture), its painted tan shading and a yellow a hair darker than the fur
+px = bytes([240, 215, 115, 255] * 200 + [191, 147, 75, 255] * 60 + [232, 208, 112, 255] * 20)
+out = colour.vivid(px)
+alone = colour.vivid(bytes([191, 147, 75, 255]))
+print(json.dumps([list(out[0:3]), list(out[800:803]), list(out[1040:1043]), list(alone[0:3])]))
+`));
+  // the fur gets the full change whatever else the texture has
+  assert.deepEqual(fur, JSON.parse(run(`
+import colour, json
+print(json.dumps(list(colour.vivid(bytes([240, 215, 115, 255]))[0:3])))
+`)));
+  // the shade keeps most of its blue (tan), where on its own it would turn orange-gold
+  assert.ok(plainShade[2] < 20, String(plainShade));
+  assert.ok(shade[2] > 50 && Math.abs(shade[0] - 191) < 12 && Math.abs(shade[1] - 147) < 8, String(shade));
+  // a yellow a hair darker than the fur is no shade of it: the full change, so no ring where two textures meet
+  assert.ok(hair[2] < 20, String(hair));
+});
+
+test('3DS colours: bases() can be passed in, as the HD pack regrade does, with the same result', { skip: !python }, () => {
+  assert.equal(run(`
+import colour
+px = bytes([240, 215, 115, 255] * 200 + [191, 147, 75, 255] * 60 + [181, 83, 57, 255] * 40)
+print(colour.vivid(px) == colour.vivid(px, of=colour.bases(px)) and colour.vivid(px, of=[]) != colour.vivid(px))
+`), 'True');
+});
