@@ -14,15 +14,19 @@
   const STAT_NAMES = ['HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed'];
   const EV_MAX = 252, EV_TOTAL = 510, IV_MAX = 31;
   const MOVE_LAST = 0x162;        // the game's Shadow moves come after
-  // A party's generation: the third's, the fourth's (Platinum's rules, or X and Y's), or the sixth's (X and Y's rules
-  // only: generation 6's level-up moves, hidden abilities and held items)
-  const GENERATIONS = [3, 4, 6];
+  // A party's generation: the third's, the fourth's (Platinum's rules, or X and Y's), the sixth's (X and Y's rules
+  // only: generation 6's level-up moves, hidden abilities and held items), or the seventh's (Sun and Moon's rules)
+  const GENERATIONS = [3, 4, 6, 7];
   // The fourth generation's Pokémon (Turtwig to Arceus), its last move (Shadow Force) and its held items (Adamant Orb to
   // Zoom Lens, and the Enigma Berry, blank in Colosseum), by the game's numbers.
   const LATER = { 4: { species: [413, 519], lastMove: 470, items: [0x224, 0x289], enigmaBerry: 175 },
     // generations 5 and 6's Pokémon (Victini to Volcanion), their last move (Hyperspace Fury) and their held items
     // (Assault Vest to Sachet), which a Generation 6 party has
-    6: { species: [520, 773], lastMove: 624, items: [0x28A, 0x2EB] } };
+    6: { species: [520, 791], lastMove: 624, items: [0x28A, 0x2EB] },
+    // generation 7's Pokémon (Rowlet to Zeraora, 70 past their National Pokédex number, then its forms with stats of their
+    // own, 878 to 887), its last move (Light That Burns the Sky) and its items (its Pokémon's Z-Crystals, then the Terrain
+    // Seeds to the Memories), which a Generation 7 party has
+    7: { species: [792, 887], lastMove: 745, items: [0x2EC, 0x30F] } };
   // A set's ability: its species' first (0), second (1), or with generation 6 its hidden ability (2)
   const HIDDEN_ABILITY = 2;
   const ITEM_LAST = 0xffff;
@@ -55,19 +59,20 @@
   // generation and the third.
   const validSpecies = (id, generation = 3) => Number.isInteger(id) && ((id >= 1 && id <= 251) || (id >= 277 && id <= 411)
     || (generation >= 4 && id >= LATER[4].species[0] && id <= LATER[4].species[1])
-    || (generation >= 6 && id >= LATER[6].species[0] && id <= LATER[6].species[1]));
+    || (generation >= 6 && id >= LATER[6].species[0] && id <= LATER[6].species[1])
+    || (generation >= 7 && id >= LATER[7].species[0] && id <= LATER[7].species[1]));
   // The last move a party of the generation can have: the third's, the fourth's new ones after the game's own, or the
   // fifth and sixth's after those.
-  const lastMove = generation => generation >= 6 ? LATER[6].lastMove : generation >= 4 ? LATER[4].lastMove : MOVE_LAST;
+  const lastMove = generation => generation >= 7 ? LATER[7].lastMove : generation >= 6 ? LATER[6].lastMove : generation >= 4 ? LATER[4].lastMove : MOVE_LAST;
   // The Fairy type's moves (src/generations.js: 3 past their own numbers), which a party in a room with the type can
   // know under either battle rules (src/formats.js)
   const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
   // Whether the species or move is one only a later generation's party can have: the generation, or 3.
-  const speciesGeneration = id => id >= LATER[6].species[0] && id <= LATER[6].species[1] ? 6 : id >= LATER[4].species[0] && id <= LATER[4].species[1] ? 4 : 3;
+  const speciesGeneration = id => id >= LATER[7].species[0] && id <= LATER[7].species[1] ? 7 : id >= LATER[6].species[0] && id <= LATER[6].species[1] ? 6 : id >= LATER[4].species[0] && id <= LATER[4].species[1] ? 4 : 3;
   // (the Fairy type's moves are any party's, in a room with the type)
-  const moveGeneration = id => id > LATER[4].lastMove && id <= LATER[6].lastMove && !FAIRY_MOVES.includes(id) ? 6
+  const moveGeneration = id => id > LATER[6].lastMove && id <= LATER[7].lastMove ? 7 : id > LATER[4].lastMove && id <= LATER[6].lastMove && !FAIRY_MOVES.includes(id) ? 6
     : id > MOVE_LAST && id <= LATER[4].lastMove ? 4 : 3;
-  const itemGeneration = id => id >= LATER[6].items[0] && id <= LATER[6].items[1] ? 6
+  const itemGeneration = id => id >= LATER[7].items[0] && id <= LATER[7].items[1] ? 7 : id >= LATER[6].items[0] && id <= LATER[6].items[1] ? 6
     : id === LATER[4].enigmaBerry || (id >= LATER[4].items[0] && id <= LATER[4].items[1]) ? 4 : 3;
 
   function natureEffect(nature) {

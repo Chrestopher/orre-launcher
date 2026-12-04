@@ -1191,6 +1191,30 @@
       "ability": "Magic Bounce",
       "abilityId": 157,
       "weight": 27.8
+    },
+    {
+      "national": 800,
+      "item": 759,
+      "move": null,
+      "form": 3,
+      "primal": false,
+      "name": "Ultra Necrozma",
+      "showdown": "Necrozma-Ultra",
+      "stats": [
+        97,
+        167,
+        97,
+        167,
+        97,
+        129
+      ],
+      "types": [
+        "Psychic",
+        "Dragon"
+      ],
+      "ability": "Neuroforce (Ultra Burst)",
+      "abilityId": 234,
+      "weight": 230
     }
   ]
 }

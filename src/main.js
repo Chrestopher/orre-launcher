@@ -30,7 +30,7 @@ const portable = require('./portable');
 const changelog = require('./changelog');
 const onlineVersions = require('./online-versions');
 const { cleanOutputLine, createActivityReader } = require('./progress');
-const { createActivityLog } = require('./activity-log');
+const { createActivityLog, formatEntry } = require('./activity-log');
 const { observeProcess, exitDescription, failureMessage, gameStopReason, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
   spawnFailureMessage } = require('./process-output');
 const { createSessionLog } = require('./session-log');
@@ -38,6 +38,7 @@ const displayScale = require('./display-scale');
 const windowMode = require('./window-mode');
 const steam = require('./steam');
 const crashReports = require('./crash-reports');
+const logReport = require('./log-report');
 const telemetry = require('./telemetry');
 const online = require('./online');
 const together = require('./together');
@@ -51,6 +52,8 @@ const storyParty = require('./story-party');
 const crossplay = require('./crossplay');
 const pokedexNames = require('./pokedex');
 const heroLook = require('./hero-look');
+const importStore = require('./model-import-store');
+const modelImport = require('./model-import');
 const heroBake = require('./hero-bake');
 const xdSave = require('./xd-save');
 const heroColors = require('./hero-colors');
@@ -70,7 +73,9 @@ const { pathToFileURL } = require('node:url');
 const battleData = require('./battle-data').create();
 const teamSets = require('./team-sets');
 const pokemonPacks = require('./pokemon-packs');
+const hdSprites = require('./hd-sprites');
 const generations = require('./generations');
+const modelSourcesLib = require('./model-sources');
 const mechanics = require('./mechanics');
 const evolutionWays = require('./evolution-ways');
 const forms = require('./forms');
@@ -317,6 +322,9 @@ function loadConfig() {
     shadowAuraOff: true,
     // Only once Metal is on offer: a Mac still on a Rosetta game moves when its game turns native.
     movedToMetal: Boolean(saved.movedToMetal) || port.platformInfo().renderers[0] === 'metal',
+    // The newest setup guide (Choose how you play) the player has been through: SETUP_GUIDE_VERSION's is shown once to
+    // everyone, new and existing players alike, so each reviews the choices it explains (and settings moved to new ones).
+    setupGuideVersion: Number.isInteger(saved.setupGuideVersion) ? saved.setupGuideVersion : 0,
     // The newest launcher version whose changelog the player has been shown.
     changelogSeen: changelog.baseVersion(saved.changelogSeen),
     // Which wording of Beta's notes a Beta build last showed.
@@ -394,8 +402,10 @@ async function exclusive(label, callback, newLog = false) {
     partialOutput.clear();
     broadcast('log-reset', activityLog.resetSequence());
     sessionLog.reset();
+    clearReportOffer(); // the log it would send is gone
   }
   operation = { label, detail: 'Starting…', percent: null, startedAt: Date.now() };
+  const startedAt = operation.startedAt;
   broadcast('activity', operation);
   try {
     if (removingOldVersions) {
@@ -407,11 +417,14 @@ async function exclusive(label, callback, newLog = false) {
   catch (caught) {
     // A full drive, or Windows' Mandatory ASLR breaking MSYS2's fork(), says
     // what to do about it instead of the raw ENOSPC or Git's fork error.
-    const error = hintedError(caught) || caught;
+    const hinted = hintedError(caught);
+    const error = hinted || caught;
     if (!error.activityLogged) {
       log(`✕ ${label}: ${error.message}`);
       error.activityLogged = true;
     }
+    // A full drive or Windows' ASLR setting already says what to do; Stop isn't a failure.
+    if (!hinted && !wasStopped(startedAt)) offerReport(label, error);
     throw error;
   }
   finally {
@@ -583,6 +596,14 @@ async function steamStatus() {
 // Play offers Add to Steam on SteamOS only once, and opening the launcher
 // offers to fix a shortcut without --no-sandbox only once, whatever the player
 // chooses: once for each game, as each has its own shortcut (games.FIELDS).
+// The setup guide: raise SETUP_GUIDE_VERSION to show it to everyone once more (a new choice it should explain).
+const SETUP_GUIDE_VERSION = 1;
+const setupGuideDue = () => config.setupGuideVersion < SETUP_GUIDE_VERSION;
+function markSetupGuideSeen() {
+  if (!setupGuideDue()) return;
+  config.setupGuideVersion = SETUP_GUIDE_VERSION;
+  saveConfig();
+}
 function markSteamOffered(prompt) {
   config[prompt === 'fix' ? 'steamFixOffered' : 'steamOffered'] = true;
   saveConfig();
@@ -647,7 +668,16 @@ function currentSaveDirectory() {
       if (moved) log(`Moved the XD save to XD's own memory card, ${moved.to}. The shared card was backed up first${moved.backup ? ` to ${moved.backup}` : ''}.`);
     } catch (error) { log(`Could not move the XD save to XD's own memory card: ${error.message}`); }
   }
-  return saves.saveDirectory(process.env, process.platform, config.game);
+  return cardDirectory(config.game);
+}
+
+// Save slots (saves.js) are the game's own: an older game, without host/saveslots.c, always plays card-a (slot 1).
+function playsSaveSlots(game = config.game) {
+  const repo = game === config.game ? config.repo : games.allFields(config)[game]?.repo;
+  return Boolean(repo) && fs.existsSync(path.join(repo, 'host', 'saveslots.c'));
+}
+function cardDirectory(game) {
+  return playsSaveSlots(game) ? saves.saveDirectory(process.env, process.platform, game) : saves.slotDirectory(process.env, process.platform, game, 1);
 }
 
 // The backups the launcher makes by itself, which Back up automatically (Saves) turns off. Back up saves, and the backups
@@ -661,11 +691,59 @@ function makeSaveBackup(reason) {
     log(`Saves not backed up ${AUTOMATIC_BACKUPS[reason]}: automatic backups are off under Saves.`);
     return { skipped: true };
   }
-  const result = saves.backupSaves(currentSaveDirectory(), saves.backupRoot(), reason);
-  log(result.empty ? result.message : `Saved ${result.count} memory card file(s) to ${result.directory}`);
-  return result;
+  // Every save of the game (save slots, saves.js), as the game's New Game can start over on any of them.
+  const current = currentSaveDirectory();
+  let result = null;
+  for (const item of saves.listSlots(process.env, process.platform, config.game)) {
+    if (!item.save && item.directory !== current) continue;
+    const made = saves.backupSaves(item.directory, saves.backupRoot(), reason);
+    if (item.directory === current) result = made;
+    log(made.empty ? made.message : `Saved ${made.count} memory card file(s) to ${made.directory}`);
+  }
+  return result || { empty: true, message: 'No memory card files to back up yet.' };
 }
 
+// The game's saves (save slots: saves.js), each with its trainer and party, for the Saves tab and the game's own list
+// of saves (save-info.txt, which the game reads). Read once per save as it is on the card.
+const slotSummaries = new Map();
+function slotSummary(item, game) {
+  if (!item.save) return null;
+  const key = `${game}|${item.directory}|${item.save.size}|${item.save.savedAt}`;
+  if (!slotSummaries.has(key)) {
+    let summary = null;
+    try {
+      const model = savePokemon.readCard(item.directory, game);
+      let randomized = false;
+      try { randomized = Boolean(saveRun(item.directory, game).run); } catch (_) { /* not a run */ }
+      if (model) summary = { trainer: model.trainer || '', randomized,
+        party: (model.party || []).filter(Boolean).map(pokemon => ({ name: pokemon.nickname, level: pokemon.level })) };
+    } catch (_) { /* a save the launcher can't read: the game still can */ }
+    if (slotSummaries.size > 200) slotSummaries.clear();
+    slotSummaries.set(key, summary);
+  }
+  return slotSummaries.get(key);
+}
+function saveSlots(game = config.game) {
+  if (!playsSaveSlots(game)) return [];
+  return saves.listSlots(process.env, process.platform, game).map(item => ({ slot: item.slot, active: item.active,
+    hasSave: Boolean(item.save), savedAt: item.save?.savedAt || null, ...(slotSummary(item, game) || {}) }));
+}
+function writeSlotInfos(game) {
+  if (!playsSaveSlots(game)) return;
+  for (const item of saves.listSlots(process.env, process.platform, game)) {
+    const summary = slotSummary(item, game);
+    if (!summary) continue;
+    const party = summary.party.map(pokemon => `${pokemon.name} Lv. ${pokemon.level}`).join(' · ');
+    try { saves.writeSlotInfo(item.directory, { trainer: summary.trainer, detail: `${summary.randomized ? 'Randomizer · ' : ''}${party}` }); }
+    catch (error) { log(`Could not write the list of saves: ${error.message}`); }
+  }
+}
+
+
+
+// The game's exit code for the console's reset (B+X+START), when COLO_SOFT_RESET=restart asks for it: a console starts the
+// game again, and so does play
+const SOFT_RESET_EXIT = 75;
 async function launch(command, args, options = {}, label = 'Task', isGame = false) {
   if (active) throw new Error(`Wait for ${active.label} to finish, or stop it first.`);
   try {
@@ -709,6 +787,11 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
     active = null;
     broadcast('activity', activityState());
     if (error) throw error;
+    // B+X+START: the game closed for a reset (host/sdk.c OSResetSystem), and play starts it again
+    if (isGame && code === SOFT_RESET_EXIT && !signal) {
+      log('Soft reset (B+X+START): starting the game again.');
+      return { ok: true, softReset: true };
+    }
     if (code !== 0 || signal) {
       throw Object.assign(new Error(failureMessage(label, { code, signal }, recent, { game: isGame, stopReason })), { exitCode: code, output: recent.slice() });
     }
@@ -1102,7 +1185,7 @@ async function removeOldBuildTools() {
 async function removeOldVersions(shouldStop) {
   const every = games.allFields(config);
   // Each game's discs and folders are safe from the other's cleanup.
-  const protect = [...games.ids().map(id => saves.saveDirectory(process.env, process.platform, id)), ...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom, fields.repo])];
+  const protect = [...games.ids().flatMap(id => saves.listSlots(process.env, process.platform, id).map(item => item.directory)), ...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom, fields.repo])];
   for (const [id, fields] of Object.entries(every)) {
     if (shouldStop?.()) break;
     await removeOldGameVersions(id, fields, protect, shouldStop);
@@ -1207,18 +1290,24 @@ function withFairyType(settings) {
 // The packs in their folder, and the later generations' Pokémon, moves and rules the settings ask for.
 // respectBinary: when writing for a launch, clamp to what the installed game binary supports; the Pokédex passes false
 // so it always reflects the player's current settings even before the next build/update.
-function readPokemonPacks(rom, settings = config.settings, { respectBinary = true } = {}) {
+// listing: for a list of them (the Pokédex's), which leaves out the later generations' game sprites and box icons
+// (pokemonPacks.ownLooks): what's read this way can't be written into the game's files.
+function readPokemonPacks(rom, settings = config.settings, { respectBinary = true, listing = false } = {}) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   if (respectBinary) settings = withFairyType(settings);
   const { tables } = packTables;
+  const built = generations.build(tables, settings), looks = { ...modelLooks(settings), listing };
+  const fromGenerations = pokemonPacks.generationPokemon(tables, built, looks);
+  // packs' Pokémon are read against all seven generations': the Fairy type, and the later generations' Pokémon, moves
+  // and abilities, where the settings give the game them (pokemonPacks.packTables)
+  const forPacks = pokemonPacks.packTables(tables, built, fromGenerations.pokemon, looks);
   const packs = fs.existsSync(pokemonPacksDirectory())
-    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), tables, pokemonPacks.readRegistry(currentSaveDirectory()))
+    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), forPacks, pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
-  const built = generations.build(tables, settings), fromGenerations = pokemonPacks.generationPokemon(tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels() } });
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
   const own = pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
-  return { tables, ...packs, built, generationPokemon: fromGenerations.pokemon, ownRows: own.rows,
+  return { tables, packTables: forPacks, ...packs, built, generationPokemon: fromGenerations.pokemon, ownRows: own.rows,
     problems: [...packs.problems, ...fromGenerations.problems, ...own.problems] };
 }
 
@@ -1228,20 +1317,30 @@ const packLabel = problem => `${problem.pack}${problem.entry ? `/${problem.entry
 // Its pokemon.json gives every field the game has for it (pokemonPacks.exportSpec), so as it is it plays just as its
 // base does; its model and sprites from the disc wait in originals/, which the game doesn't read, until moved up beside
 // it. Each goes in a new folder, <name>-copy, -copy-2 and on. Gives { key, name, folder }.
-const ORIGINALS = 'originals';
+const ORIGINALS = 'originals', OWN_LAST_NATIONAL = 386;
 function makePokemonPack(national) {
   requireFeature('pokemonPacks', 'Pokémon packs');
   if (!Number.isInteger(national)) throw new Error('Choose one of the game\'s Pokémon to make a pack of.');
   const rom = packsDisc(port.validateRom(config.rom, config.game), 'A pack is made');
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
-  const spec = pokemonPacks.exportSpec(packTables.tables, national);
+  // a later generation's Pokémon (past the disc's 386): as the Pokédex lists it, with the model, sprites and cry made for it
+  const later = national > OWN_LAST_NATIONAL;
+  let spec, looks = {};
+  if (later) {
+    const read = readPokemonPacks(rom, config.settings, { respectBinary: false, listing: true });
+    spec = pokemonPacks.exportSpec(read.packTables, national);
+    const species = read.packTables.species.find(each => each.looks && each.national === national) || read.packTables.later.makeSpecies(national);
+    const own = species?.looks?.doll ? null : species?.looks;
+    const file = value => { try { return typeof value === 'string' ? fs.readFileSync(value) : value || null; } catch { return null; } };
+    if (own) looks = { model: file(own.assets?.model), modelShiny: file(own.assets?.modelShiny), body: own.images?.body, bodyShiny: own.images?.bodyShiny,
+      face: own.images?.face, faceShiny: own.images?.faceShiny, cry: file(own.cry?.wav || own.cry?.file) };
+  } else spec = pokemonPacks.exportSpec(packTables.tables, national);
   const stem = spec.name.toLowerCase().replace(/♀/g, '-f').replace(/♂/g, '-m').replace(/é/g, 'e').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `pokemon-${national}`;
   const root = pokemonPacksDirectory();
   let pack = `${stem}-copy`;
   for (let n = 2; fs.existsSync(path.join(root, pack)); n++) pack = `${stem}-copy-${n}`;
   if (!pokemonPacks.FOLDER.test(pack)) throw new Error(`${spec.name} can't be made into a pack folder.`);
-  let looks = {};
-  try { looks = pokedexNames.discLooks(rom, national); } catch (error) { log(`Make a pack: ${spec.name}'s model and sprites couldn't be read from the disc (${error.message}).`); }
+  if (!later) try { looks = pokedexNames.discLooks(rom, national); } catch (error) { log(`Make a pack: ${spec.name}'s model and sprites couldn't be read from the disc (${error.message}).`); }
   const folder = path.join(root, pack, stem), originals = path.join(folder, ORIGINALS);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(root, pack, pokemonPacks.PACK_FILE), `${pokemonPacks.formatJson({ name: `${spec.name} (copy)`, author: '', credits: '' })}\n`);
@@ -1251,7 +1350,7 @@ function makePokemonPack(national) {
     fs.mkdirSync(originals, { recursive: true });
     for (const [asset, data] of files) fs.writeFileSync(path.join(originals, pokemonPacks.FILES[asset]), data);
     fs.writeFileSync(path.join(originals, 'README.txt'), [
-      `${spec.name}'s own model and sprites, from your Pokémon Colosseum disc.`,
+      later ? `${spec.name}'s own model, sprites and cry, as the launcher made them for it.` : `${spec.name}'s own model and sprites, from your Pokémon Colosseum disc.`,
       '',
       'The game doesn\'t read this folder. To start your own from one of these files, change it and move it up a folder,',
       'beside pokemon.json. Without its own model, sprites or cry, the Pokémon looks and sounds as its base does.',
@@ -1286,25 +1385,54 @@ function pbrDiscProblem() {
   return pbrDiscProblemCache.problem;
 }
 function pbrModels() { return path.join(pbrWork(), 'models'); }
-// Whether the game's own Pokémon get Battle Revolution models too: Replace all models is on, and the game shows them
-// (an older game skips them, so they aren't made for it)
-function pbrReplacing(settings = config.settings) { return Boolean(settings.pbrReplaceAll && config.repo && port.playsOwnModels(config.repo)); }
-// The National Pokédex numbers a model is wanted for: the Pokémon of each generation imported, then with Replace all
-// models the game's own, Bulbasaur to Deoxys
-const PBR_LAST_NATIONAL = 493;
-function pbrWanted(settings = config.settings) {
-  const numbers = [];
-  for (const generation of settings.generationPokemon || []) {
-    // (Battle Revolution has the Pokémon to Arceus: generations 5 and 6's have none there)
-    const [first, last] = generations.load(generation).newSpecies;
-    for (let n = first; n <= Math.min(last, PBR_LAST_NATIONAL); n++) numbers.push(n);
-  }
-  if (pbrReplacing(settings)) numbers.push(...pokemonPacks.OWN_NATIONALS);
-  return numbers;
+
+// --- Where each range of Pokémon's models comes from (Settings → Later generations → Pokémon models: src/model-sources.js), as it
+// plays now: the game's own Pokémon (as on the disc, or the player's Battle Revolution or 3DS models of them, where the
+// game can show them), Generation 4's and Generations 5 to 7's. A Pokémon whose source's model isn't made is Substitute's
+// doll (pokemonPacks.dollLooks).
+function pbrDiscReady() { return Boolean(config.pbrDisc && fs.existsSync(config.pbrDisc) && !pbrDiscProblem()); }
+function usumRomReady() { return Boolean(config.usumRom && fs.existsSync(config.usumRom) && !usumRomProblem()); }
+function modelSources(settings = config.settings) {
+  return modelSourcesLib.resolve(settings, { pbr: pbrDiscReady(), usum: usumRomReady(), ownLooks: Boolean(config.repo && port.playsOwnModels(config.repo)) });
 }
-// The game's own Pokémon's Battle Revolution models made so far, for the game's file (its LOOK chunk), where Replace all
-// models is on; [] otherwise
-function pbrOwnModels(tables) { return pbrReplacing() ? pokemonPacks.ownModels(tables, pbrModels()) : []; }
+// a source's models folder (none for the doll, or the game's own)
+function sourceModels(source) { return source === 'pbr' ? pbrModels() : source === '3ds' ? usumModels() : null; }
+// The Substitute doll's pictures, rendered from its model on the player's disc by the launcher's page (doll-icons.js)
+// and kept for each game: { face, body } PNGs, each null until rendered
+function dollIconsFolder() { return path.join(app.getPath('userData'), 'substitute-doll', config.game); }
+function dollImages() {
+  const read = name => { try { return fs.readFileSync(path.join(dollIconsFolder(), name)); } catch { return null; } };
+  return { face: read('face.png'), body: read('body.png') };
+}
+const dollIconsReady = () => ['face.png', 'body.png'].every(name => fs.existsSync(path.join(dollIconsFolder(), name)));
+// The looks pokemonPacks.generationPokemon gives the later generations' Pokémon: each generation's source and folder, the
+// 3DS forms, the game's own Pokémon's (for a form of one of them), and the doll's pictures
+function modelLooks(settings = config.settings) {
+  const sources = modelSources(settings), each = [4, 5, 6, 7], dolls = dollImages();
+  if (!supports('pbrAssets')) return { sources: Object.fromEntries(each.map(n => [n, 'substitute'])), modelsDirectories: {}, dollImages: dolls };
+  return { sources: Object.fromEntries(each.map(n => [n, sources[n]])), modelsDirectories: Object.fromEntries(each.map(n => [n, sourceModels(sources[n])])),
+    formsDirectory: usumModels(), ownDirectory: sourceModels(sources.own), ownSource: sources.own, dollImages: dolls };
+}
+// The National Pokédex numbers a source's models are wanted for: the generations turned on whose source it is, and the
+// game's own where it's theirs
+function sourceWanted(source, settings = config.settings) {
+  const ranges = Object.fromEntries((settings.generationPokemon || []).map(generation => [generation, generations.load(generation).newSpecies]));
+  return modelSourcesLib.wanted(modelSources(settings), source, settings.generationPokemon || [], ranges);
+}
+// Whether the game's own Pokémon get Battle Revolution models: the Pokémon models choice is theirs, and the game shows
+// them (an older game skips them, so they aren't made for it)
+function pbrReplacing(settings = config.settings) { return modelSources(settings).own === 'pbr'; }
+// the game's own Pokémon with models of the player's (Battle Revolution's or the 3DS games')
+function ownModelsOn(settings = config.settings) { return ['pbr', '3ds'].includes(modelSources(settings).own); }
+// The National Pokédex numbers a Battle Revolution model is wanted for (it has the Pokémon to Arceus)
+const PBR_LAST_NATIONAL = 493;
+function pbrWanted(settings = config.settings) { return sourceWanted('pbr', settings).filter(n => n <= PBR_LAST_NATIONAL); }
+// The game's own Pokémon's models made so far from the source chosen for them, for the game's file (its LOOK chunk); []
+// with them as on the disc
+function ownModelLooks(tables) {
+  const folder = ownModelsOn() ? sourceModels(modelSources().own) : null;
+  return folder ? pokemonPacks.ownModels(tables, folder) : [];
+}
 // Made: a model of it is there, no fix to the converter since has changed it (those count once they're made
 // again), and its cry is there, where the game makes cries (noCry: those with a model and no cry yet)
 function pbrState() {
@@ -1318,9 +1446,9 @@ function pbrState() {
     textures: { installed: port.pbrTexturesInstalled(pbrWork()), size: port.PBR_TEXTURE_PACK.size, wanted: pbrTexturesWanted() },
     supported: Boolean(config.repo && fs.existsSync(port.pbrModelsScript(config.repo))),
     // Replace all models: chosen, and whether the game can show them (else the switch asks for an update)
-    replaceAll: Boolean(config.settings.pbrReplaceAll), ownModels: Boolean(config.repo && port.playsOwnModels(config.repo)),
+    replaceAll: pbrReplacing(), ownModels: Boolean(config.repo && port.playsOwnModels(config.repo)),
     // what the switch adds, and what's made without it, for its warning of how much longer making them takes
-    ownCount: pokemonPacks.OWN_NATIONALS.length, generationCount: pbrWanted({ ...config.settings, pbrReplaceAll: false }).length,
+    ownCount: pokemonPacks.OWN_NATIONALS.length, generationCount: pbrWanted({ ...config.settings, ownModels: 'original' }).length,
     generation4Count: generations.load(4).newSpecies[1] - generations.load(4).newSpecies[0] + 1 };
 }
 async function makePbrModels() {
@@ -1361,15 +1489,9 @@ function usumRomProblem() {
   return usumRomProblemCache.problem;
 }
 function usumModels() { return path.join(usumWork(), 'models'); }
-function usumWanted(settings = config.settings) {
-  const numbers = [];
-  for (const generation of settings.generationPokemon || []) {
-    if (generation < 5) continue;
-    const [first, last] = generations.load(generation).newSpecies;
-    for (let n = first; n <= last; n++) numbers.push(n);
-  }
-  return numbers;
-}
+// The National Pokédex numbers a 3DS model is wanted for: the generations whose source it is (Generations 5 to 7, and
+// Generation 4 where chosen), and the game's own where 3DS is theirs
+function usumWanted(settings = config.settings) { return sourceWanted('3ds', settings); }
 function usumState() {
   const wanted = usumWanted(), present = wanted.filter(n => fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.model)));
   const outdated = port.usumOutdated(usumModels(), present);
@@ -1465,14 +1587,14 @@ async function ensureModelAssets() {
   if (pbr.supported && pbr.wanted > pbr.made && pbr.discFound && !pbr.discProblem && modelAssetsTried.pbr !== pbrKey) {
     modelAssetsTried.pbr = pbrKey;
     try { await makePbrModels(); }
-    catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Gameplay.`); }
+    catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
   }
   const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}`;
   // (and once for the Mega Evolution effect, which models made before it came don't have yet)
   if (usum.supported && (usum.wanted > usum.made || (usum.wanted && !usum.megaEffect)) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
     modelAssetsTried.usum = usumKey;
     try { await makeUsumModels(); }
-    catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Gameplay.`); }
+    catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
   }
 }
 
@@ -1495,6 +1617,9 @@ async function ensureItemIcons() {
   } catch (error) { log(`Item pictures couldn't be made from your 3DS Pokémon ROM (${error.message}); the bag shows none.`); }
 }
 
+// The sprites of each file written that can be HD (pokemonPacks.hdSprites), by the file's path, for makeHdSprites.
+const packsSprites = new Map();
+
 // Writes the game's file of Pokémon (pokemonPacks.compile's contents) no bigger than the game reads
 // (port.packsFileLimit): a game handed a bigger one stops rather than play without it, which would have every saved
 // Pokémon that knows a later generation's move forget it. Replace all models' models go first, as they change only how
@@ -1503,6 +1628,7 @@ async function ensureItemIcons() {
 function writePacksFile(file, contents) {
   const limit = port.packsFileLimit(config.repo), mb = bytes => `${Math.ceil(bytes / 1e6)} MB`;
   const { bytes, looks, withLooks } = pokemonPacks.compileWithin(contents, limit);
+  packsSprites.set(file, pokemonPacks.hdSprites(bytes));
   if (withLooks) log(`Replace all models is left out of this game: with it, the game's Pokémon would come to ${mb(withLooks)}, more than the ${mb(limit)} the game can read. The game's own Pokémon look as on the disc.`);
   if (bytes.length > limit) {
     const error = new Error(`The Pokémon for this game come to ${mb(bytes.length)}, more than the ${mb(limit)} the game can read, so it wasn't started: without them, your saved Pokémon would forget their later generations' moves. Turn off a generation's Pokémon or some Pokémon packs, then play again.`);
@@ -1522,11 +1648,25 @@ function writePacksFile(file, contents) {
   return looks;
 }
 
+// The HD images of the sprites in the game's file of Pokémon (`packsFile`, as writePacksFile wrote it) for `game`, in
+// `folder` (hd-sprites.js): the folder, or null when there are none or they couldn't be made, which only leaves them
+// as sharp as the game's own size.
+function makeHdSprites(packsFile, folder, game) {
+  try {
+    const made = hdSprites.writeFolder(folder, packsSprites.get(packsFile) || [], game);
+    if (made.written) log(`HD textures: ${made.written} battle faces and sprites of later generations' and packs' Pokémon made sharper for the game.`);
+    return made.folder;
+  } catch (error) {
+    log(`The HD battle faces of later generations' and packs' Pokémon couldn't be made (${error.message}); they show at the game's own size.`);
+    return null;
+  }
+}
+
 // The file of packs for the game to load, or null when there are none, and how many of its Pokémon are packs' own
 // (not a later generation's). Each Pokémon keeps its row of the species table from then on (pokemon-packs.json, beside
 // the saves).
-function preparePokemonPacks(rom, folder) {
-  const loaded = readPokemonPacks(rom);
+function preparePokemonPacks(rom, folder, settings = config.settings) {
+  const loaded = readPokemonPacks(rom, settings);
   for (const problem of loaded.problems) log(`Pokémon pack ${packLabel(problem)}: ${problem.message}`);
   for (const name of loaded.missing) log(`Pokémon pack ${name} isn't in the packs folder: Pokémon of it in your saves stay hidden until it's back.`);
   const pokemon = [...loaded.pokemon, ...loaded.generationPokemon], { moves, rules, types, speciesChanges } = loaded.built, { ownRows } = loaded;
@@ -1534,8 +1674,8 @@ function preparePokemonPacks(rom, folder) {
   // unless turned off; XD's Move Teacher there is one of its own). It reminds a Pokémon of its own level-up moves, or a
   // later generation's when that's on, and the Fairy moves it's past the level for
   // with the Fairy type (Gardevoir's Moonblast).
-  const relearner = supports('moveRelearner') && config.settings.moveRelearner !== false;
-  const ownLooks = pbrOwnModels(loaded.tables);
+  const relearner = supports('moveRelearner') && settings.moveRelearner !== false;
+  const ownLooks = ownModelLooks(loaded.tables);
   if (!pokemon.length && !moves.length && !rules && !ownRows.length && !ownLooks.length && !relearner && !types && !speciesChanges.length && !formModelsFor(loaded.tables, pokemon).length) return { file: null, own: 0 };
   if (loaded.registryChanged) pokemonPacks.writeRegistry(currentSaveDirectory(), loaded.registry);
   const file = path.join(folder, 'pokemon-packs.bin');
@@ -1543,10 +1683,11 @@ function preparePokemonPacks(rom, folder) {
   logOwnModels(writePacksFile(file, { pokemon, moves, rules, ownRows, relearner, looks: ownLooks, types, speciesChanges, forms }));
   logFormModels(forms);
   if (loaded.pokemon.length) log(`Pokémon packs: ${loaded.pokemon.map(each => `${pokedexNames.displayName(each.name)}${each.form ? ` (${each.form})` : ''} from ${each.key}`).join(', ')}.`);
-  if (config.settings.generationPokemon.length) log(`Later generations: ${generationCounts(config.settings.generationPokemon, loaded.generationPokemon)}, and ${moves.length} new moves.`);
-  if (rules) log(`Battle rules: generation ${rules.generation}${mechanicsLogText(generations.normalize(withFairyType(config.settings)).battleRules, loaded.built.mechanics)}.`);
+  const chosen = generations.normalize(withFairyType(settings));
+  if (chosen.generationPokemon.length) log(`Later generations: ${generationCounts(chosen.generationPokemon, loaded.generationPokemon)}, and ${moves.length} new moves.`);
+  if (rules) log(`Battle rules: generation ${rules.generation}${mechanicsLogText(chosen.battleRules, loaded.built.mechanics)}.`);
   if (types) log(`Gen 6 types: ${types.species.length} of the game's Pokémon and ${types.moves.length} of its moves are Fairy types, with ${moves.filter(move => move.row[generations.MV.type] === generations.FAIRY_TYPE).length} Fairy-type moves.`);
-  else if (config.settings.fairyType) log('Gen 6 types: this version of the game doesn\'t have them yet. Update the game to play with them.');
+  else if (settings.fairyType) log('Gen 6 types: this version of the game doesn\'t have them yet. Update the game to play with them.');
   return { file, own: loaded.pokemon.length };
 }
 
@@ -1558,11 +1699,11 @@ function prepareBattleRules(rom, folder, battleRules, fairyType = false, mechani
   // the generation's Pokémon and each earlier one's: generation 6's rules play the fourth's, fifth's and sixth's
   const generationPokemon = battleRules > generations.COLOSSEUM_RULES ? generations.pokemonGenerations(battleRules) : [];
   const built = generations.build(packTables.tables, { battleRules, generationPokemon, fairyType, mechanicChanges });
-  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, { modelsDirectory: pbrModels(), modelsDirectories: { 4: pbrModels(), 5: usumModels(), 6: usumModels() } });
+  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, modelLooks());
   for (const problem of problems) log(`Generation ${battleRules} Pokémon ${packLabel(problem)}: ${problem.message}`);
   const file = path.join(folder, 'online-rules.bin');
   const forms = formModelsFor(packTables.tables, pokemon);
-  const looks = writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, looks: pbrOwnModels(packTables.tables), types: built.types, speciesChanges: built.speciesChanges, forms });
+  const looks = writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, looks: ownModelLooks(packTables.tables), types: built.types, speciesChanges: built.speciesChanges, forms });
   logFormModels(forms);
   log(`Battle rules: generation ${battleRules}, the room's, with its ${pokemon.length} Pokémon${built.types ? ', with Gen 6 types' : ''}${mechanicsLogText(battleRules, built.mechanics)}.`);
   logOwnModels(looks);
@@ -1575,13 +1716,13 @@ function mechanicsLogText(battleRules, chosen) {
   return Object.entries(changes).map(([id, on]) => `, ${on ? 'with' : 'without'} ${mechanics.get(id)?.name || id}`).join('');
 }
 
-// An online battle by Colosseum's own rules: no packs and no later generation, only the player's Battle Revolution models
-// of the game's own Pokémon where Replace all models is on (how a Pokémon looks is each player's own: it changes nothing
+// An online battle by Colosseum's own rules: no packs and no later generation, only the player's Battle Revolution or 3DS
+// models of the game's own Pokémon where Pokémon models chooses them (how a Pokémon looks is each player's own: it changes nothing
 // in the battle). null when there are none.
 function prepareOwnModels(rom, folder) {
-  if (!pbrReplacing() || !supports('pbrAssets')) return null;
+  if (!ownModelsOn() || !supports('pbrAssets')) return null;
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
-  const looks = pbrOwnModels(packTables.tables);
+  const looks = ownModelLooks(packTables.tables);
   if (!looks.length) return null;
   const file = path.join(folder, 'online-rules.bin');
   const written = writePacksFile(file, { looks });
@@ -1600,9 +1741,11 @@ function generationCounts(chosen, pokemon) {
 let formModelsCache = null;
 function formModelsFor(tables, pokemon) {
   if (!supports('pbrAssets')) return [];
-  const key = `${usumModels()}\0${pokemon.map(each => `${each.id}:${each.national}`).join(',')}`;
+  const sources = modelSources();
+  const key = `${usumModels()}\0${JSON.stringify(sources)}\0${pokemon.map(each => `${each.id}:${each.national}`).join(',')}`;
   if (formModelsCache?.key === key && formModelsCache.tables === tables) return formModelsCache.forms;
-  const forms = pokemonPacks.formModels(tables, usumModels(), pokemon);
+  // (female models to Arceus are the 3DS games' where 3DS is those Pokémon's source)
+  const forms = pokemonPacks.formModels(tables, usumModels(), pokemon, { female3ds: national => modelSourcesLib.sourceOf(sources, national) === '3ds' });
   formModelsCache = { key, tables, forms };
   return forms;
 }
@@ -1613,7 +1756,7 @@ function logFormModels(forms) {
 }
 
 function logOwnModels(looks) {
-  if (looks.length) log(`Battle Revolution models: ${looks.length} of the game's own Pokémon look as they do in Battle Revolution.`);
+  if (looks.length) log(`${modelSources().own === '3ds' ? '3DS' : 'Battle Revolution'} models: ${looks.length} of the game's own Pokémon look as they do there.`);
 }
 
 // A game without packs of its own but with later generations (XD, games.js): the player's battle rules, and the later
@@ -1625,7 +1768,7 @@ function prepareGenerations(rom, folder, settings = config.settings) {
   if (chosen.battleRules <= generations.COLOSSEUM_RULES && !chosen.generationPokemon.length && !chosen.fairyType && !chosen.mechanics.length) return null;
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   const built = generations.build(packTables.tables, chosen);
-  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built);
+  const { pokemon, problems } = pokemonPacks.generationPokemon(packTables.tables, built, modelLooks(settings));
   for (const problem of problems) log(`Later generation's Pokémon ${packLabel(problem)}: ${problem.message}`);
   const file = path.join(folder, 'generations.bin');
   writePacksFile(file, { pokemon, moves: built.moves, rules: built.rules, types: built.types, speciesChanges: built.speciesChanges });
@@ -1641,21 +1784,21 @@ function prepareGenerations(rom, folder, settings = config.settings) {
 // The disc a game's packs and later generations are made from: Colosseum's own, or for another game Colosseum's disc,
 // whose rows its game turns into its own (XD: host/xd/packs.c).
 function packsDisc(rom, what) { return config.game === games.DEFAULT ? rom : teamDisc(what); }
-function preparePlayPacks(rom, folder, battle = null) {
+function preparePlayPacks(rom, folder, battle = null, settings = config.settings) {
   if (battle) {
     if ((battle.rules?.battleRules > generations.COLOSSEUM_RULES || battle.rules?.fairy || battle.rules?.mechanics) && supports('generations'))
       return { file: prepareBattleRules(packsDisc(rom, 'The room\'s battle rules are made'), folder, battle.rules.battleRules, Boolean(battle.rules.fairy),
         { ...(battle.rules.mechanics || {}), gen6Types: Boolean(battle.rules.fairy) }), own: 0 };
-    if (!pbrReplacing() || !supports('pbrAssets')) return { file: null, own: 0 };
-    try { return { file: prepareOwnModels(packsDisc(rom, 'Your Battle Revolution models are given to the game'), folder), own: 0 }; }
-    catch (error) { if (error.stopsPlay) throw error; log(`Your Battle Revolution models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
+    if (!ownModelsOn() || !supports('pbrAssets')) return { file: null, own: 0 };
+    try { return { file: prepareOwnModels(packsDisc(rom, 'Your models of the game\'s own Pokémon are given to the game'), folder), own: 0 }; }
+    catch (error) { if (error.stopsPlay) throw error; log(`Your models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
   }
   if (supports('pokemonPacks')) {
-    try { return preparePokemonPacks(packsDisc(rom, `${activeGame().shortName}'s Pokémon packs and later generations are made`), folder); }
+    try { return preparePokemonPacks(packsDisc(rom, `${activeGame().shortName}'s Pokémon packs and later generations are made`), folder, settings); }
     catch (error) { if (error.stopsPlay) throw error; log(`Pokémon packs weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
   }
   if (!supports('generations')) return { file: null, own: 0 };
-  try { return { file: prepareGenerations(teamDisc(`${activeGame().shortName}'s later generations are made`), folder), own: 0 }; }
+  try { return { file: prepareGenerations(teamDisc(`${activeGame().shortName}'s later generations are made`), folder, settings), own: 0 }; }
   catch (error) { if (error.stopsPlay) throw error; log(`Later generations weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
 }
 
@@ -1734,10 +1877,40 @@ function withHdSprites(rom, species) {
   });
 }
 
+// A picture a list shows (a pack's or a later generation's Pokémon's sprite) as a link the page loads it from,
+// colo-texture://image/<its SHA-1>, rather than in the list itself: a list of a thousand Pokémon then carries only
+// links, and the page reads the pictures it shows as they come on screen. Kept for the session, by their bytes, so a
+// changed picture gets a link of its own.
+const listImages = new Map();
+function listImageUrl(png) {
+  if (!png?.length) return null;
+  const id = crypto.createHash('sha1').update(png).digest('hex');
+  if (!listImages.has(id)) listImages.set(id, png);
+  return `${TEXTURE_SCHEME}://image/${id}`;
+}
+// A disc sprite's data URL (pokedex.js) as a list's link, the same link each time
+const listLinks = new Map();
+function asListImage(url) {
+  if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) return url;
+  let link = listLinks.get(url);
+  if (!link) listLinks.set(url, link = listImageUrl(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')));
+  return link;
+}
+// The picture behind a list's link (listImageUrl) or a data URL, for the main process to read it
+function listImageBytes(url) {
+  const id = String(url || '').startsWith(`${TEXTURE_SCHEME}://image/`) ? url.slice(`${TEXTURE_SCHEME}://image/`.length) : null;
+  if (id) return listImages.get(id) || null;
+  return /^data:image\/png;base64,/.test(url || '') ? Buffer.from(url.slice(url.indexOf(',') + 1), 'base64') : null;
+}
+
 function hdSpriteResponse(request) {
   const missing = () => new Response(null, { status: 404 });
   try {
     const url = new URL(request.url);
+    if (url.hostname === 'image') {
+      const png = listImages.get(url.pathname.slice(1));
+      return png ? new Response(png, { headers: { 'Content-Type': 'image/png' } }) : missing();
+    }
     if (url.hostname === 'form') {
       const [, natText, folder, kind] = url.pathname.split('/');
       const national = Number(natText);
@@ -1767,12 +1940,14 @@ let pokedexPacks = new Map();   // key -> the pack Pokémon, for its model
 // id, name, national, types, abilities, stats, sprite), whether or not its Pokémon are turned on for the story: the
 // icon made from the player's Battle Revolution disc, else its stand-in's.
 const generationDexCache = new Map();
+let generationBuilt = { tables: null, built: new Map() };
 function generationDex(rom, generation = 4) {
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
-  const dirOf = n => (n >= 494 ? usumModels() : pbrModels());
-  const g6Species = generations.load(6)?.species || {};
+  const sources = modelSources();
+  const dirOf = n => sourceModels(modelSourcesLib.sourceOf(sources, n)) || (n >= 494 ? usumModels() : pbrModels());
   const folderOf = n => {
-    const form = n >= generations.FIRST_FORM ? g6Species[n] : null;
+    // (a form's from the generation file it's in: generation 6's to the Alola forms', generation 7's after)
+    const form = n >= generations.FIRST_FORM ? generations.formFile(n)?.species[n] : null;
     if (form?.formOf) {
       for (const base of [usumModels(), dirOf(form.formOf)]) {
         const sub = form.folder && path.join(base, String(form.formOf), 'forms', form.folder);
@@ -1784,19 +1959,28 @@ function generationDex(rom, generation = 4) {
   };
   const made = n => { const f = folderOf(n); return fs.existsSync(path.join(f, pokemonPacks.FILES.model)) && fs.existsSync(path.join(f, pokemonPacks.FILES.body)); };
   const fairyType = Boolean(generations.normalize(withFairyType(config.settings || {})).fairyType);
-  // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's
-  const built = generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType });
-  const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built);
-  const stamp = `${rom}:${generation}:${fairyType}:${pokemon.filter(each => made(each.national)).map(each => each.national).join(',')}`;
+  // the generation's Pokémon and each earlier one's: a Generation 6 party picks the fourth's, fifth's and sixth's (a Generation 7
+  // party the seventh's too)
+  // (the generation's rows, built once for the disc's tables and the Fairy type setting: the same each time)
+  const buildKey = `${generation}:${fairyType}`;
+  if (generationBuilt.tables !== packTables.tables) generationBuilt = { tables: packTables.tables, built: new Map() };
+  if (!generationBuilt.built.has(buildKey))
+    generationBuilt.built.set(buildKey, generations.build(packTables.tables, { battleRules: generation, generationPokemon: generations.pokemonGenerations(generation), fairyType }));
+  const built = generationBuilt.built.get(buildKey);
+  // (what's made of the generation's Pokémon, checked before their looks are read: the list is kept until it changes)
+  const stamp = `${rom}:${generation}:${fairyType}:${JSON.stringify(sources)}:${built.species.filter(each => made(each.number)).map(each => each.number).join(',')}`;
   if (generationDexCache.get(generation)?.stamp === stamp) return generationDexCache.get(generation).list;
-  const disc = withHdSprites(rom, pokedexData.list(rom));
+  const { pokemon } = pokemonPacks.generationPokemon(packTables.tables, built, { ...modelLooks(), listing: true });
+  const disc = withHdSprites(rom, pokedexData.list(rom)), discByNational = new Map(disc.map(item => [item.national, item]));
   const list = pokemonPacks.pokedexEntries(pokemon, packTables.tables).map((entry, i) => {
     const each = pokemon[i], folder = folderOf(each.national), ok = made(each.national);
-    const sprite = ok ? `data:image/png;base64,${fs.readFileSync(path.join(folder, pokemonPacks.FILES.body)).toString('base64')}`
-      : disc.find(item => item.national === each.base.national)?.sprite || null;
-    const shinyFile = path.join(folder, pokemonPacks.FILES.bodyShiny);
-    const spriteShiny = ok ? (fs.existsSync(shinyFile) ? `data:image/png;base64,${fs.readFileSync(shinyFile).toString('base64')}` : null)
-      : disc.find(item => item.national === each.base.national)?.spriteShiny || null;
+    const picture = name => { try { return listImageUrl(fs.readFileSync(path.join(folder, name))); } catch (_) { return null; } };
+    // (the doll's icon, without a model of its own)
+    const sprite = ok ? picture(pokemonPacks.FILES.body)
+      : each.doll && each.images.body ? listImageUrl(each.images.body)
+        : asListImage(discByNational.get(each.base.national)?.sprite) || null;
+    const spriteShiny = ok ? picture(pokemonPacks.FILES.bodyShiny)
+      : each.doll ? null : asListImage(discByNational.get(each.base.national)?.spriteShiny) || null;
     return { id: each.id, name: entry.name, national: each.national, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite, spriteShiny, generation };
   });
   generationDexCache.set(generation, { stamp, list });
@@ -1839,7 +2023,8 @@ function fairyBattleData(rom) {
 function usumForms(national) {
   if (!Number.isInteger(national) || national < 1 || !usumWanted().length) return [];
   // (a female one to Arceus has Battle Revolution's female model in the game, or looks like a male one: femaleForms)
-  return pokemonPacks.formLooks(path.join(usumModels(), String(national)), { female: national >= pokemonPacks.FIRST_3DS });
+  return pokemonPacks.formLooks(path.join(usumModels(), String(national)),
+    { female: national >= pokemonPacks.FIRST_3DS || modelSourcesLib.sourceOf(modelSources(), national) === '3ds' });
 }
 // A Pokémon's Battle Revolution female looks, as the game shows a female one (pokemonPacks.femaleLooks): ids `id` and
 // `shinyId`, where `files` has them
@@ -1857,7 +2042,7 @@ function withUsumForms(entry, national = entry.national) {
 }
 function usumFormLook(national, form) {
   const file = pokemonPacks.formModelFile(path.join(usumModels(), String(national)), form);
-  if (!fs.existsSync(file)) throw new Error('That form\'s model isn\'t made yet: choose your 3DS ROM under Settings → Gameplay, below Generation 5 and 6 Pokémon.');
+  if (!fs.existsSync(file)) throw new Error('That form\'s model isn\'t made yet: choose your 3DS ROM under Settings → Later generations, below Generation 5 and 6 Pokémon.');
   return { pkx: fs.readFileSync(file) };
 }
 
@@ -1869,7 +2054,7 @@ function pokedexList(rom) {
   const own = config.game === games.DEFAULT;
   try {
     if (own || teamDiscReady()) {
-      const loaded = readPokemonPacks(packsDisc(rom, 'The Pokédex\'s packs and later generations are read'), config.settings, { respectBinary: false });
+      const loaded = readPokemonPacks(packsDisc(rom, 'The Pokédex\'s packs and later generations are read'), config.settings, { respectBinary: false, listing: true });
       problems = loaded.problems.map(problem => `${packLabel(problem)}: ${problem.message}`);
       const all = [...loaded.pokemon, ...loaded.generationPokemon];
       const entries = pokemonPacks.pokedexEntries(all, loaded.tables);
@@ -1881,10 +2066,10 @@ function pokedexList(rom) {
           files: { model: each.assets.model, modelShiny: each.assets.modelShiny, modelFemale: female?.model, modelFemaleShiny: female?.modelShiny },
           cry: own ? each.row.readUInt16BE(pokemonCries.VOICE) : pokedexCries.soundOf(rom, each.base.national), ownCry: ownCry(each) });
         const listed = { ...entry, key: `pack:${entry.pack.key}`,
-          sprite: each.images.body ? `data:image/png;base64,${each.images.body.toString('base64')}` : base?.sprite || null,
-          spriteShiny: each.images.bodyShiny ? `data:image/png;base64,${each.images.bodyShiny.toString('base64')}` : each.images.body ? null : base?.spriteShiny || null,
+          sprite: each.images.body ? listImageUrl(each.images.body) : base?.sprite || null,
+          spriteShiny: each.images.bodyShiny ? listImageUrl(each.images.bodyShiny) : each.images.body ? null : base?.spriteShiny || null,
           forms: each.assets.model ? [{ id: 'model', label: 'Normal' }, ...(each.assets.modelShiny ? [{ id: 'modelShiny', label: 'Shiny' }] : []),
-            ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : base?.forms || [] };
+            ...femaleForms(female, 'modelFemale', 'modelFemaleShiny')] : each.doll ? [{ id: 'doll', label: 'Substitute doll' }] : base?.forms || [] };
         // a later generation's Pokémon's 3DS forms (a pack of the player's own is only its own looks)
         return each.generation ? withUsumForms(listed, each.national) : listed;
       });
@@ -1914,10 +2099,10 @@ function pokedexList(rom) {
       for (const entry of species)
         if (entry.evolutionWays?.some(way => way.gender)) entry.evolutionWays = evolutionWays.overlappingLevels(entry.evolutionWays, entry.evolutions.map(nameOf));
       // Platinum's evolutions into a later generation's Pokémon that the game can't make (Eevee's into Leafeon and
-      // Glaceon), shown as such
+      // Glaceon), and the 3DS games' into a form (Pikachu's into Alolan Raichu), shown as such
       for (const [i, target] of packs.entries()) {
         if (!all[i].generation) continue;
-        for (const only of evolutionWays.platinumOnly(all[i].national)) {
+        for (const only of [...evolutionWays.platinumOnly(all[i].national), ...evolutionWays.regionalOnly(all[i].national)]) {
           const from = species.find(entry => entry.national === only.from) || packs.find((entry, j) => all[j].generation && all[j].national === only.from);
           if (!from || from.evolutions.includes(target.key)) continue;
           from.evolutions = [...from.evolutions, typeof from.key === 'string' ? target.pack.key : target.key];
@@ -1933,17 +2118,19 @@ function pokedexList(rom) {
   species = species.map(entry => withUsumForms(entry));
   // canMakePacks: Make a pack is offered for the game's own Pokémon. A pack's speciesId is its number in the chosen game's
   // saves (XD's Generation 4 Pokémon are numbered 2 past Colosseum's), for the Pokémon tab to find it by.
-  return { species: species.map(entry => ({ ...entry, hasCry: hasCry(entry.national) })),
-    packs: packs.map(entry => ({ ...entry, speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
+  return { species: species.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny), hasCry: hasCry(entry.national) })),
+    packs: packs.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny),
+      speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
     canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()) };
 }
 
 // A pack Pokémon's own cry.wav (or its Battle Revolution one), where the game plays it (host/packcries.c), else null: an
 // older game plays its row's, so the Pokédex does too.
 // XD's game plays them from host/xd/cries.c.
+// (a later generation's Pokémon's is its file's path, read when it's played: pokemonPacks.ownLooks's listing)
 function ownCry(each) {
   const plays = root => (config.game === games.DEFAULT ? port.playsPackCries(root) : fs.existsSync(path.join(root, 'host', 'xd', 'cries.c')));
-  return each.cry && config.repo && plays(config.repo) ? each.cry.wav : null;
+  return each.cry && config.repo && plays(config.repo) ? each.cry.wav || each.cry.file || null : null;
 }
 
 // The sound id of a Pokédex entry's cry: a disc Pokémon's own, or what its pack's row has (its base's, unless the pack
@@ -1956,19 +2143,25 @@ function pokedexCry(rom, key) {
 }
 
 // A disc Pokémon's looks with Replace all models: its Battle Revolution models, as the game shows it (pokedexLook)
-const PBR_FORMS = { 'battle-revolution': pokemonPacks.FILES.model, 'battle-revolution-shiny': pokemonPacks.FILES.modelShiny,
-  'battle-revolution-female': pokemonPacks.FILES.femaleModel, 'battle-revolution-female-shiny': pokemonPacks.FILES.femaleModelShiny };
-// The disc's Pokémon with their Battle Revolution models first, where Replace all models has made them: those take the
-// place of its own normal and shiny ones, and any other looks it has (Unown's letters, Castform's weather) stay.
+// The game's own Pokémon's looks of the player's models (Pokémon models: Battle Revolution's or the 3DS games'): each id's
+// source and file in that source's folder for the Pokémon
+const OWN_FORMS = { 'battle-revolution': ['pbr', pokemonPacks.FILES.model], 'battle-revolution-shiny': ['pbr', pokemonPacks.FILES.modelShiny],
+  'battle-revolution-female': ['pbr', pokemonPacks.FILES.femaleModel], 'battle-revolution-female-shiny': ['pbr', pokemonPacks.FILES.femaleModelShiny],
+  '3ds-model': ['3ds', pokemonPacks.FILES.model], '3ds-model-shiny': ['3ds', pokemonPacks.FILES.modelShiny] };
+// The disc's Pokémon with the player's models of them first, where Pokémon models chooses them and they're made: those
+// take the place of its own normal and shiny ones, and any other looks it has (Unown's letters, Castform's weather) stay.
+// (A 3DS one's female model is among its 3DS forms: withUsumForms.)
 function withPbrForms(species) {
-  if (!pbrReplacing()) return species;
+  const source = ownModelsOn() ? modelSources().own : null;
+  if (!source) return species;
+  const prefix = source === 'pbr' ? 'battle-revolution' : '3ds-model';
   return species.map(entry => {
-    const folder = path.join(pbrModels(), String(entry.national));
-    if (!entry.national || !fs.existsSync(path.join(folder, pokemonPacks.FILES.model))) return entry;
-    const own = [{ id: 'battle-revolution', label: 'Normal' },
-      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: 'battle-revolution-shiny', label: 'Shiny' }] : []),
-      ...femaleForms({ model: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModel)), modelShiny: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModelShiny)) },
-        'battle-revolution-female', 'battle-revolution-female-shiny')];
+    const folder = path.join(sourceModels(source), String(entry.national));
+    if (!entry.national || entry.national > modelSourcesLib.OWN_LAST || !fs.existsSync(path.join(folder, pokemonPacks.FILES.model))) return entry;
+    const own = [{ id: prefix, label: 'Normal' },
+      ...(fs.existsSync(path.join(folder, pokemonPacks.FILES.modelShiny)) ? [{ id: `${prefix}-shiny`, label: 'Shiny' }] : []),
+      ...(source === 'pbr' ? femaleForms({ model: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModel)), modelShiny: fs.existsSync(path.join(folder, pokemonPacks.FILES.femaleModelShiny)) },
+        'battle-revolution-female', 'battle-revolution-female-shiny') : [])];
     const forms = entry.forms || [], rest = forms[0]?.label === 'Normal' && forms[1]?.label === 'Shiny' ? forms.slice(2) : forms;
     return { ...entry, forms: [...own, ...rest] };
   });
@@ -1980,18 +2173,21 @@ function pokedexLook(key, form) {
   const name = String(key);
   if (!name.startsWith('pack:')) {
     if (form.startsWith(pokemonPacks.FORM_LOOK)) return usumFormLook(Number(name), form);
-    const pbr = PBR_FORMS[form];
-    if (!pbr) return { national: Number(name) };
-    const file = path.join(pbrModels(), String(Number(name)), pbr);
-    if (!fs.existsSync(file)) throw new Error('That Pokémon\'s Battle Revolution model isn\'t made yet.');
+    const [source, own] = OWN_FORMS[form] || [];
+    if (!own) return { national: Number(name) };
+    const file = path.join(sourceModels(source), String(Number(name)), own);
+    if (!fs.existsSync(file)) throw new Error(`That Pokémon's ${source === 'pbr' ? 'Battle Revolution' : '3DS'} model isn't made yet.`);
     return { pkx: fs.readFileSync(file) };
   }
   const entry = pokedexPacks.get(name.slice('pack:'.length));
   if (!entry) throw new Error('That Pokémon isn\'t in your packs any more.');
   if (form.startsWith(pokemonPacks.FORM_LOOK) && entry.national) return usumFormLook(entry.national, form);
+  // Substitute's doll, the game's own model (for a later generation's Pokémon without a model of its own)
+  if (form === 'doll') return { doll: true };
   if (!['model', 'modelShiny', 'modelFemale', 'modelFemaleShiny'].includes(form)) return { national: entry.base };
   if (!entry.files[form]) throw new Error('That Pokémon has no such model.');
-  return { pkx: entry.files[form] };
+  // (a later generation's Pokémon's is its file, read now: pokemonPacks.ownLooks's listing)
+  return { pkx: typeof entry.files[form] === 'string' ? fs.readFileSync(entry.files[form]) : entry.files[form] };
 }
 
 // Language packs, in the launcher's own folder: every game version uses them; each game has its own (language-packs.js).
@@ -2028,10 +2224,86 @@ async function ensureLanguage(settings) {
 
 // A game that closed with an error says where its crash report is, when it left one.
 function noteCrashReport(error, since) {
+  error.gameCrash = true; // Send logs calls it a crash, not a failed step
   const report = crashReports.newestSince(crashReports.directory(), since);
   if (!report) return;
+  error.crashReport = report.file;
   log(`Crash report: ${report.file}`);
   error.message += ' Settings → Launcher can copy its crash report for a bug report.';
+}
+
+// --- Send logs (log-report.js): a crashed game or a failed step offers to send the session's log, and the game's crash
+// report, to the developers. One offer at a time, the newest; the player can turn the offers off (offerLogReports).
+let reportOffer = null;
+// What the player said Not now to this run of the launcher, so the same failure isn't offered again and again.
+const declinedReports = new Set();
+const reportKey = offer => `${offer.label}\n${offer.message}`;
+function publicOffer(offer = reportOffer) {
+  if (!offer) return null;
+  let logSize = 0;
+  try { logSize = fs.statSync(sessionLog.file()).size; } catch (_) { /* no log yet */ }
+  return { id: offer.id, kind: offer.kind, label: offer.label, message: offer.message, game: offer.gameName,
+    crashReport: Boolean(offer.crashReport), logSize };
+}
+function offerReport(label, error) {
+  if (!config?.settings?.offerLogReports || error.noReport) return;
+  const offer = { id: logReport.newId(), kind: error.gameCrash ? 'crash' : 'step', label, message: String(error.message || error),
+    crashReport: error.crashReport || null, game: config.game, gameName: gameName(), at: Date.now() };
+  if (declinedReports.has(reportKey(offer))) return;
+  reportOffer = offer;
+  broadcast('report-offer', publicOffer());
+}
+function clearReportOffer() {
+  if (!reportOffer) return;
+  reportOffer = null;
+  broadcast('report-offer', null);
+}
+// Settings → Launcher's Send logs: the session so far, with nothing failed.
+function manualReportOffer() {
+  reportOffer = { id: logReport.newId(), kind: 'manual', label: activityState()?.label || '', message: '', crashReport: null,
+    game: config.game, gameName: gameName(), at: Date.now() };
+  return publicOffer();
+}
+function reportVersions(id) {
+  const chosen = games.GAMES[id] || activeGame();
+  const fields = games.allFields(config)[id] || {};
+  const installed = fields.repo ? game.installed(fields.repo, id) : null;
+  return {
+    game: [chosen.name, installed?.gameVersion, installed?.commit && `(${installed.commit.slice(0, 10)})`].filter(Boolean).join(' '),
+    launcher: `${app.getVersion()} · ${config.settings.updateChannel}${portableRoot ? ' · portable' : ''}${app.isPackaged ? '' : ' · from source'}`,
+    system: `${process.platform} ${os.release()} · ${process.arch}${port.gameArch() !== process.arch ? ` (game ${port.gameArch()})` : ''} · ${config.settings.renderer}`
+  };
+}
+async function sendReport({ id, note, contact } = {}) {
+  const offer = reportOffer;
+  if (!offer || offer.id !== id) throw new Error('Those logs are no longer there to send: a new log started since.');
+  const home = os.homedir(), clean = text => logReport.redact(text, { home });
+  const partial = [...partialOutput.values()].sort((a, b) => a.id - b.id);
+  let logText;
+  try { logText = logReport.readBounded(sessionLog.file()) + (partial.length ? `${partial.map(formatEntry).join('\n')}\n` : ''); }
+  catch (error) { logText = `(The session log could not be read: ${error.message})\n${activityLog.snapshot().map(formatEntry).join('\n')}\n`; }
+  let crashReport = null;
+  if (offer.crashReport) { try { crashReport = crashReports.read(offer.crashReport); } catch (_) { /* gone since */ } }
+  const report = { id: offer.id, kind: offer.kind, label: offer.label, error: clean(offer.message), at: offer.at,
+    note: clean(String(note || '').trim()), contact: String(contact || '').trim(), ...reportVersions(offer.game) };
+  const settings = JSON.parse(clean(JSON.stringify(config.settings)));
+  const sent = await logReport.send({ fetch: (...args) => net.fetch(...args), url: logReport.endpoint(), report,
+    log: clean(logText), crashReport: crashReport && clean(crashReport), settings });
+  log(`Sent the logs to the developers (report ${sent.id}).`);
+  if (reportOffer === offer) reportOffer = null;
+  return { id: sent.id };
+}
+function dismissReport({ id, never } = {}) {
+  if (reportOffer && reportOffer.id === id) {
+    if (reportOffer.kind !== 'manual') declinedReports.add(reportKey(reportOffer));
+    reportOffer = null;
+  }
+  if (never && config.settings.offerLogReports) {
+    config.settings = port.normalizeSettings({ ...config.settings, offerLogReports: false });
+    saveConfig();
+    broadcast('settings-changed', null);
+  }
+  return true;
 }
 
 // --- The Jukebox (jukebox-page.js): the game's songs, rendered from the player's disc without the game. A worker thread mixes a
@@ -2129,6 +2401,41 @@ function heroAsk(message) {
   });
 }
 
+// The imported characters, for the Customize worker: their list and where they're kept
+function importedForWorker() {
+  const userData = app.getPath('userData'), imported = importStore.list(userData);
+  heroColors.setImported(imported);
+  return { userData, imported };
+}
+
+// A .glb's JPEG textures, by image index, decoded here as only Electron can (the workers decode PNGs themselves)
+function decodeJpegs(glb) {
+  const images = {}, wanted = modelImport.baseColorImages(glb), { json, bin } = modelImport.readGlb(glb);
+  for (const [index, mimeType] of Object.entries(wanted)) {
+    if (!/jpe?g/i.test(mimeType)) continue;
+    const view = json.bufferViews?.[json.images[index].bufferView];
+    if (!view) continue;
+    const image = nativeImage.createFromBuffer(Buffer.from(bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength)));
+    if (image.isEmpty()) continue;
+    const { width, height } = image.getSize(), bgra = image.toBitmap(), rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < rgba.length; i += 4) { rgba[i] = bgra[i + 2]; rgba[i + 1] = bgra[i + 1]; rgba[i + 2] = bgra[i]; rgba[i + 3] = bgra[i + 3]; }
+    images[index] = { width, height, rgba };
+  }
+  return images;
+}
+
+// A .glb made into the game's format in a worker of its own (model-import-worker.js)
+function convertModel(glb) {
+  let images;
+  try { images = decodeJpegs(glb); } catch (error) { return Promise.reject(error); }
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'model-import-worker.js'));
+    worker.once('message', message => { worker.terminate(); if (message.error) reject(new Error(message.error)); else resolve({ pkx: Buffer.from(message.pkx), info: message.info }); });
+    worker.once('error', error => { worker.terminate(); reject(error); });
+    worker.postMessage({ glb, images });
+  });
+}
+
 // A song picked is rendered by one worker, the song to come, made ahead of time, by another, and the first seconds of a picked song, which it
 // starts playing from while the rest is made, by a third, so that none of them waits behind another (a Colosseum song takes up to several
 // seconds). Each opens the disc and its instruments itself.
@@ -2181,15 +2488,24 @@ async function play(installation = null, battle = null) {
   // the bag's item pictures, for every story start (Play, co-op, an earlier install); an online battle has no bag
   await ensureItemIcons();
   storyStarting++;
-  try { return await playGame(installation, battle); } finally { if (!--storyStarting) openAdoptLink(); }
+  try {
+    // a soft reset starts the game again, as a console does, with no save backups between (the first run's and the last's)
+    let result = await playGame(installation, battle);
+    while (result?.softReset) result = await playGame(installation, battle, { restarted: true });
+    return result;
+  } finally { if (!--storyStarting) openAdoptLink(); }
 }
 
-async function playGame(installation = null, battle = null) {
+async function playGame(installation = null, battle = null, { restarted = false } = {}) {
   const root = installation?.repo || requireRepo();
   const chosen = activeGame();
   if (battle && !supports('online')) throw new Error('Online battles are for Pokémon Colosseum for now.');
   // The player's choices, not the build's: an earlier install plays with them too.
-  const settings = installation ? { ...config.settings, textures: installation.settings?.textures ?? config.settings.textures } : config.settings;
+  const own = installation ? { ...config.settings, textures: installation.settings?.textures ?? config.settings.textures } : config.settings;
+  // Joining a co-op game: its Pokémon are the host's (together.withHostPokemon), so both games have the same ones
+  const hostPokemon = !battle && playingTogether?.mode === 'join' ? playingTogether.pokemon : null;
+  const settings = together.withHostPokemon(own, hostPokemon);
+  if (hostPokemon) log(`Co-op: this game has the host's Pokémon (${together.pokemonText(withFairyType(settings))}); your own settings stay as they are for your own games.`);
   const rom = port.validateRom(installation?.rom || config.rom, chosen.id);
   if (!binaryReady(root)) throw new Error('Set up this version of the game before playing.');
   if (!hdVisualsReady(root, settings))
@@ -2198,15 +2514,23 @@ async function playGame(installation = null, battle = null) {
   if (pbrTexturesWanted(settings)) for (const name of port.dropLeftOutPbrTextures(pbrWork())) log(`Removed ${name} from the Battle Revolution HD textures: the model draws its own.`);
   if (supports('languagePacks')) await ensureLanguage(settings);
   // An online battle plays on no save: the memory card stays as it was.
-  if (!battle) makeSaveBackup('before-play');
+  if (!battle && !restarted) makeSaveBackup('before-play');
+  if (!battle) writeSlotInfos(chosen.id);   // what the game's list of saves shows (New Game, Continue)
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
-  const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle);
+  const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle, settings);
+  // its Pokémon's faces and sprites in HD, with the HD textures on
+  const spriteFolder = packsFile && settings.textures && supports('hdTextures') ? makeHdSprites(packsFile, path.join(cacheFolder, `hd-sprites-${chosen.id}`), chosen.id) : null;
+  // what a co-op room hosted from this story tells the other player's launcher (hostPokemon)
+  if (!battle) storyPokemon = together.pokemonRules(withFairyType(settings));
   // XD's story played as another hero: their field models, made once for the disc (hero-field.js); Colosseum's: the
   // Game Boy Advance heroes' battle models with Wes's Snag Machine motions (hero-snag.js)
   const heroFields = supports('playAs') && !battle ? await makeFieldModels(rom, chosen.id) : null;
   // the Customize page's hero for the story, played whatever hero the save was made with
-  const storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
+  let storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
+  // an imported character takes Wes's place: the story plays as Wes, with the character's models in place of his
+  const importedHero = storyHero && heroColors.hero(storyHero)?.imported ? await makeImportedHero(rom, storyHero, chosen.id) : null;
+  if (storyHero && heroColors.hero(storyHero)?.imported && !importedHero) storyHero = null;
   if (storyHero) log(`The story plays as ${heroColors.hero(storyHero).label} (Customize).`);
   // the heroes in their Customize colours in the story (an online battle has each player's own: hero-bake.js)
   const storyColors = !battle && supports('customize') ? await makeStoryColors(rom, chosen.id, settings, root) : null;
@@ -2222,7 +2546,7 @@ async function playGame(installation = null, battle = null) {
   if (!battle) closeAdoptLink();
   const storyLink = !battle ? await openStoryLink(chosen.id) : null;
   const playEnv = { ...port.buildEnvironment(settings, rom, root, { customTextures: customTextureDirectory(), pbrTextures: pbrTextureFolder(settings), usumTextures: usumTextureFolder(settings), laterGenerations: onlineFeatures(root).randomizerGenerations,
-    gen6Randomizer: onlineFeatures(root).randomizerGen6,
+    gen6Randomizer: onlineFeatures(root).randomizerGen6, gen7Randomizer: onlineFeatures(root).randomizerGen7,
     // a new randomized run can have packs' own Pokémon: there are some, and the game can choose them
     packPokemon: packPokemon > 0 && onlineFeatures(root).randomizerPacks,
     noRepeats: onlineFeatures(root).randomizerNoRepeats, baseForms: onlineFeatures(root).randomizerBaseForms,
@@ -2235,7 +2559,7 @@ async function playGame(installation = null, battle = null) {
     ...(!battle && supports('ecard') && config.ecardFolder ? { COLO_ECARD: config.ecardFolder, COLO_ECARD_NEXT: ecardNextFile() } : {}),
     ...(supports('randomizer') ? { COLO_RANDOMIZER_LOG: spoilerFile() } : {}),
     ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
-    ...(storyHero ? { COLO_PLAYER: storyHero } : {}),
+    ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
     SMS_GX_SHADER_CACHE: path.join(cacheFolder, chosen.id === games.DEFAULT ? 'gx-programs.bin' : `gx-programs-${chosen.id}.bin`),
@@ -2246,6 +2570,8 @@ async function playGame(installation = null, battle = null) {
     // online co-op (src/together.js): hosting or joining the story, for this play only
     ...(!battle && playingTogether ? together.environment(playingTogether) : {}),
     ...(config.settings.discordPresence && supports('discordPresence') ? { COLO_PRESENCE: '1' } : {}),
+    // B+X+START: the game closes with SOFT_RESET_EXIT and play starts it again (an online battle's game just closes)
+    ...(!battle ? { COLO_SOFT_RESET: 'restart' } : {}),
     ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}),
     // the 3DS games' Mega Evolution effect, made with the 3DS models (without it a Pokémon Mega Evolves as Castform changes)
     ...(supports('pbrAssets') && port.megaEffectFile(usumModels()) ? { COLO_MEGA_EFFECT: port.megaEffectFile(usumModels()) } : {}),
@@ -2254,6 +2580,9 @@ async function playGame(installation = null, battle = null) {
     // the player's own music in place of the game's songs (soundtrack.js), online battles too: each game plays it only on its own
     // speakers, and the battle's sync (its random draws and its state's digest, the port's host/onlinedigest.c) has no sound in it
     ...(games.supports(chosen.id, 'soundtrack') ? soundtrack.environment(soundtrackDirectory(chosen.id)) : {}) };
+  // the HD sprites, read after every HD pack, so a pack's own image of one (the Battle Revolution pack's faces) wins
+  if (spriteFolder && playEnv.SMS_TEXTURE_PACKS !== undefined)
+    playEnv.SMS_TEXTURE_PACKS = [...(playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0' ? [playEnv.SMS_TEXTURE_PACKS] : []), spriteFolder].join(';');
   // an online battle's players in their colours: the HD images made for them, read before the HD pack's
   if (battle?.looks?.length && playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0') playEnv.SMS_TEXTURE_PACKS = [...battle.looks, playEnv.SMS_TEXTURE_PACKS].join(';');
   // the story's heroes in their colours: their repainted textures, read before any other pack's (with no HD pack too)
@@ -2266,11 +2595,14 @@ async function playGame(installation = null, battle = null) {
   startPresence(startedAt, Boolean(battle));
   const settingsWatch = setInterval(() => keepGameSettings(gameSettingsFile), GAME_SETTINGS_POLL_MS);
   if (!battle) storyGame = chosen.id;
+  let softReset = false;
   try {
     const running = launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, playLabel(), true);
     // (launch has started it by now: its pid, kept while it runs, for a launcher opened after this one closes)
     if (!battle && active?.label === playLabel() && active.child?.pid) noteGameRunning(chosen.id, active.child.pid, cmd.command);
-    return await running;
+    const result = await running;
+    softReset = Boolean(result?.softReset);
+    return result;
   } catch (error) {
     // Stop game ends it on purpose: that is no failure to report.
     if (!wasStopped(startedAt)) {
@@ -2291,7 +2623,7 @@ async function playGame(installation = null, battle = null) {
       // trades waiting for the save can go to the card now
       setTimeout(() => { syncTrades(); if (onlineTradesInstance?.state.journal.length) syncOnlineTrades(); if (localTradesInstance?.state.journal.length) syncLocalTrades(); }, 0);
     }
-    if (!battle) {
+    if (!battle && !softReset) {
       try { makeSaveBackup('after-play'); }
       catch (error) { log(`Save backup failed: ${error.message}`); }
     }
@@ -2321,6 +2653,7 @@ function keepGameSettings(file) {
 let storyGame = null;            // the game whose story is running ('colosseum' or 'xd'), or null
 let storyLive = null;            // its live picture and commands (shadowtrade.LiveGame), while it runs
 let storyCoop = null;            // live co-op room controller (together.wireLiveHost) for the running story
+let storyPokemon = null;         // the running story's Pokémon (together.pokemonRules), for a co-op room hosted from it
 let playingTogetherRelay = null; // relay for a game launched via playTogether()
 let playingTogetherState = null; // active room snapshot while playTogether() is running
 let shadowtradeTrades = null;
@@ -2379,7 +2712,9 @@ function wireStoryLive(link, gameId) {
         build,
         version: installed?.gameVersion || '',
         launcher: app.getVersion(),
-        listed: options.listed !== undefined ? Boolean(options.listed) : Boolean(config.together?.listed)
+        listed: options.listed !== undefined ? Boolean(options.listed) : Boolean(config.together?.listed),
+        // the Pokémon the running game was started with, which the joining game then has too
+        pokemon: storyPokemon || together.pokemonRules(withFairyType(config.settings))
       };
     },
     createRelay: () => new CoopRelay({ fetch: (...args) => net.fetch(...args) }),
@@ -2546,7 +2881,8 @@ function closeStoryLink(link) {
 function trades() {
   if (!shadowtradeTrades) shadowtradeTrades = new shadowtrade.Shadowtrade({ folder: path.join(app.getPath('userData'), 'shadowtrade'),
     fetch: (...args) => net.fetch(...args), log, onChange: view => broadcast('shadowtrade', view), arrivals: arrivals(),
-    takesLater: game => tradeReceiver(game).laterPokemon, takesGen6: game => tradeReceiver(game).gen6Pokemon });
+    takesLater: game => tradeReceiver(game).laterPokemon, takesGen6: game => tradeReceiver(game).gen6Pokemon,
+    takesGen7: game => tradeReceiver(game).gen7Pokemon });
   return shadowtradeTrades;
 }
 
@@ -2592,7 +2928,8 @@ function arrivalData(game) {
 // A Pokédex sprite as the game takes it: RGBA, no larger than 192 pixels across
 function arrivalArt(url) {
   if (!url) return null;
-  let image = /^data:/.test(url) ? nativeImage.createFromDataURL(url) : nativeImage.createFromPath(url.replace(/^file:\/\//, ''));
+  const listed = listImageBytes(url);
+  let image = listed ? nativeImage.createFromBuffer(listed) : /^data:/.test(url) ? nativeImage.createFromDataURL(url) : nativeImage.createFromPath(url.replace(/^file:\/\//, ''));
   if (image.isEmpty()) return null;
   const { width, height } = image.getSize(), scale = Math.min(1, 192 / Math.max(width, height));
   if (scale < 1) image = image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'best' });
@@ -2645,7 +2982,7 @@ function shadowtradeReady(game) {
   } catch (_) { return false; }
 }
 
-function saveDirectoryOf(game) { return game === config.game ? currentSaveDirectory() : saves.saveDirectory(process.env, process.platform, game); }
+function saveDirectoryOf(game) { return game === config.game ? currentSaveDirectory() : cardDirectory(game); }
 function saveRandomized(game) { try { return Boolean(saveRun(saveDirectoryOf(game), game).run); } catch (_) { return false; } }
 
 // How a game's save can be reached now: the running game's (once it has a save loaded and sends its live picture), the card
@@ -2719,7 +3056,8 @@ function pokemonPage() {
   if (model) {
     const each = pokemon => pokemon && { ...pokemon, forms: formChoices(game, pokemon), tradeProblem: savePokemon.offerProblem(model, pokemon),
       tradeLater: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'later',
-      tradeGen6: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'gen6' };
+      tradeGen6: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'gen6',
+      tradeGen7: pokemon.shadow && savePokemon.shadowtradeKind(game, pokemon.species) === 'gen7' };
     model = { ...model, party: model.party.map(each), boxes: model.boxes.map(box => ({ ...box, pokemon: box.pokemon.map(each) })) };
   }
   const gameRunning = storyGame === game || heldGame()?.game === game;
@@ -2810,10 +3148,11 @@ function onlineTradeAccess(game) {
 // with the settings that put them in the game
 function tradeReceiver(game) {
   const settings = config.settings || {}, gens = (settings.generationPokemon || []).map(Number);
-  const later = gens.includes(4), gen6 = gens.includes(6);
+  const later = gens.includes(4), gen6 = gens.includes(6), gen7 = gens.includes(7);
   const rules = Number(settings.battleRules) || 0;
   return { game, laterPokemon: later, laterMoves: later || rules >= 4, laterItems: rules >= 4,
-    gen6Pokemon: gen6, gen6Moves: gen6 || rules >= 6, gen6Items: rules >= 6 };
+    gen6Pokemon: gen6, gen6Moves: gen6 || rules >= 6, gen6Items: rules >= 6,
+    gen7Pokemon: gen7, gen7Moves: gen7 || rules >= 7, gen7Items: rules >= 7 };
 }
 
 function syncOnlineTrades() {
@@ -2863,7 +3202,7 @@ const IMPORT_KINDS = {
   ds: { name: 'DS save', games: 'Diamond, Pearl or Platinum', extensions: ['sav', 'srm', 'dsv'] },
   bw: { name: 'DS save', games: 'Black, White, Black 2 or White 2', extensions: ['sav', 'srm', 'dsv'] },
   // (the decrypted "main" file JKSM and Checkpoint copy has no extension)
-  '3ds': { name: '3DS save', games: 'X, Y, Omega Ruby or Alpha Sapphire: the decrypted "main" file', extensions: ['*'] }
+  '3ds': { name: '3DS save', games: 'X, Y, Omega Ruby, Alpha Sapphire, Sun, Moon, Ultra Sun or Ultra Moon: the decrypted "main" file', extensions: ['*'] }
 };
 // What the game takes (tradeReceiver), and whether its Hidden abilities mechanic is on (a hidden ability's mark)
 function importReceiver(game) {
@@ -2874,7 +3213,7 @@ function importReceiver(game) {
 // Why the chosen game can't import from that kind of save now, or null
 function importProblem(kind) {
   if (kind === 'ds' && !tradeReceiver(config.game).laterPokemon)
-    return 'Turn on Generation 4 Pokémon first, under Settings → Gameplay → Later generations: Pokémon from a DS save need it.';
+    return 'Turn on Generation 4 Pokémon first, under Settings → Later generations: Pokémon from a DS save need it.';
   return null;
 }
 // The Pokémon already in the chosen game's save, by species:personality:trainer (the page's model)
@@ -2966,6 +3305,7 @@ function saveEditCatalog(game) {
   const receiver = {
     ...baseReceiver,
     gen6Items: baseReceiver.gen6Items || chosen.mechanics.includes('items'),
+    gen7Items: baseReceiver.gen7Items || chosen.mechanics.includes('gen7Items'),
     // (the Mega Stones and orbs, the Z-Crystals: the game has them with Mega Evolution or Z-Moves on by themselves too)
     megaItems: chosen.mechanics.includes('megaEvolution'), zItems: chosen.mechanics.includes('zMoves'),
     fairyType: Boolean(chosen.fairyType),
@@ -3037,7 +3377,7 @@ function saveEditCatalog(game) {
       else dexByColosseum.set(entry.id, entry);
     }
   }
-  const dexOrder = (battleRules >= 6 || receiver.gen6Stats) ? [6, 4] : [4, 6];
+  const dexOrder = battleRules >= 7 ? [7, 6, 4] : (battleRules >= 6 || receiver.gen6Stats) ? [6, 4, 7] : [4, 6, 7];
   for (const gen of dexOrder) {
     for (const entry of battle.generations?.[gen]?.dex || []) {
       if (!dexByColosseum.has(entry.id)) dexByColosseum.set(entry.id, entry);
@@ -3049,16 +3389,18 @@ function saveEditCatalog(game) {
 }
 
 // The editor's Form and Variant: families of a Pokémon and its forms that are Pokémon of their own (generation 6's
-// rows 722 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
+// numbers 10000 on: Deoxys' Formes, Rotom's appliances, Therian Formes...), as lists of species ids the save can have, and
 // each Pokémon's looks the 3DS conversion made (src/pokemon-packs.js formModels' kinds: its other forms, its female
 // model), by National number: [{ value, label }], value as the game's forced variant (save-pokemon-edit.js).
 function editFormsCatalog(dex) {
   const byNational = new Map(), ids = new Set(dex.map(entry => entry.id));
-  for (const entry of dex) if (entry.national && entry.national <= 721 && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
+  for (const entry of dex) if (entry.national && entry.national < generations.FIRST_FORM && !entry.pack && !byNational.has(entry.national)) byNational.set(entry.national, entry.id);
   const families = [];
-  const g6 = generations.load(6);
+  // (generation 6's file's forms, and generation 7's own after them, 10878 on)
+  const g6 = generations.load(6), g7 = generations.load(7);
+  const formSpecies = [...Object.entries(g6.species), ...Object.entries(g7.species).filter(([number]) => !g6.species[number])];
   const grouped = new Map(), formNames = {};
-  for (const [number, spec] of Object.entries(g6.species)) {
+  for (const [number, spec] of formSpecies) {
     if (Number(number) < generations.FIRST_FORM || !spec.formOf) continue;
     const id = generations.speciesId(Number(number));
     if (!ids.has(id)) continue;
@@ -3070,6 +3412,14 @@ function editFormsCatalog(dex) {
   }
   for (const [base, forms] of grouped) if (byNational.has(base)) families.push([byNational.get(base), ...forms]);
   const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
+  // the forms that are rows, by their base and folder: without generation 6's Pokémon on (no rows in the game), such a
+  // form is a look only, its base's types, stats and abilities kept (an Alola form's Ice type needs its row)
+  const rowFolders = new Map();
+  for (const [number, spec] of formSpecies) {
+    if (Number(number) < generations.FIRST_FORM || !spec.formOf || !spec.folder) continue;
+    if (!rowFolders.has(spec.formOf)) rowFolders.set(spec.formOf, new Set());
+    rowFolders.get(spec.formOf).add(spec.folder);
+  }
   for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
     let listed = [];
@@ -3077,19 +3427,22 @@ function editFormsCatalog(dex) {
     const looks = [];
     // a female one's model to Arceus: Battle Revolution's, where the game shows it (a Generation 4 Pokémon's, or with
     // Replace all models the game's own Pokémon's), as pokemonPacks.formModels leaves the 3DS games' out
-    const pbrFemale = national < pokemonPacks.FIRST_3DS && (national > pokemonPacks.OWN_NATIONALS.length || pbrReplacing())
+    const sourceOf = modelSourcesLib.sourceOf(modelSources(), national);
+    const pbrFemale = national < pokemonPacks.FIRST_3DS && sourceOf === 'pbr'
       && fs.existsSync(path.join(pbrModels(), String(national), pokemonPacks.FILES.femaleModel));
     if (pbrFemale) looks.push({ value: 0x80, label: 'Female model' });
     for (const each of Array.isArray(listed) ? listed : []) {
       if (!Number.isInteger(each.form) || each.form < 0 || each.form > 0x7f) continue;
-      if (each.female && national < pokemonPacks.FIRST_3DS) continue;
+      if (each.female && national < pokemonPacks.FIRST_3DS && sourceOf !== '3ds') continue;
       const folder = String(each.folder || ''), dir = path.join(usumModels(), String(national), 'forms', folder);
       if (!fs.existsSync(path.join(dir, pokemonPacks.FILES.model))) continue;
       const hasBody = fs.existsSync(path.join(dir, pokemonPacks.FILES.body)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.face));
       const hasShiny = fs.existsSync(path.join(dir, pokemonPacks.FILES.bodyShiny)) || fs.existsSync(path.join(dir, pokemonPacks.FILES.faceShiny));
       const art = hasBody ? { sprite: `${TEXTURE_SCHEME}://form/${national}/${folder}/normal`, ...(hasShiny ? { spriteShiny: `${TEXTURE_SCHEME}://form/${national}/${folder}/shiny` } : {}) } : {};
       if (each.female && !each.form) looks.push({ value: 0x80, label: 'Female model', ...art });
-      else if (!each.female && each.kind === 'form' && !withRows.has(national)) looks.push({ value: each.form, label: String(each.name || folder), ...art });
+      else if (!each.female && each.kind === 'form' && !withRows.has(national)) {
+        looks.push({ value: each.form, label: `${each.name || folder}${rowFolders.get(national)?.has(folder) ? ' (look only)' : ''}`, ...art });
+      }
       // a Mega Evolution's, a Primal Reversion's or a battle form's (Zen Mode, Blade Forme) as a look only: its model,
       // with the Pokémon's own stats, types and ability, as a Pokémon really in that form shows it in battle anyway
       else if (!each.female && (each.kind === 'mega' || each.kind === 'battle')) looks.push({ value: each.form, label: `${each.name || folder} (look only)`, ...art });
@@ -3230,7 +3583,9 @@ async function playTogether(value) {
   const chosen = activeGame();
   const build = together.coopBuild(chosen.id, game.installed(config.repo, config.game));
   const listed = request.mode === 'host' ? Boolean(request.listed) : false;
-  const hello = { name: request.name, game: chosen.id, build, version: game.installed(config.repo, config.game)?.gameVersion || '', launcher: app.getVersion(), ...(request.mode === 'host' ? { listed } : {}) };
+  // a host's Pokémon go with its hello: the joining launcher gives its game the same (playGame's hostPokemon)
+  const hello = { name: request.name, game: chosen.id, build, version: game.installed(config.repo, config.game)?.gameVersion || '', launcher: app.getVersion(),
+    ...(request.mode === 'host' ? { listed, pokemon: together.pokemonRules(withFairyType(config.settings)) } : {}) };
   const relay = new CoopRelay({ fetch: (...args) => net.fetch(...args) });
   playingTogetherRelay = relay;
   const tell = state => { playingTogetherState = state; broadcastTogether(state); };
@@ -3252,10 +3607,10 @@ async function playTogether(value) {
       tell({ code: formatCode(code), hosting: true, listed, playing: false });
       log(`Hosting co-op: the other player joins with the code ${formatCode(code)}${listed ? ' (public lobby)' : ''}.`);
     } else {
-      const { relayPort, host } = await relay.join(request.code, hello);
+      const { relayPort, host, pokemon } = await relay.join(request.code, hello);
       config.together = together.remembered({ ...config.together, code: request.code });
       saveConfig();
-      playingTogether = { mode: 'join', port: relayPort, name: request.name, build };
+      playingTogether = { mode: 'join', port: relayPort, name: request.name, build, pokemon };
       tell({ code: formatCode(request.code), hosting: false, playing: true, peer: host });
       log(`Joining ${host}'s co-op game.`);
     }
@@ -3334,7 +3689,7 @@ async function clean(dryRun) {
     log(`Free up space would remove the game's build (${gb(size(build))} GB). The next Play builds it again.`);
     return { ok: true };
   }
-  if (saves.cleanupWouldRemoveSaves(root, currentSaveDirectory()))
+  if (saves.listSlots(process.env, process.platform, config.game).some(item => saves.cleanupWouldRemoveSaves(root, item.directory)))
     throw new Error('Your memory card is inside a build folder. Move it outside the build folders before cleanup.');
   makeSaveBackup('before-cleanup');
   await fs.promises.rm(build, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -3460,6 +3815,7 @@ function onlineFeatures(root, id = config.game) {
         // the randomizer's fourth generation, and generations 5 and 6
         randomizerGenerations: bytes.includes('randomizer: later generations'),
         randomizerGen6: bytes.includes('randomizer: gen 5 and 6'),
+        randomizerGen7: bytes.includes('randomizer: gen 7'),
         // and Pokémon packs' own Pokémon
         randomizerPacks: bytes.includes('randomizer: packs\' Pokemon'),
         // no evolution family twice, and starters and Shadow Pokémon of first forms only
@@ -3478,7 +3834,7 @@ function onlineFeatures(root, id = config.game) {
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }
@@ -3509,6 +3865,7 @@ function randomizerCapabilities(root, repoReady, packPokemon = hasOwnPackPokemon
   return {
     laterGenerations: features.randomizerGenerations,
     gen6Randomizer: features.randomizerGen6,
+    gen7Randomizer: features.randomizerGen7,
     packPokemon: Boolean(packPokemon && features.randomizerPacks),
     noRepeats: features.randomizerNoRepeats,
     baseForms: features.randomizerBaseForms,
@@ -3645,15 +4002,16 @@ function partyNames() {
   } catch (_) { return {}; }
 }
 
-// What a room for both games takes under later battle rules (src/crossplay.js options): Gen 4's and Gen 5-6's
+// What a room for both games takes under later battle rules (src/crossplay.js options): Gen 4's, Gen 5-6's and Gen 7's
 // Pokémon, moves, items, second abilities, hidden abilities, and Fairy moves.
 function crossLater(rules) {
-  const gen = rules.battleRules >= 6 ? 6 : 4;
+  const gen = rules.battleRules >= 7 ? 7 : rules.battleRules >= 6 ? 6 : 4;
   let species = {};
   try { species = battleData(teamDisc()).generations[gen]?.species || {}; } catch (error) { log(`Team builder: couldn't read abilities from the disc (${error.message}).`); }
   const chosen = formats.chosenMechanics(rules);
-  return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, fairy: Boolean(rules.fairy),
+  return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, gen7: rules.battleRules >= 7, fairy: Boolean(rules.fairy),
     gen6Items: mechanics.has(chosen, 'items'), megaItems: mechanics.has(chosen, 'megaEvolution'), zItems: mechanics.has(chosen, 'zMoves'),
+    gen7Items: mechanics.has(chosen, 'gen7Items'),
     hiddenAbilities: mechanics.has(chosen, 'hiddenAbilities'),
     secondAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 1)),
     hiddenAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 2)) };
@@ -3742,9 +4100,32 @@ function makeStoryColors(rom, game, settings, root) {
   });
 }
 
+// An imported character's files for the story (imported-hero-worker.js), made once for the character and disc: the
+// folder the game reads them from (COLO_HERO_MODEL, host/player.c), or null when they can't be made (the story then
+// plays as the save's own hero).
+function makeImportedHero(rom, id, game = 'colosseum') {
+  const userData = app.getPath('userData');
+  let paths, images;
+  try { paths = importStore.paths(userData, id); images = decodeJpegs(fs.readFileSync(paths.glb)); }
+  catch (error) { log(`The imported character couldn't be read for the story (${error.message}).`); return Promise.resolve(null); }
+  return new Promise(done => {
+    // (each game's files in a folder of their own: the worker keeps one set a folder)
+    const worker = new Worker(path.join(__dirname, 'imported-hero-worker.js'), { workerData: { rom, model: paths.model, glb: paths.glb, root: path.join(paths.game, game), images, game } });
+    worker.once('message', ({ folder, error }) => {
+      worker.terminate();
+      if (error) log(`The imported character couldn't be made for the story (${error}); it plays as the save's own hero.`);
+      done(error ? null : folder);
+    });
+    worker.once('error', error => { log(`The imported character couldn't be made for the story (${error.message}).`); done(null); });
+  });
+}
+
 // The hero the Customize page says every story save plays as in `game`, or null (each save's own)
 function chosenStoryHero(game) {
-  try { return heroColors.storyHero(heroLook.readLooks(app.getPath('userData')), game); } catch (_) { return null; }
+  try {
+    heroColors.setImported(importStore.list(app.getPath('userData')));   // (an imported character may be the one)
+    return heroColors.storyHero(heroLook.readLooks(app.getPath('userData')), game);
+  } catch (_) { return null; }
 }
 
 // The hero the player's save plays as (the game's own stamp in it): Colosseum's Wes, or XD's Michael, for a save without
@@ -4197,6 +4578,10 @@ function state() {
   const rCanApply = Boolean(rSave.exists && (rPlanned ? rReady : true) && !randomizer.runsEqual(rSave.run, rPlanned));
   return {
     config, platform: info,
+    // the setup guide is still to be shown (a new player's Begin setup, or anyone's next Play)
+    setupGuideDue: setupGuideDue(),
+    // the Substitute doll's pictures are still to be rendered, from the chosen game's disc (doll-icons.js)
+    dollIconsDue: Boolean(supports('generations') && romError === '' && config.rom && !dollIconsReady()),
     // The game chosen on the Play page, the others to choose from, and what the chosen one has of the launcher's
     // features; and its release's repositories, for Game source's placeholders.
     currentGame: { ...games.summary(config.game), release: { repository: release.repository, branch: release.branch,
@@ -4227,9 +4612,9 @@ function state() {
       previousReady: Boolean(config.previousInstall && binaryReady(config.previousInstall.repo)) },
     otherGame: otherGameState(),
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
-    saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(),
+    saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
-    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure,
+    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(),
     // The run on the memory card, and whether the game on disk can play one.
     randomizerSave: rSave, randomizerReady: rReady,
     randomizerApply: rCanApply ? {
@@ -4239,6 +4624,7 @@ function state() {
     } : null,
     randomizerGenerations: repoReady && onlineFeatures(config.repo).randomizerGenerations,
     randomizerGen6: repoReady && onlineFeatures(config.repo).randomizerGen6,
+    randomizerGen7: repoReady && onlineFeatures(config.repo).randomizerGen7,
     randomizerPacks: repoReady && onlineFeatures(config.repo).randomizerPacks,
     randomizerNoRepeats: repoReady && onlineFeatures(config.repo).randomizerNoRepeats,
     randomizerBaseForms: repoReady && onlineFeatures(config.repo).randomizerBaseForms,
@@ -4334,7 +4720,7 @@ function markChangelogSeen() {
 
 // Development runs stay out of the numbers unless pointed at a test API.
 // Launcher updates. Update automatically on: found updates download by themselves and install when the launcher
-// quits. Off: the launcher still checks, at start and every half hour, so the top bar can show Update ready. Its
+// quits. Off: the launcher still checks, as it opens and every half hour, so the top bar can show Update ready. Its
 // update (renderer.js startUpdate) downloads it (download-app-update), then restarts into it (install-app-update).
 function setupAppUpdater() {
   const url = process.env.COLO_LAUNCHER_UPDATE_URL;
@@ -4358,7 +4744,7 @@ function setupAppUpdater() {
       } catch (_) { /* offline, or GitHub's hourly limit: keep the last notice */ }
       return appUpdate;
     };
-    if (app.isPackaged) setTimeout(check, 10000);
+    if (app.isPackaged) check();
     ipcMain.handle('check-app-update', check);
     ipcMain.handle('download-app-update', () => shell.openExternal(releasesPage));
     return;
@@ -4397,7 +4783,8 @@ function setupAppUpdater() {
   });
   // Checks run whether or not updates are automatic; with them off, nothing downloads by itself.
   const check = () => { if (!['downloading', 'ready'].includes(appUpdate.state)) checkAppUpdate(); };
-  setTimeout(check, 10000);
+  // At once: the window reads appUpdate as it loads, and is sent each change after.
+  check();
   setInterval(check, 30 * 60 * 1000);
   ipcMain.handle('check-app-update', () => checkAppUpdate());
   ipcMain.handle('download-app-update', async () => {
@@ -4643,8 +5030,9 @@ function registerHandlers() {
         .map(each => [each.generation, generations.moveCategories(each.generation)])) };
   });
   ipcMain.handle('pokedex-model', (_event, key, form) => {
-    const look = pokedexLook(key, String(form));
-    return withHdTextures(look.pkx ? hsdModel.parseModel(look.pkx) : pokedexData.model(port.validateRom(config.rom, config.game), look.national, String(form)));
+    const look = pokedexLook(key, String(form)), rom = port.validateRom(config.rom, config.game);
+    if (look.doll) return withHdTextures(pokedexData.dollModel(rom));
+    return withHdTextures(look.pkx ? hsdModel.parseModel(look.pkx) : pokedexData.model(rom, look.national, String(form)));
   });
   // Save model…: the model on screen saved where the player chooses (model-file.js), answered with the file's name, or
   // null when they cancel. `files` are the ways it can be saved, the first offered first; the type chosen picks one.
@@ -4660,24 +5048,44 @@ function registerHandlers() {
     if (look.pkx) return saveModel([{ name: modelFile.madeModelName(label), data: look.pkx }]);
     const rom = port.validateRom(config.rom, config.game), disc = new Disc(rom);
     let files;
-    try { files = modelFile.discModelFiles(disc, String(label || 'That Pokémon'), { file: pokedexData.archive(rom, look.national, String(form)) }); }
+    try { files = modelFile.discModelFiles(disc, String(label || 'That Pokémon'), { file: look.doll ? pokedexNames.DOLL_ARCHIVE : pokedexData.archive(rom, look.national, String(form)) }); }
     finally { disc.close(); }
     return saveModel(files);
   });
   // The Customize page: a hero's model with its textures sorted into colour regions, and the colours chosen.
   ipcMain.handle('hero-model', (_event, id, kind) => {
     requireFeature('customize', 'Customize');
-    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: kind === 'stand' ? 'stand' : 'battle', ...heroFolders() });
+    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: kind === 'stand' ? 'stand' : 'battle', ...heroFolders(), ...importedForWorker() });
   });
   ipcMain.handle('hero-clip', (_event, id, motion, wesMoves) => {
     requireFeature('customize', 'Customize');
-    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), motion: String(motion), wesMoves: Boolean(wesMoves) });
+    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), motion: String(motion), wesMoves: Boolean(wesMoves), ...importedForWorker() });
+  });
+  // Import model…: a .glb of the player's made into the game's format (model-import.js, in its own worker), kept as a
+  // character of the Customize page's (model-import-store.js). Returns its entry, or null when no file was chosen.
+  ipcMain.handle('hero-import-model', async () => {
+    requireFeature('customize', 'Customize');
+    const chosen = await dialog.showOpenDialog(window, { title: 'Import a character model', properties: ['openFile'],
+      filters: [{ name: 'glTF binary model', extensions: ['glb'] }, { name: 'All files', extensions: ['*'] }] });
+    if (chosen.canceled || !chosen.filePaths[0]) return null;
+    const file = chosen.filePaths[0], glb = fs.readFileSync(file);
+    const { pkx, info } = await convertModel(glb);
+    const entry = importStore.save(app.getPath('userData'), { label: path.basename(file).replace(/\.glb$/i, ''), glb, pkx, info });
+    log(`Customize: imported ${path.basename(file)} as ${entry.id} (${info.triangles} triangles, ${info.joints} joints, ${info.clips.length} animations)`);
+    return entry;
+  });
+  ipcMain.handle('hero-remove-model', (_event, id) => {
+    requireFeature('customize', 'Customize');
+    heroStopWorker();   // (it may hold the model read)
+    return importStore.remove(app.getPath('userData'), String(id));
   });
   ipcMain.handle('hero-close', () => heroStopWorker());
   // A hero's model as the page shows it (`kind` 'stand' or 'battle', as hero-look.js reads it): the battle model's own
   // archive (or the .pkx in it), or the field model's entry of the shared one it's in.
   ipcMain.handle('hero-save-model', async (_event, id, kind) => {
     requireFeature('customize', 'Customize');
+    const imported = importStore.list(app.getPath('userData')).find(each => each.id === String(id));
+    if (imported) return saveModel([{ name: modelFile.madeModelName(imported.label), data: importStore.readModel(app.getPath('userData'), imported.id) }]);
     const hero = heroColors.heroIn(String(id), config.game);
     if (!hero) throw new Error('There\'s no such hero.');
     const disc = new Disc(port.validateRom(config.rom, config.game));
@@ -4688,9 +5096,16 @@ function registerHandlers() {
   });
   // with the hero the save plays as, whom the player battles online as until they choose one
   // and the game whose heroes the page shows (its disc's)
-  ipcMain.handle('hero-looks', () => ({ ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game,
-    heroes: heroColors.heroesFor(config.game).map(hero => hero.id) }));
-  ipcMain.handle('save-hero-looks', (_event, looks) => heroLook.saveLooks(app.getPath('userData'), looks));
+  ipcMain.handle('hero-looks', () => {
+    const imported = importStore.list(app.getPath('userData'));
+    heroColors.setImported(imported);
+    return { ...heroLook.readLooks(app.getPath('userData')), saveHero: saveHero(), game: config.game, imported,
+      heroes: heroColors.heroesFor(config.game).map(hero => hero.id) };
+  });
+  ipcMain.handle('save-hero-looks', (_event, looks) => {
+    heroColors.setImported(importStore.list(app.getPath('userData')));   // (the story may be an imported character's)
+    return heroLook.saveLooks(app.getPath('userData'), looks);
+  });
   // Hero colour presets to share (hero-colors.js presetText): on the clipboard, or in a file of the player's choosing.
   const sharedText = text => String(text ?? '').slice(0, heroColors.PRESET_LIMIT);
   ipcMain.handle('hero-preset-copy', async (_event, text) => { await clipboard.writeText(sharedText(text)); return true; });
@@ -4713,7 +5128,9 @@ function registerHandlers() {
   });
   ipcMain.handle('pokedex-cry', (_event, key) => {
     const own = String(key).startsWith('pack:') ? pokedexPacks.get(String(key).slice('pack:'.length))?.ownCry : null;
-    if (own) return own;
+    if (Buffer.isBuffer(own)) return own;
+    // (a later generation's Pokémon's file, played as the game would: its disc cry when the file isn't a cry it can read)
+    if (own) try { const wav = fs.readFileSync(own); pokemonPacks.readCry(wav); return wav; } catch (_) { /* its row's */ }
     const rom = port.validateRom(config.rom, config.game), wav = pokedexCries.wav(rom, pokedexCry(rom, key));
     if (!wav) throw new Error('That Pokémon has no cry on this disc.');
     return wav;
@@ -4738,8 +5155,9 @@ function registerHandlers() {
     return shell.openPath(soundtrackDirectory());
   });
   ipcMain.handle('pokedex-clip', (_event, key, form, index) => {
-    const look = pokedexLook(key, String(form));
-    return look.pkx ? hsdModel.parseClip(look.pkx, Number(index)) : pokedexData.clip(port.validateRom(config.rom, config.game), look.national, String(form), Number(index));
+    const look = pokedexLook(key, String(form)), rom = port.validateRom(config.rom, config.game);
+    if (look.doll) return pokedexData.dollClip(rom, Number(index));
+    return look.pkx ? hsdModel.parseClip(look.pkx, Number(index)) : pokedexData.clip(rom, look.national, String(form), Number(index));
   });
   // The Jukebox's Purification Chamber dances Ludicolo round the edge and Miror B. in the middle, read straight from the disc's own files (the Pokédex's
   // way would read the whole species list first, which takes a fifth of a second, to find the one file). Miror B. is in XD's disc only (null in Colosseum's).
@@ -4814,6 +5232,33 @@ function registerHandlers() {
     }
     return state();
   });
+  // The setup guide's settings, which no task depends on (port.withGuideSettings): saved even while the game is being
+  // set up, so a new player chooses how to play while it builds.
+  // The Substitute doll's model on the game's disc and its idle's first frame, for the page to render its pictures
+  // (doll-icons.js), and the pictures it renders, kept for this game.
+  ipcMain.handle('doll-model', () => {
+    const rom = port.validateRom(config.rom, config.game), model = pokedexData.dollModel(rom);
+    const idle = model.motions?.find(motion => motion.kind === 'idle') || model.motions?.[0];
+    return { model, clip: idle ? pokedexData.dollClip(rom, idle.index) : null };
+  });
+  ipcMain.handle('save-doll-icons', (_event, icons) => {
+    const png = value => {
+      const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
+      const data = match && Buffer.from(match[1], 'base64');
+      if (!data || data.length > 1 << 20 || !data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) throw new Error('The Substitute doll\'s pictures couldn\'t be made.');
+      return data;
+    };
+    const face = png(icons?.face), body = png(icons?.body);
+    fs.mkdirSync(dollIconsFolder(), { recursive: true });
+    fs.writeFileSync(path.join(dollIconsFolder(), 'face.png'), face);
+    fs.writeFileSync(path.join(dollIconsFolder(), 'body.png'), body);
+    return state();
+  });
+  ipcMain.handle('save-guide-settings', (_event, input) => {
+    config.settings = port.withGuideSettings(config.settings, input);
+    saveConfig();
+    return state();
+  });
   ipcMain.handle('update-channels', () => updateChannels());
   ipcMain.handle('choose-rom', async () => {
     if (operation || active) throw new Error('Finish the current task before changing game files.');
@@ -4839,8 +5284,13 @@ function registerHandlers() {
     broadcastOnline();
     return state();
   });
+  // The Battle Revolution disc and the 3DS ROM are read only when their assets are made (setupGame makes them after the
+  // build, ensureModelAssets), so the setup guide can have them chosen while the game builds; not while they're made.
+  const refuseWhileMaking = (label, what) => {
+    if (active?.label === label) throw new Error(`Wait for the ${what} to be made, or stop it first.`);
+  };
   ipcMain.handle('choose-pbr-disc', async () => {
-    if (operation || active) throw new Error('Finish the current task before changing game files.');
+    refuseWhileMaking('Make Battle Revolution assets', 'Battle Revolution assets');
     const chosen = await dialog.showOpenDialog(window, {
       title: 'Choose a file from your own Pokémon Battle Revolution disc',
       properties: ['openFile'],
@@ -4863,7 +5313,7 @@ function registerHandlers() {
     return state();
   });
   ipcMain.handle('choose-usum-rom', async () => {
-    if (operation || active) throw new Error('Finish the current task before changing game files.');
+    refuseWhileMaking('Make 3DS Pokémon assets', '3DS Pokémon assets');
     const chosen = await dialog.showOpenDialog(window, {
       title: 'Choose your decrypted Pokémon Ultra Sun, Ultra Moon, Sun or Moon (.3ds) ROM',
       properties: ['openFile'],
@@ -5033,6 +5483,37 @@ function registerHandlers() {
     log(`Exported ${save.title} save to ${file}.`);
     return { file: path.basename(file), trainer: save.trainer, damaged: save.damaged, extraBoxPokemon: save.extraBoxPokemon, randomized: Boolean(saveRun(currentSaveDirectory(), config.game).run) };
   }));
+  // The Saves tab's list of saves: play on one from the next start, start a new one with the next New Game, or delete one
+  // (backed up first). The game's own title chooses too, while it runs: so none of this then.
+  ipcMain.handle('save-slot', async (_event, action, slot) => {
+    if (operation || active) throw new Error('Close the game first: it chooses its saves itself while it runs.');
+    if (!playsSaveSlots()) throw new Error('Update the game from the Play page to keep more than one save.');
+    const game = config.game, title = activeGame().name;
+    if (action === 'new') {
+      const made = saves.newSlot(process.env, process.platform, game);
+      log(`The next New Game in ${title} starts a new save (save ${made}). Your other saves stay as they are.`);
+      return { slot: made };
+    }
+    const item = saves.listSlots(process.env, process.platform, game).find(each => each.slot === slot);
+    if (!item) throw new Error('That save is no longer there.');
+    if (action === 'use') {
+      saves.useSlot(slot, process.env, process.platform, game);
+      log(`${title} plays save ${slot} from now on.`);
+      return { slot };
+    }
+    if (action === 'delete') {
+      const summary = slotSummary(item, game);
+      const answer = await dialog.showMessageBox(window, {
+        type: 'warning', buttons: ['Cancel', 'Delete save'], defaultId: 0, cancelId: 0,
+        message: `Delete save ${slot}${summary?.trainer ? ` (${summary.trainer})` : ''}?`,
+        detail: 'It is backed up first: Restore a backup brings it back, after choosing this save again.' });
+      if (answer.response !== 1) return { cancelled: true };
+      const result = saves.deleteSlot(slot, process.env, process.platform, game);
+      log(`Deleted ${title} save ${slot}.${result.backup ? ` Backed up to ${result.backup}.` : ''}`);
+      return result;
+    }
+    throw new Error('Unknown save action.');
+  });
   ipcMain.handle('restore-saves', async (_event, id) => {
     if (operation || active) throw new Error('Stop the running game or task before restoring saves.');
     if (!saves.listBackups().some(item => item.id === id && item.source === currentSaveDirectory()))
@@ -5086,12 +5567,16 @@ function registerHandlers() {
   ipcMain.handle('open-discord', () => shell.openExternal(DISCORD_INVITE));
   ipcMain.handle('steam-status', () => steamStatus());
   ipcMain.handle('steam-offered', (_event, prompt) => markSteamOffered(prompt));
+  ipcMain.handle('setup-guide-seen', () => markSetupGuideSeen());
   ipcMain.handle('add-to-steam', (_event, options) => exclusive('Add to Steam', () => addToSteam(options)));
   ipcMain.handle('copy-crash-report', () => {
     const report = crashReports.list(crashReports.directory())[0];
     if (!report) throw new Error('There are no crash reports.');
     clipboard.writeText(crashReports.read(report.file));
   });
+  ipcMain.handle('report-offer-manual', () => manualReportOffer());
+  ipcMain.handle('send-report', (_event, input) => sendReport(input));
+  ipcMain.handle('dismiss-report', (_event, input) => dismissReport(input));
   ipcMain.handle('open-crash-reports', () => {
     fs.mkdirSync(crashReports.directory(), { recursive: true });
     return shell.openPath(crashReports.directory());

@@ -21,7 +21,7 @@ const { png } = require('./pokedex');
 const { colosseumPkx } = require('./xd-disc');
 
 // The folders' version: made again when it changes (raise it whenever what's made changes)
-const VERSION = 3;  // 2: the faces' blink frames, and regions sorted by where they're drawn; 3: small textures judged at the disc's size
+const VERSION = 4; // Vehicle customization across the bike models.
 const KEPT = 4;
 const PKX_HEADER = 0x40;
 
@@ -32,7 +32,40 @@ const PKX_HEADER = 0x40;
 const PEOPLE = 'people_archive.fsys';
 const STORY_MODELS = {
   colosseum: {
-    wes: [{ file: 'pkx_ken_a1.fsys' }, { file: 'field_common.fsys', entry: 0x00f70400 }],
+    bike: [
+      { file: 'people_archive.fsys', entry: 0x06af0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+      { file: 'people_archive.fsys', entry: 0x0c6b0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+      { file: 'people_archive.fsys', entry: 0x0c6c0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+      { file: 's1_out.fsys', entry: 0x0c6c0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+      { file: 's2_out_3.fsys', entry: 0x06af0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+      { file: 'world_map.fsys', entry: 0x0c6c0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+      { file: 'world_map.fsys', entry: 0x0c6b0400, textureIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+    ],
+    // Full-disc audit: field, battle, scene/menu copies and both shared motorcycle models.
+    // The motorcycle contains both heroes and the vehicle: select each hero's textures only.
+    rui: [
+      { file: 'field_common.fsys', entry: 0x00f30400 },
+      { file: 'm1_out.fsys', entry: 0x08110400 },
+      { file: 'm1_out.fsys', entry: 0x0d4e0400 },
+      { file: 'people_archive.fsys', entry: 0x08110400 },
+      { file: 'people_archive.fsys', entry: 0x0d4e0400 },
+      { file: 'pkx_hizuki_a1.fsys' },
+      { file: 'people_archive.fsys', entry: 0x0c6b0400, textureIndices: [20, 21] },
+      { file: 'world_map.fsys', entry: 0x0c6b0400, textureIndices: [20, 21] },
+    ],
+    wes: [
+      { file: 'field_common.fsys', entry: 0x00f70400 },
+      { file: 'name_entry_menu.fsys', entry: 0x00f70400 },
+      { file: 'people_archive.fsys', entry: 0x0d1c0400 },
+      { file: 'people_archive.fsys', entry: 0x06bd0400 },
+      { file: 'pkx_ken_a1.fsys' },
+      { file: 's2_out_3.fsys', entry: 0x06bd0400 },
+      { file: 's2_snatchroom_1.fsys', entry: 0x06bd0400 },
+      { file: 'title.fsys', entry: 0x00f70400 },
+      { file: 'topmenu.fsys', entry: 0x00f70400 },
+      { file: 'people_archive.fsys', entry: 0x0c6b0400, textureIndices: [24, 26, 27, 28, 29] },
+      { file: 'world_map.fsys', entry: 0x0c6b0400, textureIndices: [24, 26, 27, 28, 29] },
+    ],
     brendan: [{ file: 'pkx_agb_m_a1.fsys' }, { file: PEOPLE, entry: 0x0d220400 }],
     may: [{ file: 'pkx_agb_f_a1.fsys' }, { file: PEOPLE, entry: 0x031e0400 }],
     red: [{ file: 'pkx_akami_m_a1.fsys' }, { file: PEOPLE, entry: 0x0d270400 }],
@@ -56,7 +89,7 @@ const paintedHeroes = (looks, game) => colors.heroesFor(game).map(hero => hero.i
 // Each model's file from the disc, as hsd-model.js reads one (a Colosseum-layout pkx); a model the disc hasn't is left out
 function readModels(disc, list) {
   const archives = new Map(), out = [];
-  for (const { file, entry } of list) {
+  for (const { file, entry, textureIndices } of list) {
     if (!disc.files.has(file)) continue;
     if (!archives.has(file)) archives.set(file, fsys.entries(disc.file(file)));
     const found = entry === undefined ? archives.get(file)[0] : archives.get(file).find(each => each.id === entry);
@@ -65,10 +98,16 @@ function readModels(disc, list) {
     if (entry !== undefined) {
       const pkx = Buffer.concat([Buffer.alloc(PKX_HEADER), data]);
       pkx.writeUInt32BE(data.length, 0);
-      out.push(pkx);
+      out.push(textureIndices ? { pkx, textureIndices } : pkx);
     } else out.push(disc.gameId?.startsWith('GXX') ? colosseumPkx(data) : data);
   }
   return out;
+}
+
+// A mixed scene model can contain a vehicle and both heroes. Keep only this hero's images.
+function storyTextures(model) {
+  const textures = hsd.parseModel(model.pkx || model, { animated: true }).textures;
+  return model.textureIndices ? model.textureIndices.map(i => textures[i]).filter(Boolean) : textures;
 }
 
 // An HD pack image, decoded, or null
@@ -84,9 +123,9 @@ function readImage(found) {
 // texture-pack-lookup.js's of the game's texture pack folders, or null.
 function heroImages(heroId, models, chosen, index) {
   const out = new Map();
-  for (const pkx of models) {
+  for (const model of models) {
     // with the images its texture animations swap in (a battle model's face as the hero blinks)
-    const textures = hsd.parseModel(pkx, { animated: true }).textures, base = colors.prepare(heroId, textures);
+    const textures = storyTextures(model), base = colors.prepare(heroId, textures);
     const found = textures.map(texture => (index && texture.disc ? texturePackLookup.findReplacement(index, texture.disc) : null));
     const large = found.map(readImage), sorted = large.some(Boolean) ? colors.prepare(heroId, large.map((image, i) => image || textures[i]), textures) : null;
     textures.forEach((texture, i) => {
@@ -118,9 +157,10 @@ function makeStoryPack(rom, game, looks, root, folders = []) {
     const index = folders.length ? texturePackLookup.indexFolders(folders) : null;
     const models = new Map(heroes.map(id => [id, readModels(disc, STORY_MODELS[game][id])]));
     const hash = crypto.createHash('sha256').update(JSON.stringify({ VERSION, game, colors: heroes.map(id => [id, Object.entries(looks.colors[id]).sort()]) }));
-    for (const id of heroes) for (const pkx of models.get(id)) {
-      hash.update(pkx);
-      if (index) for (const texture of hsd.parseModel(pkx, { animated: true }).textures) {
+    for (const id of heroes) for (const model of models.get(id)) {
+      hash.update(model.pkx || model);
+      if (model.textureIndices) hash.update(JSON.stringify(model.textureIndices));
+      if (index) for (const texture of storyTextures(model)) {
         const found = texture.disc && texturePackLookup.findReplacement(index, texture.disc);
         if (!found) continue;
         try { const { size, mtimeMs } = fs.statSync(found.file); hash.update(`${found.file}:${size}:${mtimeMs}`); } catch (_) { /* not there after all */ }
@@ -161,4 +201,4 @@ function prune(root, keep) {
   for (const { at, name, time } of dated) if (name.endsWith('.tmp') && Date.now() - time > ABANDONED) fs.rmSync(at, { recursive: true, force: true });
 }
 
-module.exports = { VERSION, STORY_MODELS, paintedHeroes, makeStoryPack, heroImages };
+module.exports = { VERSION, STORY_MODELS, paintedHeroes, makeStoryPack, heroImages, readModels, storyTextures };

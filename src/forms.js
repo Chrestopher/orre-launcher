@@ -3,7 +3,7 @@
 // The forms a player can change a Pokémon into, as the 3DS and DS games' items do (Reveal Glass, DNA Splicers,
 // Gracidea, Prison Bottle, Meteorite, Griseous Orb, Rotom's appliances): the Pokémon page's Change form, for now in place
 // of those items (the story has no way to get them yet). A form with stats of its own is a Pokémon of its own in the
-// game (generation 6's file, 722 on: src/generations.js); its number in the game is that plus 26, as a Generation 5 or
+// game (generation 6's file, 10748 on: src/generations.js); its number in the game is that plus 26, as a Generation 5 or
 // 6 Pokémon's. Forms that are set once (Wormadam's cloak, Basculin's stripes, Pumpkaboo's size, a female Meowstic) and
 // battle forms (Aegislash, Darmanitan, Meloetta) aren't changed here.
 //
@@ -14,27 +14,28 @@
 const SPECIES_OFFSET = 26, MOVE_OFFSET = 3;
 // by the base's National number: its forms' numbers (generation 6's file), the base's own first
 const CHANGERS = {
-  386: { by: 'Meteorite', forms: [386, 722, 723, 724] },
-  479: { by: 'Rotom Catalog', forms: [479, 727, 728, 729, 730, 731] },
-  487: { by: 'Griseous Orb', forms: [487, 732] },
-  492: { by: 'Gracidea', forms: [492, 733] },
-  641: { by: 'Reveal Glass', forms: [641, 735] },
-  642: { by: 'Reveal Glass', forms: [642, 736] },
-  645: { by: 'Reveal Glass', forms: [645, 737] },
-  646: { by: 'DNA Splicers', forms: [646, 738, 739] },
-  720: { by: 'Prison Bottle', forms: [720, 747] }
+  386: { by: 'Meteorite', forms: [386, 10748, 10749, 10750] },
+  479: { by: 'Rotom Catalog', forms: [479, 10753, 10754, 10755, 10756, 10757] },
+  487: { by: 'Griseous Orb', forms: [487, 10758] },
+  492: { by: 'Gracidea', forms: [492, 10759] },
+  641: { by: 'Reveal Glass', forms: [641, 10761] },
+  642: { by: 'Reveal Glass', forms: [642, 10762] },
+  645: { by: 'Reveal Glass', forms: [645, 10763] },
+  646: { by: 'DNA Splicers', forms: [646, 10764, 10765] },
+  720: { by: 'Prison Bottle', forms: [720, 10773] }
 };
 // a form's own move (National numbers), which takes the last form's place: [form, its move, the base's in its place]
 const OWN_MOVES = [
-  [727, 315], [728, 56], [729, 59], [730, 403], [731, 437],   // Rotom's: Overheat, Hydro Pump, Blizzard, Air Slash, Leaf Storm
-  [738, 553, 549], [738, 559, 184], [739, 554, 549], [739, 558, 184],   // Kyurem's: Freeze Shock / Ice Burn for Glaciate, Fusion Bolt / Flare for Scary Face
-  [747, 621, 593]   // Hoopa Unbound's Hyperspace Fury for Hyperspace Hole
+  [10753, 315], [10754, 56], [10755, 59], [10756, 403], [10757, 437],   // Rotom's: Overheat, Hydro Pump, Blizzard, Air Slash, Leaf Storm
+  [10764, 553, 549], [10764, 559, 184], [10765, 554, 549], [10765, 558, 184],   // Kyurem's: Freeze Shock / Ice Burn for Glaciate, Fusion Bolt / Flare for Scary Face
+  [10773, 621, 593]   // Hoopa Unbound's Hyperspace Fury for Hyperspace Hole
 ];
-const ROTOM_FORMS = [727, 728, 729, 730, 731], THUNDER_SHOCK = 84;
+const ROTOM_FORMS = [10753, 10754, 10755, 10756, 10757], THUNDER_SHOCK = 84;
 
 // the game's (Colosseum's) number of a National or form number, and back
-const gameSpecies = number => (number >= 387 ? number + SPECIES_OFFSET : number);
-const numberOf = species => (species >= 387 + SPECIES_OFFSET ? species - SPECIES_OFFSET : species);
+const FIRST_FORM = 10000;   // (a form's number is its row plus this: src/generations.js)
+const gameSpecies = number => (number >= FIRST_FORM ? number - FIRST_FORM : number >= 387 ? number + SPECIES_OFFSET : number);
+const numberOf = species => (species > 721 + SPECIES_OFFSET ? species + FIRST_FORM : species >= 387 + SPECIES_OFFSET ? species - SPECIES_OFFSET : species);
 const gameMove = national => (national >= 355 ? national + MOVE_OFFSET : national);
 
 // The forms of `number` (a National or form number) a player can change it into, with what canon changes them with:

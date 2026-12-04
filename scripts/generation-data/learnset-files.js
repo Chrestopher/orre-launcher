@@ -1,7 +1,8 @@
 'use strict';
 
-// Makes src/gen3-learnsets.js, src/gen4-learnsets.js and src/gen6-learnsets.js: the moves each Pokémon could know in the
-// third generation, in the fourth, and in the sixth (X and Y's rules: its own, and the fourth's brought over), which the competitive online formats check a party against (src/formats.js, "Only legal Pokémon"). It
+// Makes src/gen3-learnsets.js, src/gen4-learnsets.js, src/gen6-learnsets.js and src/gen7-learnsets.js: the moves each Pokémon
+// could know in the third generation, in the fourth, in the sixth (X and Y's rules: its own, and the fourth's brought over),
+// and in the seventh (Sun and Moon's: its own, and the sixth's brought over), which the competitive online formats check a party against (src/formats.js, "Only legal Pokémon"). It
 // is what the team builder offers (src/battle-data.js):
 //   - the third: the disc's own moves, then generations/gen3-learnsets.json (Pokémon Showdown's, made by learnsets.js
 //     here: level-up, TM and HM, move tutor, egg and event moves of Ruby, Sapphire, Emerald, FireRed, LeafGreen,
@@ -27,7 +28,9 @@ const FILES = {
   3: { lastMove: 354, least: 386, global: 'coloGen3Learnsets', words: 'third' },
   4: { lastMove: 470, least: 493, global: 'coloGen4Learnsets', words: 'fourth' },
   // generation 6's (X and Y's rules): every move to Hyperspace Fury (624), and the fourth, fifth and sixth's Pokémon
-  6: { lastMove: 624, least: 721, global: 'coloGen6Learnsets', words: 'sixth' }
+  6: { lastMove: 624, least: 721, global: 'coloGen6Learnsets', words: 'sixth' },
+  // generation 7's (Sun and Moon's rules): every move to Light That Burns the Sky (745), and the Pokémon to Zeraora
+  7: { lastMove: 745, least: 807, global: 'coloGen7Learnsets', words: 'seventh' }
 };
 
 function file(generation, species) {
@@ -41,7 +44,7 @@ function file(generation, species) {
   // the Pokémon with a hidden ability the game plays (generation 6's; an online member's ability 2)
   const hidden = Object.entries(species).filter(([, entry]) => entry.hidden).map(([id]) => Number(id)).sort((a, b) => a - b);
   if (lines.length < least) throw new Error(`The disc gave ${lines.length} Pokémon with moves in generation ${generation}: it should be at least ${least}.`);
-  const from = generation === 3 ? 'the disc\'s\n// moves and generations/gen3-learnsets.json' : generation === 6 ? 'generations/gen6.json,\n// gen6-learnsets.json, gen4-learnsets.json and gen3-learnsets.json'
+  const from = generation === 3 ? 'the disc\'s\n// moves and generations/gen3-learnsets.json' : generation === 7 ? 'generations/gen7.json,\n// gen7-learnsets.json, gen6-learnsets.json, gen4-learnsets.json and gen3-learnsets.json' : generation === 6 ? 'generations/gen6.json,\n// gen6-learnsets.json, gen4-learnsets.json and gen3-learnsets.json'
     : 'generations/gen4.json,\n// gen4-learnsets.json and gen3-learnsets.json';
   return `'use strict';
 
@@ -79,7 +82,7 @@ function main() {
   const [rom] = process.argv.slice(2);
   if (!rom) throw new Error('usage: node learnset-files.js PATH-TO-DISC.iso');
   const data = readBattleData(rom);
-  for (const [generation, species] of [[3, data.species], [4, data.generations[4].species], [6, data.generations[6].species]]) {
+  for (const [generation, species] of [[3, data.species], [4, data.generations[4].species], [6, data.generations[6].species], [7, data.generations[7].species]]) {
     const out = path.join(__dirname, '..', '..', 'src', `gen${generation}-learnsets.js`);
     fs.writeFileSync(out, file(generation, species));
     console.log(`${out}: ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);

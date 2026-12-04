@@ -25,9 +25,9 @@ const BASE_FORMS = 256;
 const SPREAD = 512;
 // A pack's own Pokémon in the game's spoiler log: this much past its place in the species table, as it may share its base's number.
 const PACK_SPECIES = 0x10000;
-const GENERATIONS = { randomizerGen1: 1, randomizerGen2: 2, randomizerGen3: 4, randomizerGen4: 8, randomizerGen5: 16, randomizerGen6: 32 };
+const GENERATIONS = { randomizerGen1: 1, randomizerGen2: 2, randomizerGen3: 4, randomizerGen4: 8, randomizerGen5: 16, randomizerGen6: 32, randomizerGen7: 64 };
 const GAME_GENERATIONS = 7;   // the game's own: the first three
-const GEN4 = 8, GEN5 = 16, GEN6 = 32, GEN56 = GEN5 | GEN6;
+const GEN4 = 8, GEN5 = 16, GEN6 = 32, GEN56 = GEN5 | GEN6, GEN7 = 64;
 
 // The stamp, in a save's unscrambled slot: its place in the body, past where the body starts.
 const STAMP = 8 + 0x1df80;
@@ -76,10 +76,11 @@ function normalize(input = {}) {
     randomizerSimilar: input.randomizerSimilar !== false, randomizerNoLegendaries: Boolean(input.randomizerNoLegendaries),
     randomizerGen1: input.randomizerGen1 !== false, randomizerGen2: input.randomizerGen2 !== false, randomizerGen3: input.randomizerGen3 !== false,
     randomizerGen4: input.randomizerGen4 !== false, randomizerGen5: input.randomizerGen5 !== false, randomizerGen6: input.randomizerGen6 !== false,
+    randomizerGen7: input.randomizerGen7 !== false,
     randomizerPacks: input.randomizerPacks !== false,
     randomizerNoRepeats: Boolean(input.randomizerNoRepeats), randomizerBaseForms: Boolean(input.randomizerBaseForms) };
-  if (!settings.randomizerGen1 && !settings.randomizerGen2 && !settings.randomizerGen3 && !settings.randomizerGen4 && !settings.randomizerGen5 && !settings.randomizerGen6)
-    settings.randomizerGen1 = settings.randomizerGen2 = settings.randomizerGen3 = settings.randomizerGen4 = settings.randomizerGen5 = settings.randomizerGen6 = true;
+  if (!settings.randomizerGen1 && !settings.randomizerGen2 && !settings.randomizerGen3 && !settings.randomizerGen4 && !settings.randomizerGen5 && !settings.randomizerGen6 && !settings.randomizerGen7)
+    settings.randomizerGen1 = settings.randomizerGen2 = settings.randomizerGen3 = settings.randomizerGen4 = settings.randomizerGen5 = settings.randomizerGen6 = settings.randomizerGen7 = true;
   if (settings.randomizer && !settings.randomizerSeed) settings.randomizerSeed = newSeed();
   return settings;
 }
@@ -95,6 +96,8 @@ const hasGen4 = (settings, laterGenerations) => Boolean(settings.randomizerGen4 
   && Array.isArray(settings.generationPokemon) && settings.generationPokemon.includes(4));
 const hasGen56 = (settings, gen6Randomizer) => Boolean((settings.randomizerGen5 || settings.randomizerGen6) && gen6Randomizer
   && Array.isArray(settings.generationPokemon) && settings.generationPokemon.includes(6));
+const hasGen7 = (settings, gen7Randomizer) => Boolean(settings.randomizerGen7 && gen7Randomizer
+  && Array.isArray(settings.generationPokemon) && settings.generationPokemon.includes(7));
 
 // The run these settings would stamp into a save ({ seed, options, generations }), or null when a save should be the
 // normal game. A run of only later generations without their Pokémon is a run of the game's own three. packPokemon: the
@@ -102,11 +105,11 @@ const hasGen56 = (settings, gen6Randomizer) => Boolean((settings.randomizerGen5 
 // as it is when a pack is added later. noRepeats and baseForms: the game knows those options (a game before them would
 // keep only the first eight bits). spread: the game spreads similar strength's choices (SPREAD); a save keeps how its
 // run was made.
-function plannedRun(settings, { laterGenerations = false, gen6Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false, spread = false } = {}) {
+function plannedRun(settings, { laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false, spread = false } = {}) {
   let options = flags(settings, OPTIONS) & (packPokemon ? ~0 : ~PACKS) & (noRepeats ? ~0 : ~NO_REPEATS) & (baseForms ? ~0 : ~BASE_FORMS);
   if (spread && (options & OPTIONS.randomizerSimilar)) options |= SPREAD;
   if (!settings.randomizer || !settings.randomizerSeed || !(options & PARTS)) return null;
-  const mask = GAME_GENERATIONS | (hasGen4(settings, laterGenerations) ? GEN4 : 0) | (hasGen56(settings, gen6Randomizer) ? GEN56 : 0);
+  const mask = GAME_GENERATIONS | (hasGen4(settings, laterGenerations) ? GEN4 : 0) | (hasGen56(settings, gen6Randomizer) ? GEN56 : 0) | (hasGen7(settings, gen7Randomizer) ? GEN7 : 0);
   let generations = flags(settings, GENERATIONS) & mask;
   if (!generations) generations = GAME_GENERATIONS;
   return { seed: settings.randomizerSeed, options, generations };
@@ -340,4 +343,4 @@ function applyRunToSave(saveDirectory, run, { gameId = 'colosseum', backups = sa
   return { ...result, backup: backup.directory || null };
 }
 
-module.exports = { OPTIONS, GENERATIONS, PACKS, NO_REPEATS, BASE_FORMS, SPREAD, SPOILER_FILE, FROZEN_MARK, hasGen4, hasGen56, newSeed, normalizeSeed, normalize, plannedRun, environmentValue, runsEqual, runOf, writeStamp, readSave, createSaveReader, spoilerText, spoilerHeader, spoilerSeed, spoilerMatches, parseSpoilerShadows, runSummary, applyRunToSave };
+module.exports = { OPTIONS, GENERATIONS, PACKS, NO_REPEATS, BASE_FORMS, SPREAD, SPOILER_FILE, FROZEN_MARK, hasGen4, hasGen56, hasGen7, newSeed, normalizeSeed, normalize, plannedRun, environmentValue, runsEqual, runOf, writeStamp, readSave, createSaveReader, spoilerText, spoilerHeader, spoilerSeed, spoilerMatches, parseSpoilerShadows, runSummary, applyRunToSave };

@@ -7,6 +7,7 @@ const prompts = require('./prompts');
 const presets = require('./presets');
 const randomizer = require('./randomizer');
 const generations = require('./generations');
+const modelSources = require('./model-sources');
 const languagePacks = require('./language-packs');
 const { normalizeChannel } = require('./update-channel');
 const { prependWindowsPath } = require('./windows-path');
@@ -162,6 +163,21 @@ function generationSettings(input) {
   return settings;
 }
 
+// The setup guide's settings (the launcher's Choose how you play): every one is read when the game starts (the
+// environment below, and the later generations' file written before each launch), none by a build, so the guide can
+// save them while the game is being set up. Only these are taken from the input; new battle rules start from their
+// preset, as Settings does.
+const GUIDE_SETTINGS = ['generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'battleRules', 'randomizer', 'randomizerShadow', 'randomizerStarters',
+  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'expAll', 'healAfterBattle',
+  'infiniteTms', 'skipMovies', 'chooseHero', 'chooseStarters', 'moveRelearner', 'coop', 'ownModels', 'gen4Models', 'laterModels'];
+function withGuideSettings(settings, input = {}, platform = process.platform, arch = gameArch()) {
+  const merged = { ...settings };
+  for (const key of GUIDE_SETTINGS) if (input[key] !== undefined) merged[key] = input[key];
+  const before = Number(settings.battleRules) || 3, rules = Number(merged.battleRules) || 3;
+  if (rules !== before) Object.assign(merged, { mechanicChanges: {}, fairyType: rules >= 6 || (before < 6 && Boolean(settings.fairyType)) });
+  return normalizeSettings(merged, platform, arch);
+}
+
 function normalizeSettings(input = {}, platform = process.platform, arch = gameArch()) {
   const info = platformInfo(platform, arch);
   const settings = {
@@ -296,6 +312,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     shareUsage: input.shareUsage !== false,
     // While the game runs, Discord shows where the player is (src/presence.js).
     discordPresence: input.discordPresence !== false,
+    // A crashed game or a failed step offers to send its logs to the developers (src/log-report.js).
+    offerLogReports: input.offerLogReports !== false,
     darkMode: Boolean(input.darkMode),
     // Keys and controller buttons the player changed in Settings → Controls; the rest stay the game's defaults.
     keyBindings: bindings.normalize(input.keyBindings),
@@ -326,10 +344,12 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Later generations (generations.js): whose battle rules, and whose Pokémon are added. generation<N>Pokemon is the
     // Settings page's switch for one of them.
     ...generationSettings(input),
-    // Battle Revolution models for the game's own Pokémon too (Bulbasaur to Deoxys), not just the later generations':
-    // Make assets makes them, and the game shows them instead of its own (pokemon-packs.js ownModels). Off unless chosen.
-    pbrReplaceAll: Boolean(input.pbrReplaceAll)
+    // Where each range of Pokémon's models comes from (model-sources.js): the game's own, Generation 4's, and 5 to 7's.
+    ...modelSources.normalize(input)
   };
+  // Replace all models, the switch ownModels took over: still written, as Battle Revolution's is on or not, so a launcher
+  // from before ownModels (a player going back to an older version) keeps the player's choice. Drop it a release on.
+  settings.pbrReplaceAll = settings.ownModels === 'pbr';
   // The graphics preset chosen (src/presets.js), while the picture settings still match it; else Custom.
   settings.graphicsPreset = presets.reconcile({ ...settings, graphicsPreset: input.graphicsPreset });
   return settings;
@@ -479,7 +499,7 @@ const FEATURE_ENVIRONMENT = {
   mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
   coop: ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'],
-  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER'],
+  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER', 'COLO_HERO_MODEL'],
   battleSpeed: ['COLO_BATTLE_SPEED'],
   quickMoves: ['COLO_QUICK_MOVES', 'COLO_FAST_STATUS', 'SMS_BUTTON_PROMPTS', 'SMS_BUTTON_PROMPT_PAD'],
   hdText: ['COLO_HD_TEXT'],
@@ -489,7 +509,7 @@ const FEATURE_ENVIRONMENT = {
 // What the game reads when it starts, as run.sh and run.cmd set it up. `customTextures` is the custom
 // textures folder, for playing (texturePackFolders). `game` is which game (games.js): its renderer, display
 // and input settings are every game's, the rest only where the game has that feature.
-function buildEnvironment(settings, disc, root, { customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
+function buildEnvironment(settings, disc, root, { customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
   spread = false, game = games.DEFAULT } = {}) {
   if (!root) throw new Error('The port folder is required to configure texture packs.');
   const env = {
@@ -536,7 +556,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.fastForwardSpeed && settings.fastForwardSpeed !== 4) env.COLO_FAST_FORWARD_SPEED = String(settings.fastForwardSpeed);
   if (settings.fastForwardSounds) env.COLO_FAST_FORWARD_SOUND = '1';
   if (settings.muteAlarm) env.COLO_MUTE_ALARM = '1';
-  const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, packPokemon, noRepeats, baseForms, spread });
+  const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, gen7Randomizer, packPokemon, noRepeats, baseForms, spread });
   if (run) env.COLO_RANDOMIZER = run;
   if (settings.hdModels === false) env.COLO_HD_MODELS = '0';
   // Unset is on in the game, as it is in a game built before these settings.
@@ -921,7 +941,7 @@ function gameRuntimeFolders(environment = process.env) {
   return [path.join(environment.MSYS2_ROOT || 'C:\\msys64', 'mingw64', 'bin')];
 }
 
-module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
+module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,

@@ -16,7 +16,8 @@ number, as the launcher keeps them) with:
   model-form1.pkx, model-form1-shiny.pkx   The form it changes into in battle (BATTLE_FORMS), which the game shows
   models-version.txt Converter version stamp (remade.json)
 
-A NUMBER below 494 (a Pokémon the game has a model of already) gets only its forms/.
+A NUMBER below 494 (a Pokémon the game has a model of already) gets only its forms/, unless --whole=N,N,... names it: the
+player chose the 3DS games' models for it too (the launcher's Pokémon models), so it gets everything above.
 """
 import json
 import os
@@ -58,8 +59,16 @@ FIRST_3DS = 494   # below, the disc's or Battle Revolution's model is the base o
 FORMS = 'forms'
 FORM_FILES = ('model.pkx', 'model-shiny.pkx', 'body.png', 'body-shiny.png', 'face.png', 'face-shiny.png')
 # The form each changes into in battle, which the game swaps its model to (a pack's model-form1.pkx): Darmanitan's Zen
-# Mode, Meloetta's Pirouette Forme and Aegislash's Blade Forme
-BATTLE_FORMS = {555: 1, 648: 1, 681: 1}
+# Mode, Meloetta's Pirouette Forme and Aegislash's Blade Forme; generation 7's Ash-Greninja (Battle Bond), Zygarde's
+# Complete Forme (Power Construct), Wishiwashi's School Form and Mimikyu's Busted Form (the game's host/gen7_abilities.inc)
+BATTLE_FORMS = {555: 1, 648: 1, 681: 1, 658: 2, 718: 4, 746: 1, 778: 1}
+# The form whose model is the base one where it isn't the 3DS's form 0, with form 0 as its battle form: Minior, whose
+# species row is its Core (Red Core, form 7) and whose Shields Down shows its Meteor Form (form 0) above half its HP
+BASE_FORMS = {774: 7}
+# Generation 7's Pokémon (and their forms) draw the materials whose colour their shaders make from constant colours
+# from those shaders' result (convert._bake_plan): Lunala's wings, Necrozma's armour, Incineroar's fire belt...
+# Earlier generations' models are as they were.
+BAKED_FROM = 722
 # Forms the games' text names no better than 'One form' or the Pokémon's own name: Unown's letters, Arceus's types,
 # Genesect's drives (forms 1 on, in the games' order)
 FORM_NAMES = {
@@ -121,7 +130,8 @@ def make_forms(n, folder, lines):
         os.makedirs(sub, exist_ok=True)
         drawn = {}
         first, second = convert.convert_pair(rom.read_pokemon_slot(n, form, female), '%s_%s' % (base, key)[:30],
-                                             '%s_%s_rare' % (base, key)[:30], log=lambda *a: None, portraits=drawn)
+                                             '%s_%s_rare' % (base, key)[:30], log=lambda *a: None, portraits=drawn,
+                                             bake=n >= BAKED_FROM)
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
         for fname, blob in zip(FORM_FILES, (first, second, normal.get('body'), shiny.get('body'), normal.get('face'), shiny.get('face'))):
             if blob:
@@ -179,19 +189,19 @@ def pokemon_json(game, number, folders):
 
 
 def start(setup):
-    rom_path, out, by_number, keep, numbers, cry_map, pokepic_index = setup
+    rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole = setup
     rom = rom3ds.Rom3DS(rom_path)
     game = usumdata.USUMData(rom)
     game._pokepic_index = pokepic_index
     folders = {n: str(n) if by_number else game.species(n)['name'].lower().replace(' ', '-') for n in numbers}
-    here.update(rom=rom, game=game, out=out, keep=keep, folders=folders, cry_map=cry_map)
+    here.update(rom=rom, game=game, out=out, keep=keep, folders=folders, cry_map=cry_map, whole=whole)
 
 
 def make_one(n):
     rom, game, folders = here['rom'], here['game'], here['folders']
     folder = os.path.join(here['out'], folders[n])
     os.makedirs(folder, exist_ok=True)
-    if n < FIRST_3DS:
+    if n < FIRST_3DS and n not in here['whole']:
         lines = ['#%d %s: its forms' % (n, game.species(n)['name'])]
         make_forms(n, folder, lines)
         with open(os.path.join(folder, STAMP), 'w', encoding='utf-8') as f:
@@ -209,15 +219,15 @@ def make_one(n):
     # Read 3DS model slot once (needed for both Gen 6 cry dev-ID lookup and 3D model conversion)
     slot_data = None
     cry_path = os.path.join(folder, 'cry.wav')
-    need_cry = not (here['keep'] and os.path.exists(cry_path))
     stale = outdated(folder, n)
+    need_cry = not (here['keep'] and os.path.exists(cry_path) and not stale)
     model_path = os.path.join(folder, 'model.pkx')
     shiny_path = os.path.join(folder, 'model-shiny.pkx')
     need_normal = not (here['keep'] and os.path.exists(model_path) and not stale) or need_icons
     need_shiny = not (here['keep'] and os.path.exists(shiny_path) and not stale) or need_icons
 
     if need_normal or need_shiny or (need_cry and n > 649):
-        slot_data = rom.read_pokemon_slot(n)
+        slot_data = rom.read_pokemon_slot(n, BASE_FORMS.get(n, 0))
 
     if need_cry:
         cwar_entry = cries.cry_entry_for_species(rom, here['cry_map'], n, slot_data)
@@ -228,17 +238,20 @@ def make_one(n):
                 f.write(wav_bytes)
             os.replace(cry_path + '.part', cry_path)
             lines.append('  cry.wav: %.2f s' % seconds)
+        else:
+            lines.append('  cry.wav: none found in the ROM, so a Colosseum Pokémon stands in')
 
     quiet = lambda *a: None
     made = []
     drawn = {}
     if need_normal and need_shiny:
-        first, second = convert.convert_pair(slot_data, folders[n], folders[n] + '_rare', log=quiet, portraits=drawn)
+        first, second = convert.convert_pair(slot_data, folders[n], folders[n] + '_rare', log=quiet, portraits=drawn,
+                                             bake=n >= BAKED_FROM)
         made = [(model_path, first), (shiny_path, second)]
     elif need_normal:
-        made = [(model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet))]
+        made = [(model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet, bake=n >= BAKED_FROM))]
     elif need_shiny:
-        made = [(shiny_path, convert.convert(slot_data, folders[n] + '_rare', shiny=True, log=quiet))]
+        made = [(shiny_path, convert.convert(slot_data, folders[n] + '_rare', shiny=True, log=quiet, bake=n >= BAKED_FROM))]
 
     if need_icons:
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
@@ -260,6 +273,13 @@ def make_one(n):
         os.replace(path + '.part', path)
         lines.append('  %s: %d bytes' % (os.path.basename(path), len(pkx)))
 
+    if n in BASE_FORMS and (need_normal or need_shiny):   # (its form 0, as its battle form)
+        first, second = convert.convert_pair(rom.read_pokemon_slot(n, 0), folders[n] + '_f0', folders[n] + '_f0_rare', log=quiet,
+                                             bake=n >= BAKED_FROM)
+        for name, pkx in (('model-form1.pkx', first), ('model-form1-shiny.pkx', second)):
+            write(os.path.join(folder, name), pkx)
+            lines.append('  %s: %d bytes (its battle form, the 3DS\'s form 0)' % (name, len(pkx)))
+
     make_forms(n, folder, lines)
     with open(os.path.join(folder, STAMP), 'w', encoding='utf-8') as f:
         f.write('%d\n' % REMADE['version'])
@@ -270,32 +290,42 @@ def main():
     args = sys.argv[1:]
     by_number = '--by-number' in args
     keep = '--keep' in args or bool(os.environ.get('KEEP_MODELS'))
-    args = [a for a in args if a not in ('--by-number', '--keep')]
+    # the Pokémon below 494 to make whole, not only their forms (see above)
+    whole = {int(n) for a in args if a.startswith('--whole=') for n in a[len('--whole='):].split(',') if n.strip()}
+    args = [a for a in args if a not in ('--by-number', '--keep') and not a.startswith('--whole=')]
     rom_path, out, pack_name, numbers = args[0], args[1], args[2], [int(n) for n in args[3:]]
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'pack.json'), 'w', encoding='utf-8') as f:
         json.dump({'name': pack_name, 'author': '3ds2pkx, from Pokémon Ultra Sun / Ultra Moon',
                    'credits': CREDITS}, f, indent=2, ensure_ascii=False)
 
-    # Precompute cry map and pokepic index once in parent so workers skip scanning /a/0/7/3 and /a/2/4/4
+    # Precompute cry map once in parent so workers skip scanning /a/0/7/3.
+    # Pokepic index (/a/2/4/4) stays lazy: portrait.py draws icons itself and only falls back on error.
     with rom3ds.Rom3DS(rom_path) as rom:
         cry_map = cries.build_cry_map(rom)
-        pokepic_index = usumdata.USUMData(rom).pokepic_index()
+        weights = {
+            n: len(rom.variations(n)) + (1 if (n >= FIRST_3DS or n in whole) else 0) + (1 if n in BASE_FORMS else 0)
+            for n in numbers
+        }
+    pokepic_index = None
 
-    count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(4, os.cpu_count() or 1)
+    count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(16, os.cpu_count() or 1)
     count = max(1, min(count, len(numbers)))
-    setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index)
+    setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
     if count == 1:
         start(setup)
-        done = map(make_one, numbers)
+        for i, n in enumerate(numbers, 1):
+            lines = make_one(n)
+            print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
     else:
-        from concurrent.futures import ProcessPoolExecutor
-        pool = ProcessPoolExecutor(count, initializer=start, initargs=(setup,))
-        done = pool.map(make_one, numbers)
-    for i, lines in enumerate(done, 1):
-        print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
-    if count > 1:
-        pool.shutdown()
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        # Start heavy multi-form Pokémon first so workers stay balanced to the end.
+        work_order = sorted(numbers, key=lambda n: -weights.get(n, 1))
+        with ProcessPoolExecutor(count, initializer=start, initargs=(setup,)) as pool:
+            futures = [pool.submit(make_one, n) for n in work_order]
+            for i, fut in enumerate(as_completed(futures), 1):
+                lines = fut.result()
+                print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
 
 
 if __name__ == '__main__':

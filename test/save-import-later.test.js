@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const ds = require('../src/ds-save');
 const gen5Save = require('../src/gen5-save');
 const gen6Save = require('../src/gen6-save');
+const gen7Save = require('../src/gen7-save');
 const si = require('../src/save-import');
 const convert = require('../src/trade-convert');
 
@@ -302,6 +303,69 @@ test('an Omega Ruby or Alpha Sapphire save, and what can\'t come from a 3DS save
   assert.throws(() => si.parse(Buffer.alloc(0x12345), 'x.bin'), /3DS save/);
 });
 
+// PKHeX's SaveBlockAccessor7SM and 7USUM, written out here so a wrong place in src/gen7-save.js can't pass by making
+// the test's file the same way: MyStatus, PokePartySave, BOX (the layout) and BoxPokemon, blocks 3, 4, 13 and 14
+test('a Sun/Moon or Ultra Sun/Ultra Moon save\'s blocks are where PKHeX has them', () => {
+  assert.deepEqual(gen7Save.GAMES.sm, { name: 'Sun/Moon', size: 0x6BE00, status: 0x01200, party: 0x01400, layout: 0x04800, box: 0x04E00 });
+  assert.deepEqual(gen7Save.GAMES.usum, { name: 'Ultra Sun/Ultra Moon', size: 0x6CC00, status: 0x01400, party: 0x01600, layout: 0x04C00, box: 0x05200 });
+  assert.deepEqual(gen7Save.BLOCKS, { status: [3, 0xC0], party: [4, 0x61C], layout: [13, 0x5E6], box: [14, 0x36600] });
+});
+
+// A Sun/Moon (or Ultra Sun/Ultra Moon) "main" file: its blocks where each game has them, the table 0x200 before the end
+function gen7File({ game = 'sm', party = [], boxed = [], trainer = 'Selene', version = 30, damage = null } = {}) {
+  const info = gen7Save.GAMES[game], data = Buffer.alloc(info.size);
+  data.writeUInt16LE(12345, info.status); data.writeUInt16LE(54321, info.status + 2); data[info.status + 4] = version;
+  units(trainer).forEach((code, i) => data.writeUInt16LE(code, info.status + 0x38 + 2 * i));
+  party.forEach((mon, i) => mon.copy(data, info.party + i * 0x104));
+  data[info.party + 6 * 0x104] = party.length;
+  for (const { box, slot, mon } of boxed) mon.copy(data, info.box + (box * 30 + slot) * 0xE8);
+  units('BOX 1').forEach((code, i) => data.writeUInt16LE(code, info.layout + 2 * i));
+  const table = info.size - 0x200;
+  data.writeUInt32LE(gen6Save.BEEF, table + 0x10);
+  for (const [id, length] of Object.values(gen7Save.BLOCKS)) {
+    const entry = table + 0x14 + id * 8;
+    data.writeUInt32LE(length, entry); data.writeUInt16LE(id, entry + 4);
+  }
+  if (damage) data[damage] ^= 0xFF;
+  return data;
+}
+
+test('a Sun, Moon, Ultra Sun or Ultra Moon save: generation 7\'s Pokémon, forms, moves and items', () => {
+  const GEN7 = { ...FULL, gen7Pokemon: true, gen7Moves: true, gen7Items: true };
+  const party = [
+    pk6({ species: 722, ability: 65, abilityNumber: 1, moves: [33, 670], pp: [35, 25], item: 881, hometown: 32 }),   // Rowlet: Leafage, Electric Seed
+    pk6({ species: 26, form: 1, ability: 207, abilityNumber: 1, female: false, moves: [85], pp: [15] }),              // Alolan Raichu: Surge Surfer
+    pk6({ species: 745, form: 2, ability: 216, abilityNumber: 1, female: false, moves: [709], pp: [20] }),            // Dusk Lycanroc: Accelerock
+    pk6({ species: 742, ability: 166, abilityNumber: 1, moves: [659], pp: [10] })                                     // Cutiefly: Shore Up
+  ];
+  const file = si.parse(gen7File({ game: 'usum', version: 32, party, boxed: [{ box: 31, slot: 29, mon: pk6({ species: 807, party: false, ability: 11, abilityNumber: 1, female: false, moves: [9], pp: [15] }) }] }));
+  assert.equal(file.kind, '3ds');
+  assert.equal(file.gameName, 'Ultra Sun');
+  assert.equal(file.trainer, 'Selene');
+  assert.equal(file.boxes.length, 32);
+  const rowlet = si.judge(file.party[0], GEN7);
+  assert.deepEqual(rowlet.problems, []);
+  assert.equal(rowlet.pokemon.species, 722 + 70);
+  assert.equal(rowlet.pokemon.item, 0x2F8);
+  assert.ok(rowlet.pokemon.moves.some(move => move.id === 673));   // (Leafage, 3 past its own)
+  // the Alola form and Lycanroc's Dusk Form as Pokémon of their own (their rows)
+  assert.equal(si.judge(file.party[1], GEN7).pokemon.species, 776);
+  const dusk = si.judge(file.party[2], GEN7);
+  assert.deepEqual(dusk.problems, []);
+  assert.equal(dusk.pokemon.species, 879);
+  assert.equal(si.judge(file.boxes[31].pokemon[29], GEN7).pokemon.species, 807 + 70);   // Zeraora
+  // without Generation 7 Pokémon: its Pokémon, form and moves say which setting brings them; its item comes off
+  const old = si.judge(file.party[0], FULL);
+  assert.match(old.problems.join(' '), /Generation 7 Pokémon/);
+  assert.match(si.judge(file.party[2], FULL).problems.join(' '), /needs Generation 7 Pokémon/);
+  assert.match(si.judge(file.party[3], { ...FULL, gen7Pokemon: true }).problems.join(' '), /Generation 7 move/);
+  assert.match(si.judge(file.party[0], { ...FULL, gen7Pokemon: true, gen7Moves: true }).notes.join(' '), /Generation 7 item needs Sun and Moon/);
+  // Sun and Moon's own places, and a damaged or wrong file
+  assert.equal(si.parse(gen7File({ party: [party[0]] })).gameName, 'Sun');
+  assert.throws(() => si.parse(gen7File({ party, damage: gen7Save.GAMES.sm.size - 0x200 + 0x14 + 4 * 8 })), /trainer or party is damaged/);
+  assert.throws(() => si.parse(Buffer.alloc(gen7Save.GAMES.sm.size)), /decrypted Pokémon Sun, Moon/);
+});
+
 test('a later game\'s Pokémon get a personality Colosseum and XD read as theirs, the same each time', () => {
   for (let n = 0; n < 200; n++) {
     const pid = (Math.imul(n, 0x9E3779B1) ^ 0x5bd1e995) >>> 0, nature = n % 25, shiny = n % 3 === 0, female = n % 2 === 0;
@@ -315,8 +379,12 @@ test('a later game\'s Pokémon get a personality Colosseum and XD read as theirs
   // one already right is kept
   assert.equal(si.gamePersonality(0x00000019, OT_ID, { nature: 0, shiny: false, female: null, ratio: -1, unown: null, silcoon: null }), 0x19);
   // items: the older ones by their Generation 4 numbers (Leftovers), the newer by their own (Assault Vest, Douse Drive), one the game hasn't got none
-  assert.deepEqual([si.laterItem(234), si.laterItem(640), si.laterItem(116), si.laterItem(656), si.laterItem(0)], [200, 0x28A, 0x29E, 0, 0]);
+  assert.deepEqual([si.laterItem(234), si.laterItem(640), si.laterItem(116), si.laterItem(999), si.laterItem(0)], [200, 0x28A, 0x29E, 0, 0]);
+  // the Mega Stones, the Z-Crystals and generation 7's own by their numbers there (Gengarite, Decidium Z, Electric Seed, Fire Memory)
+  assert.deepEqual([si.laterItem(656), si.laterItem(798), si.laterItem(881), si.laterItem(912)], [0x2AD, 0x2ED, 0x2F8, 0x305]);
   // names: ♂ and ♀ as the DS and 3DS keep them, and a character the games haven't got
   assert.equal(text(si.unicodeText([0x4E, 0x246D, 0xE08F, 0x3000, 0x1F600], 10)), 'N♂♀ ?');
-  assert.deepEqual([si.speciesFromNational(494), si.speciesFromNational(721), si.speciesFromNational(722), si.nationalOf(747)], [520, 747, 0, 721]);
+  assert.deepEqual([si.speciesFromNational(494), si.speciesFromNational(721), si.speciesFromNational(722), si.nationalOf(747)], [520, 747, 792, 721]);
+  // generation 7's, 70 past theirs, its forms' rows after them (878 to 887), and nothing past
+  assert.deepEqual([si.nationalOf(792), si.nationalOf(877), si.nationalOf(878), si.nationalOf(887), si.nationalOf(888), si.speciesFromNational(808)], [722, 807, 10878, 10887, 0, 0]);
 });

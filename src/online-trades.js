@@ -44,7 +44,8 @@ function tradeEvolution(game, bytes) {
 // What would keep any game from taking a Pokémon (this game's bytes) whatever its settings: an egg, damaged data, a
 // Shadow, a pack Pokémon, a key item. Every later generation counts as turned on: whether the other player's game has
 // it on is theirs to say, in their verdict.
-const ANY_GAME = { laterPokemon: true, laterMoves: true, laterItems: true, gen6Pokemon: true, gen6Moves: true, gen6Items: true };
+const ANY_GAME = { laterPokemon: true, laterMoves: true, laterItems: true, gen6Pokemon: true, gen6Moves: true, gen6Items: true,
+  gen7Pokemon: true, gen7Moves: true, gen7Items: true };
 const offerProblems = (game, bytes) => convert.problems(convert.read(game, bytes), { ...ANY_GAME, game });
 
 // What the trade window shows of a Pokémon: every stat it has, in the viewer's game's numbers, from its bytes, whichever

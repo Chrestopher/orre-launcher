@@ -1,7 +1,7 @@
 'use strict';
 
 // Battle mechanics, each a choice of its own: what a later generation changed about how a battle plays, by name. A
-// generation's battle rules (Settings → Gameplay → Battle rules, a room's Rules) are a preset of them, and a player can
+// generation's battle rules (Settings → Later generations → Battle rules, a room's Rules) are a preset of them, and a player can
 // turn any of them on or off on top (Mechanics). Shared by the main process, the settings page, the Online page and the
 // room server (which keeps a copy of src/formats.js and this file), so it needs nothing but itself.
 //
@@ -53,11 +53,27 @@
     { id: 'megaEvolution', bit: 16, generation: 6, engine: true, name: 'Mega Evolution',
       note: 'A Pokémon holding its Mega Stone can Mega Evolve once a battle, as it uses a move: in the move window, press Up to the MEGA EVOLUTION tab beside its name and A to switch it on (or press R). Groudon holding the Red Orb and Kyogre holding the Blue Orb undergo Primal Reversion as they come out, and Rayquaza knowing Dragon Ascent Mega Evolves too. The Mega Stones and orbs can be held in the team builder and online.' },
     { id: 'zMoves', bit: 17, generation: 7, engine: true, name: 'Z-Moves',
-      note: 'Generation 7\'s Z-Moves: a Pokémon holding a Z-Crystal can turn a move of its type into a Z-Move once a battle (in the move window, press Up to the Z-MOVE tab beside its name and A, or press R), a status move gaining its Z-Power. Pikachu, Eevee, Snorlax and Mew have their own: Catastropika, Extreme Evoboost, Pulverizing Pancake and Genesis Supernova. Not part of any generation\'s rules: turn it on here.' }
+      note: 'Generation 7\'s Z-Moves: a Pokémon holding a Z-Crystal can turn a move of its type into a Z-Move once a battle (in the move window, press Up to the Z-MOVE tab beside its name and A, or press R), a status move gaining its Z-Power. Pikachu, Eevee, Snorlax and Mew have their own: Catastropika, Extreme Evoboost, Pulverizing Pancake and Genesis Supernova. On under Sun and Moon battle rules.' },
+    { id: 'gen7Stats', generation: 7, engine: false, name: 'Gen 7 base stats',
+      note: 'Generation 7\'s base stats and abilities for the Pokémon it changed: Arbok, Dugtrio, Noctowl, Corsola and the others it raised, Gengar without Levitate, Pelipper\'s Drizzle, Torkoal\'s Drought.' },
+    { id: 'burn', bit: 18, generation: 7, engine: true, name: 'Gen 7 burn',
+      note: 'A burn hurts a sixteenth of the Pokémon\'s HP each turn, not an eighth.' },
+    { id: 'paralysis', bit: 19, generation: 7, engine: true, name: 'Gen 7 paralysis',
+      note: 'Paralysis halves the Pokémon\'s Speed, not quarters it.' },
+    { id: 'confusion', bit: 20, generation: 7, engine: true, name: 'Gen 7 confusion',
+      note: 'A confused Pokémon hurts itself a third of the time, not half.' },
+    { id: 'gen7Moves', bit: 21, generation: 7, engine: true, name: 'Gen 7 move effects',
+      note: 'Sun and Moon battle rules bring every move of generation 7, from Shore Up to Photon Geyser. With this on, old moves work as they do there too: Leech Life is 80 power, Sucker Punch 70, Thunder Wave and Dark Void miss more, Fell Stinger raises Attack by three, Parting Shot fails against a Pokémon that can\'t lose stats, and the moves that call others can\'t call the new ones that shouldn\'t be called.' },
+    { id: 'gen7Abilities', bit: 22, generation: 7, engine: true, name: 'Gen 7 abilities',
+      note: 'Sun and Moon battle rules bring every ability of generation 7, from Stamina to Neuroforce. With this on, old abilities work as they do there too: Prankster\'s raised moves fail against Dark types, Gale Wings works only at full HP, Aerilate, Pixilate and Refrigerate boost by 1.2 times, Parental Bond\'s second hit does a quarter, and Stance Change, Weak Armor and Magic Guard work as generation 7 has them.' },
+    { id: 'gen7Items', bit: 23, generation: 7, engine: true, name: 'Gen 7 items',
+      note: 'The held items of generation 7 can be held, in the team builder and online: the Terrain Seeds, Terrain Extender, Protective Pads, Adrenaline Orb and Silvally\'s Memories. Figy, Wiki, Mago, Aguav and Iapapa Berries restore half the HP at a quarter, and Soul Dew boosts Latias and Latios\' Psychic and Dragon moves.' },
+    { id: 'megaSpeed', bit: 24, generation: 7, engine: true, name: 'Mega Evolution speed at once',
+      note: 'A Pokémon that Mega Evolves moves at its new Speed in the same turn, as in generation 7.' }
   ];
   const byId = new Map(MECHANICS.map(each => [each.id, each]));
-  // The generations whose battle rules there are, the last first: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6)
-  const GENERATIONS = [3, 4, 6];
+  // The generations whose battle rules there are: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6), Sun and Moon's (7)
+  const GENERATIONS = [3, 4, 6, 7];
 
   // The mechanics a generation's rules have, by id
   const preset = generation => MECHANICS.filter(each => each.generation <= generation && generation >= 4).map(each => each.id);

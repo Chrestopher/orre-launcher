@@ -139,7 +139,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     // A material's shader depends on its mesh too (vertex colours, bump vectors): one for each kind it's used with
     const materials = data.materials.map(() => []), variants = new Map();
     const materialFor = shape => {
-      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}`;
+      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}:${shape.farSide ? 1 : 0}`;
       if (!variants.has(key)) {
         const source = data.materials[shape.material], material = createMaterial(source, textures, lighting, { shape, shiny });
         source.layers.forEach((layer, i) => { if (material.uniforms[`xform${i}`]) placeTexture(material.uniforms[`xform${i}`].value, layer, layer.translate[0], layer.translate[1], layer.scale[0], layer.scale[1]); });
@@ -197,6 +197,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       shown.particles.group.position.copy(center).negate();
       turntable.add(shown.particles.group);
     }
+    shown.radius = radius;
     const half = THREE.MathUtils.degToRad(FOV / 2);
     view.home = view.distance = radius / Math.tan(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * 1.3;
     view.min = view.home * 0.35;
@@ -354,6 +355,29 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       texture.image.data.set(rgba);
       texture.needsUpdate = true;
       redraw();
+    },
+    // One still picture of the model as it stands, `size` pixels square, as a PNG data URL (or null with none shown):
+    // turned to `yaw` and seen from `pitch` (the turntable's), `zoom` times its framed distance, with the camera looking
+    // `lift` of its size above its middle (a close-up of the head). The view goes back as it was. For pictures made
+    // from a model (the Substitute doll's icons: doll-icons.js).
+    snapshot({ size = 128, yaw = VIEW.yaw, pitch = VIEW.pitch, zoom = 1, lift = 0 } = {}) {
+      if (!shown) return null;
+      const before = { ...view }, aspect = camera.aspect;
+      renderer.setPixelRatio(1);
+      renderer.setSize(size, size, false);
+      camera.aspect = 1;
+      camera.updateProjectionMatrix();
+      Object.assign(view, { yaw, pitch, distance: view.home * zoom });
+      turntable.position.y = -lift * shown.radius;
+      place();
+      showFrame(frame);
+      renderer.render(scene, camera);
+      const png = canvas.toDataURL('image/png');
+      turntable.position.y = 0;
+      Object.assign(view, before);
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      return png;
     },
     // Frees every GPU resource and the WebGL context itself.
     dispose() {

@@ -238,7 +238,7 @@ export function createMaterial(source, textures, lighting, { shape, shiny = null
   });
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX({ sources, vertexColors, bump }),
     fragmentShader: fragmentShader({ ...source, layers: undefined }, bump ? layers : layers.map(layer => ({ ...layer, bump: false })), { vertexColors, shiny }),
-    side: shape.doubleSided ? THREE.DoubleSide : THREE.FrontSide });
+    side: shape.doubleSided ? THREE.DoubleSide : shape.farSide ? THREE.BackSide : THREE.FrontSide });
   // How it lands on the screen: the material's own pixel-engine settings, or the game's defaults for see-through
   // (blended, on top of the depth it doesn't write when it says) and solid materials
   const pe = source.pe;

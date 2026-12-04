@@ -385,7 +385,9 @@ function readShape(dat, pobj, owner, material, materialIndex, model, table) {
     binormal: bumped ? Float32Array.from(binormals) : null, tangent: bumped ? Float32Array.from(tangents) : null,
     color: colorAttribute && usesVertices ? Float32Array.from(colors) : null,
     index: draws.length > 0xffff ? Uint32Array.from(index) : Uint16Array.from(index), drawIndex: Uint16Array.from(draws),
-    material: materialIndex, doubleSided: !(flags & (CULL_FRONT | CULL_BACK)) };
+    material: materialIndex, doubleSided: !(flags & (CULL_FRONT | CULL_BACK)),
+    // only its far side (a cloud the body sits inside, as 3DS Gastly's gas)
+    farSide: (flags & (CULL_FRONT | CULL_BACK)) === CULL_FRONT };
 }
 
 // Calls `visit` with every drawn joint's display objects, in file order, and the index
