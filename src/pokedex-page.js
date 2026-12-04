@@ -370,8 +370,8 @@ function select(entry, wanted = null) {
   for (const [key, button] of entries) button.classList.toggle('selected', key === entry.key);
   renderInfo(asLook(entry, form));
   renderForms(entry);
-  // Make a pack: for the game's own Pokémon (a pack's is one already)
-  $('pokedex-make-pack').hidden = !canMakePacks || !/^\d+$/.test(entry.key);
+  // Make a pack: for the game's own Pokémon and the later generations' (a pack's is one already)
+  $('pokedex-make-pack').hidden = !canMakePacks || !(/^\d+$/.test(entry.key) || /^pack:generation:\d+$/.test(entry.key));
   $('pokedex-save-model').hidden = !form;
   if (form) showModel(entry);
   else setStatus(`${entry.name} has no model on this disc.`);
@@ -386,7 +386,9 @@ function combine(disc, packs) {
     list.push({ ...entry, key: String(entry.national), evolutions: entry.evolutions.map(String) });
     for (const each of packs) if (each.national === entry.national) list.push(pack(each));
   }
-  for (const each of packs.filter(entry => !numbers.has(entry.national)).sort((a, b) => a.national - b.national)) list.push(pack(each));
+  // (a later generation's Pokémon before the packs based on it)
+  const later = entry => /^pack:generation:/.test(entry.key) ? 0 : 1;
+  for (const each of packs.filter(entry => !numbers.has(entry.national)).sort((a, b) => a.national - b.national || later(a) - later(b))) list.push(pack(each));
   return list;
 }
 

@@ -36,7 +36,7 @@ it could load, and says what's wrong with any it couldn't. The launcher reads th
 
 ## Start from one of the game's Pokémon
 
-In the **Pokédex**, choose one of the game's Pokémon and press **Make a pack**. The launcher writes it into the packs folder
+In the **Pokédex**, choose one of the game's Pokémon, or a later generation's, and press **Make a pack**. The launcher writes it into the packs folder
 as a pack of its own, `kirlia-copy/kirlia/`, and opens that folder. Its `pokemon.json` has every field the game has for that
 Pokémon: its types, abilities, stats, moves, TMs and evolutions. As it is, it plays exactly as the game's own does, so change
 what you want from there and press **Reload**. Until you rename it, there are two Pokémon called KIRLIA in your game.
@@ -44,7 +44,8 @@ what you want from there and press **Reload**. Until you rename it, there are tw
 The game's own model and sprites for that Pokémon are in `originals/` beside it: `model.pkx` (and `model-shiny.pkx` when
 it has a shiny model of its own), `body.png`, `body-shiny.png`, `face.png` and `face-shiny.png`. The game doesn't read that
 folder. To start your own model or sprite from one of these, move it up beside `pokemon.json`. Without its own, the
-Pokémon looks just as its base does.
+Pokémon looks just as its base does. For a later generation's Pokémon, `originals/` has the model, sprites and cry the
+launcher made for it, and its `pokemon.json` names it as its base by its full name, such as `"Crabominable"`.
 
 Delete the pack's folder if you don't want it after all.
 
@@ -86,7 +87,7 @@ without a model, a cry or sprites of its own looks and sounds like its base.
 
 | Field | What it is |
 | --- | --- |
-| `base` | Required. The Pokémon this one starts from, by name (`"Umbreon"`) or National Pokédex number (`197`). |
+| `base` | Required. The Pokémon this one starts from, by name (`"Umbreon"`) or National Pokédex number (`197`): any from #1 to #807, or a later generation's form by its name (`"Raichu-Alola"`). See below for one from Generation 4 on. |
 | `name` | Required, except for a form. Up to 10 letters, numbers, spaces and `. ' - ♂ ♀ é`. The game shows it in capitals. |
 | `form` | Makes it a form of its base, such as `"Storm"`. Without a `name` it keeps its base's. The Pokédex lists it under its base. |
 | `description` | Shown in the launcher's Pokédex. |
@@ -98,12 +99,20 @@ without a model, a cry or sprites of its own looks and sounds like its base.
 | `growthRate` | `mediumFast`, `erratic`, `fluctuating`, `mediumSlow`, `fast` or `slow`. |
 | `gender` | How many in 100 are female (0 to 100), or `"genderless"`. |
 | `height`, `weight` | In metres and kilograms. |
-| `cry` | Another Pokémon whose cry it uses, when it has no `cry.wav` of its own. |
+| `cry` | Another Pokémon whose cry it uses, when it has no `cry.wav` of its own: any of the seven generations'. |
 | `moves` | The moves it learns by level, up to 20, as `[level, "Move"]`, the move by name or number. Replaces its base's list. A later generation's move works when your settings bring it into the game (see below), and is left out when they don't; with none left, it keeps its base's. |
 | `tms` | The TMs and HMs it can learn, such as `"TM06"` or `"HM01"`. Replaces its base's. |
 | `tmMoves` | Moves it can learn from a TM or HM in any game, by name or number: it can learn those this game's TMs and HMs teach, and the rest are let go. Replaces its base's, unless `tms` is there too. |
 | `evolutions` | Up to 5, replacing its base's. Each has `into`, and one of the ways below. |
-| `evolvesFrom` | Up to 5 of the game's own Pokémon that evolve into this one. Each has `from`, the game's Pokémon by name or number, and one of the ways below, such as `{ "from": "Kirlia", "item": "Moon Stone" }`. That Pokémon keeps its own evolutions, and this one is added to them. |
+| `evolvesFrom` | Up to 5 of the game's own Pokémon, or a later generation's your settings bring, that evolve into this one. Each has `from`, the Pokémon by name or number, and one of the ways below, such as `{ "from": "Kirlia", "item": "Moon Stone" }`. That Pokémon keeps its own evolutions, and this one is added to them. |
+
+### Pokémon, moves and abilities from Generation 4 on
+
+A pack can start from any Pokémon of the seven generations. One from Generation 4 on starts as the launcher makes it, with
+its types, stats, abilities and moves, even when its generation isn't turned on. Without a model, sprites or cry of its own,
+it looks and sounds as that Pokémon does: the model the launcher made for it from your Battle Revolution disc or 3DS game,
+or Substitute's doll when there's none. Evolving into one, or with one in the party, needs that Pokémon in your game: the
+evolution is left out while its generation isn't turned on.
 
 Moves and abilities from Generation 4 on are the game's only when your settings bring them in (Settings → Gameplay). A
 generation's moves come with its Pokémon, its battle rules or its learnsets, and its abilities with its battle rules.
@@ -130,10 +139,13 @@ Moves and abilities are numbered alike in every game from Ruby and Sapphire on, 
 works as long as this game has the move or ability.
 
 `into` names another Pokémon of the same pack by its folder (`"eclipse"`), one of another pack as `"pack/folder"`, or one of the
-game's by name or number.
+game's by name or number, a later generation's included.
 
 Evolution items are the Sun, Moon, Fire, Thunder, Water and Leaf Stones, King's Rock, Deep Sea Tooth, Deep Sea Scale, Metal
-Coat, Dragon Scale and Up-Grade.
+Coat, Dragon Scale, Up-Grade, NeverMeltIce, Prism Scale, Whipped Dream and Sachet. The game has no others, so an item from
+Generation 4 on evolves the Pokémon at a level instead, as the later generations' own Pokémon do: the Dusk, Dawn and Shiny
+Stones, Razor Claw, Razor Fang and Ice Stone at 35, the Oval Stone at 25, the Electirizer, Magmarizer, Reaper Cloth and
+Dubious Disc at 40, and the Protector at 45, whether it's used, held or traded.
 
 With `evolvesFrom`, give a way the Pokémon's own evolutions don't use. A Kirlia that reaches level 30 becomes Gardevoir,
 so another evolution at level 30 clashes with it; a stone, a held item in a trade, or a move it has to know doesn't. A

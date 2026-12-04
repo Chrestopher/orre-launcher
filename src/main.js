@@ -1287,18 +1287,18 @@ function readPokemonPacks(rom, settings = config.settings, { respectBinary = tru
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
   if (respectBinary) settings = withFairyType(settings);
   const { tables } = packTables;
-  const built = generations.build(tables, settings);
-  // packs' Pokémon can be Fairy type where the game has it (Gen 6 types), and have the later generations' moves and
-  // abilities the settings give the game
+  const built = generations.build(tables, settings), looks = { ...modelLooks(settings), listing };
+  const fromGenerations = pokemonPacks.generationPokemon(tables, built, looks);
+  // packs' Pokémon are read against all seven generations': the Fairy type, and the later generations' Pokémon, moves
+  // and abilities, where the settings give the game them (pokemonPacks.packTables)
+  const forPacks = pokemonPacks.packTables(tables, built, fromGenerations.pokemon, looks);
   const packs = fs.existsSync(pokemonPacksDirectory())
-    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), { ...tables, ...(built.typeNames ? { types: built.typeNames } : {}), later: generations.laterNames(built) },
-      pokemonPacks.readRegistry(currentSaveDirectory()))
+    ? pokemonPacks.loadPacks(pokemonPacksDirectory(), forPacks, pokemonPacks.readRegistry(currentSaveDirectory()))
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
-  const fromGenerations = pokemonPacks.generationPokemon(tables, built, { ...modelLooks(settings), listing });
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
   const own = pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
-  return { tables, ...packs, built, generationPokemon: fromGenerations.pokemon, ownRows: own.rows,
+  return { tables, packTables: forPacks, ...packs, built, generationPokemon: fromGenerations.pokemon, ownRows: own.rows,
     problems: [...packs.problems, ...fromGenerations.problems, ...own.problems] };
 }
 
@@ -1308,20 +1308,30 @@ const packLabel = problem => `${problem.pack}${problem.entry ? `/${problem.entry
 // Its pokemon.json gives every field the game has for it (pokemonPacks.exportSpec), so as it is it plays just as its
 // base does; its model and sprites from the disc wait in originals/, which the game doesn't read, until moved up beside
 // it. Each goes in a new folder, <name>-copy, -copy-2 and on. Gives { key, name, folder }.
-const ORIGINALS = 'originals';
+const ORIGINALS = 'originals', OWN_LAST_NATIONAL = 386;
 function makePokemonPack(national) {
   requireFeature('pokemonPacks', 'Pokémon packs');
   if (!Number.isInteger(national)) throw new Error('Choose one of the game\'s Pokémon to make a pack of.');
   const rom = packsDisc(port.validateRom(config.rom, config.game), 'A pack is made');
   if (packTables?.rom !== rom) packTables = { rom, tables: pokemonPacks.readGameTables(rom) };
-  const spec = pokemonPacks.exportSpec(packTables.tables, national);
+  // a later generation's Pokémon (past the disc's 386): as the Pokédex lists it, with the model, sprites and cry made for it
+  const later = national > OWN_LAST_NATIONAL;
+  let spec, looks = {};
+  if (later) {
+    const read = readPokemonPacks(rom, config.settings, { respectBinary: false, listing: true });
+    spec = pokemonPacks.exportSpec(read.packTables, national);
+    const species = read.packTables.species.find(each => each.looks && each.national === national) || read.packTables.later.makeSpecies(national);
+    const own = species?.looks?.doll ? null : species?.looks;
+    const file = value => { try { return typeof value === 'string' ? fs.readFileSync(value) : value || null; } catch { return null; } };
+    if (own) looks = { model: file(own.assets?.model), modelShiny: file(own.assets?.modelShiny), body: own.images?.body, bodyShiny: own.images?.bodyShiny,
+      face: own.images?.face, faceShiny: own.images?.faceShiny, cry: file(own.cry?.wav || own.cry?.file) };
+  } else spec = pokemonPacks.exportSpec(packTables.tables, national);
   const stem = spec.name.toLowerCase().replace(/♀/g, '-f').replace(/♂/g, '-m').replace(/é/g, 'e').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `pokemon-${national}`;
   const root = pokemonPacksDirectory();
   let pack = `${stem}-copy`;
   for (let n = 2; fs.existsSync(path.join(root, pack)); n++) pack = `${stem}-copy-${n}`;
   if (!pokemonPacks.FOLDER.test(pack)) throw new Error(`${spec.name} can't be made into a pack folder.`);
-  let looks = {};
-  try { looks = pokedexNames.discLooks(rom, national); } catch (error) { log(`Make a pack: ${spec.name}'s model and sprites couldn't be read from the disc (${error.message}).`); }
+  if (!later) try { looks = pokedexNames.discLooks(rom, national); } catch (error) { log(`Make a pack: ${spec.name}'s model and sprites couldn't be read from the disc (${error.message}).`); }
   const folder = path.join(root, pack, stem), originals = path.join(folder, ORIGINALS);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(root, pack, pokemonPacks.PACK_FILE), `${pokemonPacks.formatJson({ name: `${spec.name} (copy)`, author: '', credits: '' })}\n`);
@@ -1331,7 +1341,7 @@ function makePokemonPack(national) {
     fs.mkdirSync(originals, { recursive: true });
     for (const [asset, data] of files) fs.writeFileSync(path.join(originals, pokemonPacks.FILES[asset]), data);
     fs.writeFileSync(path.join(originals, 'README.txt'), [
-      `${spec.name}'s own model and sprites, from your Pokémon Colosseum disc.`,
+      later ? `${spec.name}'s own model, sprites and cry, as the launcher made them for it.` : `${spec.name}'s own model and sprites, from your Pokémon Colosseum disc.`,
       '',
       'The game doesn\'t read this folder. To start your own from one of these files, change it and move it up a folder,',
       'beside pokemon.json. Without its own model, sprites or cry, the Pokémon looks and sounds as its base does.',

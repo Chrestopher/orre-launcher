@@ -394,6 +394,63 @@ test('a pokemon.json is written as a person would: short lists on one line, long
 
 const STAT_VALUES = [95, 65, 110, 60, 130, 65];
 
+// A later generation's Pokémon as generationPokemon gives it: Lucario (448, the game's 474) with a model and cry of its own
+function lucario(game) {
+  const row = Buffer.from(game.species[2].row);
+  row.writeUInt16BE(448, 0x12); row[0x30] = 1; row[0x31] = 8;
+  return { id: 474, national: 448, name: 'LUCARIO', row, more: { evolutions: [], moves: [] }, assets: { model: Buffer.alloc(0x400, 4) },
+    images: { body: null, face: null }, icon: null, cry: { rate: 32000, samples: new Int16Array(4), wav: Buffer.from('cry') } };
+}
+
+test('a pack takes all seven generations\' Pokémon: the ones the settings bring, as the game\'s own are', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  try {
+    const game = tables(), generation = lucario(game);
+    const forPacks = packs.packTables(game, { moves: [], abilities: [] }, [generation]);
+    // (a later Pokémon the settings don't bring, made as its generation would: Riolu, here with nothing of its own)
+    forPacks.later.makeSpecies = value => (forPacks.later.species(value)?.number === 447
+      ? { id: null, national: 447, name: 'RIOLU', row: (() => { const row = Buffer.from(game.species[2].row); row.writeUInt32BE(packs.DOLL_MODEL, 0x2c); row[0x9c] = 1; row.writeUInt16BE(474, 0xa0); row[0xa2] = 1; row.writeUInt16BE(1100 - 1, 0xa6); return row; })(),
+        looks: { assets: {}, images: {}, doll: true, cry: null } } : null);
+    forPacks.later.standInModel = value => (forPacks.later.species(value)?.number === 447 ? 77 : null);
+    writePack(root, 'later', [
+      ['aura', { base: 'Lucario', name: 'Aura', evolutions: [{ into: 'Lucario', item: 'Dusk Stone' }, { into: 'Garchomp', level: 48 }, { into: 'Raichu', level: 30, gender: 'male' }],
+        evolvesFrom: [{ from: 'Lucario', heldItem: 'Razor Claw' }, { from: 'Garchomp', level: 60 }] }],
+      ['owncry', { base: 'Umbreon', name: 'Owncry', cry: 'lucario' }],
+      ['riolu', { base: 'Riolu', name: 'Riolux' }],
+      ['riolumodel', { base: 'Riolu', name: 'Riolumodel' }, { 'model.pkx': Buffer.alloc(0x400, 5) }],
+      ['wrong', { base: 'Lucariooo', name: 'Wrong' }]
+    ]);
+    const loaded = packs.loadPacks(root, forPacks, { ids: {} });
+    const by = folder => loaded.pokemon.find(each => each.folder === folder);
+    const aura = by('aura');
+    assert.equal(aura.base.looks, generation, 'based on Lucario as the settings bring it');
+    assert.deepEqual([aura.row.readUInt16BE(0x12), aura.row[0x30], aura.row[0x31]], [448, 1, 8]);
+    assert.equal(aura.assets.model, generation.assets.model, 'with no model of its own, Lucario\'s');
+    assert.equal(aura.cry, generation.cry, 'and its cry');
+    // into Lucario by a Dusk Stone: by level 35, as the later generations' own; Garchomp isn't in the game: left out
+    const evolutions = [0, 1, 2].map(i => [aura.row[0x9c + i * 6], aura.row.readUInt16BE(0x9e + i * 6), aura.row.readUInt16BE(0xa0 + i * 6)]);
+    assert.deepEqual(evolutions, [[4, 35, 474], [18, 30, 26], [0, 0, 0]]);
+    assert.equal(by('owncry').cry, generation.cry, '"cry" naming a later Pokémon: its cry');
+    // Riolu's generation isn't on: made as it would be, its doll; its evolution into Lucario stays, its other is left out
+    const riolu = by('riolu');
+    assert.equal(riolu.doll, true);
+    assert.equal(riolu.row.readUInt32BE(0x2c), packs.DOLL_MODEL);
+    // with a model of its own, no doll: its stand-in's model id, so the game shows its model
+    assert.equal(by('riolumodel').doll, undefined);
+    assert.equal(by('riolumodel').row.readUInt32BE(0x2c), 77);
+    assert.deepEqual([riolu.row[0x9c], riolu.row.readUInt16BE(0xa0), riolu.row[0xa2]], [1, 474, 0]);
+    assert.match(loaded.problems.map(problem => `${problem.entry}: ${problem.message}`).join('\n'), /^wrong: base "Lucariooo" isn't a Pokémon in the game$/);
+    // "evolvesFrom" Lucario: into Lucario's own row (by level 35 for its Razor Claw); Garchomp's is left out
+    packs.ownRows(game, { ownSpecies: [] }, [generation], loaded.pokemon);
+    assert.deepEqual([generation.row[0x9c], generation.row.readUInt16BE(0x9e), generation.row.readUInt16BE(0xa0)], [4, 35, aura.id]);
+    assert.equal(aura.evolvesFrom.length, 1);
+    // Make a pack of Lucario: the pack it makes is Lucario again
+    const spec = packs.exportSpec(forPacks, 448);
+    assert.equal(spec.base, 'Lucario');
+    assert.equal(spec.name, 'LUCARIO');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('packs are read from their folders; what is wrong is left out and said', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
   try {
