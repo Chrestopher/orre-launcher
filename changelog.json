@@ -240,7 +240,10 @@
       "Fixed Shadow Pokémon being drawn over trainers and anything else standing in front of them for the whole battle with the Shadow aura on, in both games: what stands in front of a Shadow Pokémon hides it again, and the aura still shows behind it.",
       "Fixed a Potion or other item used from the bag in an online co-op battle only healing the Pokémon on the screen of the player who used it, which split the battle and could leave that Pokémon fainted on the other player's screen, in Colosseum and XD.",
       "A character you import in the launcher's Customize can play the story in Wes's place in Pokémon Colosseum and Michael's in Pokémon XD, in the field and in battles, Snag Ball throws included.",
-      "Fixed More Shadow Pokémon putting its extra Shadow Pokémon on the same trainers in every randomizer run: each seed now puts them on different trainers, still spread across the story, a third on the bosses. A run already under way moves the extras you haven't met yet once."
+      "Fixed More Shadow Pokémon putting its extra Shadow Pokémon on the same trainers in every randomizer run: each seed now puts them on different trainers, still spread across the story, a third on the bosses. A run already under way moves the extras you haven't met yet once.",
+      "XD's summary moves page shows the PHYSICAL, SPECIAL or STATUS tag of the move under the cursor under Generation 4 or later battle rules, as the battle move window does, with a symbol for each.",
+      "With the Fairy type on, the type chart on XD's summary moves page has a FAIRY row under DARK, showing how well the move hits Fairy types.",
+      "Purify them all at once: in XD, when two or more Shadow Pokémon in the Purification Chamber are ready and the PC has room for them all, the hologram asks whether to purify them together, with one jingle and one message naming them and the box they went to. Lugia still gets its own ceremony, a Pokémon that already knows four moves still asks which to forget, and the Name Rater in Agate Village can nickname them afterwards."
     ]
   },
   "releases": [
