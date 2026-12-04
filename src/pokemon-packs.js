@@ -771,12 +771,32 @@ function loadPacks(dir, tables, registry) {
     problems.push({ pack: each.pack, entry: each.folder, message: `doesn't fit: the game has room for ${LAST_ID - FIRST_ID + 1} Pokémon from packs` });
   }
   const placed = found.filter(each => assigned.ids.has(each.key));
+  // An evolution's Pokémon as a player names it: a pack's by "pack/folder", or by its folder or its "name" (Frostfang)
+  // from any pack, the same pack's first, then the game's own, then another pack's (with two of those, "pack/folder")
+  const names = new Map(placed.map(each => {
+    try {
+      const spec = readJson(path.join(each.dir, ENTRY_FILE));
+      return [each.key, isObject(spec) && typeof spec.name === 'string' && spec.name.trim() ? key(spec.name) : null];
+    } catch { return [each.key, null]; }
+  }));
+  const named = (list, value) => [...list.filter(each => key(each.folder) === key(value)),
+    ...list.filter(each => key(each.folder) !== key(value) && names.get(each.key) === key(value))];
   const target = pack => value => {
-    if (typeof value === 'string') {
-      const name = value.includes('/') ? value : `${pack}/${value}`;
-      if (assigned.ids.has(name) && placed.some(each => each.key === name)) return assigned.ids.get(name);
+    if (typeof value !== 'string') return findSpecies(tables, value, 'evolution "into"').id;
+    if (value.includes('/')) {
+      const exact = placed.find(each => each.key === value) || placed.find(each => key(each.key) === key(value));
+      if (exact) return assigned.ids.get(exact.key);
+    } else {
+      const own = named(placed.filter(each => each.pack === pack), value);
+      if (own.length) return assigned.ids.get(own[0].key);
     }
-    return findSpecies(tables, value, 'evolution "into"').id;
+    try { return findSpecies(tables, value, 'evolution "into"').id; } catch (error) {
+      const others = value.includes('/') ? [] : named(placed.filter(each => each.pack !== pack), value);
+      if (others.length === 1) return assigned.ids.get(others[0].key);
+      if (others.length > 1) throw new Error(`evolution "into" "${value}" is in more than one pack: name it as ${others.map(each => `"${each.key}"`).join(' or ')}`);
+      if (error instanceof NotInGame) throw error;
+      throw new Error(`evolution "into" "${value}" isn't a Pokémon in the game or in your packs`);
+    }
   };
   const pokemon = [];
   for (const each of placed) {

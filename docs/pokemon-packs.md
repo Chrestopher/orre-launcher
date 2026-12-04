@@ -138,8 +138,9 @@ How a Pokémon evolves, for `evolutions` and `evolvesFrom`:
 Moves and abilities are numbered alike in every game from Ruby and Sapphire on, so a number from another game's data
 works as long as this game has the move or ability.
 
-`into` names another Pokémon of the same pack by its folder (`"eclipse"`), one of another pack as `"pack/folder"`, or one of the
-game's by name or number, a later generation's included.
+`into` names one of the game's Pokémon by name or number, a later generation's included, or a pack Pokémon by its folder
+(`"eclipse"`) or its `name` (`"Eclipse"`), whichever pack it's in. The same pack's come first, then the game's own, then
+other packs'. When two packs have a Pokémon of that name, write it as `"pack/folder"`.
 
 Evolution items are the Sun, Moon, Fire, Thunder, Water and Leaf Stones, King's Rock, Deep Sea Tooth, Deep Sea Scale, Metal
 Coat, Dragon Scale, Up-Grade, NeverMeltIce, Prism Scale, Whipped Dream and Sachet. The game has no others, so an item from

@@ -335,6 +335,37 @@ test('"evolvesFrom" adds an evolution into a pack Pokémon to the game\'s own Po
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('an evolution into a pack Pokémon names it by its folder or its name, from its own pack or another', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  try {
+    // The player's report: Fanglite in its own pack evolves into Frostfang, in another
+    writePack(root, 'fanglite', [['Fanglite', { base: 'Umbreon', name: 'Fanglite', evolutions: [{ into: 'Frostfang', level: 30 }] }]]);
+    writePack(root, 'frostfang', [['ice-wolf', { base: 'Umbreon', name: 'Frostfang' }]]);
+    writePack(root, 'mixed', [
+      ['pup', { base: 'Umbreon', name: 'Pup', evolutions: [{ into: 'WOLF', level: 20 }, { into: 'ice-wolf', level: 40 }, { into: 'frostfang/Ice-Wolf', level: 50 }, { into: 'Raichu', level: 60 }] }],
+      ['wolf', { base: 'Umbreon', name: 'Wolf' }],
+      ['raichu', { base: 'Umbreon', name: 'Raichu' }],
+      ['lost', { base: 'Umbreon', name: 'Lost', evolutions: [{ into: 'Nothing', level: 30 }] }]
+    ]);
+    writePack(root, 'twins', [['a', { base: 'Umbreon', name: 'Twin' }]]);
+    writePack(root, 'twins2', [['b', { base: 'Umbreon', name: 'Twin' }], ['c', { base: 'Umbreon', name: 'C', evolutions: [{ into: 'Twin', level: 30 }] }]]);
+    writePack(root, 'zz', [['d', { base: 'Umbreon', name: 'D', evolutions: [{ into: 'Twin', level: 30 }] }]]);
+    const loaded = packs.loadPacks(root, tables(), { ids: {} });
+    const id = name => loaded.pokemon.find(each => each.key === name).id;
+    const into = (name, i) => loaded.pokemon.find(each => each.key === name).row.readUInt16BE(0x9c + i * 6 + 4);
+    assert.equal(into('fanglite/Fanglite', 0), id('frostfang/ice-wolf'), 'by name, in another pack');
+    assert.equal(into('mixed/pup', 0), id('mixed/wolf'), 'by name in its own pack, whatever the case');
+    assert.equal(into('mixed/pup', 1), id('frostfang/ice-wolf'), 'by folder in another pack');
+    assert.equal(into('mixed/pup', 2), id('frostfang/ice-wolf'), 'as pack/folder');
+    assert.equal(into('mixed/pup', 3), id('mixed/raichu'), 'its own pack before the game');
+    assert.equal(into('twins2/c', 0), id('twins2/b'), 'its own pack before another');
+    const said = loaded.problems.map(problem => `${problem.entry}: ${problem.message}`);
+    assert.ok(said.includes('lost: evolution "into" "Nothing" isn\'t a Pokémon in the game or in your packs'), said.join('\n'));
+    assert.ok(said.includes('d: evolution "into" "Twin" is in more than one pack: name it as "twins/a" or "twins2/b"'), said.join('\n'));
+    assert.equal(said.length, 2);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('what "evolvesFrom" gets wrong is said plainly', () => {
   const game = tables();
   const wrong = (evolvesFrom, pattern) => assert.throws(() => packs.buildRow({ base: 'Umbreon', name: 'X', evolvesFrom }, game, noTarget), pattern);
