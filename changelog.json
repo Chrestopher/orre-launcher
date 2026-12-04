@@ -234,7 +234,8 @@
       "Fixed Gastly casting a square shadow with Replace all models on: its gas no longer casts a shadow, as in Battle Revolution, and a few other Pokémon's see-through parts (Jumpluff's cotton, Raikou's fur) are made the same way with your next update.",
       "Fixed Shadow Pokémon being drawn over trainers and anything else standing in front of them for the whole battle with the Shadow aura on, in both games: what stands in front of a Shadow Pokémon hides it again, and the aura still shows behind it.",
       "Fixed a Potion or other item used from the bag in an online co-op battle only healing the Pokémon on the screen of the player who used it, which split the battle and could leave that Pokémon fainted on the other player's screen, in Colosseum and XD.",
-      "A character you import in the launcher's Customize can play the story in Wes's place in Pokémon Colosseum and Michael's in Pokémon XD, in the field and in battles, Snag Ball throws included."
+      "A character you import in the launcher's Customize can play the story in Wes's place in Pokémon Colosseum and Michael's in Pokémon XD, in the field and in battles, Snag Ball throws included.",
+      "Fixed More Shadow Pokémon putting its extra Shadow Pokémon on the same trainers in every randomizer run: each seed now puts them on different trainers, still spread across the story, a third on the bosses. A run already under way moves the extras you haven't met yet once."
     ]
   },
   "releases": [
