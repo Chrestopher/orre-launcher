@@ -101,10 +101,12 @@ const withDisc = { skip: rom && fs.existsSync(rom) ? false : 'set XD_TEST_DISC t
 
 test('XD\'s Pokédex: every Pokémon, each with a model and a sprite, and how XD gives it', withDisc, () => {
   const pokedex = require('../src/pokedex');
-  const list = pokedex.readPokedex(rom), count = kind => list.filter(entry => entry.status.kind === kind).length;
+  const shinies = new Map(), list = pokedex.readPokedex(rom, null, shinies), count = kind => list.filter(entry => entry.status.kind === kind).length;
   assert.deepEqual(list.map(entry => entry.national), Array.from({ length: 386 }, (_, i) => i + 1));
   assert.deepEqual(list.filter(entry => !entry.forms.length), []);
   assert.deepEqual(list.filter(entry => !entry.sprite), []);
+  assert.deepEqual(list.filter(entry => !entry.spriteShiny || entry.spriteShiny === entry.sprite).map(entry => entry.national), []);   // body001_c
+  assert.equal(shinies.size, 386);
   assert.equal(count('shadow'), 83);
   assert.equal(count('gift'), 8);
   assert.equal(count('wild'), 9);

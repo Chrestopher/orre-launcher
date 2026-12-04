@@ -31,6 +31,9 @@ const TRACK_CHANNEL = { 1: 3, 2: 4, 3: 5, 5: 6, 6: 7, 7: 8, 8: 0, 9: 1, 10: 2 };
 const TEXTURE_CHANNEL = { 2: 0, 3: 1, 4: 2, 5: 3 };
 // A material track that sets its alpha (HSD_A_M_ALPHA): a Battle Revolution model shows and hides meshes this way.
 const MATERIAL_ALPHA = 10;
+// An animation track of particle keys (HSD's PTCL): each key's value (a float, as Track reads it) is a word's bits, what << 6 (1 start,
+// 2 stop, 4 hide, 8 show), for a Battle Revolution model's effect on that joint (the game's port reads them so)
+const PARTICLE_TRACK = 0x28, keyBits = Buffer.alloc(4);
 const MIN_SCALE = 0.001, MAX_FRAMES = 1200, FRAME_RATE = 30;
 
 class Dat {
@@ -212,9 +215,12 @@ function readAttributes(dat, at) {
       scale: 2 ** -dat.u8(item + 0x10), stride: dat.u16(item + 0x12), base: dat.pointer(item + 0x14) });
   // GX display lists always pack vertex attributes in hardware attribute order (POS, NRM, CLR0, TEX0...),
   // even when a DAT's vertex descriptor list puts CLR0 after TEX0 (3ds2pkx flame cores such as Braixen's).
-  attributes.sort((a, b) => a.name - b.name);
+  // Normals with binormals and tangents (NBT, numbered after the texture coordinates) take the normals' place.
+  attributes.sort((a, b) => hardwareOrder(a.name) - hardwareOrder(b.name));
   return attributes;
 }
+
+const hardwareOrder = name => name === VA_NBT ? VA_NRM : name;
 
 const COMPONENT_SIZE = [1, 1, 2, 2, 4];
 function component(data, at, type, scale) {
@@ -379,7 +385,9 @@ function readShape(dat, pobj, owner, material, materialIndex, model, table) {
     binormal: bumped ? Float32Array.from(binormals) : null, tangent: bumped ? Float32Array.from(tangents) : null,
     color: colorAttribute && usesVertices ? Float32Array.from(colors) : null,
     index: draws.length > 0xffff ? Uint32Array.from(index) : Uint16Array.from(index), drawIndex: Uint16Array.from(draws),
-    material: materialIndex, doubleSided: !(flags & (CULL_FRONT | CULL_BACK)) };
+    material: materialIndex, doubleSided: !(flags & (CULL_FRONT | CULL_BACK)),
+    // only its far side (a cloud the body sits inside, as 3DS Gastly's gas)
+    farSide: (flags & (CULL_FRONT | CULL_BACK)) === CULL_FRONT };
 }
 
 // Calls `visit` with every drawn joint's display objects, in file order, and the index
@@ -600,7 +608,8 @@ function bakeClip(dat, joints, firstJoint, root, textureRoot) {
     const rest = [...joint.scale, ...joint.rotation, ...joint.translation];
     for (let frame = 0; frame < frames; frame++) values.set(rest, (frame * jointCount + j) * 9);
   });
-  const tracks = [], current = new Float32Array(jointCount * 9);
+  const tracks = [], current = new Float32Array(jointCount * 9), particleKeys = [];
+  let keyFrame = 0;
   joints.forEach((joint, j) => current.set([...joint.scale, ...joint.rotation, ...joint.translation], j * 9));
   const addTracks = (joint, anim) => {
     const aobj = dat.pointer(anim + 8);
@@ -611,6 +620,16 @@ function bakeClip(dat, joints, firstJoint, root, textureRoot) {
       const slot = joint * 9 + channel, scale = channel < 3;
       tracks.push(new Track(dat.data, data, dat.u32(at + 4), dat.f32(at + 8), dat.u8(at + 0x0d), dat.u8(at + 0x0e), value => {
         current[slot] = scale && Math.abs(value) < MIN_SCALE ? MIN_SCALE : value;
+      }));
+    }
+    // Its particle keys (type 0x28, a key each): what a Battle Revolution model's effect on this joint does then
+    for (let at = dat.pointer(aobj + 8); at; at = dat.pointer(at)) {
+      const data = dat.pointer(at + 0x10);
+      if (dat.u8(at + 0x0c) !== PARTICLE_TRACK || !data) continue;
+      tracks.push(new Track(dat.data, data, dat.u32(at + 4), dat.f32(at + 8), dat.u8(at + 0x0d), dat.u8(at + 0x0e), value => {
+        keyBits.writeFloatLE(value, 0);
+        const what = (keyBits.readUInt32LE(0) >>> 6) & 0x0f;
+        if (what) particleKeys.push({ frame: keyFrame, joint, what });
       }));
     }
   };
@@ -625,13 +644,14 @@ function bakeClip(dat, joints, firstJoint, root, textureRoot) {
   walk(root, firstJoint);
   const textures = textureRoot ? bakeTextureTracks(dat, joints, firstJoint, textureRoot, frames) : { tracks: [], materials: [], alphas: [] };
   for (let frame = 0; frame < frames; frame++) {
+    keyFrame = frame;
     for (const track of tracks) track.advance(frame ? 1 : 0);
     values.set(current, frame * jointCount * 9);
     for (const track of textures.tracks) track.advance(frame ? 1 : 0);
     for (const material of textures.materials) material.values.set(material.current, frame * 4);
     for (const alpha of textures.alphas) alpha.values[frame] = alpha.current[0];
   }
-  return { frames, fps: FRAME_RATE, values, materials: textures.materials.map(({ material, layer, values: tracked }) => ({ material, layer, values: tracked })),
+  return { frames, fps: FRAME_RATE, values, particleKeys, materials: textures.materials.map(({ material, layer, values: tracked }) => ({ material, layer, values: tracked })),
     alphas: textures.alphas.map(({ material, values: tracked }) => ({ material, values: tracked })) };
 }
 
@@ -693,6 +713,46 @@ function open(pkx) {
   const set = dat.list(dat.pointer(scene))[0];
   if (!set) throw new Error('A Pokémon\'s model file has no model.');
   return { dat, set, firstJoint: dat.pointer(set) };
+}
+
+// --- Battle Revolution's particles --------------------------------------------------
+// A model made by the game's tools/pbr2pkx has its own fire, gas and sparkles where a GameCube model has its particles
+// (after the model, header +0x04 its size): a 'PBRX' section, u32 version, u32 how many files, then for each u32 the
+// joint it is on (the joint tree's depth-first order, as readJoints numbers them), u32 its offset from 'PBRX' and u32
+// its size. Each file is Battle Revolution's own (magic 0x01F056DA, version 0x30009), which pbr-particles.js plays.
+// Its textures are decoded here: each file's resources (u16 how many at +0x0A, 12 bytes each from +0x10: u8 its id,
+// u32 kind, 0 a texture, u32 its header's offset in the file); a texture header has the width and height at 0 and 2,
+// the format (the GS numbering) at 8 and the image's offset from the header at 0x28. The image's own size at +0x4C is
+// 0 in these files, so it is worked out from the format.
+const PBRX = 0x50425258, PE_MAGIC = 0x01f056da, PE_VERSION = 0x00030009;
+const GS_FORMAT = { 0x40: 0, 0x42: 1, 0x41: 2, 0x43: 3, 0x44: 4, 0x90: 5, 0x45: 6, 0xb0: 14 };
+
+function readParticles(pkx) {
+  if (pkx.length < PKX_HEADER) return null;
+  const at = PKX_HEADER + align32(pkx.readUInt32BE(0)), size = pkx.readUInt32BE(4);
+  if (size < 12 || at + size > pkx.length || pkx.readUInt32BE(at) !== PBRX) return null;
+  const section = pkx.subarray(at, at + size), count = section.readUInt32BE(8), nodes = [], textures = [], decoded = new Set();
+  for (let i = 0; i < count && 12 + i * 12 + 12 <= size; i++) {
+    const joint = section.readUInt32BE(12 + i * 12), file = section.readUInt32BE(16 + i * 12);
+    if (file + 0x10 > size || section.readUInt32BE(file) !== PE_MAGIC || section.readUInt32BE(file + 4) !== PE_VERSION) continue;
+    nodes.push({ joint, file });
+    const resources = section.readUInt16BE(file + 0x0a);
+    for (let r = 0; r < resources; r++) {
+      const entry = file + 0x10 + r * 12;
+      if (entry + 12 > size || section.readUInt32BE(entry + 4) !== 0) continue;
+      const header = file + section.readUInt32BE(entry + 8);
+      if (decoded.has(header) || header + 0x2c > size) continue;
+      decoded.add(header);
+      const width = section.readUInt16BE(header), height = section.readUInt16BE(header + 2), format = GS_FORMAT[section.readUInt32BE(header + 8)];
+      const image = header + section.readUInt32BE(header + 0x28);
+      if (format === undefined || !width || !height) continue;
+      const bytes = gx.textureSize(format, width, height);
+      if (image + bytes > size) continue;
+      const rgba = gx.decode(format, width, height, section.subarray(image, image + bytes));
+      if (rgba) textures.push({ at: header, width, height, rgba });
+    }
+  }
+  return nodes.length ? { section: Uint8Array.from(section), nodes, textures } : null;
 }
 
 // --- The pkx's own header ---------------------------------------------------------
@@ -790,7 +850,8 @@ function parseModel(pkx, { animated = false } = {}) {
       ...(constraint ? { constraint } : {}),
       // a joint whose meshes face the camera (displayfunc.c mkBillBoardMtx): 1 all round, 2 upright, 3 level, 4 turning in the view
       billboard: (flags >> BILLBOARD_SHIFT) & BILLBOARD_MASK, perspective: Boolean(flags & PERSPECTIVE_BILLBOARD) })),
-    inverseBind: joints.map(joint => joint.inverseBind), draw: table.draw, shapes, materials, textures, animations, ...readHeader(pkx, animations.length) };
+    inverseBind: joints.map(joint => joint.inverseBind), draw: table.draw, shapes, materials, textures, animations, ...readHeader(pkx, animations.length),
+    particles: readParticles(pkx) };
 }
 
 // One of the model's animations, baked to frames.

@@ -32,14 +32,14 @@
 //
 // Species, moves, items and abilities are the game's numbers: the third generation's, with the Hoenn Pokémon at
 // 277 to 411, the fourth's Pokémon at 413 to 519 and moves at 358 to 470, and the fifth and sixth's Pokémon at 520 to
-// 747 and moves at 471 to 624 (src/generations.js). Shared by the main
-// process, the Online page and the room server, so it needs nothing but itself, src/gen3-learnsets.js,
-// src/gen4-learnsets.js, src/gen6-learnsets.js, src/fairy-learnsets.js and src/mechanics.js (loaded before it on the
-// page).
+// 747 and moves at 471 to 624, and the seventh's Pokémon at 792 to 887 and moves at 625 to 745 (src/generations.js). Shared
+// by the main process, the Online page and the room server, so it needs nothing but itself, src/gen3-learnsets.js,
+// src/gen4-learnsets.js, src/gen6-learnsets.js, src/gen7-learnsets.js, src/fairy-learnsets.js and src/mechanics.js
+// (loaded before it on the page).
 (function (root) {
   const node = typeof module === 'object' && module.exports;
   const learnsets = { 3: node ? require('./gen3-learnsets') : root.coloGen3Learnsets, 4: node ? require('./gen4-learnsets') : root.coloGen4Learnsets,
-    6: node ? require('./gen6-learnsets') : root.coloGen6Learnsets };
+    6: node ? require('./gen6-learnsets') : root.coloGen6Learnsets, 7: node ? require('./gen7-learnsets') : root.coloGen7Learnsets };
   const mechanics = node ? require('./mechanics') : root.coloMechanics;
   const fairyLearnsets = node ? require('./fairy-learnsets') : root.coloFairyLearnsets;
   const LEVELS = [50, 100];
@@ -55,12 +55,18 @@
   const TIMERS = Object.keys(TIMER_RANGE);
   // Whose battle rules both games play by, whatever the format: Colosseum's own (3), Pokémon Platinum's (4), or X and
   // Y's (6; the launcher's src/generations.js). Not a change to a format: any format plays by any of them.
-  const BATTLE_RULES = [3, 4, 6];
+  const BATTLE_RULES = [3, 4, 6, 7];
   const PLATINUM_RULES = 'Diamond and Pearl battle rules';
-  const RULES_NAMES = { 4: PLATINUM_RULES, 6: 'X and Y battle rules' };
+  const RULES_NAMES = { 4: PLATINUM_RULES, 6: 'X and Y battle rules', 7: 'Sun and Moon battle rules' };
   // Generations 5 and 6's held items, by the game's numbers (host/gen6_items.h): Assault Vest to Sachet
-  const GEN6_ITEMS = [0x28A, 0x2A4];
+  const GEN6_ITEMS = [0x28A, 0x2EB];
   const gen6Item = id => id >= GEN6_ITEMS[0] && id <= GEN6_ITEMS[1];
+  // Among them the Mega Stones with the Red and Blue Orbs, and the Z-Crystals: the game has those with Mega Evolution
+  // or Z-Moves on too, without Gen 6 items (the game's g6_item_on).
+  // (generation 7's Pokémon's own Z-Crystals, 0x2EC to 0x2F7, are among the Z-Crystals: GEN7_ITEMS)
+  const MEGA_ITEMS = [0x2A5, 0x2D5], Z_ITEMS = [0x2D6, 0x2F7];
+  const megaItem = id => id >= MEGA_ITEMS[0] && id <= MEGA_ITEMS[1], zItem = id => id >= Z_ITEMS[0] && id <= Z_ITEMS[1];
+  const gen6ItemPlays = (id, chosen) => chosen.includes('items') || (megaItem(id) && chosen.includes('megaEvolution')) || (zItem(id) && chosen.includes('zMoves'));
   const FAIRY_RULES = 'Gen 6 types';
   // The Fairy type's moves, by the game's numbers (3 past theirs: src/generations.js): Disarming Voice, Draining Kiss,
   // Play Rough, Fairy Wind, Moonblast, Dazzling Gleam, Baby-Doll Eyes
@@ -69,28 +75,43 @@
   // Generations 5 and 6's Pokémon (Victini to Volcanion, 26 past their National Pokédex numbers) and moves (Hone Claws
   // to Hyperspace Fury, 3 past theirs), which play only under X and Y's rules; the Fairy moves among them play wherever
   // the room has Gen 6 types. Victini to Genesect are the fifth's.
-  // (and past Volcanion, 748 to 773, the forms with stats of their own: Deoxys's to Hoopa Unbound, generations.js)
-  const GEN6_SPECIES = [520, 773], GEN6_MOVES = [471, 624], LAST_GEN5_SPECIES = 675;
+  // (and past Volcanion, 748 to 791, the forms with stats of their own: Deoxys's to Hoopa Unbound, and the Alola forms, generations.js)
+  const GEN6_SPECIES = [520, 791], GEN6_MOVES = [471, 624], LAST_GEN5_SPECIES = 675;
   const gen6Species = id => id >= GEN6_SPECIES[0] && id <= GEN6_SPECIES[1];
   const gen6Move = id => id >= GEN6_MOVES[0] && id <= GEN6_MOVES[1] && !fairyMove(id);
+  // Generation 7's Pokémon (Rowlet to Zeraora, 70 past their National Pokédex numbers, then its forms with stats of their
+  // own, 878 to 887) and moves (Shore Up to Light That Burns the Sky, 3 past theirs), which play only under Sun and Moon's
+  // rules; and its items (its Pokémon's Z-Crystals, then the Terrain Seeds to the Memories, host/gen7_items.h), the
+  // Z-Crystals in a room with Z-Moves, the rest in one with Gen 7 items
+  const GEN7_SPECIES = [792, 887], GEN7_MOVES = [625, 745], GEN7_ITEMS = [0x2EC, 0x30F], GEN7_HELD_ITEMS = [0x2F8, 0x30F];
+  const gen7Species = id => id >= GEN7_SPECIES[0] && id <= GEN7_SPECIES[1];
+  const gen7Move = id => id >= GEN7_MOVES[0] && id <= GEN7_MOVES[1];
+  const gen7Item = id => id >= GEN7_ITEMS[0] && id <= GEN7_ITEMS[1];
+  const gen7ItemPlays = (id, chosen) => (zItem(id) ? chosen.includes('zMoves') : chosen.includes('gen7Items'));
 
   // Box legendaries, mythical Pokémon, and the other legendaries (the game's numbers, which are the National Pokédex's
   // up to Celebi, and 26 past it from Turtwig on).
   // Mewtwo, Lugia, Ho-Oh, Kyogre, Groudon, Rayquaza; Dialga, Palkia, Giratina; Reshiram, Zekrom, Kyurem; Xerneas,
   // Yveltal, Zygarde
-  const RESTRICTED = [150, 249, 250, 404, 405, 406, 509, 510, 513, 669, 670, 672, 742, 743, 744, 758, 764, 765];   /* (Giratina-Origin, Kyurem-Black, -White) */
+  // ; Cosmog, Cosmoem, Solgaleo, Lunala, Necrozma (and its Dusk Mane and Dawn Wings, Zygarde's 10% Forme)
+  const RESTRICTED = [150, 249, 250, 404, 405, 406, 509, 510, 513, 669, 670, 672, 742, 743, 744, 758, 764, 765,   /* (Giratina-Origin, Kyurem-Black, -White) */
+    859, 860, 861, 862, 870, 884, 885, 886];
   // Mew, Celebi, Jirachi, Deoxys; Phione, Manaphy, Darkrai, Shaymin, Arceus; Victini, Keldeo, Meloetta, Genesect;
   // Diancie, Hoopa, Volcanion
-  const MYTHICAL = [151, 251, 409, 410, 515, 516, 517, 518, 519, 520, 673, 674, 675, 745, 746, 747, 748, 749, 750, 759, 773];   /* (Deoxys's forms, Shaymin-Sky, Hoopa-Unbound) */
+  // ; Magearna, Marshadow, Zeraora
+  const MYTHICAL = [151, 251, 409, 410, 515, 516, 517, 518, 519, 520, 673, 674, 675, 745, 746, 747, 748, 749, 750, 759, 773,   /* (Deoxys's forms, Shaymin-Sky, Hoopa-Unbound) */
+    871, 872, 877];
   // birds, beasts, Regis, Latias, Latios; the lake trio, Heatran, Regigigas, Cresselia; Cobalion, Terrakion, Virizion,
   // Tornadus, Thundurus, Landorus
-  const LEGENDARY = [144, 145, 146, 243, 244, 245, 401, 402, 403, 407, 408, 506, 507, 508, 511, 512, 514, 664, 665, 666, 667, 668, 671, 761, 762, 763];   /* (the Therian Formes) */
+  // ; Type: Null, Silvally, the Tapus, the Ultra Beasts (Nihilego to Guzzlord, Poipole to Blacephalon)
+  const LEGENDARY = [144, 145, 146, 243, 244, 245, 401, 402, 403, 407, 408, 506, 507, 508, 511, 512, 514, 664, 665, 666, 667, 668, 671, 761, 762, 763,   /* (the Therian Formes) */
+    842, 843, 855, 856, 857, 858, 863, 864, 865, 866, 867, 868, 869, 873, 874, 875, 876];
   // The fourth generation's Pokémon, moves and held items, by the game's numbers (Colosseum's own moves 355 to 357 come
   // before; its items past the game's own, and the Enigma Berry, whose row Colosseum leaves blank).
   const LATER_SPECIES = [413, 519], LATER_MOVES = [358, 470], LATER_ITEMS = [0x224, 0x289], ENIGMA_BERRY = 175;
   const laterSpecies = id => id >= LATER_SPECIES[0] && id <= LATER_SPECIES[1];
   const laterMove = id => id >= LATER_MOVES[0] && id <= LATER_MOVES[1];
-  const laterItem = id => id === ENIGMA_BERRY || (id >= LATER_ITEMS[0] && id <= LATER_ITEMS[1]) || gen6Item(id);
+  const laterItem = id => id === ENIGMA_BERRY || (id >= LATER_ITEMS[0] && id <= LATER_ITEMS[1]) || gen6Item(id) || gen7Item(id);
   // Smogon's third-generation Ubers (Showdown's data/mods/gen3/formats-data.ts)
   const UBERS = [150, 151, 249, 250, 404, 405, 406, 407, 408, 410, 202, 360, 748, 749, 750];   // ... Latias, Latios, Deoxys, Wobbuffet, Wynaut
   const POOL_BANS = { any: [], restricted: [...RESTRICTED, ...MYTHICAL], legends: [...RESTRICTED, ...MYTHICAL, ...LEGENDARY], ou: UBERS };
@@ -331,7 +352,7 @@
       if (rules.evasion && has(EVASION_ITEMS, each.item)) out.push(`${species(each.species)} holds ${itemName(each.item)}, which isn't allowed (no evasion items).`);
     }
     if (rules.smogonBans) out.push(...smogonProblems(team, species, itemName, moveName));
-    if (rules.legal) out.push(...legalityProblems(team, species, itemName, moveName, rules.battleRules >= 6 ? 6 : rules.battleRules >= 4 ? 4 : 3, rules.fairy));
+    if (rules.legal) out.push(...legalityProblems(team, species, itemName, moveName, rules.battleRules >= 7 ? 7 : rules.battleRules >= 6 ? 6 : rules.battleRules >= 4 ? 4 : 3, rules.fairy));
     return [...new Set(out)];
   }
 
@@ -342,7 +363,7 @@
   const holdable = item => HOLDABLE.some(([first, last]) => item >= first && item <= last) || laterItem(item);
   // (generation 6 caps a stat's EVs at 252; the third and fourth at 255)
   const LAST_MOVE = 0x162, BALLS = 12, EV_MOST = 255, EV_MOST_GEN6 = 252, EV_TOTAL = 510, IV_MOST = 31, PP_UPS = 3;
-  const GENERATION_WORDS = { 3: 'third', 4: 'fourth', 6: 'sixth' };
+  const GENERATION_WORDS = { 3: 'third', 4: 'fourth', 6: 'sixth', 7: 'seventh' };
 
   // What makes a Pokémon one it couldn't be, from the member the room sends (src/story-party.js wireMember): its moves
   // (each one it could know, and each once), held item, EVs, IVs, PP Ups, friendship and ball. Under Platinum's battle
@@ -353,7 +374,7 @@
     // with the Fairy type, its moves as generation 6 teaches them
     const learnset = { learns: (id, move) => fairy && fairyMove(move) && generation < 6 ? fairyLearnsets.learns(id, move) : generationLearnset.learns(id, move) };
     const known = move => Number.isInteger(move) && move >= 1 && (move <= LAST_MOVE || (generation >= 4 && laterMove(move))
-      || (generation >= 6 && gen6Move(move)) || (fairy && fairyMove(move)));
+      || (generation >= 6 && gen6Move(move)) || (generation >= 7 && gen7Move(move)) || (fairy && fairyMove(move)));
     for (const each of team) {
       const wire = each.wire;
       if (!wire) continue;   // its species alone: the moves it learns by level
@@ -361,7 +382,7 @@
       const moves = [wire[7], wire[9], wire[11], wire[13]].filter(move => move);
       const seen = new Set();
       for (const move of moves) {
-        if (!known(move)) { if (!laterMove(move) && !fairyMove(move) && !gen6Move(move)) out.push(`${name} knows a move this game doesn't have as a Pokémon's own (#${move}).`); }
+        if (!known(move)) { if (!laterMove(move) && !fairyMove(move) && !gen6Move(move) && !gen7Move(move)) out.push(`${name} knows a move this game doesn't have as a Pokémon's own (#${move}).`); }
         else if (seen.has(move)) out.push(`${name} knows ${moveName(move)} twice.`);
         else if (!learnset.learns(each.species, move))
           out.push(fairyMove(move) ? `${name} can't learn ${moveName(move)} in generation 6.` : `${name} can't learn ${moveName(move)} in the ${GENERATION_WORDS[generation]} generation.`);
@@ -386,9 +407,11 @@
     // generation 6's items and hidden abilities, where the room's mechanics have them
     const chosen = chosenMechanics(rules);
     for (const each of team) {
-      if (gen6Item(each.item) && !chosen.includes('items'))
+      if (gen6Item(each.item) && !gen6ItemPlays(each.item, chosen))
         out.push(`${species(each.species)} holds ${itemName(each.item)}, a Generation 6 item, which plays only in a room with Gen 6 items.`);
-      if (each.wire?.[4] === 2 && !(chosen.includes('hiddenAbilities') && learnsets[6].hasHidden(each.species)))
+      if (gen7Item(each.item) && !gen7ItemPlays(each.item, chosen))
+        out.push(`${species(each.species)} holds ${itemName(each.item)}, a Generation 7 item, which plays only in a room with ${zItem(each.item) ? 'Z-Moves' : 'Gen 7 items'}.`);
+      if (each.wire?.[4] === 2 && !(chosen.includes('hiddenAbilities') && learnsets[rules.battleRules >= 7 ? 7 : 6].hasHidden(each.species)))
         out.push(chosen.includes('hiddenAbilities') ? `${species(each.species)} has no hidden ability the game has.`
           : `${species(each.species)} has its hidden ability, which plays only in a room with hidden abilities.`);
     }
@@ -400,11 +423,17 @@
       if (gen6Species(each.species)) out.push(`${species(each.species)} is a Generation ${each.species <= LAST_GEN5_SPECIES ? 5 : 6} Pokémon, ${sixthWhy}.`);
       for (const move of each.moves.filter(gen6Move)) out.push(`${species(each.species)} knows ${moveName(move)}, a Generation 5 or 6 move, ${sixthWhy}.`);
     }
+    // generation 7's: only under Sun and Moon's rules
+    const seventhWhy = rules.battleRules < 7 ? 'which play only under Sun and Moon battle rules' : rules.format === 'gen3ou' ? 'which Gen 3 OU doesn\'t have' : null;
+    if (seventhWhy) for (const each of team) {
+      if (gen7Species(each.species)) out.push(`${species(each.species)} is a Generation 7 Pokémon, ${seventhWhy}.`);
+      for (const move of each.moves.filter(gen7Move)) out.push(`${species(each.species)} knows ${moveName(move)}, a Generation 7 move, ${seventhWhy}.`);
+    }
     if (!why) return out;
     for (const each of team) {
       if (laterSpecies(each.species)) out.push(`${species(each.species)} is a Generation 4 Pokémon, ${why}.`);
       for (const move of each.moves.filter(laterMove)) out.push(`${species(each.species)} knows ${moveName(move)}, a Generation 4 move, ${why}.`);
-      if (laterItem(each.item) && !gen6Item(each.item)) out.push(`${species(each.species)} holds ${itemName(each.item)}, a Generation 4 item, ${why}.`);
+      if (laterItem(each.item) && !gen6Item(each.item) && !gen7Item(each.item)) out.push(`${species(each.species)} holds ${itemName(each.item)}, a Generation 4 item, ${why}.`);
     }
     return out;
   }
@@ -448,8 +477,8 @@
   const toWin = games => Math.floor(bestOf(games) / 2) + 1;
 
   const api = { LEVELS, BEST_OF, SIZES, POOLS, SLEEP, TURN_TIMES, BATTLE_TIMES, TIMER_RANGE, TIMERS, BATTLE_RULES, FORMATS, FORMAT_IDS, SETTINGS,
-    VARIANTS, RESTRICTED, MYTHICAL, LEGENDARY, UBERS, LATER_SPECIES, LATER_MOVES, LATER_ITEMS, laterSpecies, laterMove, laterItem, gen6Item, GEN6_ITEMS,
-    GEN6_SPECIES, GEN6_MOVES, gen6Species, gen6Move, RULES_NAMES, chosenMechanics, normalize, withoutTimers, bestOf, changes, describe, rulesText, rulesLine, member,
+    VARIANTS, RESTRICTED, MYTHICAL, LEGENDARY, UBERS, LATER_SPECIES, LATER_MOVES, LATER_ITEMS, laterSpecies, laterMove, laterItem, gen6Item, GEN6_ITEMS, MEGA_ITEMS, Z_ITEMS, megaItem, zItem, gen6ItemPlays,
+    GEN6_SPECIES, GEN6_MOVES, gen6Species, gen6Move, GEN7_SPECIES, GEN7_MOVES, GEN7_ITEMS, GEN7_HELD_ITEMS, gen7Species, gen7Move, gen7Item, gen7ItemPlays, RULES_NAMES, chosenMechanics, normalize, withoutTimers, bestOf, changes, describe, rulesText, rulesLine, member,
     problems, validPick, toWin };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.coloFormats = api;

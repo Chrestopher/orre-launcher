@@ -217,3 +217,92 @@ test('a failed backup leaves no folder behind', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Nov 30: a player whose game never started read "No memory card files to back up yet." as the error. With no saves yet
+// the line says nothing is wrong.
+test('an empty memory card is nothing to back up, not an error', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-save-empty-'));
+  try {
+    const result = saves.backupSaves(path.join(root, 'card'), path.join(root, 'backups'), 'before-play');
+    assert.equal(result.empty, true);
+    assert.equal(result.message, 'Nothing to back up yet: the game makes its memory card the first time it saves.');
+    assert.doesNotMatch(result.message, /^No /);
+    assert.equal(fs.existsSync(path.join(root, 'backups')), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// Save slots: card-a is slot 1, card-a-N slot N, and card-slot names the one in use (host/card.c reads the same).
+function slotRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-save-slots-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return { root, env: { XDG_DATA_HOME: root, HOME: root }, port: path.join(root, 'colo-port') };
+}
+function putSave(directory, game = 'colosseum', size = 8192 * 3) {
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, game === 'xd' ? 'PokemonXD.dat' : 'pokemon_colosseum.dat'), Buffer.alloc(size, 1));
+}
+
+test('save slots: slot 1 is the card it always was, and card-slot moves each game to another', t => {
+  const { env, port } = slotRoot(t);
+  assert.equal(saves.activeSlot(env, 'linux', 'colosseum'), 1);
+  assert.equal(saves.saveDirectory(env, 'linux', 'colosseum'), path.join(port, 'card-a'));
+  assert.equal(saves.saveDirectory(env, 'linux', 'xd'), path.join(port, 'xd', 'card-a'));
+  assert.equal(saves.useSlot(2, env, 'linux', 'colosseum'), path.join(port, 'card-a-2'));
+  assert.equal(fs.readFileSync(path.join(port, 'card-slot'), 'utf8'), '2\n');
+  assert.equal(saves.saveDirectory(env, 'linux', 'colosseum'), path.join(port, 'card-a-2'));
+  assert.equal(saves.saveDirectory(env, 'linux', 'xd'), path.join(port, 'xd', 'card-a'), "XD keeps its own slot");
+  for (const junk of ['', 'two', '0', '100', '-3']) {
+    fs.writeFileSync(path.join(port, 'card-slot'), junk);
+    assert.equal(saves.activeSlot(env, 'linux', 'colosseum'), 1, `card-slot "${junk}"`);
+  }
+  assert.throws(() => saves.useSlot(0, env, 'linux', 'colosseum'), /no save slot 0/);
+});
+
+test('save slots: the list is the slots with a save and the one in use, by number', t => {
+  const { env, port } = slotRoot(t);
+  putSave(path.join(port, 'card-a'));
+  putSave(path.join(port, 'card-a-3'));
+  fs.mkdirSync(path.join(port, 'card-a-2'));                       // a folder without a save: no slot
+  putSave(path.join(port, 'card-a-multiplayer-guest'));             // online co-op's guest card: never a slot
+  putSave(path.join(port, 'card-a-07'));
+  fs.mkdirSync(path.join(port, 'card-a-4'));
+  fs.writeFileSync(path.join(port, 'card-a-4', 'pokemon_colosseum.dat'), 'cut short');   // not whole blocks
+  putSave(path.join(port, 'xd', 'card-a-5'), 'xd');
+  assert.deepEqual(saves.listSlots(env, 'linux', 'colosseum').map(item => [item.slot, item.active, Boolean(item.save)]),
+    [[1, true, true], [3, false, true]]);
+  saves.useSlot(2, env, 'linux', 'colosseum');
+  assert.deepEqual(saves.listSlots(env, 'linux', 'colosseum').map(item => [item.slot, item.active, Boolean(item.save)]),
+    [[1, false, true], [2, true, false], [3, false, true]]);
+  assert.deepEqual(saves.listSlots(env, 'linux', 'xd').map(item => [item.slot, Boolean(item.save)]), [[1, false], [5, true]]);
+});
+
+test('save slots: a new save takes the empty slot in use, or a number no folder has', t => {
+  const { env, port } = slotRoot(t);
+  assert.equal(saves.newSlot(env, 'linux', 'colosseum'), 1, 'nothing saved yet: slot 1 is the new save');
+  putSave(path.join(port, 'card-a'));
+  fs.mkdirSync(path.join(port, 'card-a-2'));                       // left over (a damaged file, say): not reused
+  assert.equal(saves.newSlot(env, 'linux', 'colosseum'), 3);
+  assert.equal(saves.activeSlot(env, 'linux', 'colosseum'), 3);
+  assert.equal(saves.newSlot(env, 'linux', 'colosseum'), 3, 'still empty: the same slot');
+});
+
+test('save slots: deleting a save backs it up, and the newest save left is played next', t => {
+  const { root, env, port } = slotRoot(t);
+  const backups = path.join(root, 'backups');
+  putSave(path.join(port, 'card-a'));
+  putSave(path.join(port, 'card-a-2'));
+  putSave(path.join(port, 'card-a-3'));
+  fs.utimesSync(path.join(port, 'card-a', 'pokemon_colosseum.dat'), new Date('2026-11-01'), new Date('2026-11-01'));
+  fs.utimesSync(path.join(port, 'card-a-2', 'pokemon_colosseum.dat'), new Date('2026-11-20'), new Date('2026-11-20'));
+  saves.writeSlotInfo(path.join(port, 'card-a-3'), { trainer: 'WES', detail: 'ESPEON Lv. 30\nUMBREON' });
+  assert.equal(fs.readFileSync(path.join(port, 'card-a-3', 'save-info.txt'), 'utf8'), 'trainer=WES\ndetail=ESPEON Lv. 30 UMBREON\n');
+  saves.useSlot(3, env, 'linux', 'colosseum');
+  const result = saves.deleteSlot(3, env, 'linux', 'colosseum', backups);
+  assert.equal(fs.existsSync(path.join(port, 'card-a-3')), false);
+  assert.ok(fs.existsSync(path.join(result.backup, 'files', 'pokemon_colosseum.dat')));
+  assert.equal(saves.listBackups(backups)[0].source, path.join(port, 'card-a-3'));
+  assert.equal(saves.activeSlot(env, 'linux', 'colosseum'), 2);
+  saves.deleteSlot(1, env, 'linux', 'colosseum', backups);
+  assert.ok(fs.existsSync(path.join(port, 'card-a')), "slot 1's folder stays");
+  assert.deepEqual(saves.listSlots(env, 'linux', 'colosseum').map(item => item.slot), [2]);
+});

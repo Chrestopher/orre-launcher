@@ -9,7 +9,9 @@
 //
 // A Pokémon the game can't find in its save ("error missing": a game left running from before saved over the trade, or
 // an older copy of the save was loaded) is never let go: its bytes are kept here, and the launcher puts it back into
-// that save (the same trainer id) the next time the game runs with it, then has the game show it.
+// that save (the same trainer id) the next time the game runs with it, then has the game show it. A Pokémon the launcher
+// itself took out again (sent to Shadowtrade, or traded on) before the game showed it is let go then (left), so it isn't
+// put back as though it had been saved over.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -74,6 +76,21 @@ class Arrivals {
   remove(entry) {
     this.state.waiting = this.state.waiting.filter(each => each !== entry);
     this.save();
+  }
+
+  // A Pokémon has left `game`'s save through the launcher (Shadowtrade, Online Trades, a trade between your games): any
+  // arrival of it still waiting to be shown goes, as the game won't find it and must not get it back. Matched by its
+  // personality and trainer, which an evolution keeps. Returns how many went.
+  left(game, identity) {
+    if (!identity) return 0;
+    const same = each => each.game === game && each.identity && each.identity.rnd >>> 0 === identity.rnd >>> 0 && each.identity.trainer >>> 0 === identity.trainer >>> 0;
+    const gone = this.state.waiting.filter(same);
+    if (!gone.length) return 0;
+    this.state.waiting = this.state.waiting.filter(each => !same(each));
+    for (const entry of gone) this.said.delete(entry.id);
+    this.save();
+    this.log(`Trades: ${gone.length === 1 ? 'a Pokémon' : `${gone.length} Pokémon`} not shown in the game yet left the save again, so the game won't show ${gone.length === 1 ? 'it' : 'them'}.`);
+    return gone.length;
   }
 
   // The game's showing of one: its notice and card (arrive), or a trade evolution alone for a game without arrive

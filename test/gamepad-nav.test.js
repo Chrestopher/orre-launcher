@@ -158,11 +158,14 @@ function fakePage({ pads } = {}) {
     elements: []
   };
   function element(tagName, type, box) {
-    const own = {};
+    const own = {}, attributes = {};
     const el = {
-      tagName, type, readOnly: false, disabled: false, dataset: {},
+      tagName, type, readOnly: false, disabled: false, dataset: {}, isConnected: true,
+      getAttribute: name => attributes[name] ?? null,
+      setAttribute(name, value) { attributes[name] = String(value); },
       addEventListener(event, fn, options) { (own[event] ||= []).push({ fn, once: options?.once }); },
-      dispatch(event) { const list = own[event] || []; own[event] = list.filter(entry => !entry.once); for (const entry of list) entry.fn(); },
+      dispatch(event, detail) { const list = own[event] || []; own[event] = list.filter(entry => !entry.once); for (const entry of list) entry.fn(detail); },
+      dispatchEvent(event) { el.dispatch(event.type, event); return !event.defaultPrevented; },
       focus() {
         if (document.activeElement === el) return;
         document.activeElement?.blur();
@@ -183,7 +186,8 @@ function fakePage({ pads } = {}) {
     requestAnimationFrame(fn) { frame = fn; return 1; },
     addEventListener() {},
     getComputedStyle: () => ({ overflowY: 'visible' }),
-    Event: class { constructor(type) { this.type = type; } }
+    Event: class { constructor(type) { this.type = type; } },
+    KeyboardEvent: class { constructor(type, init) { Object.assign(this, init, { type }); } preventDefault() { this.defaultPrevented = true; } }
   };
   let now = 0;
   // Each press is held for one frame and released for the next.
@@ -210,6 +214,11 @@ test('a text field the controller reaches is read-only until A picks it', () => 
   page.press(0); // A: now it takes typing
   assert.equal(page.document.activeElement, search);
   assert.equal(search.readOnly, false);
+  page.press(12); // the d-pad stays in a field being typed in (Steam's on-screen keyboard is chosen from with it)
+  assert.equal(page.document.activeElement, search);
+  page.press(1); // B stops typing, and the field is read-only again
+  assert.equal(page.document.activeElement, search);
+  assert.equal(search.readOnly, true);
   page.press(12); // up and away, then back: read-only again
   assert.equal(page.document.activeElement, button);
   assert.equal(search.readOnly, false);
@@ -222,6 +231,93 @@ test('a text field the controller reaches is read-only until A picks it', () => 
   page.fire('pointerdown', { target: search });
   assert.equal(search.readOnly, false);
   assert.equal(page.document.body.classList.contains('gamepad-active'), false);
+});
+
+// A team builder move field: a combobox whose list opens on Down, steps with Up and Down, picks with Enter (leaving
+// the field, as src/team-builder.js does) and closes on Escape.
+function moveField(page, box, moves) {
+  const input = page.element('INPUT', 'text', box);
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'false');
+  input.value = '';
+  let active = null;
+  input.addEventListener('keydown', event => {
+    if (active === null) {
+      if (event.key === 'ArrowDown') { event.preventDefault(); active = 0; input.setAttribute('aria-expanded', 'true'); }
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') active = Math.max(0, Math.min(moves.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)));
+    else if (event.key === 'Enter') { input.value = moves[active]; active = null; input.setAttribute('aria-expanded', 'false'); input.blur(); }
+    else if (event.key === 'Escape') { active = null; input.setAttribute('aria-expanded', 'false'); }
+    else return;
+    event.preventDefault();
+  });
+  return { input, active: () => active };
+}
+
+test('A opens a move field\'s list and the d-pad moves through it, instead of on to the next move', () => {
+  const { start } = require('../src/gamepad-nav');
+  const page = fakePage();
+  const name = page.element('INPUT', 'text', rect(0, 0, 300, 40));
+  const first = moveField(page, rect(0, 100, 300, 40), ['Tackle', 'Ember', 'Flamethrower']);
+  const second = moveField(page, rect(0, 160, 300, 40), ['Tackle', 'Ember']);
+  let back = 0;
+  start({ document: page.document, window: page.window, defaultFocus: () => [name], actions: { back: () => back++ } });
+  page.press(13);
+  page.press(13); // down to Move 1: passing over it opens nothing
+  assert.equal(page.document.activeElement, first.input);
+  assert.equal(first.input.getAttribute('aria-expanded'), 'false');
+  page.press(0); // A opens its list, and the field stays read-only, so no on-screen keyboard opens
+  assert.equal(first.input.getAttribute('aria-expanded'), 'true');
+  assert.equal(first.input.readOnly, true);
+  page.press(13);
+  page.press(13);
+  page.press(12); // down, down, up: through the list, still on Move 1
+  assert.equal(page.document.activeElement, first.input);
+  assert.equal(first.active(), 1);
+  page.press(0); // A picks, and focus comes back to the field
+  assert.equal(first.input.value, 'Ember');
+  assert.equal(first.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(page.document.activeElement, first.input);
+  assert.equal(first.input.readOnly, true);
+  page.press(13); // and the d-pad moves on to Move 2 again
+  assert.equal(page.document.activeElement, second.input);
+  page.press(0);
+  page.press(1); // B closes the list, without going back out of the editor
+  assert.equal(second.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(page.document.activeElement, second.input);
+  assert.equal(back, 0);
+  page.press(1); // and B again goes back as it always has
+  assert.equal(back, 1);
+  page.press(0);
+  page.press(12); // up in the list stops at its top; left or right leave it
+  assert.equal(page.document.activeElement, second.input);
+  assert.equal(second.active(), 0);
+});
+
+test('X types in a move field to search its list; the d-pad stays there until B', () => {
+  const { start } = require('../src/gamepad-nav');
+  const page = fakePage();
+  const name = page.element('INPUT', 'text', rect(0, 0, 300, 40));
+  const first = moveField(page, rect(0, 100, 300, 40), ['Tackle', 'Ember']);
+  start({ document: page.document, window: page.window, defaultFocus: () => [name] });
+  page.press(13);
+  page.press(13);
+  page.press(2); // X: it takes typing
+  assert.equal(page.document.activeElement, first.input);
+  assert.equal(first.input.readOnly, false);
+  page.press(13);
+  page.press(12);
+  assert.equal(page.document.activeElement, first.input);
+  page.press(1); // B: read-only again, and A goes into the list
+  assert.equal(first.input.readOnly, true);
+  page.press(0);
+  assert.equal(first.input.getAttribute('aria-expanded'), 'true');
+  page.press(13);
+  page.press(0);
+  assert.equal(first.input.value, 'Ember');
+  page.press(12); // up to the name
+  assert.equal(page.document.activeElement, name);
 });
 
 test('an idle GameCube adapter leaves the Settings page where it is', () => {

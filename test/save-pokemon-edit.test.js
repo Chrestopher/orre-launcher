@@ -499,13 +499,37 @@ test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, i
   assert.equal(fb.generations[4].dex.length, 107);
   assert.ok(fb.generations[6].moves.length >= 610, 'Gen 6 includes Gen 1-6 moves');
   assert.ok(fb.generations[6].items.some(item => item.id === 0x28a), 'Gen 6 includes Assault Vest');
-  assert.equal(fb.generations[6].dex.length, 107 + 228 + 26, 'Gen 6 dex includes Gen 4, Gen 5-6 and alternate forms');
+  assert.equal(fb.generations[6].dex.length, 107 + 228 + 44, 'Gen 6 dex includes Gen 4, Gen 5-6 and alternate forms');
   assert.equal(fb.generations[6].species[520]?.name, 'Victini');
   assert.equal(fb.generations[6].species[520]?.gender, teamSets.GENDER.none, 'Victini is genderless');
   assert.equal(fb.generations[6].species[684]?.name, 'Greninja');
   assert.equal(fb.generations[6].species[684]?.hidden?.name, 'Protean');
   assert.ok(fb.generations[6].species[684]?.learnset.length > 0);
   assert.equal(fb.generations[6].species[773]?.name, 'Hoopa-Unbound');
+  // an Alola form: its own types, ability and moves (Alolan Ninetales, 754 -> 780: Ice/Fairy, Snow Warning, no Fire moves)
+  const alolan = fb.generations[6].species[780];
+  assert.equal(alolan?.name, 'Ninetales-Alola');
+  assert.deepEqual(fb.generations[6].dex.find(entry => entry.id === 780)?.types, ['Ice', 'Fairy']);
+  assert.equal(alolan.hidden?.name, 'Snow Warning');
+  assert.ok(alolan.learnset.some(([move]) => move === 608), 'Dazzling Gleam');
+  assert.ok(!alolan.learnset.some(([move]) => move === 53), 'no Flamethrower');
+});
+
+test('an Alola form: Ninetales becomes Alolan Ninetales, with its own stats, hidden ability and moves', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ species: 38, level: 50 })] }]);
+  const ctx = sp.cardCopies(dir, 'colosseum').copies[0].ctx;
+  const opened = edit.readSlot(ctx, { area: 'party', box: 0, slot: 0 });
+  const receiver = { game: 'colosseum', laterPokemon: true, gen6Pokemon: true, gen6Moves: true, gen6Items: true, hiddenAbilities: true, gen6Stats: true, fairyType: true };
+  // (Alolan Ninetales: form row 754, the game's 780)
+  edit.applyEdit(ctx, opened.place, opened.identity, { species: 780, nickname: '', level: 50, nature: 0, ability: 2,
+    evs: [0, 0, 0, 0, 0, 0], ivs: [31, 31, 31, 31, 31, 31], moves: [{ id: 588, ppUps: 0 }, { id: 59, ppUps: 0 }] }, { receiver });
+  const alolan = edit.readSlot(ctx, opened.place);
+  assert.equal(alolan.pokemon.species, 780);
+  assert.equal(alolan.pokemon.rawNickname, 'NINETALES');
+  assert.equal(alolan.pokemon.stats[5], 129, 'its own base Speed, 109');
+  assert.deepEqual(alolan.pokemon.moves.map(m => m.id), [588, 59]);
+  assert.equal(alolan.pokemon.ability, 2, 'Snow Warning');
 });
 
 test('Gen 5 and Gen 6: editing species, forms, moves, items and hidden abilities works in Colosseum and XD', t => {
@@ -522,6 +546,13 @@ test('Gen 5 and Gen 6: editing species, forms, moves, items and hidden abilities
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 506, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false } }), /Generation 5 and 6 Pokémon/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 588, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false, fairyType: false } }), /Gen 6 types/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /X and Y battle rules/);
+
+  // a Mega Stone needs Gen 6 items or Mega Evolution, a Z-Crystal Gen 6 items or Z-Moves
+  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /Mega Evolution/);
+  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2d6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } }), /Z-Moves/);
+  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true, zItems: true } }), /X and Y battle rules/);
+  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } });   // Charizardite X
+  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0 }, { receiver: { game: 'colosseum', laterItems: true } });
 
   // Fairy move (Moonblast, Colosseum 588) is allowed when fairyType is on even without gen6Moves
   edit.applyEdit(ctx, opened.place, opened.identity, {
@@ -703,4 +734,58 @@ test('assertCanEditSave allows editing when trade managers are idle and blocks a
   assert.throws(() => main.assertCanEditSave('colosseum'), /trade in progress/);
   st.busy = null;
   assert.doesNotThrow(() => main.assertCanEditSave('colosseum'));
+});
+
+test('a forced variant (the editor\'s Variant) goes in the Pokémon\'s last bytes, and back to its natural look', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ species: 25, nickname: 'PIKACHU' })] }]);
+  let { copies } = sp.cardCopies(dir, 'colosseum');
+  let opened = edit.readSlot(copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.variant, null);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { variant: 0x80 }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.variant, 0x80);
+  const bytes = sp.slotAt(copies[0].ctx, opened.place).bytes;
+  assert.deepEqual([...bytes.subarray(0x135, 0x138)], [0x46, 0x56, 0x80]);   // 'F' 'V', the female model (host/pokemonlook.c)
+  assert.equal(opened.pokemon.edited, true);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { variant: null }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.variant, null);
+  // XD keeps it at 0xC1 of its 0xC4
+  const x = Buffer.alloc(0xc4);
+  edit.writeVariant(x, 'xd', 3);
+  assert.deepEqual([...x.subarray(0xc1, 0xc4)], [0x46, 0x56, 3]);
+  assert.equal(edit.variantOf(x, 'xd'), 3);
+  assert.equal(edit.variantOf(Buffer.alloc(0x138), 'colosseum'), null);
+});
+
+test('moves dragged into another order are saved in it, each with its own PP and PP Ups, in Colosseum and XD', t => {
+  // Colosseum: Confusion (25 PP, used down to 7) and Disable (1 PP Up, 13 left), then Disable first
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ moves: [[93, 7, 0], [50, 13, 1], [33, 35, 0]] })] }]);
+  const opened = edit.readSlot(sp.cardCopies(dir, 'colosseum').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  const moves = teamSets.reorderMoves(opened.pokemon.moves, 1, 0);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { moves }));
+  const after = edit.readSlot(sp.cardCopies(dir, 'colosseum').copies[0].ctx, opened.place).pokemon;
+  assert.deepEqual(after.moves.map(m => [m.id, m.pp, m.ppUps]), [[50, 13, 1], [93, 7, 0], [33, 35, 0]]);
+
+  // a Shadow Pokémon's ordinary moves swap round its Shadow move, which stays first
+  const shadowDir = folder(t);
+  makeColosseumCard(shadowDir, [{ party: [makeColosseumPokemon({ species: 296, rnd: 0x11223344, nickname: 'MAKUHITA', moves: [[356, 0, 0], [33, 30, 0], [93, 20, 0]], shadowId: 1, heart: 1500 })],
+    runtimePid: { 1: 0x11223344 } }]);
+  const shadow = edit.readSlot(sp.cardCopies(shadowDir, 'colosseum').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  sp.editCard(shadowDir, 'colosseum', ctx => edit.applyEdit(ctx, shadow.place, shadow.identity, { moves: teamSets.reorderMoves(shadow.pokemon.moves, 2, 1) }));
+  const shadowAfter = edit.readSlot(sp.cardCopies(shadowDir, 'colosseum').copies[0].ctx, shadow.place).pokemon;
+  assert.deepEqual(shadowAfter.moves.map(m => [m.shadow ? `shadow ${m.rawId}` : m.id, m.pp]), [['shadow 356', 0], [93, 20], [33, 30]]);
+
+  // XD: Tackle (35 PP, 30 left) and Tail Whip, then Tail Whip first
+  const xdDir = folder(t);
+  makeXdCard(xdDir, [{ party: [makeXdPokemon({ moves: [[33, 30, 0], [39, 12, 2]] })] }]);
+  const xd = edit.readSlot(sp.cardCopies(xdDir, 'xd').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  sp.editCard(xdDir, 'xd', ctx => edit.applyEdit(ctx, xd.place, xd.identity, { moves: teamSets.reorderMoves(xd.pokemon.moves, 0, 1) }));
+  assert.ok(xdSave.newestPack(fs.readFileSync(path.join(xdDir, 'PokemonXD.dat'))), 'XD save checksums are valid after the edit');
+  const xdAfter = edit.readSlot(sp.cardCopies(xdDir, 'xd').copies[0].ctx, xd.place).pokemon;
+  assert.deepEqual(xdAfter.moves.map(m => [m.id, m.pp, m.ppUps]), [[39, 12, 2], [33, 30, 0]]);
 });

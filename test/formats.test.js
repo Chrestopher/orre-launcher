@@ -231,7 +231,20 @@ test('Generation 4 held items play only under Diamond and Pearl battle rules, an
   assert.deepEqual(four([200]), []);                                                              // the disc's own still
   assert.match(four([0x28a])[0], /item #650, a Generation 6 item, which plays only in a room with Gen 6 items/);   // Assault Vest
   assert.match(four([0x2a4])[0], /item #676, a Generation 6 item, which plays only in a room with Gen 6 items/);   // Sachet
-  assert.match(four([0x2a5])[0], /item #677, which a Pokémon can't hold/);                         // past Sachet
+  assert.match(four([0x2a5])[0], /item #677, a Generation 6 item, which plays only in a room with Gen 6 items/);   // Venusaurite
+  // a Mega Stone with Mega Evolution on by itself, a Z-Crystal with Z-Moves, as the game has them; not the other held items
+  const mega = items => formats.problems({ format: 'hoenn', battleRules: 4, mechanics: { megaEvolution: true } }, ids, party(items), names);
+  assert.deepEqual(mega([0x2a5, 0x2d5]), []);                                                      // Venusaurite, Blue Orb
+  assert.equal(mega([0x28a]).length, 1);                                                           // Assault Vest
+  assert.equal(mega([0x2d6]).length, 1);                                                           // a Z-Crystal
+  assert.deepEqual(formats.problems({ format: 'hoenn', battleRules: 4, mechanics: { zMoves: true } }, ids, party([0x2d6, 0x2eb]), names), []);
+  // generation 7's: its Pokémon's Z-Crystals with Z-Moves, its held items with Gen 7 items, under any later rules
+  assert.match(four([0x2ec])[0], /item #748, a Generation 7 item, which plays only in a room with Z-Moves/);   // Aloraichium Z
+  assert.match(four([0x2f8])[0], /item #760, a Generation 7 item, which plays only in a room with Gen 7 items/);   // Electric Seed
+  assert.deepEqual(formats.problems({ format: 'hoenn', battleRules: 4, mechanics: { zMoves: true } }, ids, party([0x2ec, 0x2f7]), names), []);
+  assert.deepEqual(formats.problems({ format: 'hoenn', battleRules: 4, mechanics: { gen7Items: true } }, ids, party([0x2f8, 0x30f]), names), []);
+  assert.equal(formats.problems({ format: 'hoenn', battleRules: 7 }, ids, party([0x2f7, 0x30f]), names).length, 0);   // Sun and Moon's have both
+  assert.match(four([0x310])[0], /item #784, which a Pokémon can't hold/);                         // past Water Memory
   assert.match(four([289])[0], /which a Pokémon can't hold/);                                      // TM01
   assert.ok(formats.problems({ format: 'gen3ou', battleRules: 4 }, ids, party([LIFE_ORB]), names).includes(
     'Snorlax holds Life Orb, a Generation 4 item, which Gen 3 OU doesn\'t have.'));

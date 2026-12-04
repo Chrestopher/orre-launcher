@@ -9,6 +9,7 @@ const gciSave = require('../src/gci-save');
 const sp = require('../src/save-pokemon');
 const { Shadowtrade, LiveGame, cardAccess, liveAccess, parseResult, checkReceived } = require('../src/shadowtrade');
 const { GameLink, createReader } = require('../src/game-link');
+const { Arrivals } = require('../src/arrivals');
 const net = require('node:net');
 
 const utf16 = (bytes, offset, value) => Buffer.from(value, 'utf16le').swap16().copy(bytes, offset);
@@ -50,6 +51,7 @@ function fakeServer() {
       if (failNext === 'down') { if (--failTimes <= 0) failNext = null; throw new Error('fetch failed'); }
       if (failNext === 'refuse' && action === 'offer') { failNext = null; return reply({ error: 'That isn\'t a Shadow Pokémon this pool takes.' }, 400); }
       if (failNext === 'nonsense' && action === 'offer') { failNext = null; return reply({ ok: true }); }
+      if (failNext === 'copy' && action === 'offer') { failNext = null; return reply({ error: 'That Pokemon was already traded away to another player.' }, 409); }
       const view = t => ({ tradeId: t.id, status: t.status, received: t.got ? { pokemon: t.got.pokemon, from: t.got.trainer, ...t.got.summary } : undefined,
         returned: t.status === 'cancelled' ? { pokemon: t.pokemon } : undefined });
       if (action === 'offer') {
@@ -121,6 +123,28 @@ test('two players trade: the first waits, the second receives at once, the first
   assert.equal([...server.trades.values()].every(each => each.status === 'done'), true);
 });
 
+test('a received Pokémon sent on before the game showed it is never put back when the game runs', async t => {
+  // Nov 30 2026 report: Pokémon received with the game closed and sent to Shadowtrade again came back as copies the next
+  // time the game ran, as the arrival waiting to be shown found it missing and put it back (arrivals.js putBack).
+  const server = fakeServer();
+  const a = player(t, server, { trainerId: A_ID, party: [UMBREON, MAKUHITA] });
+  const b = player(t, server, { trainerId: B_ID, party: [ESPEON, BAYLEEF] });
+  const arrivals = new Arrivals({ folder: path.join(b.dir, 'arrivals'), trainerOf: () => B_ID });
+  b.trade.arrivals = arrivals;
+  await a.trade.offer(a.access, { area: 'party', box: 0, slot: 1 });
+  await b.trade.offer(b.access, { area: 'party', box: 0, slot: 1 });
+  assert.deepEqual(b.party(), ['ESPEON', 'MAKUHITA']);
+  assert.equal(arrivals.pending('colosseum').length, 1, 'waiting for the game to show it');
+  await b.trade.offer(b.access, { area: 'party', box: 0, slot: 1 });
+  assert.deepEqual(b.party(), ['ESPEON'], 'sent on');
+  assert.equal(arrivals.pending('colosseum').length, 0, 'so the game has nothing to show, or to put back');
+  // the game runs: nothing is given back
+  const given = [];
+  const live = { mode: 'live', read: () => ({ model: { trainerId: B_ID } }), arrive: async () => ({ ok: false, code: 'missing' }), give: async data => { given.push(data); return { ok: true }; } };
+  await arrivals.deliver('colosseum', live);
+  assert.deepEqual(given, []);
+});
+
 test('a refused Pokémon never leaves the save', async t => {
   const server = fakeServer();
   const a = player(t, server, { trainerId: A_ID, party: [MAKUHITA] });
@@ -141,6 +165,15 @@ test('an offer the server doesn\'t confirm is called off, and the Pokémon comes
     assert.equal(a.trade.view().history[0].returned, true, kind);
   }
   assert.equal(server.trades.size, 0, 'nothing in the pool');
+});
+
+test('a copy the server refuses says why it came back', async t => {
+  const server = fakeServer();
+  const a = player(t, server, { trainerId: A_ID, party: [UMBREON, MAKUHITA] });
+  server.failNext('copy');
+  await assert.rejects(a.trade.offer(a.access, { area: 'party', box: 0, slot: 1 }),
+    /^Error: MAKUHITA couldn't be sent to Shadowtrade \(that Pokémon was already traded away to another player\), so the trade was called off and it's back in your save\.$/);
+  assert.deepEqual(a.party(), ['UMBREON', 'MAKUHITA']);
 });
 
 test('with the server unreachable, it is never sent later: each sync asks to call it off, then it comes back', async t => {

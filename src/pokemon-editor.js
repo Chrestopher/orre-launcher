@@ -37,8 +37,11 @@
     const pack = session.packById.get(id);
     if (pack) return { gender: pack.gender, abilities: pack.abilities, learnset: [] };
     const b = battle(), gen6 = b.generations?.[6]?.species?.[id], gen4 = b.generations?.[4]?.species?.[id], own = b.species?.[id];
-    if (id >= 520 && id <= 773) return gen6 || { abilities: [], gender: T.GENDER.none, learnset: [] };
-    const row = (rules() >= 6 || receiver().gen6Moves || receiver().hiddenAbilities) ? (gen6 || gen4 || own)
+    const gen7 = b.generations?.[7]?.species?.[id];
+    if (id >= 792 && id <= 887) return gen7 || { abilities: [], gender: T.GENDER.none, learnset: [] };
+    if (id >= 520 && id <= 791) return ((rules() >= 7 || receiver().gen7Moves) && gen7) || gen6 || { abilities: [], gender: T.GENDER.none, learnset: [] };
+    const row = (rules() >= 7 || receiver().gen7Moves) ? (gen7 || gen6 || gen4 || own)
+      : (rules() >= 6 || receiver().gen6Moves || receiver().hiddenAbilities) ? (gen6 || gen4 || own)
       : (rules() >= 4 || receiver().laterMoves) ? (gen4 || own || gen6)
         : (own || gen4 || gen6);
     return row || { abilities: [], gender: T.GENDER.none, learnset: [] };
@@ -46,6 +49,7 @@
 
   function movesOf() {
     const b = battle(), r = receiver();
+    if (r.gen7Moves) return b.generations?.[7]?.moves || b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [];
     if (r.gen6Moves) return b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [];
     const base = r.laterMoves ? (b.generations?.[4]?.moves || b.moves || []) : (b.moves || []);
     if (r.fairyType && b.fairy) {
@@ -56,21 +60,26 @@
 
   function itemsOf() {
     const b = battle(), r = receiver();
-    if (r.gen6Items) return b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [];
-    return r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
+    if (r.gen7Items) return b.generations?.[7]?.items || b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [];
+    const items = r.gen6Items ? (b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [])
+      : r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
+    // the Mega Stones and orbs with Mega Evolution on by itself, the Z-Crystals with Z-Moves (generation 7's Pokémon's too)
+    const more = (r.megaItems || r.zItems) ? (b.generations?.[6]?.items || []).filter(item =>
+      (r.megaItems && item.id >= 0x2a5 && item.id <= 0x2d5) || (r.zItems && item.id >= 0x2d6 && item.id <= 0x2f7)) : [];
+    return more.length ? [...items, ...more.filter(item => !items.some(each => each.id === item.id))].sort((a, b) => a.name.localeCompare(b.name)) : items;
   }
 
   function pickable() {
     if (!session) return [];
-    const r = receiver(), allowGen4 = Boolean(r.laterPokemon), allowGen6 = Boolean(r.gen6Pokemon), isXd = session.game === 'xd';
+    const r = receiver(), allowGen4 = Boolean(r.laterPokemon), allowGen6 = Boolean(r.gen6Pokemon), allowGen7 = Boolean(r.gen7Pokemon), isXd = session.game === 'xd';
     const out = [];
     for (const entry of session.byId.values()) {
       const id = entry.id;
       const isGen3 = (id >= 1 && id <= 251) || (id >= 277 && id <= 411);
       const isXdOwn = isXd && (id === 464 || id === 472);
       const isGen4 = id >= 413 && id <= 519;
-      const isGen56 = id >= 520 && id <= 773;
-      if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || entry.pack) out.push(entry);
+      const isGen56 = id >= 520 && id <= 791, isGen7 = id >= 792 && id <= 887;
+      if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || (isGen7 && allowGen7) || entry.pack) out.push(entry);
     }
     return out.sort((a, b) => (Boolean(a.pack) - Boolean(b.pack)) || ((a.national || 9999) - (b.national || 9999)) || a.name.localeCompare(b.name));
   }
@@ -160,7 +169,7 @@
       const total = (entry.stats || []).reduce((sum, stat) => sum + stat, 0);
       row.append(sprite(entry.id, 36),
         el('span', { className: 'tb-dex-name' }, el('strong', { textContent: entry.name }),
-          el('small', { textContent: entry.pack ? 'Pack' : entry.national > 721 ? 'Form' : number(entry.national) })),
+          el('small', { textContent: entry.pack ? 'Pack' : entry.national >= 10000 ? 'Form' : number(entry.national) })),
         el('span', { className: 'tb-dex-types' }, ...(entry.types || []).map(typeChip)),
         el('span', { className: 'tb-dex-abilities', textContent: (entry.abilities || []).join(' / ') }),
         ...(entry.stats || [0, 0, 0, 0, 0, 0]).map(stat => el('span', { className: 'tb-dex-stat', textContent: stat })),
@@ -238,10 +247,30 @@
     gender.disabled = genderOptions.length < 2;
     gender.addEventListener('change', () => { draft.gender = gender.value; });
 
+    // Form: the Pokémon's other forms that are Pokémon of their own (as the 3DS games' items change them: Reveal Glass,
+    // Gracidea, Rotom's appliances...), and Variant: how it looks (its other forms' looks, its female model), forced
+    const family = (session.catalog.formFamilies || []).find(list => list.includes(draft.species)) || null;
+    const form = el('select');
+    const formName = id => session.catalog.formNames?.[id] || session.byId.get(id)?.name || speciesName(id);
+    if (family) for (const id of family) form.append(el('option', { value: id, textContent: formName(id) }));
+    else form.append(el('option', { value: draft.species, textContent: 'Only one' }));
+    form.value = String(draft.species);
+    form.disabled = !family || draft.shadow;
+    form.addEventListener('change', () => {
+      // (a forced form look goes with the form: Alolan Ninetales is its own row now, not Ninetales in its look)
+      if (draft.variant && (draft.variant & 0x7f)) draft.variant = null;
+      pickSpecies(Number(form.value));
+    });
+    const national = entry?.national >= 10000 ? session.byId.get(family?.[0])?.national : entry?.national;
+    const looks = (session.catalog.variants || {})[national] || [];
+
     const shiny = el('input', { type: 'checkbox', checked: draft.shiny });
     const portrait = el('div', { className: 'tb-portrait' });
     const drawPortrait = () => {
-      portrait.replaceChildren(...[sprite(draft.species, 96, '', draft.shiny), draft.shiny ? el('span', { className: 'tb-shiny-mark', title: 'Shiny', textContent: '★' }) : null].filter(Boolean));
+      const look = draft.variant !== null && draft.variant !== undefined ? looks.find(each => each.value === draft.variant) : null;
+      const src = look ? ((draft.shiny && look.spriteShiny) || look.sprite) : null;
+      const img = src ? Object.assign(el('img', { src, alt: '', width: 96, height: 96 }), { loading: 'lazy' }) : sprite(draft.species, 96, '', draft.shiny);
+      portrait.replaceChildren(...[img, draft.shiny ? el('span', { className: 'tb-shiny-mark', title: 'Shiny', textContent: '★' }) : null].filter(Boolean));
     };
     drawPortrait();
     shiny.addEventListener('change', () => { draft.shiny = shiny.checked; drawPortrait(); });
@@ -257,6 +286,19 @@
       friendship.value = draft.friendship;
     });
 
+    const variant = el('select');
+    variant.append(el('option', { value: '', textContent: 'Natural' }));
+    for (const look of looks) variant.append(el('option', { value: look.value, textContent: look.label }));
+    variant.value = draft.variant === null || draft.variant === undefined ? '' : String(draft.variant);
+    if (variant.value === '' && draft.variant !== null && draft.variant !== undefined) {
+      variant.append(el('option', { value: draft.variant, textContent: `Form ${draft.variant & 0x7f}${draft.variant & 0x80 ? ' (female)' : ''}` }));
+      variant.value = String(draft.variant);
+    }
+    variant.disabled = !looks.length && (draft.variant === null || draft.variant === undefined);
+    variant.title = looks.length ? 'How it looks in the game: its natural look (a female Pokémon\'s female model), or one of its forms\' looks, kept whatever its gender'
+      : 'Choose your 3DS ROM under Settings → Later generations for the looks of this Pokémon\'s forms.';
+    variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); drawPortrait(); });
+
     const changeBtn = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Change Pokémon' });
     if (draft.shadow) {
       changeBtn.disabled = true;
@@ -269,8 +311,8 @@
       portrait,
       el('div', { className: 'tb-identity-main' },
         el('div', { className: 'tb-species' },
-          el('h2', { textContent: entry?.name || speciesName(draft.species) }),
-          el('span', { className: 'pokedex-number', textContent: entry ? (entry.pack ? 'Pack' : entry.national > 721 ? 'Form' : number(entry.national)) : '' }),
+          el('h2', { textContent: session.catalog.formNames?.[draft.species] || entry?.name || speciesName(draft.species) }),
+          el('span', { className: 'pokedex-number', textContent: entry ? (entry.pack ? 'Pack' : entry.national >= 10000 ? 'Form' : number(entry.national)) : '' }),
           el('span', { className: 'pokedex-types' }, ...(entry?.types || []).map(typeChip)),
           draft.shadow ? el('span', { className: 'badge shadow-badge', textContent: 'Shadow Pokémon' }) : null,
           draft.edited ? el('span', { className: 'badge edited-badge', textContent: 'Edited', title: 'Modified with the save editor' }) : null,
@@ -296,8 +338,8 @@
       itemClear.hidden = !draft.item && !(draft.heldKeyItem && !draft.clearItem);
     };
     syncItemField();
-    itemInput.addEventListener('focus', () => { itemInput.select(); openItems(itemInput, draft, '', syncItemField); });
-    itemInput.addEventListener('input', () => openItems(itemInput, draft, itemInput.value, syncItemField));
+    itemInput.setAttribute('aria-label', 'Held item');
+    listField(itemInput, text => openItems(itemInput, draft, text, syncItemField));
     itemInput.addEventListener('keydown', event => {
       if (listKeys(event)) return;
       if ((event.key === 'Backspace' || event.key === 'Delete') && !itemInput.value && (draft.item || draft.heldKeyItem)) {
@@ -323,7 +365,10 @@
     const traits = el('div', { className: 'tb-row tb-row-traits' },
       field('Held item', itemWrap, itemDoc, 'tb-wide'),
       field('Ability', ability, abilityDoc, 'tb-wide'));
-    identity.querySelector('.tb-identity-main').append(traits);
+    const looksRow = el('div', { className: 'tb-row tb-row-traits pe-row-forms' },
+      field('Form', form, el('small', { className: 'tb-doc', textContent: family ? 'A form with stats of its own: its stats are worked out again.' : '' }), 'tb-wide'),
+      field('Variant', variant, el('small', { className: 'tb-doc', textContent: looks.length ? 'Its look in the game, kept whatever its gender.' : '' }), 'tb-wide'));
+    identity.querySelector('.tb-identity-main').append(traits, looksRow);
 
     // Moves
     const moves = el('div', { className: 'tb-moves' });
@@ -406,8 +451,7 @@
       );
     };
 
-    input.addEventListener('focus', () => { if (!input.disabled) { input.select(); openMoves(input, draft, slot, show, ''); } });
-    input.addEventListener('input', () => { if (!input.disabled) openMoves(input, draft, slot, show, input.value); });
+    listField(input, text => { if (!input.disabled) openMoves(input, draft, slot, show, text); });
     input.addEventListener('keydown', event => {
       if (listKeys(event)) return;
       if ((event.key === 'Backspace' || event.key === 'Delete') && !input.value && draft.moves[slot] && !draft.moves[slot].shadow) {
@@ -423,11 +467,24 @@
       }
     });
 
-    const line = el('div', { className: 'pe-move-controls' }, el('div', { className: 'tb-move-line pe-move-input-wrap' }, input, clear), ppUps);
+    // Dragged onto another move, the two swap places (team-builder.js moveGrip); a Shadow move stays where it is
+    const normal = () => Boolean(draft.moves[slot]) && !draft.moves[slot].shadow;
+    const grip = window.coloMoveGrip(wrap, slot, { movable: normal, droppable: () => !draft.moves[slot]?.shadow, count: () => draft.moves.length,
+      reorder: (from, to) => placeMoves(draft, T.reorderMoves(draft.moves, from, to)) });
+    const line = el('div', { className: 'pe-move-controls' }, el('div', { className: 'tb-move-line pe-move-input-wrap' }, grip, input, clear), ppUps);
     wrap.append(line, facts);
     wrap.refresh = show;
     show();
     return wrap;
+  }
+
+  // The moves as they now stand (reordered), shown again.
+  function placeMoves(draft, moves) {
+    draft.moves = moves;
+    saveError = '';
+    for (const each of $('pe-set').querySelectorAll('.tb-move')) each.refresh?.();
+    refreshStats();
+    updateFooter();
   }
 
   function setMove(draft, slot, id) {
@@ -557,6 +614,23 @@
   }
 
   // --- Autocomplete dropdown list (moves and items)
+  // A field chosen from a list (a combobox): focusing it opens the list, unless a controller moved there (its A opens
+  // the list then, src/gamepad-nav.js), and Down opens it again after Escape. The list closes once focus moves on.
+  function listField(input, open) {
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.addEventListener('focus', () => { input.select(); if (!document.body.classList.contains('gamepad-active')) open(''); });
+    input.addEventListener('input', () => open(input.value));
+    input.addEventListener('keydown', event => {
+      if (list || event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      open('');
+    });
+    input.addEventListener('blur', () => setTimeout(() => { if (list?.input === input && document.activeElement !== input) closeList(); }, 150));
+  }
+
   function openList(input, rows, onPick, header, kind) {
     const box = $('pe-list'), main = $('pe-main');
     box.className = `tb-list ${kind}`;
@@ -702,7 +776,8 @@
           nature: draft.nature,
           evs: draft.evs,
           ivs: draft.ivs,
-          moves: draft.moves.map(m => (m.shadow ? { shadow: true, rawId: m.rawId } : { id: m.id, ppUps: m.ppUps || 0 }))
+          moves: draft.moves.map(m => (m.shadow ? { shadow: true, rawId: m.rawId } : { id: m.id, ppUps: m.ppUps || 0 })),
+          variant: draft.variant
         }
       });
       saving = false;
@@ -726,11 +801,12 @@
     const byId = new Map((catalog.dex || []).map(entry => [entry.id, entry]));
     const packById = new Map((catalog.packSpecies || []).map(entry => [entry.id, entry]));
     const b = catalog.battle || {}, r = catalog.receiver || {};
-    const primaryMoves = (r.gen6Moves || catalog.battleRules >= 6) ? (b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
+    const primaryMoves = (r.gen7Moves || catalog.battleRules >= 7) ? (b.generations?.[7]?.moves || b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
+      : (r.gen6Moves || catalog.battleRules >= 6) ? (b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
       : (r.laterMoves || catalog.battleRules >= 4) ? (b.generations?.[4]?.moves || b.moves || [])
         : (b.moves || []);
     const moveById = new Map(primaryMoves.map(m => [m.id, m]));
-    for (const list of [b.generations?.[6]?.moves, b.generations?.[4]?.moves, b.fairy?.moves, b.moves]) {
+    for (const list of [b.generations?.[7]?.moves, b.generations?.[6]?.moves, b.generations?.[4]?.moves, b.fairy?.moves, b.moves]) {
       for (const m of list || []) if (!moveById.has(m.id)) moveById.set(m.id, m);
     }
     if (r.fairyType && b.fairy && !(r.gen6Moves || catalog.battleRules >= 6)) {
@@ -740,7 +816,7 @@
       }
     }
     const itemById = new Map((b.items || []).map(item => [item.id, item]));
-    for (const list of [b.generations?.[6]?.items, b.generations?.[4]?.items]) {
+    for (const list of [b.generations?.[7]?.items, b.generations?.[6]?.items, b.generations?.[4]?.items]) {
       for (const item of list || []) if (!itemById.has(item.id)) itemById.set(item.id, item);
     }
 
@@ -763,7 +839,8 @@
       moves: pokemon.moves.map(m => ({ ...m })),
       shadow: pokemon.shadow,
       shadowId: pokemon.shadowId,
-      edited: Boolean(pokemon.edited)
+      edited: Boolean(pokemon.edited),
+      variant: pokemon.variant ?? null
     };
     session = { game: data.game, boxName: data.boxName, place: data.place, identity: data.identity, draft, catalog, byId, packById, moveById, itemById, onSaved };
     view = 'set';

@@ -9,6 +9,8 @@
 // The pack's sections are shuffled at each save (_memcardDuplicateSaveData_multi): a table at 0x3C holds each one's
 // place, a halfword pair (low, high) past 0xA0, so a section moves from save to save.
 
+const formRows = require('./form-rows');
+
 const SLOTS = [0x6000, 0x2e000];
 const SLOT_SIZE = 0x28000;
 const PACK = 8;              // where a slot's pack starts
@@ -141,7 +143,10 @@ function party(plain) {
   for (let i = 0; i < PARTY_SIZE; i++) {
     const at = hero + PARTY + i * POKEMON;
     if (at + POKEMON > plain.length || !plain.readUInt16BE(at)) continue;
-    members.push(readPokemon(plain, at, darkPokemon));
+    // (and the look the Pokémon editor forced on it: 'F' 'V' and the form at 0xC1, src/save-pokemon-edit.js)
+    // (a form kept as its base species and form is its own row: src/form-rows.js)
+    const own = formRows.asRow(plain.subarray(at, at + POKEMON), 'xd');
+    members.push({ ...readPokemon(plain, at, darkPokemon), species: own.readUInt16BE(0), variant: own[0xC1] === 0x46 && own[0xC2] === 0x56 ? own[0xC3] : null });
   }
   return { trainer: String.fromCharCode(...text(plain, hero + HERO_NAME)), trainerId: plain.readUInt32BE(hero + HERO_ID), party: members };
 }

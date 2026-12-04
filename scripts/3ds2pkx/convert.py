@@ -14,11 +14,13 @@ Coordinate & unit conventions:
   - 3DS GFMotion animations run at 30 fps (matching HSD's 30 fps) with Axis-Angle or Euler XYZ
     rotations and per-mesh visibility bitmasks.
 """
+import bisect
 import copy
 import math
 import os
 import sys
 
+import colour
 import mat4
 
 ADDON = os.environ.get('GAMECUBE_ADDON') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'addon')
@@ -33,7 +35,7 @@ from shared.IR.scene import IRScene                                             
 from shared.IR.skeleton import IRModel, IRBone                                            # noqa: E402
 from shared.IR.geometry import IRMesh, IRUVLayer, IRColorLayer, IRBoneWeights             # noqa: E402
 from shared.IR.material import IRMaterial, IRTextureLayer, IRImage, FragmentBlending      # noqa: E402
-from shared.IR.animation import IRKeyframe, IRBoneTrack, IRBoneAnimationSet, IRMaterialTrack  # noqa: E402
+from shared.IR.animation import IRKeyframe, IRBoneTrack, IRBoneAnimationSet, IRMaterialTrack, IRTextureUVTrack  # noqa: E402
 from shared.IR.enums import (SkinType, ScaleInheritance, Interpolation, CoordType, WrapMode, LayerBlendMode,  # noqa: E402
                              LightmapChannel, ColorSource, LightingModel, OutputBlendEffect, BlendFactor)
 from shared.IR.material import GXTextureFormat                                           # noqa: E402
@@ -50,15 +52,18 @@ from exporter.phases.serialize.serialize import serialize                       
 from exporter.phases.package.package import package_output                                # noqa: E402
 
 import boundbox                                                                           # noqa: E402
+import fast_addon                                                                         # noqa: E402
 import portrait                                                                           # noqa: E402
 import textures                                                                           # noqa: E402
 import shared.texture_encoder                                                             # noqa: E402
 import gfmodel                                                                            # noqa: E402
 import gfmotion                                                                           # noqa: E402
+import tev                                                                               # noqa: E402
 import gftexture                                                                          # noqa: E402
 
 boundbox.install(compose_phase)
 textures.install(shared.texture_encoder)
+fast_addon.install()
 
 
 def _render_mode(ir_mat, build=compose_materials._build_render_mode):
@@ -172,6 +177,58 @@ SPECIAL_SLOTS = [12, 13, 14, 15, 8, 0]
 DAMAGE_SLOTS = [16, 17, 0]
 FAINT_SLOTS = [17, 16, 0]
 
+# The 3DS hit reaction (motion 16) is a flinch of about 20 frames: recoil, then straight back. Colosseum starts a
+# Pokémon's hit animation as the move's hit lands, under the move's flash and dust, and goes back to the idle when it
+# ends, so the flinch was over before anything could be seen of it ("no animation when hit"). The game's own hit
+# animations recoil, linger hurt and then recover, over 84 frames or more for three Pokémon in four (102 the median),
+# and never stand still while they linger: their joints turn about twice as much each frame as in the Pokémon's idle.
+# So the converter draws the flinch out to HIT_FRAMES frames (_hit_timeline): it recoils at its own speed, lingers
+# near its strongest pose, rocking out of it and back as it creeps on, and recovers through the rest of the flinch at
+# HIT_RECOVER_SPEED, which it speeds up to smoothly over HIT_RAMP frames as the rocking ends. The rocking is measured
+# in how far the joints turn, not in frames of the flinch, so it moves as much where the flinch itself pauses: about
+# HIT_ROCK of what the recovery turns them each frame. Battles keep the pace they had with the hurt pose held still.
+HIT_MOTION = 16
+HIT_FRAMES = 84
+HIT_LINGER = 1.5           # frames of the flinch past its strongest pose that it creeps through as it lingers
+HIT_RECOVER_SPEED = 0.5    # of the flinch's own speed
+HIT_RAMP = 12              # frames the speed takes to rise from the linger's to the recovery's
+HIT_ROCK = 0.5             # how much the joints turn each frame as it rocks, of how much as it recovers
+HIT_ROCK_PERIOD = 20.0     # frames: out of the strongest pose and back
+HIT_ROCK_FADE = 90.0       # frames: how quickly the rocking dies away
+HIT_ROCK_FLOOR = 0.25      # the least a frame of the flinch counts for in the rocking's distances, of its average
+
+# A faint's times (the faint slot's, and the faint half of the damage-then-faint slot's): both games cut to the fainting
+# Pokémon under a black screen that fades in over 40 frames (a screen filter in the faint's sequence), and the faint
+# motion plays from the cut. The faint's effect (the Pokémon darkening, the lightning, then the sparkles it vanishes in)
+# starts from the faint's times, measured in each game's battle with 3DS Timburr at several times:
+#   - Colosseum: at the cut plus its end minus 99 frames (the disc's Machop, end 268, the same); its hit doesn't move it;
+#   - XD: at the cut plus its hit minus 76 frames (the disc's Pokémon of test battle 219 the same); its end doesn't.
+# The disc's Pokémon end their faints at 132 frames or later in Colosseum, and have their hit at 76 or later in XD (the
+# median 180), so the effect comes once the screen is back, or nearly. The 3DS faint motions are 40 to 160 frames long,
+# with the hit at 0.45 of them, so the effect began under the black screen, or before the cut, which then blacked out
+# the screen in the middle of it ("the screen flashes black when a 3DS Pokémon is KO'd"). So a faint's hit and end are
+# at least FAINT_HIT and FAINT_END: in both games the effect starts FAINT_EFFECT frames after the cut, just after the
+# fade, and a Pokémon whose motion is over by then lies in its last pose until the effect takes it (the games hold a
+# faint motion's last frame).
+FAINT_SLOT, DAMAGE_FAINT_SLOT = 10, 9
+FAINT_EFFECT = 52                       # frames after the cut (the fade takes 40)
+FAINT_HIT = (FAINT_EFFECT + 76) / 60.0  # seconds (the header's timings are seconds; Colosseum's pkx keeps frames at 60)
+FAINT_END = (FAINT_EFFECT + 99) / 60.0
+
+# The 3DS games' face tables, battle motions 19, 20 and 21 (both eyes, then each eye alone): 80 frames that walk the eye
+# sheet's eight expressions, ten frames each, with no joints. The games sample them to set a face, and blink with them
+# from code, so no idle animation has a blink in it. HALF_SHUT and SHUT are the frames of the half-closed and closed eyes.
+FACE_TABLES = (19, 20, 21)
+HALF_SHUT, SHUT = 15, 25
+# Colosseum's three eye animations (pkx header 0x18 falling asleep, 0x1C waking, 0x20 a blink when idle), which XD plays
+# as its part animations too: (frame, face table frame, or None for the eyes as they rest). Falling asleep ends shut, as
+# the game leaves an eye animation's last frame on until the body's next animation.
+EYE_ACTIONS = (
+    ((0, HALF_SHUT), (2, SHUT), (3, SHUT)),
+    ((0, SHUT), (2, HALF_SHUT), (4, None), (5, None)),
+    ((0, HALF_SHUT), (1, SHUT), (3, HALF_SHUT), (4, None), (5, None)),
+)
+
 # Colosseum's 17 animation slots: (anim_type, [candidate index lists])
 SLOTS = [
     (2, [IDLE_SLOTS]),
@@ -239,22 +296,51 @@ def trs_matrix(t, r, s, unit=1.0):
     return mat4.mul(mat4.translation([t[0] * unit, t[1] * unit, t[2] * unit]), mat4.euler(r), mat4.scaling(s))
 
 
+def _compensates_scale(bone):
+    """A 3DS bone with flag 1 compensates its parent's scale (Maya's segment scale compensate, on every joint the
+    games animate): it isn't scaled with its parent, though where it sits still is. The games squash a Pokémon's
+    body by scaling its spine (the Pikachu in caps: 0.8 on each spine bone); passed on, that flattened the head and
+    the cap on it to two-thirds of their height."""
+    return bool(bone.get('flags', 0) & 1)
+
+
+def _own_scale(gf_skel, orig, motion_bones, frame):
+    """A bone's own scale at a frame of a motion (its rest scale where the motion leaves it)."""
+    b = gf_skel[orig]
+    mb = motion_bones.get(b['name']) if motion_bones else None
+    if not mb:
+        return tuple(b['scale'])
+    return tuple(gfmotion.evaluate_track(mb['tracks'][k], frame, b['scale'][k]) for k in range(3))
+
+
+def _uncompensated(scale, parent_scale):
+    """The scale a bone that compensates its parent's (`parent_scale`, the parent's own) is given in the game, whose
+    joints pass their scale on to their children: its own over its parent's, so it ends up the size the 3DS draws."""
+    return tuple(s / p if abs(p) > 1e-4 else s for s, p in zip(scale, parent_scale))
+
+
 def thin(values, tolerance):
     """Keep only keyframes needed so linear interpolation stays within `tolerance`."""
     n = len(values)
     if n <= 2:
         return list(range(n))
-    keep, start = [0], 0
+    keep = [0]
+    start = 0
     while start < n - 1:
         end = start + 1
+        v_start = values[start]
         while end + 1 < n:
-            ok = all(
-                abs(values[start] + (values[end + 1] - values[start]) * (i - start) / (end + 1 - start) - values[i]) <= tolerance
-                for i in range(start + 1, end + 1)
-            )
+            nxt = end + 1
+            slope = (values[nxt] - v_start) / (nxt - start)
+            ok = True
+            for i in range(start + 1, nxt):
+                diff = v_start + slope * (i - start) - values[i]
+                if diff > tolerance or diff < -tolerance:
+                    ok = False
+                    break
             if not ok:
                 break
-            end += 1
+            end = nxt
         keep.append(end)
         start = end
     return keep
@@ -298,14 +384,57 @@ def limit_weights(weights, bone_names, most=4, step=0.1):
     return [(n, round(x, 6)) for n, x in merged.items()]
 
 
+class _LazyTexDict(dict):
+    """Lazily decodes GFTexture blobs on first lookup so unused normal/mask/LUT maps are never decoded."""
+
+    def __init__(self, tex_blobs):
+        super().__init__()
+        self._blobs = {}
+        for blob in tex_blobs:
+            hdr = gftexture.read_gftexture_header(blob)
+            if hdr:
+                self._blobs[hdr['name'].lower()] = blob
+
+    def __contains__(self, key):
+        return key in self._blobs or super().__contains__(key)
+
+    def __getitem__(self, key):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        blob = self._blobs.get(key)
+        if blob is None:
+            raise KeyError(key)
+        tex = gftexture.read_gftexture(blob)
+        if tex is None:
+            raise KeyError(key)
+        super().__setitem__(key, tex)
+        return tex
+
+    def get(self, key, default=None):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        blob = self._blobs.get(key)
+        if blob is None:
+            return default
+        tex = gftexture.read_gftexture(blob)
+        if tex is None:
+            return default
+        super().__setitem__(key, tex)
+        return tex
+
+    def keys(self):
+        return self._blobs.keys()
+
+    def __iter__(self):
+        return iter(self._blobs)
+
+    def __len__(self):
+        return len(self._blobs)
+
+
 def _decode_texture_pack(tex_blobs):
-    """Decode all GFTexture blobs in a pack -> dict(name_lower -> decoded_tex)."""
-    out = {}
-    for blob in tex_blobs:
-        t = gftexture.read_gftexture(blob)
-        if t:
-            out[t['name'].lower()] = t
-    return out
+    """Index all GFTexture blobs in a pack lazily -> dict-like(name_lower -> decoded_tex)."""
+    return _LazyTexDict(tex_blobs)
 
 
 ALPHA_KIND = {}
@@ -322,6 +451,7 @@ def _make_ir_image(tex, image_id, max_size):
     ALPHA_KIND[(tex['name'], image_id)] = kind
     while max(w, h) > max_size and w >= 8 and h >= 8:
         px, w, h = textures.shrink(px, w, h), w // 2, h // 2
+    px = colour.vivid(px)
     grey = (px[0::4] == px[1::4] == px[2::4])
     alpha_now = px[3::4]
     fmt = GXTextureFormat.AUTO
@@ -380,7 +510,11 @@ def _chandela_fire_mask(gf_mat, tex_dict):
 
 
 def _apply_uv_transform(u, v, tc):
-    """Apply PICA200 / Maya GFTextureCoord (scale, rotation, translation) to (u, v)."""
+    """Apply a GFTextureCoord (scale, rotation, translation) to (u, v) as the 3DS games do (Maya's texture matrix,
+    SPICA's DccMaya): the translation is taken away before the scale, u' = scale * (u - translation), and a rotation
+    turns about the texture's middle (no Pokémon's material has one). An eye or mouth texture is a sheet of
+    expressions, two across (mirrored) and four down, and its translation picks one: added instead, every eye
+    showed the sheet's other column, the narrowed, angry-looking eyes."""
     if not tc:
         return (float(u), float(v))
     sx, sy = tc['scale']
@@ -388,10 +522,10 @@ def _apply_uv_transform(u, v, tc):
     rot = tc['rotation']
     if abs(rot) > 1e-6:
         c, s = math.cos(rot), math.sin(rot)
-        u2 = (u * c - v * s) * sx + tx
-        v2 = (u * s + v * c) * sy + ty
+        u2 = sx * (u * c - v * s) + sx * (0.5 * s - 0.5 * c + 0.5 - tx)
+        v2 = sy * (u * s + v * c) + sy * (-0.5 * s - 0.5 * c + 0.5 - ty)
         return (float(u2), float(v2))
-    return (float(u * sx + tx), float(v * sy + ty))
+    return (float(sx * (u - tx)), float(sy * (v - ty)))
 
 
 # A fire's shell is lit from inside as if this much of its own colour were added (the 3DS shader adds the vertex
@@ -452,7 +586,23 @@ def _nearest_on_triangle(p, a, b, c):
     return 1.0 - wb - wc, wb, wc
 
 
-def _stencil_fires(gf, gf_mats, tex_dict):
+# Shells (FireSten shaders) whose colour _stencil_fires works out by hand: the fire of Charizard and the rest
+# ('lizardon'), and Gastly's gas ('ghos'). The others, Torkoal's and Koffing's and Weezing's smoke, are run through
+# their own combiner (tev.py).
+HAND_SHELLS = ('lizardon', 'ghos')
+
+
+def _smoke_colour(prog, shell, tex_dict, u, v, prim):
+    """A smoke shell's colour at its coordinates (u, v): its combiner (tev.run) with its two scrolling noise textures
+    at their average and its mask where it is, and `prim` as the vertex colour."""
+    units = shell['tex_coords']
+    noise = [_average(tex_dict[units[k]['name'].lower()], sphere=False) for k in (0, 1)]
+    mask = _sample(tex_dict[units[2]['name'].lower()], units[2], u, v)
+    c = tev.run(prog, [noise[0], noise[1], mask], prim=prim)
+    return (c[0], c[1], c[2], 1.0)
+
+
+def _stencil_fires(gf, gf_mats, tex_dict, shader_regs=None):
     """The 3DS games' fire (Mega Charizard X and Y, Mega Blaziken, Alolan Marowak, Braixen, Delphox...), which the
     GameCube can't draw as they do: it has no stencil buffer. A flame's core (a FireCore shader) is drawn cut out
     where its two textures' red adds up to more than nothing, and marks the stencil with a number; then a shell
@@ -463,7 +613,12 @@ def _stencil_fires(gf, gf_mats, tex_dict):
 
     Here the shell isn't drawn, and its colour goes on the core's points: each takes the shell's at the point of
     the shell nearest it, with the noise at its average (it scrolls). Returns (the shells' material names, the
-    core submeshes' point colours by (mesh index, submesh index))."""
+    core submeshes' point colours by (mesh index, submesh index)).
+
+    Smoke (a shell not in HAND_SHELLS) takes its combiner's colour instead (_smoke_colour, with `shader_regs`, its
+    shaders' registers), which mixes a pale colour and a dark one by how thick the smoke is. The shell has no vertex
+    colours of its own to say that; its core does, light in the middle and dark at the edges, and stands in for them.
+    Drawn by the fire's formula, Torkoal's smoke was a flat white shape."""
     shells = {}
     for name, m in gf_mats.items():
         st, units = m.get('stencil'), m.get('tex_coords') or []
@@ -506,8 +661,14 @@ def _stencil_fires(gf, gf_mats, tex_dict):
             tris = triangles.get(shell)
             if not tris:
                 continue
+            m = gf_mats[shell]
+            regs = (shader_regs or {}).get(m.get('fsh'))
+            smoke = (tev.program(regs, m) if regs and not any(h in m['shader'].lower() for h in HAND_SHELLS)
+                     else None)
+            core_colours = sm['colors'] if sm.get('has_color') and len(sm.get('colors') or []) == len(sm['positions']) \
+                else None
             out = []
-            for p in sm['positions']:
+            for vi, p in enumerate(sm['positions']):
                 best = None
                 for a, b, c, ua, ub, uc in tris:
                     wa, wb, wc = _nearest_on_triangle(p, a, b, c)
@@ -515,9 +676,40 @@ def _stencil_fires(gf, gf_mats, tex_dict):
                     d = sum((q[k] - p[k]) ** 2 for k in range(3))
                     if best is None or d < best[0]:
                         best = (d, wa * ua[0] + wb * ub[0] + wc * uc[0], wa * ua[1] + wb * ub[1] + wc * uc[1])
-                out.append(shell_colour(shell, best[1], best[2]))
+                if smoke is not None:
+                    prim = tuple(core_colours[vi]) if core_colours else (1.0, 1.0, 1.0, 0.5)
+                    out.append(_smoke_colour(smoke, m, tex_dict, best[1], best[2], prim))
+                else:
+                    out.append(shell_colour(shell, best[1], best[2]))
             colours[(mi, si)] = out
     return set(cores.values()), colours
+
+
+def _enclosing_cores(gf, gf_mats, fire):
+    """The flame cores (_stencil_fires) that are a cloud around a body, as Gastly's gas is around its ball: they
+    write no depth, and their box holds a whole other part's. The 3DS draws such a core before the body, so the body
+    covers it and the cloud shows only around it; drawn solid here, the core hid the body. These draw only their far
+    side, which the body is in front of, so the cloud still shows all around it. (Weezing's smoke writes depth: a
+    flame, not a cloud.)"""
+    def box(points):
+        axes = list(zip(*points))
+        return [min(a) for a in axes[:3]], [max(a) for a in axes[:3]]
+
+    out = set()
+    for mi, si in fire:
+        core = gf['meshes'][mi]['submeshes'][si]
+        if (gf_mats.get(core['name']) or {}).get('depth_write', True):
+            continue
+        lo, hi = box(core['positions'])
+        for mj, mesh in enumerate(gf['meshes']):
+            for sj, sm in enumerate(mesh['submeshes']):
+                shader = ((gf_mats.get(sm['name']) or {}).get('shader') or '').lower()
+                if (mj, sj) == (mi, si) or not sm['positions'] or 'fire' in shader:
+                    continue
+                inner_lo, inner_hi = box(sm['positions'])
+                if all(lo[k] <= inner_lo[k] and inner_hi[k] <= hi[k] for k in range(3)):
+                    out.add((mi, si))
+    return out
 
 
 def _alpha_image(tex, images, max_size):
@@ -532,14 +724,16 @@ def _alpha_image(tex, images, max_size):
     return images[key]
 
 
-def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable):
+def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None):
     """A flame's core (_stencil_fires): unlit, coloured by its points, cut out where its first texture's red plus
-    its second's is more than nothing."""
+    its second's is more than nothing. `only` (0 or 1): one of the two copies of a flame that motions hide, cut out
+    by that texture's red times the material's alpha alone (added to the other's, the alpha that hides it was
+    undone: Salandit's tail and Salazzle's claws burned at rest)."""
     units = gf_mat['tex_coords']
     layers = []
     for k, unit in enumerate(units[:2]):
         tex = tex_dict.get(unit['name'].lower())
-        if not tex:
+        if not tex or (only is not None and k != only):
             continue
         layers.append(IRTextureLayer(
             image=_alpha_image(tex, images, max_size), coord_type=CoordType.UV, uv_index=k,
@@ -550,25 +744,27 @@ def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable):
             alpha_blend=LayerBlendMode.MULTIPLY if not layers else LayerBlendMode.ADD,
             blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
         ))
-    cut = None if hideable else FragmentBlending(
+    translucent = bool(hideable) and only is None
+    cut = None if translucent else FragmentBlending(
         effect=OutputBlendEffect.OPAQUE, source_factor=BlendFactor.ONE, dest_factor=BlendFactor.ZERO,
         alpha_test_threshold_0=4, alpha_test_threshold_1=7, alpha_test_op=0, depth_compare=3,
     )
     return IRMaterial(
         diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(1.0, 1.0, 1.0, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
         alpha=1.0, shininess=50.0, color_source=ColorSource.VERTEX, alpha_source=ColorSource.MATERIAL,
-        lighting=LightingModel.UNLIT, enable_specular=False, is_translucent=bool(hideable), texture_layers=layers,
+        lighting=LightingModel.UNLIT, enable_specular=False, is_translucent=translucent, texture_layers=layers,
         fragment_blending=cut,
     )
 
 
-def _idle_constants(gf_mats, parsed_motions, slot_actions):
-    """The materials with their constant colours as the idle animation's first frame sets them: the 3DS animates
-    some (GFMotion section 5), and what a glow shows at rest is what those make it."""
+def _idle_materials(gf_mats, parsed_motions, slot_actions):
+    """The materials as the idle animation's first frame sets them: the 3DS animates some of their constant colours
+    (GFMotion section 5), and what a glow shows at rest is what those make it; and their texture coordinates
+    (section 3), which pick the face a Pokémon makes at rest from its eye and mouth sheets."""
     idle = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
-    moving = (parsed_motions.get(idle) or {}).get('constants') or {}
+    motion = parsed_motions.get(idle) or {}
     out = dict(gf_mats)
-    for name, channels_of in moving.items():
+    for name, channels_of in (motion.get('constants') or {}).items():
         if name not in out or not out[name].get('constants'):
             continue
         m = dict(out[name])
@@ -577,6 +773,20 @@ def _idle_constants(gf_mats, parsed_motions, slot_actions):
             if 0 <= index < len(ks):
                 ks[index] = tuple(gfmotion.evaluate_track(channels[k], 0, ks[index][k]) for k in range(4))
         m['constants'] = ks
+        out[name] = m
+    for name, channels_of in (motion.get('uv') or {}).items():
+        if name not in out or not out[name].get('tex_coords'):
+            continue
+        m = dict(out[name])
+        units = list(m['tex_coords'])
+        for k, tc in enumerate(units):
+            channels = channels_of.get(tc.get('unit', k))
+            if not channels:
+                continue
+            at = [gfmotion.evaluate_track(channels[c], 0, rest) for c, rest in
+                  enumerate(tc['scale'] + (tc['rotation'],) + tc['translation'])]
+            units[k] = dict(tc, scale=(at[0], at[1]), rotation=at[2], translation=(at[3], at[4]))
+        m['tex_coords'] = units
         out[name] = m
     return out
 
@@ -678,19 +888,499 @@ def _special_material(gf_mat, tex_dict=None, images=None, max_size=256):
     return None
 
 
+def _outlined(gf_mat, tex_dict):
+    """A body coloured by its second texture with lines of one colour drawn over it where its first texture's alpha
+    is (Alolan Muk's pm_AbetbetonALW: its stripes, BodyA2, read at its second coordinates, under dark blue lines,
+    BodyA1, which is white lines in alpha on black): ((stripes' unit, texture), (lines' unit, texture), the lines'
+    colour), or None. The lines' texture was taken for the colour, so Muk was black with white streaks."""
+    if not gf_mat or 'pm_abetbeton' not in gf_mat['shader'].lower() or not gf_mat.get('constants'):
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2:
+        return None
+    lines, stripes = (tex_dict.get(u['name'].lower()) for u in units[:2])
+    if not lines or not stripes:
+        return None
+    return (units[1], stripes), (units[0], lines), _stage_constant(gf_mat, 0)[:3]
+
+
+def _outlined_material(outlined, images, max_size):
+    """_outlined's material: the stripes (first coordinates), then the lines' colour over them by the lines' alpha
+    (second coordinates)."""
+    (stc, stex), (ltc, ltex), colour = outlined
+    key = stex['name'].lower()
+    if key not in images:
+        images[key] = _make_ir_image(stex, 0x7000 + len(images), max_size)
+    lkey = ltex['name'].lower() + '#lines'
+    if lkey not in images:
+        px = bytearray(ltex['rgba_flipped'])
+        for k in range(3):
+            px[k::4] = bytes([int(round(colour[k] * 255))]) * (len(px) // 4)
+        images[lkey] = _make_ir_image(dict(ltex, name=ltex['name'][:-4] + 'Lines.tga', rgba_flipped=px),
+                                      0x7000 + len(images), max_size)
+    layers = [
+        IRTextureLayer(
+            image=img, coord_type=CoordType.UV, uv_index=k,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=blend,
+            alpha_blend=LayerBlendMode.NONE if k == 0 else LayerBlendMode.PASS,
+            blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        )
+        for k, (img, tc, blend) in enumerate(((images[key], stc, LayerBlendMode.MIX),
+                                              (images[lkey], ltc, LayerBlendMode.ALPHA_MASK)))
+    ]
+    return IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(0.5, 0.5, 0.5, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.LIT, enable_specular=False, is_translucent=False, texture_layers=layers,
+        fragment_blending=None,
+    )
+
+
+def _detailed(gf_mat, tex_dict):
+    """A body coloured by its second texture times its first (Marshadow's pm0883_mabo17: stage 0 is t0 x t1): the
+    first is line art in white (BodyA1) or the blank DummyTex, the second the colours (BodyA2, read at the second
+    coordinates where the part has them; BodyB1). ((colours' unit, texture), (lines' unit, texture) or None), or None.
+    The first texture was taken for the colour, so Marshadow was white."""
+    if not gf_mat or 'mabo17' not in gf_mat['shader'].lower():
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2:
+        return None
+    colours = tex_dict.get(units[1]['name'].lower())
+    if not colours or units[1]['name'].lower().startswith('dummytex'):
+        return None
+    lines = None if units[0]['name'].lower().startswith('dummytex') else tex_dict.get(units[0]['name'].lower())
+    return (units[1], colours), ((units[0], lines) if lines else None)
+
+
+def _detailed_material(detailed, images, max_size):
+    """_detailed's material: the colours (first coordinates), times the lines (second coordinates) where it has them."""
+    (ctc, ctex), lines = detailed
+    use = [(ctex, ctc, LayerBlendMode.MIX)] + ([(lines[1], lines[0], LayerBlendMode.MULTIPLY)] if lines else [])
+    layers = []
+    for k, (tex, tc, blend) in enumerate(use):
+        key = tex['name'].lower()
+        if key not in images:
+            images[key] = _make_ir_image(tex, 0x7000 + len(images), max_size)
+        layers.append(IRTextureLayer(
+            image=images[key], coord_type=CoordType.UV, uv_index=k,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=blend,
+            alpha_blend=LayerBlendMode.NONE if k == 0 else LayerBlendMode.PASS,
+            blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        ))
+    return IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(0.5, 0.5, 0.5, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.LIT, enable_specular=False, is_translucent=False, texture_layers=layers,
+        fragment_blending=None,
+    )
+
+
+def _multiplied(gf_mat):
+    """The 3DS draws the material multiplied onto what is behind it (blended DST_COLOR, ZERO): Alolan Grimer's
+    goo, a pale sheet with darker streaks over its body. Drawn solid, it hid the green body under a white one."""
+    return bool(gf_mat and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (4, 0))
+
+
+def _multiplied_material(gf_mat, tex_dict, images, max_size):
+    """_multiplied's material, unlit and multiplied onto what is behind it. Alolan Grimer's goo (pm_betbeton_Beto):
+    its streaks (unit 1's red, s) give s + K (1 - s), K stage 4's constant (a pale green), and white where its
+    mask's red is (unit 2): two layers, the streaks' colours, then white over them by the mask. Any other: its
+    texture as it is."""
+    units = gf_mat.get('tex_coords') or []
+    layers = []
+
+    def layer(img, tc, k, blend):
+        layers.append(IRTextureLayer(
+            image=img, coord_type=CoordType.UV, uv_index=k,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=blend,
+            alpha_blend=LayerBlendMode.NONE if k == 0 else LayerBlendMode.PASS,
+            blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        ))
+
+    streaks = _goo_units(gf_mat, tex_dict)
+    if streaks:
+        (stc, stex), (mtc, mtex) = streaks
+        konst = _stage_constant(gf_mat, 4)
+        key = stex['name'].lower() + '#goo'
+        if key not in images:
+            src = stex['rgba_flipped']
+            px = bytearray(len(src))
+            for k in range(3):
+                px[k::4] = bytes(int(round(s + konst[k] * (255 - s))) for s in src[0::4])
+            px[3::4] = b'\xff' * (len(px) // 4)
+            images[key] = _make_ir_image(dict(stex, name=stex['name'][:-4] + 'Goo.tga', rgba_flipped=px),
+                                         0x7000 + len(images), max_size)
+        layer(images[key], stc, 0, LayerBlendMode.MIX)
+        mkey = mtex['name'].lower() + '#white'
+        if mkey not in images:
+            px = bytearray(mtex['rgba_flipped'])
+            px[3::4] = px[0::4]
+            px[0::4] = px[1::4] = px[2::4] = b'\xff' * (len(px) // 4)
+            images[mkey] = _make_ir_image(dict(mtex, name=mtex['name'][:-4] + 'White.tga', rgba_flipped=px),
+                                          0x7000 + len(images), max_size)
+        layer(images[mkey], mtc, 1, LayerBlendMode.ALPHA_MASK)
+    else:
+        tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
+        if tex:
+            key = tex['name'].lower()
+            if key not in images:
+                images[key] = _make_ir_image(tex, 0x7000 + len(images), max_size)
+            layer(images[key], tc, 0, LayerBlendMode.MIX)
+    fb = FragmentBlending(effect=OutputBlendEffect.MULTIPLY, source_factor=BlendFactor.ZERO,
+                          dest_factor=BlendFactor.SRC_COLOR, alpha_test_threshold_0=7, alpha_test_threshold_1=7,
+                          alpha_test_op=0, depth_compare=3)
+    fb.no_depth_update = True
+    mat = IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(1.0, 1.0, 1.0, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.UNLIT, enable_specular=False, is_translucent=True, texture_layers=layers,
+        fragment_blending=fb,
+    )
+    mat.no_depth_update = True
+    return mat
+
+
+def _goo_units(gf_mat, tex_dict):
+    """Alolan Grimer's goo (pm_betbeton_Beto): ((its streaks' unit, texture), (its mask's unit, texture)), or None."""
+    if not gf_mat or 'pm_betbeton_beto' not in gf_mat['shader'].lower() or not gf_mat.get('constants'):
+        return None
+    units = gf_mat.get('tex_coords') or []
+    found = [(u, tex_dict.get(u['name'].lower())) for u in units[1:3]]
+    return tuple(found) if len(found) == 2 and all(t for _, t in found) else None
+
+
 def _draws_nothing(gf_mat):
-    """The material is one _special_material draws as nothing."""
+    """The material is one _special_material draws as nothing, or points a geometry shader makes puffs or twinkles
+    of as it draws them, facing the view (Gastly's gas, Koffing's and Weezing's smoke, Cosmog's sparkles): the
+    GameCube has no geometry shader, and drawn as triangles they were strips of black and white streaks."""
+    if gf_mat and (gf_mat.get('fsh') or '').lower().startswith('firegeom'):
+        return True
     special = _special_material(gf_mat)
     return special is not None and special.fragment_blending.effect == OutputBlendEffect.INVISIBLE
 
 
-def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False):
-    if fire:
-        return _fire_core_material(gf_mat, tex_dict, images, max_size, hideable)
-    special = _special_material(gf_mat, tex_dict, images, max_size)
-    if special is not None:
-        return special
-    tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
+# How far a lit material's colour, after the 3DS's combiner, may drift from its texture's before the bake is used:
+# the distance between their average colours' shares of red, green and blue (Dusk Mane Necrozma's armour, cream
+# texture tinted gold, is 0.2; plain bodies, only darkened, stay under 0.03).
+TINT = 0.06
+PLAIN = 0.3   # a texture this little saturated (its average colour's (max - min) / max) has little colour of its own
+BAKE_GRID = 24
+
+
+def _bake_plan(gf, gf_mats, tex_dict, shader_regs):
+    """Which materials are drawn from their 3DS combiner's result (tev.py) baked into one texture, by name:
+    (kind, the texture coordinate set it is laid out over, the sets its meshes have). Drawn as they were, each showed
+    its first texture alone: a grey noise, a line drawing, a mask, a sphere map pasted on as a picture.
+    - 'unlit': its colour doesn't come from the light, so its textures and constant colours say all of it (Lunala's
+      and Solgaleo's faces, Incineroar's fire belt, Ultra Necrozma's body, Mimikyu's eye glint);
+    - 'lit': its colour comes from the light too, but its constants give a plain texture its colour (Dusk Mane and
+      Dawn Wings Necrozma's armour, in Solgaleo's and Lunala's colours; Ultra Necrozma's gold), it reads a sphere
+      map (Lunala's wings), or it is see-through where its texture isn't (Stakataka's eyes): drawn lit;
+    - 'nothing': blended and, at rest (its idle colours), clear everywhere, as Solgaleo's and Lunala's third eye until
+      Sunsteel Strike and Moongeist Beam; or twinkles a geometry shader makes (Cosmog's): left out.
+    Not where a hand-made rule here already draws the material, nor its alpha comes from the light or the view (the
+    bake can't say how see-through it is), nor it has only sphere maps."""
+    plan = {}
+    uv_sets = {}   # the texture coordinate sets each material's meshes have (1, 2: uv1, uv2 besides uv0)
+    for mesh in gf['meshes']:
+        for sm in mesh['submeshes']:
+            if sm['positions'] and sm['triangles']:
+                uv_sets.setdefault(sm['name'], {k for k in (1, 2) if sm.get('uv%d' % k)})
+    for name, m in gf_mats.items():
+        regs = shader_regs.get(m.get('fsh'))
+        units = m.get('tex_coords') or []
+        if name not in uv_sets or not regs or not units or any(u['mapping'] not in (0, 2) for u in units):
+            continue
+        sets = uv_sets[name] | {0}
+        base = _bake_base(m, tex_dict, sets)
+        if base is None:
+            continue
+        shader = (m.get('shader') or '').lower()
+        if 'firecore' in shader or 'firesten' in shader or m.get('stencil'):
+            continue
+        if (m.get('fsh') or '').lower().startswith('firegeom'):
+            # twinkles a geometry shader makes of these points as it draws them, facing the view (Cosmog's and
+            # Cosmoem's sparkles): the GameCube has none, and drawn as they are they were a sheet of white streaks
+            plan[name] = ('nothing', 0, set())
+            continue
+        if (_special_material(m, tex_dict, {}, 8) is not None or _outlined(m, tex_dict) or _detailed(m, tex_dict)
+                or _multiplied(m) or _iris_mask(m, tex_dict) or _chandela_fire_mask(m, tex_dict)):
+            continue
+        if not any(u['name'].lower() in tex_dict for u in units):
+            continue
+        prog = tev.program(regs, m)
+        lit = tev.lit(prog)
+        if m.get('blend_enabled') and tev.alpha_lit(prog):
+            continue   # (see-through by the light or the view, as Cosmoem's shell: the bake can't say how much)
+        tc, tex = _pick_diffuse_texcoord(m, tex_dict)
+        baked, plain, clear, alpha_gap = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], True, 0.0
+        averages = {}
+        for y in range(BAKE_GRID):
+            for x in range(BAKE_GRID):
+                u, v = (x + 0.5) / BAKE_GRID, (y + 0.5) / BAKE_GRID
+                c = tev.run(prog, _unit_colours(m, tex_dict, u, v, base, sets, averages))
+                clear = clear and c[3] < 2 / 255
+                for k in range(3):
+                    baked[k] += c[k]
+                if tex:
+                    t = _sample(tex, tc, u, v)
+                    for k in range(3):
+                        plain[k] += t[k]
+                    alpha_gap += abs(c[3] - t[3]) / BAKE_GRID ** 2
+        if m.get('blend_enabled') and clear:
+            plan[name] = ('nothing', base, sets)
+        elif not lit:
+            plan[name] = ('unlit', base, sets)
+        elif tex:
+            # Drawn plain, a sphere map would be pasted on as a picture (Lunala's wings were a rainbow). Otherwise
+            # baked only where the constants give a plain texture its colour (Dusk Mane's cream armour, gold): where
+            # the texture has its own (Solgaleo's orange mane), the bake, without the rim light, only dulled it.
+            share = lambda c: [k / max(sum(c), 1e-6) for k in c]
+            saturation = lambda c: (max(c) - min(c)) / max(max(c), 1e-6)
+            # A see-through one also where its texture's alpha isn't what it is seen through (Stakataka's eyes are cut
+            # out by a mask, its eye texture is solid: they were lost in the dark).
+            if (tc['mapping'] == 2 or (m.get('blend_enabled') and alpha_gap > 0.25)
+                    or (saturation(plain) < PLAIN and saturation(baked) > saturation(plain) + 0.1
+                        and max(abs(a - b) for a, b in zip(share(baked), share(plain))) > TINT)):
+                plan[name] = ('lit', base, sets)
+    return plan
+
+
+def _unit_set(unit, sets):
+    """The texture coordinate set a unit reads: its own number's where the mesh has it, else the first (uv0); None for
+    a sphere map (it reads the view)"""
+    if unit['mapping'] == 2:
+        return None
+    return unit['unit'] if unit['unit'] in sets else 0
+
+
+def _bake_base(gf_mat, tex_dict, sets):
+    """The coordinate set a material's bake is laid out over: the one its last textured unit reads (a mask, when
+    there is one: what says where things are). None when no unit has a texture there."""
+    units = gf_mat['tex_coords'][:3]
+    for unit in reversed(units):
+        tex = tex_dict.get(unit['name'].lower())
+        if tex and unit['mapping'] == 0 and not unit['name'].lower().startswith('dummytex'):
+            return _unit_set(unit, sets)
+    # (only sphere maps, as Xurkitree's glow: the bake would be one colour all over, their average, where pasted on
+    # as a picture the map still shows its hexagons)
+    return None
+
+
+def _average(tex, sphere=False):
+    """A texture's average RGBA (0..1); a sphere map's over its disc (what it can show)"""
+    w, h, px = tex['width'], tex['height'], tex['rgba_flipped']
+    total, count = [0.0, 0.0, 0.0, 0.0], 0
+    for y in range(0, h, max(1, h // 64)):
+        for x in range(0, w, max(1, w // 64)):
+            if sphere and ((x + 0.5) / w - 0.5) ** 2 + ((y + 0.5) / h - 0.5) ** 2 > 0.25:
+                continue
+            o = (y * w + x) * 4
+            for k in range(4):
+                total[k] += px[o + k]
+            count += 1
+    return tuple(t / (255.0 * max(count, 1)) for t in total)
+
+
+def _unit_colours(gf_mat, tex_dict, u, v, base, sets, averages):
+    """The three texture units' RGBA (0..1) at raw coordinates (u, v) of the base set, each through its own
+    transform and wrap; a unit that reads another set, or the view (a sphere map), gives its texture's average."""
+    units = gf_mat.get('tex_coords') or []
+    out = []
+    for k in range(3):
+        tex = tex_dict.get(units[k]['name'].lower()) if k < len(units) else None
+        if not tex:
+            out.append((1.0, 1.0, 1.0, 1.0))
+            continue
+        reads = _unit_set(units[k], sets)
+        if reads == base:
+            out.append(_sample(tex, units[k], u, v))
+        else:
+            if k not in averages:
+                averages[k] = _average(tex, sphere=reads is None)
+            out.append(averages[k])
+    return out
+
+
+def _wrap_coord(t, mode):
+    if mode == 2:
+        return t - math.floor(t)
+    if mode == 3:
+        t = abs(t) % 2.0
+        return 2.0 - t if t > 1.0 else t
+    return 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
+
+
+_INV255 = tuple(i / 255.0 for i in range(256))
+
+
+def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
+    """The material's combiner result over its texture coordinates 0..1, as a decoded texture (_bake_plan), as big
+    as its biggest texture (up to max_size)."""
+    size = 8
+    units = gf_mat.get('tex_coords') or []
+    for unit in units:
+        tex = tex_dict.get(unit['name'].lower())
+        if tex:
+            size = max(size, tex['width'], tex['height'])
+    size = min(size, max_size)
+    prog = tev.program(regs, gf_mat)
+    fn = tev.compile_program(prog)
+    solid = not gf_mat.get('blend_enabled') and not gf_mat.get('alpha_test')
+
+    # Prepare the 3 texture units once (constant average vs separable X/Y table vs rotated UV sampler)
+    unit_info = []
+    any_rotated = False
+    for k in range(3):
+        tex = tex_dict.get(units[k]['name'].lower()) if k < len(units) else None
+        if not tex:
+            unit_info.append(('const', (1.0, 1.0, 1.0, 1.0)))
+            continue
+        reads = _unit_set(units[k], sets)
+        if reads != base:
+            unit_info.append(('const', _average(tex, sphere=reads is None)))
+            continue
+        tc = units[k]
+        w, h, tpx = tex['width'], tex['height'], tex['rgba_flipped']
+        if abs(tc['rotation']) > 1e-6:
+            any_rotated = True
+            unit_info.append(('rot', tex, tc))
+        else:
+            sx, sy = tc['scale']
+            tx, ty = tc['translation']
+            wu, wv = tc['wrap_u'], tc['wrap_v']
+            xs = [min(int(_wrap_coord(sx * ((x + 0.5) / size - tx), wu) * w), w - 1) * 4 for x in range(size)]
+            ys = [min(int(_wrap_coord(sy * ((y + 0.5) / size - ty), wv) * h), h - 1) * w * 4 for y in range(size)]
+            unit_info.append(('sep', tpx, xs, ys))
+
+    px = bytearray(size * size * 4)
+    inv255 = _INV255
+    cache = {}
+    get_cache = cache.get
+
+    def eval_bytes(t0, t1, t2):
+        c = fn(t0, t1, t2)
+        if solid:
+            return bytes((int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)), 255))
+        return bytes((int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)), int(round(c[3] * 255))))
+
+    if not any_rotated:
+        u0, u1, u2 = unit_info
+        c0 = u0[1] if u0[0] == 'const' else None
+        c1 = u1[1] if u1[0] == 'const' else None
+        c2 = u2[1] if u2[0] == 'const' else None
+        if c0 is not None and c1 is not None and c2 is not None:
+            b = eval_bytes(c0, c1, c2)
+            px[:] = b * (size * size)
+            return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
+
+        # Specialize for 1, 2, or 3 varying separable texture units with pixel-bytes memoization
+        varying = [k for k, u in enumerate(unit_info) if u[0] == 'sep']
+        if len(varying) == 1:
+            vk = varying[0]
+            _, tpx, xs, ys = unit_info[vk]
+            vals = [c0, c1, c2]
+            for y in range(size):
+                yo = ys[y]
+                row_o = y * size * 4
+                for x in range(size):
+                    so = yo + xs[x]
+                    key = tpx[so:so + 4]
+                    out_b = get_cache(key)
+                    if out_b is None:
+                        vals[vk] = (inv255[key[0]], inv255[key[1]], inv255[key[2]], inv255[key[3]])
+                        out_b = cache[key] = eval_bytes(vals[0], vals[1], vals[2])
+                    o = row_o + x * 4
+                    px[o:o + 4] = out_b
+        elif len(varying) == 2:
+            ka, kb = varying
+            _, tpxa, xsa, ysa = unit_info[ka]
+            _, tpxb, xsb, ysb = unit_info[kb]
+            vals = [c0, c1, c2]
+            for y in range(size):
+                yoa = ysa[y]; yob = ysb[y]
+                row_o = y * size * 4
+                for x in range(size):
+                    soa = yoa + xsa[x]; sob = yob + xsb[x]
+                    ba = tpxa[soa:soa + 4]; bb = tpxb[sob:sob + 4]
+                    key = ba + bb
+                    out_b = get_cache(key)
+                    if out_b is None:
+                        vals[ka] = (inv255[ba[0]], inv255[ba[1]], inv255[ba[2]], inv255[ba[3]])
+                        vals[kb] = (inv255[bb[0]], inv255[bb[1]], inv255[bb[2]], inv255[bb[3]])
+                        out_b = cache[key] = eval_bytes(vals[0], vals[1], vals[2])
+                    o = row_o + x * 4
+                    px[o:o + 4] = out_b
+        else:
+            _, tpx0, xs0, ys0 = u0
+            _, tpx1, xs1, ys1 = u1
+            _, tpx2, xs2, ys2 = u2
+            for y in range(size):
+                y0o = ys0[y]; y1o = ys1[y]; y2o = ys2[y]
+                row_o = y * size * 4
+                for x in range(size):
+                    s0 = y0o + xs0[x]; s1 = y1o + xs1[x]; s2 = y2o + xs2[x]
+                    b0 = tpx0[s0:s0 + 4]; b1 = tpx1[s1:s1 + 4]; b2 = tpx2[s2:s2 + 4]
+                    key = b0 + b1 + b2
+                    out_b = get_cache(key)
+                    if out_b is None:
+                        out_b = cache[key] = eval_bytes(
+                            (inv255[b0[0]], inv255[b0[1]], inv255[b0[2]], inv255[b0[3]]),
+                            (inv255[b1[0]], inv255[b1[1]], inv255[b1[2]], inv255[b1[3]]),
+                            (inv255[b2[0]], inv255[b2[1]], inv255[b2[2]], inv255[b2[3]]),
+                        )
+                    o = row_o + x * 4
+                    px[o:o + 4] = out_b
+        return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
+
+    averages = {}
+    for y in range(size):            # (rows bottom up, as _sample reads them)
+        v = (y + 0.5) / size
+        row_o = y * size * 4
+        for x in range(size):
+            cols = _unit_colours(gf_mat, tex_dict, (x + 0.5) / size, v, base, sets, averages)
+            o = row_o + x * 4
+            px[o:o + 4] = eval_bytes(cols[0], cols[1], cols[2])
+    return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
+
+
+def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False, baked=None):
+    if fire is not False:
+        return _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None if fire is True else fire)
+    if baked is None:
+        special = _special_material(gf_mat, tex_dict, images, max_size)
+        if special is not None:
+            return special
+    else:
+        return _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked)
+    outlined = _outlined(gf_mat, tex_dict)
+    if outlined:
+        return _outlined_material(outlined, images, max_size)
+    detailed = _detailed(gf_mat, tex_dict)
+    if detailed:
+        return _detailed_material(detailed, images, max_size)
+    if _multiplied(gf_mat):
+        return _multiplied_material(gf_mat, tex_dict, images, max_size)
+    return _generic_material(gf_mat, tex_dict, images, max_size, hideable)
+
+
+def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None):
+    """A material drawn from its first texture, or (baked: (kind, its shader's registers, the coordinate set it is
+    laid out over, the sets its meshes have)) from its combiner's result baked into one (_bake_plan)."""
+    if baked:
+        name = gf_mat['name'] + 'Baked.tga'
+        tex = {'name': name} if name.lower() in images else _baked_texture(gf_mat, baked[1], tex_dict, max_size, *baked[2:])
+        tc = None
+        tex_dict = {}   # (no masks: the bake has them)
+    else:
+        tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
     layers = []
     alpha = 'opaque'
     tex_alpha = 'opaque'
@@ -706,6 +1396,8 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
         # PROTO: 'emission'/'diffuse' were Constant0/Constant2; only added (glowing) parts are unlit
         if gf_mat.get('blend_dst') == 1 or 'fire' in mat_lo or 'flame' in mat_lo:
             lighting = LightingModel.UNLIT
+        if baked:
+            lighting = LightingModel.UNLIT if baked[0] == 'unlit' else LightingModel.LIT
 
     if tex:
         key = tex['name'].lower()
@@ -759,7 +1451,7 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False)
 
     # Translucent shaders with opaque textures whose opacity comes from stage 4's constant alpha
     # (e.g. Avalugg's BodyAIce01 visor over its eyes, Bergmite, Zekrom, Kyurem, Genesect, Diancie).
-    if (gf_mat and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (6, 7)
+    if (gf_mat and not baked and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (6, 7)
             and tex_alpha == 'opaque' and not mask and gf_mat.get('constants')):
         c4 = _stage_constant(gf_mat, 4)[3]
         if 0.0 < c4 < 0.99:
@@ -869,37 +1561,90 @@ def _prepare_skeleton(gf_skel):
 
 
 def _undeform_normals(mesh, bones):
-    """Turn a mesh's normals as the add-on's compose turns its points, so the game turns both back alike.
-
-    Compose stores a rigid mesh's points in its bone's space, and a skinned mesh's points undone by the
-    matrix each envelope will apply (for a point all on one bone, that bone's world matrix), but writes the
-    normals as given. 3DS bones are turned at rest (often 90 degrees), so the game turned those normals
-    away from their surfaces and lit fronts as backs. This takes the linear part of compose's own
-    un-deformation at each point (_undeform_vertices, or the rigid bone's inverse) and applies it to the
-    normals of the corners there."""
+    """Turn a mesh's normals as the add-on's compose turns its points, so the game turns both back alike."""
     if not mesh.normals or not mesh.faces:
         return
     bw = mesh.bone_weights
     if bw and bw.type == SkinType.WEIGHTED and bw.assignments:
+        from shared.Constants.hsd import JOBJ_SKELETON_ROOT
+        from shared.helpers.math_shim import Matrix
         names = {b.name: i for i, b in enumerate(bones)}
         emap = compose_meshes._build_envelope_map(bw.assignments, names)
-        undo = lambda vs: compose_meshes._undeform_vertices(vs, emap, bones, names, mesh.parent_bone_index, None)
-        base = undo(mesh.vertices)
-        axes = [undo([tuple(p[i] + (1.0 if i == k else 0.0) for i in range(3)) for p in mesh.vertices]) for k in range(3)]
-        linear = lambda v: [[axes[k][v][r] - base[v][r] for k in range(3)] for r in range(3)]
+        v2e = emap['vertex_to_env']
+        coord = compose_meshes._envelope_coord_system(mesh.parent_bone_index, bones, JOBJ_SKELETON_ROOT)
+        world_cache = {}
+        ibm_cache = {}
+        inv3 = []
+        for weight_list in emap['envelopes']:
+            if coord is None and len(weight_list) == 1 and abs(weight_list[0][1] - 1.0) < 1e-6:
+                bi = names.get(weight_list[0][0], 0)
+                matrix = world_cache.get(bi)
+                if matrix is None:
+                    matrix = world_cache[bi] = Matrix(bones[bi].world_matrix)
+            else:
+                rows = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
+                for bname, weight in weight_list:
+                    bi = names.get(bname, 0)
+                    bwm = world_cache.get(bi)
+                    if bwm is None:
+                        bwm = world_cache[bi] = Matrix(bones[bi].world_matrix)
+                    ibm = ibm_cache.get(bi)
+                    if ibm is None:
+                        ibm = ibm_cache[bi] = compose_meshes._get_invbind_matrix(bi, bones)
+                    contrib = bwm @ ibm
+                    for r in range(4):
+                        rr = rows[r]; cr = contrib[r]
+                        rr[0] += weight * cr[0]; rr[1] += weight * cr[1]
+                        rr[2] += weight * cr[2]; rr[3] += weight * cr[3]
+                matrix = Matrix(rows)
+                if coord:
+                    matrix = matrix @ coord
+            try:
+                inv = matrix.inverted()
+                inv3.append((inv[0][0], inv[0][1], inv[0][2],
+                             inv[1][0], inv[1][1], inv[1][2],
+                             inv[2][0], inv[2][1], inv[2][2]))
+            except (ValueError, ZeroDivisionError):
+                inv3.append((1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
+        ident3 = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+        n_inv = len(inv3)
+        norms = mesh.normals
+        turned = []
+        append = turned.append
+        sqrt = math.sqrt
+        corner = 0
+        for face in mesh.faces:
+            for v in face:
+                ei = v2e.get(v)
+                a0, a1, a2, a3, a4, a5, a6, a7, a8 = inv3[ei] if (ei is not None and ei < n_inv) else ident3
+                nx, ny, nz = norms[corner]
+                tx = a0 * nx + a1 * ny + a2 * nz
+                ty = a3 * nx + a4 * ny + a5 * nz
+                tz = a6 * nx + a7 * ny + a8 * nz
+                ln = sqrt(tx * tx + ty * ty + tz * tz)
+                append((tx / ln, ty / ln, tz / ln) if ln > 1e-12 else (tx, ty, tz))
+                corner += 1
+        mesh.normals = turned
     elif bw and bw.type in (SkinType.SINGLE_BONE, SkinType.RIGID) and bones[mesh.parent_bone_index].world_matrix:
         inv = mat4.inv(bones[mesh.parent_bone_index].world_matrix)
-        rigid = [[inv[r][k] for k in range(3)] for r in range(3)]
-        linear = lambda v: rigid
-    else:
-        return
-    turned, corner = [], 0
-    for face in mesh.faces:
-        for v in face:
-            a, n = linear(v), mesh.normals[corner]
-            turned.append(mat4.normalized(tuple(sum(a[r][k] * n[k] for k in range(3)) for r in range(3))))
-            corner += 1
-    mesh.normals = turned
+        a0, a1, a2 = inv[0][0], inv[0][1], inv[0][2]
+        a3, a4, a5 = inv[1][0], inv[1][1], inv[1][2]
+        a6, a7, a8 = inv[2][0], inv[2][1], inv[2][2]
+        norms = mesh.normals
+        turned = []
+        append = turned.append
+        sqrt = math.sqrt
+        corner = 0
+        for face in mesh.faces:
+            for _ in face:
+                nx, ny, nz = norms[corner]
+                tx = a0 * nx + a1 * ny + a2 * nz
+                ty = a3 * nx + a4 * ny + a5 * nz
+                tz = a6 * nx + a7 * ny + a8 * nz
+                ln = sqrt(tx * tx + ty * ty + tz * tz)
+                append((tx / ln, ty / ln, tz / ln) if ln > 1e-12 else (tx, ty, tz))
+                corner += 1
+        mesh.normals = turned
 
 
 def _posed(gf_skel, order, bone_fields, motion, frame):
@@ -910,10 +1655,10 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
     for pos, orig in enumerate(order):
         b = gf_skel[orig]
         mb = mot_bones.get(b['name'])
-        t, r, sc = b['translation'], b['rotation'], b['scale']
+        t, r = b['translation'], b['rotation']
+        sc = _own_scale(gf_skel, orig, mot_bones, frame)
         if mb:
             tr = mb['tracks']
-            sc = tuple(gfmotion.evaluate_track(tr[k], frame, sc[k]) for k in range(3))
             if any(tr[3 + k] for k in range(3)):
                 if mb['is_axis_angle']:
                     r = gfmotion.axis_angle_to_euler_xyz(*(gfmotion.evaluate_track(tr[3 + k], frame, 0.0) for k in range(3)))
@@ -922,57 +1667,158 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
             t = tuple(gfmotion.evaluate_track(tr[6 + k], frame, t[k]) for k in range(3))
         local = trs_matrix(t, r, sc, UNIT)
         parent = bone_fields[pos]['parent_index']
+        if parent is not None and _compensates_scale(b):   # (its parent's scale undone after where it sits)
+            ps = _own_scale(gf_skel, order[parent], mot_bones, frame)
+            local = mat4.mul(mat4.translation([t[0] * UNIT, t[1] * UNIT, t[2] * UNIT]),
+                             mat4.scaling([1.0 / p if abs(p) > 1e-4 else 1.0 for p in ps]), mat4.euler(r), mat4.scaling(sc))
         w = mat4.mul(world[parent], local) if parent is not None else local
         world.append(w)
         skin.append(mat4.mul(w, bone_fields[pos]['inverse_bind_matrix']))
     return skin
 
 
-def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable):
+def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable, portrait_cache=None):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries."""
-    names = [b['name'] for b in bone_fields]
-    index = {nm: i for i, nm in enumerate(names)}
-    heads = [i for i, nm in enumerate(names) if nm.lower() == 'head'] or \
-            [i for i, nm in enumerate(names) if 'head' in nm.lower() and 'skin' not in nm.lower()]
-    head = names[heads[0]] if heads else None
-    idle = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
-    motion = parsed_motions.get(idle) if idle is not None else None
-    skin = _posed(gf['skeleton'], order, bone_fields, motion, 0)
-    shown = motion.get('visibility', {}) if motion else {}
-    parts = []
-    for (mn, mat_name, _fields), m in zip(geometry, meshes):
-        if mn in hideable and shown.get(mn) and not shown[mn][0]:
-            continue
-        bw = m.bone_weights
-        if bw.type == SkinType.WEIGHTED:
-            weights = [[] for _ in m.vertices]
-            for vi, lw in bw.assignments:
-                weights[vi] = [(index[bn], w) for bn, w in lw if bn in index]
-        else:
-            weights = [[(index.get(bw.bone_name, m.parent_bone_index), 1.0)]] * len(m.vertices)
-        vertices = []
-        for v, lw in zip(m.vertices, weights):
-            if not lw:
-                vertices.append(tuple(v))
+    if portrait_cache is not None and 'posed' in portrait_cache:
+        posed_entries = portrait_cache['posed']
+        has_head = portrait_cache['has_head']
+        eyes_elsewhere = portrait_cache['eyes_elsewhere']
+    else:
+        names = [b['name'] for b in bone_fields]
+        index = {nm: i for i, nm in enumerate(names)}
+        heads = [i for i, nm in enumerate(names) if nm.lower() == 'head'] or \
+                [i for i, nm in enumerate(names) if 'head' in nm.lower() and 'skin' not in nm.lower()]
+        eyes_elsewhere = False
+        if not heads and index.get('Jaw') is not None and bone_fields[index['Jaw']]['parent_index'] is not None:
+            face = bone_fields[index['Jaw']]['parent_index']
+            eye_bones = set()
+            for (mn, mat_name, _fields), m in zip(geometry, meshes):
+                if 'eye' in (mat_name or '').lower():
+                    bw = m.bone_weights
+                    eye_bones |= ({index[bn] for _vi, lw in bw.assignments for bn, _w in lw if bn in index}
+                                  if bw.type == SkinType.WEIGHTED else {index.get(bw.bone_name, m.parent_bone_index)})
+
+            def under_face(i):
+                while i is not None and i != face:
+                    i = bone_fields[i]['parent_index']
+                return i == face
+            if eye_bones and not any(under_face(i) for i in eye_bones):
+                heads, eyes_elsewhere = [face], True
+        head = names[heads[0]] if heads else None
+        has_head = bool(head)
+        limbs = set()
+        if heads:
+            chain, at = set(), bone_fields[heads[0]]['parent_index']
+            while at is not None:
+                chain.add(at)
+                at = bone_fields[at]['parent_index']
+            for i in range(len(bone_fields)):
+                at = i
+                while at is not None and at not in chain and at != heads[0]:
+                    at = bone_fields[at]['parent_index']
+                if at != i and at in chain and bone_fields[at]['parent_index'] is not None:
+                    limbs.add(i)
+        idle = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
+        motion = parsed_motions.get(idle) if idle is not None else None
+        skin_raw = _posed(gf['skeleton'], order, bone_fields, motion, 0)
+        skin = [
+            (s[0][0], s[0][1], s[0][2], s[0][3],
+             s[1][0], s[1][1], s[1][2], s[1][3],
+             s[2][0], s[2][1], s[2][2], s[2][3])
+            for s in skin_raw
+        ]
+        shown = motion.get('visibility', {}) if motion else {}
+        sqrt = math.sqrt
+        posed_entries = []
+        for gi, ((mn, mat_name, _fields), m) in enumerate(zip(geometry, meshes)):
+            if mn in hideable and shown.get(mn) and not shown[mn][0]:
                 continue
-            p = [0.0, 0.0, 0.0]
-            for bi, w in lw:
-                q = mat4.apply(skin[bi], v)
-                p = [p[k] + w * q[k] for k in range(3)]
-            vertices.append(tuple(p))
-        normals, corner = [], 0
-        for f in m.faces:
-            for vi in f:
-                n, lw = (m.normals[corner] if m.normals else (0.0, 0.0, 1.0)), weights[vi]
-                if lw:
-                    q = [0.0, 0.0, 0.0]
-                    for bi, w in lw:
-                        r = mat4.apply3(skin[bi], n)
-                        q = [q[k] + w * r[k] for k in range(3)]
-                    n = mat4.normalized(q)
-                normals.append(n)
-                corner += 1
+            bw = m.bone_weights
+            if bw.type == SkinType.WEIGHTED:
+                weights = [[] for _ in m.vertices]
+                for vi, lw in bw.assignments:
+                    weights[vi] = [(index[bn], w) for bn, w in lw if bn in index]
+                vertices = []
+                for v, lw in zip(m.vertices, weights):
+                    if not lw:
+                        vertices.append(tuple(v))
+                    elif len(lw) == 1:
+                        bi, w = lw[0]
+                        sm = skin[bi]
+                        vx, vy, vz = v
+                        vertices.append(((sm[0] * vx + sm[1] * vy + sm[2] * vz + sm[3]) * w,
+                                         (sm[4] * vx + sm[5] * vy + sm[6] * vz + sm[7]) * w,
+                                         (sm[8] * vx + sm[9] * vy + sm[10] * vz + sm[11]) * w))
+                    else:
+                        vx, vy, vz = v
+                        px = py = pz = 0.0
+                        for bi, w in lw:
+                            sm = skin[bi]
+                            px += w * (sm[0] * vx + sm[1] * vy + sm[2] * vz + sm[3])
+                            py += w * (sm[4] * vx + sm[5] * vy + sm[6] * vz + sm[7])
+                            pz += w * (sm[8] * vx + sm[9] * vy + sm[10] * vz + sm[11])
+                        vertices.append((px, py, pz))
+                normals, corner = [], 0
+                m_norms = m.normals
+                for f in m.faces:
+                    for vi in f:
+                        n = m_norms[corner] if m_norms else (0.0, 0.0, 1.0)
+                        lw = weights[vi]
+                        if lw:
+                            nx, ny, nz = n
+                            if len(lw) == 1:
+                                bi, w = lw[0]
+                                sm = skin[bi]
+                                qx = w * (sm[0] * nx + sm[1] * ny + sm[2] * nz)
+                                qy = w * (sm[4] * nx + sm[5] * ny + sm[6] * nz)
+                                qz = w * (sm[8] * nx + sm[9] * ny + sm[10] * nz)
+                            else:
+                                qx = qy = qz = 0.0
+                                for bi, w in lw:
+                                    sm = skin[bi]
+                                    qx += w * (sm[0] * nx + sm[1] * ny + sm[2] * nz)
+                                    qy += w * (sm[4] * nx + sm[5] * ny + sm[6] * nz)
+                                    qz += w * (sm[8] * nx + sm[9] * ny + sm[10] * nz)
+                            ln = sqrt(qx * qx + qy * qy + qz * qz)
+                            n = (qx / ln, qy / ln, qz / ln) if ln > 1e-12 else (qx, qy, qz)
+                        normals.append(n)
+                        corner += 1
+                head_bi = index[head] if head else -1
+                on_head = [sum(w for bi, w in lw if bi == head_bi) if head else 0.0 for lw in weights]
+                on_limbs = [sum(w for bi, w in lw if bi in limbs) for lw in weights]
+            else:
+                bi = index.get(bw.bone_name, m.parent_bone_index)
+                sm = skin[bi]
+                s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11 = sm
+                vertices = [(s0 * vx + s1 * vy + s2 * vz + s3,
+                             s4 * vx + s5 * vy + s6 * vz + s7,
+                             s8 * vx + s9 * vy + s10 * vz + s11) for vx, vy, vz in m.vertices]
+                m_norms = m.normals
+                if m_norms:
+                    normals = []
+                    for nx, ny, nz in m_norms:
+                        qx = s0 * nx + s1 * ny + s2 * nz
+                        qy = s4 * nx + s5 * ny + s6 * nz
+                        qz = s8 * nx + s9 * ny + s10 * nz
+                        ln = sqrt(qx * qx + qy * qy + qz * qz)
+                        normals.append((qx / ln, qy / ln, qz / ln) if ln > 1e-12 else (qx, qy, qz))
+                else:
+                    qx, qy, qz = s2, s6, s10
+                    ln = sqrt(qx * qx + qy * qy + qz * qz)
+                    nn = (qx / ln, qy / ln, qz / ln) if ln > 1e-12 else (qx, qy, qz)
+                    normals = [nn] * sum(len(f) for f in m.faces)
+                on_head = [1.0 if (head and names[bi] == head) else 0.0] * len(m.vertices)
+                on_limbs = [1.0 if bi in limbs else 0.0] * len(m.vertices)
+            posed_entries.append((gi, mat_name, vertices, normals, on_head, on_limbs))
+        if portrait_cache is not None:
+            portrait_cache['posed'] = posed_entries
+            portrait_cache['has_head'] = has_head
+            portrait_cache['eyes_elsewhere'] = eyes_elsewhere
+
+    parts = []
+    for gi, mat_name, vertices, normals, on_head, on_limbs in posed_entries:
+        m = meshes[gi]
         mat = m.material
         layer = mat.texture_layers[0] if mat.texture_layers else None
         fb = mat.fragment_blending
@@ -983,23 +1829,29 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
             kind, flat = 'through', tuple(int(c * 255) for c in mat.diffuse_color[:3]) + (int(mat.alpha * 255),)
         elif fb is not None and fb.effect == OutputBlendEffect.ADDITIVE_ALPHA:
             kind = 'add'
-        elif (layer is not None and layer.alpha_blend != LayerBlendMode.NONE) or mat.alpha < 0.999 or len(mat.texture_layers) > 1:
+        elif fb is not None and fb.effect == OutputBlendEffect.MULTIPLY:
+            kind = 'mul'
+        elif ((layer is not None and layer.alpha_blend != LayerBlendMode.NONE) or mat.alpha < 0.999
+              or (len(mat.texture_layers) > 1
+                  and mat.texture_layers[1].color_blend not in (LayerBlendMode.ALPHA_MASK, LayerBlendMode.MULTIPLY))):
             kind = 'cut' if fb is not None else 'blend'
         else:
             kind = 'opaque'
         seen = mat.texture_layers[1] if len(mat.texture_layers) > 1 and len(m.uv_layers) > 1 else None
-        on_head = [sum(w for bi, w in lw if names[bi] == head) if head else 0.0 for lw in weights]
         parts.append(dict(vertices=vertices, faces=m.faces, normals=normals, uvs=m.uv_layers[0].uvs,
                           image=layer.image if layer else None,
                           wrap=(layer.wrap_s.value, layer.wrap_t.value) if layer else ('REPEAT', 'REPEAT'),
-                          kind=kind, lit=mat.lighting == LightingModel.LIT, cull=m.cull_back, head=on_head,
-                          eye='eye' in (mat_name or '').lower(),
+                          kind=kind, lit=mat.lighting == LightingModel.LIT, cull=m.cull_back, cull_front=m.cull_front, head=on_head,
+                          eye='eye' in (mat_name or '').lower() and not eyes_elsewhere, limb=on_limbs,
                           mask=(seen.image, (seen.wrap_s.value, seen.wrap_t.value)) if seen else None,
                           mask_uvs=m.uv_layers[1].uvs if seen else None,
                           mask_adds=bool(seen and seen.alpha_blend == LayerBlendMode.ADD),
+                          mask_over=bool(seen and seen.color_blend == LayerBlendMode.ALPHA_MASK),
+                          mask_times=bool(seen and seen.color_blend == LayerBlendMode.MULTIPLY),
                           tint=m.color_layers[0].colors if m.color_layers else None, flat=flat,
                           mat_color=mat.diffuse_color[:3], mat_alpha=mat.alpha))
-    return portrait.render(parts, has_head=bool(head))
+    layout = portrait_cache.setdefault('layout', {}) if portrait_cache is not None else None
+    return portrait.render(parts, has_head=has_head, layout_cache=layout)
 
 
 def _select_battle_motions(battle_blobs):
@@ -1034,56 +1886,200 @@ def _select_battle_motions(battle_blobs):
     return parsed, slot_actions, used_indices
 
 
-def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable):
-    """Sample all chosen GFMotion clips at 30 fps into IRBoneTrack & IRMaterialTrack lists."""
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _hit_timeline(mot):
+    """The motion's frame (fractional) for each frame of the hit reaction the game plays (HIT_MOTION, HIT_FRAMES): its
+    frames up to its strongest pose (the most rotation away from its first frame, summed over its joints, in its first
+    two thirds), at its own speed; then the rest of it: lingering, creeping on HIT_LINGER frames of it while rocking
+    out of that pose and back (HIT_ROCK), then recovering at HIT_RECOVER_SPEED (the speed rising smoothly over HIT_RAMP
+    frames), ending on its last frame. The recovery is faster where the flinch is too long to recover at that speed
+    and still linger for a third of the frames. None where the motion is already as long, or doesn't move."""
+    last = int(mot['frames'])
+    if last + 1 >= HIT_FRAMES or last < 3:
+        return None
+    tracks = [d['tracks'][k] for d in mot['bones'].values() for k in (3, 4, 5) if d['tracks'][k]]
+
+    def pose(f):
+        return [gfmotion.evaluate_track(t, f, 0.0) for t in tracks]
+    first = pose(0)
+    peak = max(range(1, last * 2 // 3 + 1), key=lambda f: sum(abs(a - b) for a, b in zip(pose(f), first)))
+    if sum(abs(a - b) for a, b in zip(pose(peak), first)) < 1e-3:
+        return None
+    steps, rest = HIT_FRAMES - 1 - peak, last - peak
+    # how far the joints have turned since the strongest pose, every quarter frame on, and the frame for a distance;
+    # each quarter frame counts for at least HIT_ROCK_FLOOR of the flinch's average turning, so where the flinch stands
+    # still (or only moves the Pokémon, not its joints) the distance still grows with the frames and maps back to them
+    grid = [peak + i / 4 for i in range(4 * rest + 1)]
+    steps_turned, before = [], pose(peak)
+    for f in grid[1:]:
+        now = pose(f)
+        steps_turned.append(sum(abs(a - b) for a, b in zip(now, before)))
+        before = now
+    floor = HIT_ROCK_FLOOR * (sum(steps_turned) / len(steps_turned) or 1.0)
+    turned = [0.0]
+    for t in steps_turned:
+        turned.append(turned[-1] + max(t, floor))
+
+    def frame_at(distance):
+        i = bisect.bisect_left(turned, distance)
+        if i <= 0:
+            return grid[0]
+        if i >= len(turned):
+            return grid[-1]
+        span = turned[i] - turned[i - 1]
+        return grid[i - 1] + (grid[i] - grid[i - 1]) * ((distance - turned[i - 1]) / span if span else 0.0)
+
+    def distance_at(f):
+        i = min(int((f - peak) * 4), len(grid) - 2)
+        return turned[i] + (turned[i + 1] - turned[i]) * ((f - grid[i]) * 4)
+    linger = min(HIT_LINGER, rest / 4)
+    recover = min(round((rest - linger) / HIT_RECOVER_SPEED + HIT_RAMP / 2), steps * 2 // 3)
+    lingering = steps - recover
+    creep = linger / lingering
+    # the recovery's speed is half up as the lingering ends
+    rise = [_smooth((s - (lingering - HIT_RAMP / 2)) / HIT_RAMP) for s in range(1, steps + 1)]
+    fast = creep + (rest - creep * steps) / sum(rise)
+    # the rocking: out of the strongest pose by `reach` of joint turning and back, about each HIT_ROCK_PERIOD frames,
+    # which turns them 2 * reach a period: HIT_ROCK of the recovery's turning a frame. It ends at its furthest, as the
+    # recovery picks up speed, and that last reach out is let go of over the recovery, so the one carries on the other.
+    recovery = (turned[-1] - distance_at(peak + linger)) / max(1, recover)
+    reach = min(HIT_ROCK * recovery * HIT_ROCK_PERIOD / 2, turned[-1] / 2)
+    period = lingering / (max(1, round(lingering / HIT_ROCK_PERIOD - 0.5)) + 0.5)
+    held = reach * math.exp(-lingering / HIT_ROCK_FADE)
+    timeline, at = [float(f) for f in range(peak + 1)], float(peak)
+    for s, h in zip(range(1, steps + 1), rise):
+        at += creep + (fast - creep) * h
+        if s <= lingering:
+            rock = reach * math.exp(-s / HIT_ROCK_FADE) * (1 - math.cos(2 * math.pi * s / period)) / 2
+        else:
+            rock = held * (1 - _smooth((s - lingering) / (steps - lingering)))
+        timeline.append(min(frame_at(distance_at(at) + rock), float(last)) if rock > 0 else at)
+    timeline[-1] = float(last)
+    return timeline
+
+
+def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
+                       hit_motion=None):
+    """Sample all chosen GFMotion clips at 30 fps into IRBoneTrack & IRMaterialTrack lists. `hit_motion`, the index of
+    the motion the hit reaction plays, is played drawn out (_hit_timeline)."""
     # Pre-check which bones/channels move across any animation
     curves = []  # (mot_idx, pos, series)
     lengths = {}
+    timelines = {}   # mot_idx: the motion's frame for each frame sampled
+    eval_tl = gfmotion.evaluate_timeline
+    aa_to_euler = gfmotion.axis_angle_to_euler_xyz
+    sin = math.sin
+    pi = math.pi
+    two_pi = 2.0 * pi
+    unit = UNIT
     for mot_idx in used_indices:
         mot = parsed_motions[mot_idx]
         frames = max(2, int(mot['frames']) + 1)
+        timeline = _hit_timeline(mot) if mot_idx == hit_motion else None
+        tl = timeline or [float(f) for f in range(frames)]
+        timelines[mot_idx] = tl
+        frames = len(tl)
         lengths[mot_idx] = frames
         mot_bones = mot['bones']
+        parent_scales = {}
         for pos, orig in enumerate(order):
             b = gf_skel[orig]
             mb = mot_bones.get(b['name'])
-            if not mb:
+            parent = bone_fields[pos]['parent_index']
+            # a bone that compensates its parent's scale: the parent's, whenever the motion scales it
+            undo = None
+            if parent is not None and _compensates_scale(b):
+                pb = mot_bones.get(gf_skel[order[parent]]['name'])
+                if pb and (pb['tracks'][0] or pb['tracks'][1] or pb['tracks'][2]):
+                    undo = order[parent]
+            if not mb and undo is None:
                 continue
+            if not mb:
+                mb = {'is_axis_angle': False, 'tracks': [[] for _ in range(9)]}
             tracks = mb['tracks']
             is_aa = mb['is_axis_angle']
             rx0, ry0, rz0 = b['rotation']
             tx0, ty0, tz0 = b['translation']
             sx0, sy0, sz0 = b['scale']
-            # Check if rotation tracks are present when axis-angle
-            has_rot = any(tracks[3 + k] for k in range(3))
-            series = {'location': [[], [], []], 'rotation': [[], [], []], 'scale': [[], [], []]}
-            prev_rot = bone_fields[pos]['rotation']
-            for f in range(frames):
-                sx = gfmotion.evaluate_track(tracks[0], f, sx0)
-                sy = gfmotion.evaluate_track(tracks[1], f, sy0)
-                sz = gfmotion.evaluate_track(tracks[2], f, sz0)
-                if has_rot:
-                    if is_aa:
-                        ax = gfmotion.evaluate_track(tracks[3], f, 0.0)
-                        ay = gfmotion.evaluate_track(tracks[4], f, 0.0)
-                        az = gfmotion.evaluate_track(tracks[5], f, 0.0)
-                        rx, ry, rz = gfmotion.axis_angle_to_euler_xyz(ax, ay, az)
+            has_rot = bool(tracks[3] or tracks[4] or tracks[5])
+            sxs = eval_tl(tracks[0], tl, sx0)
+            sys_ = eval_tl(tracks[1], tl, sy0)
+            szs = eval_tl(tracks[2], tl, sz0)
+            if undo is not None:
+                ps = parent_scales.get(undo)
+                if ps is None:
+                    pb_skel = gf_skel[undo]
+                    pb_mot = mot_bones.get(pb_skel['name'])
+                    psx0, psy0, psz0 = pb_skel['scale']
+                    if pb_mot:
+                        pt = pb_mot['tracks']
+                        ps = (eval_tl(pt[0], tl, psx0), eval_tl(pt[1], tl, psy0), eval_tl(pt[2], tl, psz0))
                     else:
-                        rx = gfmotion.evaluate_track(tracks[3], f, rx0)
-                        ry = gfmotion.evaluate_track(tracks[4], f, ry0)
-                        rz = gfmotion.evaluate_track(tracks[5], f, rz0)
+                        ps = ([psx0] * frames, [psy0] * frames, [psz0] * frames)
+                    parent_scales[undo] = ps
+                psx, psy, psz = ps
+                sxs = [s / p if abs(p) > 1e-4 else s for s, p in zip(sxs, psx)]
+                sys_ = [s / p if abs(p) > 1e-4 else s for s, p in zip(sys_, psy)]
+                szs = [s / p if abs(p) > 1e-4 else s for s, p in zip(szs, psz)]
+            if has_rot:
+                if is_aa:
+                    axs = eval_tl(tracks[3], tl, 0.0)
+                    ays = eval_tl(tracks[4], tl, 0.0)
+                    azs = eval_tl(tracks[5], tl, 0.0)
+                    rxs = [0.0] * frames
+                    rys = [0.0] * frames
+                    rzs = [0.0] * frames
+                    for i in range(frames):
+                        rxs[i], rys[i], rzs[i] = aa_to_euler(axs[i], ays[i], azs[i])
                 else:
-                    rx, ry, rz = rx0, ry0, rz0
-                tx = gfmotion.evaluate_track(tracks[6], f, tx0)
-                ty = gfmotion.evaluate_track(tracks[7], f, ty0)
-                tz = gfmotion.evaluate_track(tracks[8], f, tz0)
-                m = trs_matrix((tx, ty, tz), (rx, ry, rz), (sx, sy, sz), UNIT)
-                tt, rr, ss = take_apart(m, prev_rot)
-                prev_rot = rr
-                for k in range(3):
-                    series['location'][k].append(float(tt[k]))
-                    series['rotation'][k].append(float(rr[k]))
-                    series['scale'][k].append(float(ss[k]))
+                    rxs = eval_tl(tracks[3], tl, rx0)
+                    rys = eval_tl(tracks[4], tl, ry0)
+                    rzs = eval_tl(tracks[5], tl, rz0)
+            else:
+                rxs = [rx0] * frames
+                rys = [ry0] * frames
+                rzs = [rz0] * frames
+            txs = eval_tl(tracks[6], tl, tx0)
+            tys = eval_tl(tracks[7], tl, ty0)
+            tzs = eval_tl(tracks[8], tl, tz0)
+
+            loc0 = []; loc1 = []; loc2 = []
+            rot0 = []; rot1 = []; rot2 = []
+            scl0 = []; scl1 = []; scl2 = []
+            p0, p1, p2 = bone_fields[pos]['rotation']
+            for i in range(frames):
+                sx = sxs[i]; sy = sys_[i]; sz = szs[i]
+                rx = rxs[i]; ry = rys[i]; rz = rzs[i]
+                tx = txs[i]; ty = tys[i]; tz = tzs[i]
+                if sx > 1e-12 and sy > 1e-12 and sz > 1e-12 and abs(sin(ry)) < 0.999:
+                    loc0.append(tx * unit); loc1.append(ty * unit); loc2.append(tz * unit)
+                    scl0.append(float(sx)); scl1.append(float(sy)); scl2.append(float(sz))
+                    a0 = rx + two_pi * round((p0 - rx) / two_pi)
+                    a1 = ry + two_pi * round((p1 - ry) / two_pi)
+                    a2 = rz + two_pi * round((p2 - rz) / two_pi)
+                    bx = rx + pi; by = pi - ry; bz = rz + pi
+                    b0 = bx + two_pi * round((p0 - bx) / two_pi)
+                    b1 = by + two_pi * round((p1 - by) / two_pi)
+                    b2 = bz + two_pi * round((p2 - bz) / two_pi)
+                    da = (a0 - p0) ** 2 + (a1 - p1) ** 2 + (a2 - p2) ** 2
+                    db = (b0 - p0) ** 2 + (b1 - p1) ** 2 + (b2 - p2) ** 2
+                    if db < da:
+                        p0, p1, p2 = b0, b1, b2
+                    else:
+                        p0, p1, p2 = a0, a1, a2
+                    rot0.append(p0); rot1.append(p1); rot2.append(p2)
+                else:
+                    m = trs_matrix((tx, ty, tz), (rx, ry, rz), (sx, sy, sz), unit)
+                    tt, rr, ss = take_apart(m, (p0, p1, p2))
+                    p0, p1, p2 = float(rr[0]), float(rr[1]), float(rr[2])
+                    loc0.append(float(tt[0])); loc1.append(float(tt[1])); loc2.append(float(tt[2]))
+                    rot0.append(p0); rot1.append(p1); rot2.append(p2)
+                    scl0.append(float(ss[0])); scl1.append(float(ss[1])); scl2.append(float(ss[2]))
+            series = {'location': [loc0, loc1, loc2], 'rotation': [rot0, rot1, rot2], 'scale': [scl0, scl1, scl2]}
             curves.append((mot_idx, pos, series))
 
     rests = {'rotation': 'rotation', 'location': 'position', 'scale': 'scale'}
@@ -1150,7 +2146,7 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
                 continue
             vis = vis_map.get(mesh_name)
             if vis:
-                vals = [1.0 if vis[min(f, len(vis) - 1)] else 0.0 for f in range(frames)]
+                vals = [1.0 if vis[min(int(f), len(vis) - 1)] else 0.0 for f in timelines[mot_idx]]
             else:
                 vals = [1.0] * frames
             alpha = [
@@ -1163,12 +2159,132 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
     return sampled, mat_tracks, lengths
 
 
-def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None):
+def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
+    """The texture layers the face tables (FACE_TABLES) move, by mesh: [(mesh id, [(layer, offset at a table frame)])].
+    A layer is the eye's or mouth's texture (layer 0) or an iris's mask (layer 1: the eye's open part, which moves with
+    the eye, so the pupil shows where the eye is open), as _material_of makes them. The model's UVs already read each
+    texture where the idle puts it (_idle_materials), so a table frame's place is an offset from there: the HSD texture
+    translation T, read at UV - T, is scale * (translation at that frame - translation at rest), as u' = scale * (u - t)."""
+    tables = []
+    for index in FACE_TABLES:
+        blob = battle_blobs[index] if index < len(battle_blobs) else None
+        motion = gfmotion.read_gfmotion(blob) if blob else None
+        if motion and motion['uv']:
+            tables.append(motion['uv'])
+    if not tables:
+        return []
+    out = []
+    for mesh_name, mat_name, fields in geometry:
+        gf_mat = gf_mats.get(mat_name)
+        if not gf_mat or fields.get('color_layers') or _special_material(gf_mat) is not None:
+            continue
+        tc, tex = _pick_diffuse_texcoord(gf_mat, tex_dict)
+        detailed = _detailed(gf_mat, tex_dict)
+        if detailed:   # (Marshadow's mouth: its second texture moves, the first is blank)
+            (tc, tex), lines = detailed
+        if not tex:
+            continue
+        units = [tc]
+        if detailed and detailed[1]:
+            units.append(detailed[1][0])
+        if _iris_mask(gf_mat, tex_dict):
+            units.append(gf_mat['tex_coords'][2])
+        layers = []
+        for layer, unit in enumerate(units):
+            channels = next((t[mat_name][unit['unit']] for t in tables
+                             if unit['unit'] in t.get(mat_name, {})), None)
+            if not channels:
+                continue
+
+            # A layer mirrored up and down (Morelull's eyes): HSD adds its V scale over its repeat (1 here) to a
+            # mirrored layer's V translation (MakeTextureMtx), and the exporter takes that into the layer's own
+            # translation but not into an animation's keys, so whenever an animation held the face the sheet moved its
+            # whole height, which the mirrored wrap shows upside down: Morelull's eyes rested squeezed shut (the
+            # sheet's bottom row for its top one), and its blinks opened them. The keys carry it here instead.
+            mirrored = 1.0 if PICA_WRAP.get(unit['wrap_v']) == WrapMode.MIRROR else 0.0
+
+            def offset(frame, unit=unit, channels=channels, mirrored=mirrored):
+                if frame is None:
+                    return (0.0, mirrored)
+                d = [gfmotion.evaluate_track(channels[3 + k], frame, unit['translation'][k]) - unit['translation'][k]
+                     for k in range(2)]
+                u, v = (0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
+                return (u, v + mirrored)
+            layers.append((layer, offset))
+        if layers:
+            out.append((fields['id'], layers))
+    return out
+
+
+def _uv_keys(values):
+    """Constant keys for (frame, value) pairs: an expression sheet's cells, not a slide between them. Always two or more
+    (HSD writes no track of one key)."""
+    if len(values) == 1:
+        values = values + [(values[0][0] + 1, values[0][1])]
+    return [IRKeyframe(frame=float(f), value=float(v), interpolation=Interpolation.CONSTANT) for f, v in values]
+
+
+def _face_tracks(faces, keys_of, loop):
+    """IRMaterialTracks moving each face layer: keys_of(offset) gives (frame, (u, v)) pairs."""
+    tracks = []
+    for mesh_id, layers in faces:
+        uv = []
+        for layer, offset in layers:
+            keys = keys_of(offset)
+            uv.append(IRTextureUVTrack(texture_index=layer, translation_u=_uv_keys([(f, o[0]) for f, o in keys]),
+                                       translation_v=_uv_keys([(f, o[1]) for f, o in keys])))
+        tracks.append(IRMaterialTrack(material_mesh_name=mesh_id, texture_uv_tracks=uv, loop=loop))
+    return tracks
+
+
+def _merged(tracks):
+    """Material tracks for the same mesh as one (its alpha and its texture slides)."""
+    out = {}
+    for t in tracks:
+        if t.material_mesh_name in out:
+            first = out[t.material_mesh_name]
+            first.alpha = first.alpha or t.alpha
+            first.texture_uv_tracks = first.texture_uv_tracks + t.texture_uv_tracks
+        else:
+            out[t.material_mesh_name] = copy.copy(t)
+    return list(out.values())
+
+
+def _clone_bone_fields(bone_fields):
+    out = []
+    for bf in bone_fields:
+        c = dict(bf)
+        for k in ('inverse_bind_matrix', 'world_matrix', 'local_matrix',
+                  'normalized_world_matrix', 'normalized_local_matrix', 'scale_correction'):
+            m = c.get(k)
+            if m is not None:
+                c[k] = [row[:] for row in m]
+        out.append(c)
+    return out
+
+
+def _clone_sampled(sampled):
+    out = {}
+    for mot_idx, tracks in sampled.items():
+        clones = []
+        for tr in tracks:
+            c = copy.copy(tr)
+            if c.rest_local_matrix is not None:
+                c.rest_local_matrix = [row[:] for row in c.rest_local_matrix]
+            clones.append(c)
+        out[mot_idx] = clones
+    return out
+
+
+def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
+          smoke_regs=None):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
     the matching shiny variant (3DS shiny Pokémon share 100% of geometry, skeleton, and motions).
     `portraits`, a dict, gets the model's menu pictures drawn from it (portrait.py): 'body' and 'face' PNGs.
+    `shader_regs`: its shaders' registers (tev.shaders), for the materials drawn from their combiner (_bake_plan).
+    `smoke_regs`: the same, for its smoke's colour (_stencil_fires), whatever its generation.
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
@@ -1178,20 +2294,24 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         order = reuse['order']
         orig_to_pos = reuse['orig_to_pos']
         unique_names = reuse['unique_names']
-        bone_fields = copy.deepcopy(reuse['bone_fields'])
+        bone_fields = _clone_bone_fields(reuse['bone_fields'])
         parsed_motions = reuse['parsed_motions']
         slot_actions = reuse['slot_actions']
-        gf_mats = _idle_constants(gf_mats, parsed_motions, slot_actions)
+        gf_mats = _idle_materials(gf_mats, parsed_motions, slot_actions)
         used_indices = reuse['used_indices']
         hideable = reuse['hideable']
-        geometry = copy.deepcopy(reuse['geometry'])
-        sampled = copy.deepcopy(reuse['sampled'])
-        mat_tracks = copy.deepcopy(reuse['mat_tracks'])
+        geometry = reuse['geometry']
+        sampled = _clone_sampled(reuse['sampled'])
+        mat_tracks = reuse['mat_tracks']
         lengths = reuse['lengths']
+        plan = reuse['plan']
+        fire_layers = reuse['fire_layers']
+        portrait_cache = reuse.get('portrait_cache')
     else:
+        portrait_cache = {} if portraits is not None else None
         order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs)
-        gf_mats = _idle_constants(gf_mats, parsed_motions, slot_actions)
+        gf_mats = _idle_materials(gf_mats, parsed_motions, slot_actions)
         if not used_indices:
             # Create a minimal 2-frame static idle animation if a model has no motions
             parsed_motions = {0: {'frames': 1, 'loop': True, 'bones': {}, 'visibility': {}}}
@@ -1220,7 +2340,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 hideable.add(mn)
 
         geometry = []
-        shells, fire = _stencil_fires(gf, gf_mats, tex_dict)
+        fire_layers = {}
+        shells, fire = _stencil_fires(gf, gf_mats, tex_dict, smoke_regs)
+        clouds = _enclosing_cores(gf, gf_mats, fire)
+        plan = _bake_plan(gf, gf_mats, tex_dict, shader_regs or {})
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']
             if mn in always_hidden:
@@ -1228,7 +2351,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             for si, sm in enumerate(mesh['submeshes']):
                 # (a part that draws nothing is left out: the game's shadow would still have its shape, as Mega
                 # Gengar's mask's square)
-                if not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name'])):
+                if (not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name']))
+                        or (plan.get(sm['name']) or ('',))[0] == 'nothing'):
                     continue
                 gf_mat = gf_mats.get(sm['name'])
                 tc, _ = _pick_diffuse_texcoord(gf_mat, tex_dict)
@@ -1237,12 +2361,29 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 if glow:   # a flame's core: its second texture's coordinates, and its colours (no normals: unlit)
                     tc = gf_mat['tex_coords'][0]
                     mask = (gf_mat['tex_coords'][1], None) if len(gf_mat['tex_coords']) > 1 else None
+                outlined = _outlined(gf_mat, tex_dict)
+                if outlined:   # the stripes at the second coordinates (texture unit 1 reads them), the lines at the first
+                    tc, mask = outlined[0][0], outlined[1]
+                goo = _goo_units(gf_mat, tex_dict) if _multiplied(gf_mat) else None
+                if goo:
+                    tc, mask = goo[0][0], goo[1]
+                detailed = _detailed(gf_mat, tex_dict)
+                if detailed:   # the colours at the second coordinates where there are some, the lines at the first
+                    tc, mask = detailed[0][0], detailed[1]
+                if plan.get(sm['name']):   # baked over its base set's coordinates, untransformed
+                    tc, mask = None, None
                 colours = []
                 mask_uvs = []
                 n_verts = len(sm['positions'])
                 vertices = [(float(x) * UNIT, float(y) * UNIT, float(z) * UNIT) for x, y, z in sm['positions']]
                 raw_norms = sm['normals']
                 raw_uv0 = sm['uv0']
+                raw_mask_uv = raw_uv0
+                if (outlined or detailed) and len(sm.get('uv1') or []) == n_verts:
+                    raw_uv0, raw_mask_uv = sm['uv1'], sm['uv0']
+                base_set = plan[sm['name']][1] if plan.get(sm['name']) else 0
+                if base_set and len(sm.get('uv%d' % base_set) or []) == n_verts:
+                    raw_uv0 = sm['uv%d' % base_set]
                 faces = []
                 normals = []
                 uvs = []
@@ -1257,7 +2398,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                         u, v = raw_uv0[vi] if vi < len(raw_uv0) else (0.0, 0.0)
                         uvs.append(_apply_uv_transform(u, v, tc))
                         if mask:
-                            mask_uvs.append(_apply_uv_transform(u, v, mask[0]))
+                            mu, mv = raw_mask_uv[vi] if vi < len(raw_mask_uv) else (0.0, 0.0)
+                            mask_uvs.append(_apply_uv_transform(mu, mv, mask[0]))
                         if glow:
                             colours.append(glow[vi])
                 if not faces:
@@ -1286,6 +2428,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     weights = IRBoneWeights(type=SkinType.WEIGHTED, assignments=assignments)
 
                 cull_back = (gf_mat.get('cull_mode', 2) != 0) if gf_mat else True
+                cull_front = (mi, si) in clouds   # its far side only (_enclosing_cores)
+                if cull_front:
+                    cull_back = False
                 mesh_id = '%s_%d_%d' % (mn or 'mesh', mi, si)
                 fields = dict(
                     name=mesh_id,
@@ -1298,48 +2443,92 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     bone_weights=weights,
                     parent_bone_index=parent_bi,
                     cull_back=cull_back,
+                    cull_front=cull_front,
                 )
-                geometry.append((mn, sm['name'], fields))
+                if glow and mn in hideable and len(gf_mat['tex_coords']) > 1:
+                    # a flame shown only in some motions (Salandit's and Salazzle's): drawn twice, each cut out by
+                    # one of its textures under the material's alpha, which hides it (_fire_core_material)
+                    for k in (0, 1):
+                        part = dict(fields, name='%s_f%d' % (mesh_id, k), id='%s_f%d' % (mesh_id, k))
+                        fire_layers[part['id']] = k
+                        geometry.append((mn, sm['name'], part))
+                else:
+                    geometry.append((mn, sm['name'], fields))
 
+        hit = slot_actions[8][1][0] if slot_actions[8][1] else None
         sampled, mat_tracks, lengths = _sample_animations(
-            gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable
+            gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
+            hit_motion=hit if hit == HIT_MOTION else None
         )
 
     bones = [IRBone(**bf) for bf in bone_fields]
     images = {}
     meshes = []
     for mn, mat_name, fields in geometry:
+        kind = plan.get(mat_name)
         ir_mat = _material_of(gf_mats.get(mat_name), tex_dict, images, max_texture, mn in hideable,
-                              fire=bool(fields.get('color_layers')))
+                              fire=fire_layers.get(fields['id'], True) if fields.get('color_layers') else False,
+                              baked=(kind[0], shader_regs[gf_mats[mat_name]['fsh']], kind[1], kind[2])
+                              if kind and kind[0] in ('unlit', 'lit') else None)
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     if portraits is not None:
         try:
-            portraits['body'], portraits['face'] = _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable)
+            portraits['body'], portraits['face'] = _portraits(
+                gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable,
+                portrait_cache=portrait_cache,
+            )
         except Exception as error:   # the 3DS's own pictures stay
             log('  portraits: %s' % error)
     for mi, m in enumerate(meshes):
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
     _xlu_flags(bones, meshes)
-    for m in meshes:
-        _undeform_normals(m, bones)
+    if reuse and reuse.get('undeformed_normals') is not None:
+        for m, norms in zip(meshes, reuse['undeformed_normals']):
+            m.normals = norms
+    else:
+        for m in meshes:
+            _undeform_normals(m, bones)
 
+    # Blinking: the game keeps a texture animation on until another names that texture, so every body animation holds
+    # the face where it rests, and the eye animations (EYE_ACTIONS) move it, from the face tables.
+    faces = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
     animation_sets = []
     for mot_idx in used_indices:
         tracks = sampled.get(mot_idx, [])
-        mtracks = mat_tracks.get(mot_idx, [])
         loop = mot_idx in IDLE_SLOTS
+        last = lengths[mot_idx] - 1
+        held = _face_tracks(faces, lambda offset: [(0, offset(None)), (last, offset(None))], loop)
         animation_sets.append(IRBoneAnimationSet(
             name='%s_m%02d' % (name, mot_idx),
             tracks=tracks,
             loop=loop,
-            material_tracks=mtracks,
+            material_tracks=_merged(mat_tracks.get(mot_idx, []) + held),
         ))
         log('  m%02d        %3d frames, %d bones animated, %d keys' % (
             mot_idx, lengths[mot_idx], len(tracks),
             sum(len(k) for tr in tracks for ch in (tr.rotation, tr.location, tr.scale) for k in ch),
         ))
+    eye_sets = []
+    for k, action in enumerate(EYE_ACTIONS if faces else ()):
+        last = action[-1][0]
+        # Its joints hold still: the root at its rest, keyed over it, as retail eye animations' joints are (the game plays
+        # only its texture animation; the launcher's Pokédex takes an animation's length from its joints). No alpha
+        # tracks: a mesh it doesn't name keeps what the body's animation gave it.
+        root = bone_fields[0]
+        hold = lambda rest: [[IRKeyframe(frame=float(f), value=float(v), interpolation=Interpolation.LINEAR)
+                              for f in (0, last)] for v in rest]
+        still = IRBoneTrack(bone_name=unique_names[0], bone_index=0, rotation=hold(root['rotation']),
+                            location=hold(root['position']), scale=hold(root['scale']),
+                            rest_local_matrix=root['local_matrix'], rest_rotation=root['rotation'],
+                            rest_position=root['position'], rest_scale=root['scale'], end_frame=float(last))
+        eye_sets.append(len(animation_sets))
+        animation_sets.append(IRBoneAnimationSet(
+            name='%s_%s' % (name, ('sleep', 'wake', 'blink')[k]), tracks=[still], loop=False,
+            material_tracks=_face_tracks(faces, lambda offset: [(f, offset(at)) for f, at in action], False)))
+    if faces:
+        log('  eyes: blink, sleep and wake on %d meshes' % len(faces))
 
     ir_model = IRModel(name=name, bones=bones, meshes=meshes, bone_animations=animation_sets)
     scene = IRScene(models=[ir_model], lights=[], cameras=[], fogs=[])
@@ -1355,21 +2544,24 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     header.anim_section_count = len(SLOTS)
     header.particle_orientation = -1
     header.head_bone_index = head
-    header.colo_part_anim_refs = [-1, -1, -1]
+    header.colo_part_anim_refs = eye_sets or [-1, -1, -1]   # falling asleep, waking, a blink when idle
     header.colo_unknown_10 = 5
     header.colo_unknown_14 = -1
     header.type_id = 12
     entries = []
-    for kind, chosen in slot_actions:
+    for slot, (kind, chosen) in enumerate(slot_actions):
         if chosen:
             subs = [SubAnim(motion_type=0, anim_index=used_indices.index(idx)) for idx in chosen]
             d = [(lengths[idx] - 1) / FPS for idx in chosen]
             hit = [dur * 0.45 for dur in d]
+            end = list(d)
+            if slot in (FAINT_SLOT, DAMAGE_FAINT_SLOT):   # (its faint, the last motion: its effect after the cut's fade)
+                hit[-1], end[-1] = max(hit[-1], FAINT_HIT), max(d[-1], FAINT_END)
             timing = {
                 2: (d[0], 0.0, 0.0, 0.0),
                 4: (hit[0] * 0.5, hit[0], d[0], 0.0),
-                3: (hit[0], d[0], 0.0, 0.0),
-                5: (hit[0], d[0], hit[-1], d[-1]),
+                3: (hit[0], end[0], 0.0, 0.0),
+                5: (hit[0], end[0], hit[-1], end[-1]),
             }[kind]
         else:
             subs, timing = [SubAnim(motion_type=1, anim_index=0)], (0.0, 0.0, 0.0, 0.0)
@@ -1386,15 +2578,19 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'order': order,
             'orig_to_pos': orig_to_pos,
             'unique_names': unique_names,
-            'bone_fields': copy.deepcopy(bone_fields),
+            'bone_fields': _clone_bone_fields(bone_fields),
             'parsed_motions': parsed_motions,
             'slot_actions': slot_actions,
             'used_indices': used_indices,
             'hideable': hideable,
-            'geometry': copy.deepcopy(geometry),
-            'sampled': copy.deepcopy(sampled),
-            'mat_tracks': copy.deepcopy(mat_tracks),
+            'geometry': geometry,
+            'sampled': _clone_sampled(sampled),
+            'mat_tracks': mat_tracks,
+            'plan': plan,
+            'fire_layers': fire_layers,
             'lengths': lengths,
+            'portrait_cache': portrait_cache,
+            'undeformed_normals': [m.normals for m in meshes],
         }
 
     log_ = StubLogger()
@@ -1410,20 +2606,27 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     return pkx, made
 
 
-def convert(slot_data, name, shiny=False, max_texture=256, log=print):
+def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False):
+    """`bake`: draw the materials _bake_plan picks from their combiner's result (generation 7's Pokémon, so far)"""
     tex_blobs = slot_data['shiny_tex_pc'] if shiny else slot_data['normal_tex_pc']
-    return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log)[0]
+    regs = tev.shaders(slot_data['model_pc'][1:])
+    return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log,
+                 shader_regs=regs if bake else None, smoke_regs=regs)[0]
 
 
-def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None):
+def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None, bake=False):
     """Convert a Pokémon's normal and shiny 3DS models into two .pkx files, reusing all geometry/anims.
     `portraits`, a dict, gets 'normal' and 'shiny' dicts of their menu pictures (build's)."""
     model_data = slot_data['model_pc'][0]
     battle = slot_data['battle_motions']
     normal = {} if portraits is not None else None
     shiny = {} if portraits is not None else None
-    first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal)
-    second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log, reuse=made, portraits=shiny)
+    every = tev.shaders(slot_data['model_pc'][1:])
+    regs = every if bake else None
+    first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
+                        smoke_regs=every)
+    second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log, reuse=made, portraits=shiny,
+                      shader_regs=regs, smoke_regs=every)
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second

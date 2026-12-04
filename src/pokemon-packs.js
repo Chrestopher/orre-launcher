@@ -16,6 +16,7 @@ const zlib = require('node:zlib');
 const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
+const formRows = require('./form-rows');
 
 const FIRST_ID = 252, LAST_ID = 276;
 // Past the gap, pack Pokémon go after the rows kept for later generations' Pokémon (src/generations.js: 413 up).
@@ -23,7 +24,8 @@ const FIRST_PAST_GAP = 1100, LAST_ID_PAST_GAP = 4000;
 const REGISTRY_FILE = 'pokemon-packs.json';
 const ENTRY_FILE = 'pokemon.json', PACK_FILE = 'pack.json';
 const FILES = { model: 'model.pkx', modelShiny: 'model-shiny.pkx', body: 'body.png', bodyShiny: 'body-shiny.png', face: 'face.png', faceShiny: 'face-shiny.png',
-  cry: 'cry.wav', formModel: 'model-form1.pkx', formModelShiny: 'model-form1-shiny.pkx' };
+  cry: 'cry.wav', formModel: 'model-form1.pkx', formModelShiny: 'model-form1-shiny.pkx', formFace: 'face-form1.png', formFaceShiny: 'face-form1-shiny.png',
+  femaleModel: 'model-female.pkx', femaleModelShiny: 'model-female-shiny.pkx' };
 const ASSETS = ['model', 'modelShiny', 'body', 'bodyShiny', 'face', 'faceShiny'];
 const SPRITE_SIZE = { body: [64, 64], face: [42, 42] };
 const MAX_MODEL = 8 << 20, MAX_PNG = 4 << 20, MAX_JSON = 256 << 10, MAX_WAV = 2 << 20;
@@ -38,11 +40,13 @@ const OWN_NATIONALS = Array.from({ length: 386 }, (_, i) => i + 1);
 // The species row (PokemonData in the decompilation).
 const ROW = {
   growth: 0x00, catchRate: 0x01, gender: 0x02, exp: 0x06, friendship: 0x08, height: 0x0a, weight: 0x0c, cry: 0x0e,
-  national: 0x12, types: 0x30, abilities: 0x32, tms: 0x34, stats: 0x84, evYield: 0x90, evolutions: 0x9c, moves: 0xba
+  national: 0x12, model: 0x2c, types: 0x30, abilities: 0x32, tms: 0x34, stats: 0x84, evYield: 0x90, evolutions: 0x9c, moves: 0xba
 };
 const ABILITY_COUNT = 77;   // Stench to Cacophony; the messages after them are other text
 const TM_TABLE = 0x80368018;
 const TM_COUNT = 50, HM_COUNT = 8, EVOLUTIONS = 5, LEVEL_MOVES = 20;
+// The first move a later generation brings, by its own number (Roost; the game numbers it 3 more: generations.colosseumMove)
+const FIRST_LATER_MOVE = 355;
 // What a row has no room for goes in the MORE chunk (host/evolutions.c): up to these many more of each
 const MORE_EVOLUTIONS = 20, MORE_MOVES = 40;
 const MOVES = { offset: 0x11c7c4, count: 358, size: 0x38, name: 0x20 };
@@ -60,7 +64,7 @@ const EVOLUTION_ITEMS = { 'sun stone': 93, 'moon stone': 94, 'fire stone': 95, '
   'metal coat': 199, 'dragon scale': 201, 'up-grade': 218,
   'prism scale': 0x2a2, 'whipped dream': 0x2a3, 'sachet': 0x2a4, 'nevermeltice': 212, 'never-melt ice': 212 };
 // The letters the game's font has for a name.
-const NAME_CHARACTERS = /^[A-Za-z0-9 .'\-♂♀éÉ]+$/u;
+const NAME_CHARACTERS = /^[A-Za-z0-9 .:'\-♂♀éÉ]+$/u;   // (: for Type: Null)
 
 const key = text => String(text).toLowerCase().replace(/[\s_]+/g, ' ').replace(/é/g, 'e').trim();
 
@@ -194,8 +198,9 @@ function assignIds(names, registry) {
 
 // --- PNG -----------------------------------------------------------------------------------
 
-// RGBA from a PNG of 8 bits a channel (or a palette of up to 8 bits), not interlaced.
-function decodePng(file) {
+// RGBA from a PNG of 8 bits a channel (or a palette of up to 8 bits), not interlaced, at most `maxSide` pixels a side
+// (an imported model's textures are bigger than any the game has: model-import.js makes them smaller).
+function decodePng(file, { maxSide = 1024 } = {}) {
   if (file.length < 8 || file.readUInt32BE(0) !== 0x89504e47) throw new Error('isn\'t a PNG image');
   let at = 8, width = 0, height = 0, depth = 0, color = 0, interlace = 0, palette = null, alpha = null;
   const data = [];
@@ -212,7 +217,7 @@ function decodePng(file) {
     else if (type === 'IEND') break;
   }
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color];
-  if (!width || !height || width > 1024 || height > 1024) throw new Error('has no size, or is over 1024 pixels on a side');
+  if (!width || !height || width > maxSide || height > maxSide) throw new Error(`has no size, or is over ${maxSide} pixels on a side`);
   if (!channels || interlace || (color === 3 ? ![1, 2, 4, 8].includes(depth) : depth !== 8) || (color === 3 && !palette))
     throw new Error('is a kind of PNG this can\'t read: save it as 8-bit RGBA, not interlaced');
   const raw = zlib.inflateSync(Buffer.concat(data)), bits = depth * channels, stride = Math.ceil(width * bits / 8), step = Math.max(1, bits >> 3);
@@ -291,13 +296,55 @@ function encodeRgba8(image) {
 // A body sprite is one 64x64 image. A face is 42x42, and its texture holds two, the normal
 // face above the shiny one (the game crops the one it shows): a face without a shiny one of
 // its own has the normal face in both.
-// `read`: the PNG to an image (decodePng, or battleRevolutionFace for a converted Pokémon's face).
+// A face as the game's look: to the picture's right. The game draws a face as it is in the box on the right of the
+// screen and mirrored in the one on the left, so each looks towards its name. Battle Revolution's icons look right
+// already; the 3DS converter's faces are drawn turned to the left (scripts/3ds2pkx/portrait.py, as Colosseum's body
+// sprites are), so each is mirrored as it goes into the game (threeDsFace), and so is its shiny one.
+function mirrored(image) {
+  const out = Buffer.alloc(image.rgba.length), row = image.width * 4;
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++)
+    image.rgba.copy(out, y * row + (image.width - 1 - x) * 4, y * row + x * 4, y * row + x * 4 + 4);
+  return { ...image, rgba: out };
+}
+const threeDsFace = png => mirrored(decodePng(png));
+
+// `read`: the PNG to an image (decodePng, threeDsFace for a 3DS conversion's face, or battleRevolutionFace for a
+// Battle Revolution one's).
 function spriteFile(kind, header, png, shinyPng = null, read = decodePng) {
   const [width, height] = SPRITE_SIZE[kind];
-  const image = resize(read(png), width, height);
-  if (kind === 'body') return Buffer.concat([header, encodeRgba8(image)]);
-  const shiny = shinyPng ? resize(read(shinyPng), width, height) : image;
-  return Buffer.concat([header, encodeRgba8({ width, height: height * 2, rgba: Buffer.concat([image.rgba, shiny.rgba]) })]);
+  const source = read(png), image = resize(source, width, height);
+  const shiny = kind === 'face' && shinyPng ? resize(read(shinyPng), width, height) : image;
+  const file = Buffer.concat([header, encodeRgba8(kind === 'body' ? image : { width, height: height * 2, rgba: Buffer.concat([image.rgba, shiny.rgba]) })]);
+  const scale = Math.min(HD_MOST, Math.floor(Math.min(source.width / width, source.height / height)));
+  if (scale >= 2) HD_SPRITES.set(file, { kind, png, shinyPng: kind === 'face' ? shinyPng : null, read, scale });
+  return file;
+}
+
+// HD sprites: the game shows a sprite at the screen's size, so one made from a bigger picture (the 3DS converter's
+// 128x128 faces and bodies, a pack's own) looked soft, 42 pixels across stretched over a hundred or more. Each sprite
+// spriteFile makes from a picture at least twice its size remembers how to make itself again at a whole multiple of
+// its size, up to HD_MOST (3x for a 128x128 face, 2x for a body), and compile notes the ones it puts in the game's
+// file (hdSprites), for src/hd-sprites.js to write as HD textures named after them. Nothing is kept of the picture but
+// the PNG it came from, until it's wanted.
+const HD_MOST = 4, SPRITE_HEAD = 0x80;   // (the disc's sprite headers are 0x80 bytes, readGameTables)
+const HD_SPRITES = new WeakMap();   // sprite file -> { kind, png, shinyPng, read, scale }
+const SPRITES_IN = new WeakMap();   // compile's file -> the sprite files in it that HD_SPRITES has
+
+// The sprites in compile's file (`bytes`) that can be HD: [{ kind ('face' or 'body'), width, height (the texture's,
+// 42x84 for a face), data (its texels as the game has them, RGBA8), scale, image() (the HD picture, RGBA, scale times
+// the texture's size) }].
+function hdSprites(bytes) {
+  return (SPRITES_IN.get(bytes) || []).map(file => {
+    const { kind, png, shinyPng, read, scale } = HD_SPRITES.get(file), [w, h] = SPRITE_SIZE[kind];
+    const width = file.readUInt16BE(0), height = file.readUInt16BE(2), data = file.subarray(SPRITE_HEAD);
+    const image = () => {
+      const normal = resize(read(png), w * scale, h * scale);
+      if (kind === 'body') return normal;
+      const shiny = shinyPng ? resize(read(shinyPng), w * scale, h * scale) : normal;
+      return { width: w * scale, height: h * scale * 2, rgba: Buffer.concat([normal.rgba, shiny.rgba]) };
+    };
+    return { kind, width, height, data, scale, image };
+  });
 }
 
 // A face from Battle Revolution's menu icons as Colosseum's are. Its icon is a round picture inside a grey ring, with
@@ -412,19 +459,60 @@ const integer = (value, min, max, what) => {
   return value;
 };
 
-// A species by its name or National Pokédex number.
+// A species by its name or National Pokédex number. In a pack's tables (packTables) that's a later generation's
+// Pokémon too, by its full name as well (Crabominable, CRABOMINAB in the game), where the settings bring it into the
+// game; one they don't is NotInGame.
+class NotInGame extends Error {}
 function findSpecies(tables, value, what) {
   const found = typeof value === 'number' ? tables.species.find(each => each.national === value)
     : typeof value === 'string' ? tables.species.find(each => key(each.name) === key(value)) : null;
-  if (!found) throw new Error(`${what} "${value}" isn't a Pokémon in the game`);
-  return found;
+  if (found) return found;
+  const later = tables.later?.species(value);
+  if (later) {
+    const loaded = tables.species.find(each => each.looks && each.national === later.number);
+    if (loaded) return loaded;
+    throw new NotInGame(`${what} "${value}" is a Pokémon your settings don't bring into the game`);
+  }
+  throw new Error(`${what} "${value}" isn't a Pokémon in the game`);
 }
+
+// A pack's base or cry: as findSpecies finds it, or a later generation's Pokémon the settings don't bring, made as
+// it would be with its generation on (packTables' makeSpecies)
+function packSpecies(tables, value, what) {
+  try { return findSpecies(tables, value, what); } catch (error) {
+    const made = error instanceof NotInGame && tables.later?.makeSpecies?.(value);
+    if (made) return made;
+    throw error;
+  }
+}
+
+// A later generation's evolution item the game hasn't (Dusk Stone), as the level the game evolves by instead, as the
+// later generations' own Pokémon do (generations.laterNames); null for none
+const laterItemLevel = (tables, item) => tables.later?.itemLevel(String(item)) ?? null;
 
 // A move or ability by its name, or by its number (the same in every game from Ruby and Sapphire on).
 function named(map, value, what) {
   const id = typeof value === 'string' ? map.get(key(value)) : Number.isInteger(value) && [...map.values()].includes(value) ? value : undefined;
   if (!id) throw new Error(`${what} ${JSON.stringify(value)} isn't one the game has`);
   return id;
+}
+
+// A pack's move or ability: the disc's, else a later generation's (tables.later: generations.laterNames, which loadPacks's
+// tables have) where the settings give the game it. One they don't is left out (null), as the later generations' own
+// Pokémon leave it out; an ability then is its stand-in among the disc's, where it has one.
+function packMove(tables, value) {
+  try { return named(tables.moves, value, 'move'); } catch (error) {
+    const later = tables.later?.move(value);
+    if (!later) throw error;
+    return later.loaded ? later.id : null;
+  }
+}
+function packAbility(tables, value) {
+  try { return named(tables.abilities, value, 'ability'); } catch (error) {
+    const later = tables.later?.ability(value);
+    if (!later) throw error;
+    return later.loaded ? later.id : (later.standIn && tables.abilities.get(key(later.standIn))) || null;
+  }
 }
 
 // One evolution of a pokemon.json, as the 6 bytes of a row's: its way, what that needs, and what it evolves into
@@ -458,6 +546,15 @@ function evolutionBytes(evolution, tables, target) {
   } else if (methods[0] === 'beauty') {
     method = EVOLVE.beauty;
     condition = integer(evolution.beauty, 0, 255, '"beauty"');
+  } else if (methods[0] === 'item' && !EVOLUTION_ITEMS[key(evolution.item)] && laterItemLevel(tables, evolution.item)) {
+    method = EVOLVE.level;
+    condition = laterItemLevel(tables, evolution.item);
+  } else if (methods[0] === 'heldItem' && !EVOLUTION_ITEMS[key(evolution.heldItem)] && laterItemLevel(tables, evolution.heldItem)) {
+    method = EVOLVE.level;
+    condition = laterItemLevel(tables, evolution.heldItem);
+  } else if (methods[0] === 'trade' && evolution.trade !== true && !EVOLUTION_ITEMS[key(evolution.trade)] && laterItemLevel(tables, evolution.trade)) {
+    method = EVOLVE.level;
+    condition = laterItemLevel(tables, evolution.trade);
   } else if (methods[0] === 'item') {
     method = EVOLVE.item;
     condition = EVOLUTION_ITEMS[key(evolution.item)];
@@ -481,7 +578,9 @@ function evolutionBytes(evolution, tables, target) {
     }
   } else if (methods[0] === 'knowsMove') {
     method = EVOLVE.knowsMove;
-    condition = typeof evolution.knowsMove === 'string' ? tables.moves.get(key(evolution.knowsMove)) : evolution.knowsMove;
+    condition = typeof evolution.knowsMove === 'string' ? tables.moves.get(key(evolution.knowsMove)) ?? tables.later?.move(evolution.knowsMove)?.id
+      // (a pack's later move by its own number)
+      : evolution.knowsMove >= FIRST_LATER_MOVE && tables.later?.move(evolution.knowsMove) ? tables.later.move(evolution.knowsMove).id : evolution.knowsMove;
     if (!Number.isInteger(condition) || condition < 1 || condition > 0xffff) throw new Error(`"knowsMove": "${evolution.knowsMove}" isn't a move`);
   } else if (methods[0] === 'withPokemon') {
     method = EVOLVE.withPokemon;
@@ -506,28 +605,34 @@ function evolutionBytes(evolution, tables, target) {
 function buildRow(spec, tables, target) {
   if (!isObject(spec)) throw new Error(`${ENTRY_FILE} must hold an object`);
   if (spec.base === undefined) throw new Error('"base" is missing: the Pokémon this one starts from');
-  const base = findSpecies(tables, spec.base, 'base');
+  const base = packSpecies(tables, spec.base, 'base');
   const row = Buffer.from(base.row);
   const form = spec.form === undefined ? null : String(spec.form).trim();
   if (form === '') throw new Error('"form" can\'t be empty');
   // In capitals, as the game's own names are.
   const name = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
   if (!name) throw new Error('"name" is missing (only a form can go without, and keep its base\'s)');
-  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . ' - ♂ ♀ é`);
+  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
 
   if (spec.types !== undefined) {
     if (!Array.isArray(spec.types) || !spec.types.length || spec.types.length > 2) throw new Error('"types" must list one or two types');
-    const ids = spec.types.map(type => {
-      const id = tables.types.indexOf(key(type));
-      if (id < 0 || key(type) === '???') throw new Error(`type "${type}" isn't one the game has`);
-      return id;
-    });
+    for (const type of spec.types)
+      if (key(type) !== 'fairy' && (!tables.types.includes(key(type)) || key(type) === '???')) throw new Error(`type "${type}" isn't one the game has`);
+    // Fairy is the game's only with Gen 6 types on (the tables then have it: src/generations.js build). Without, a Fairy
+    // Pokémon is its other type, or Normal, as the later generations' own are then.
+    let names = spec.types;
+    if (!tables.types.includes('fairy') && names.some(type => key(type) === 'fairy')) {
+      names = names.filter(type => key(type) !== 'fairy');
+      if (!names.length) names = ['Normal'];
+    }
+    const ids = names.map(type => tables.types.indexOf(key(type)));
     row[ROW.types] = ids[0]; row[ROW.types + 1] = ids[1] ?? ids[0];
   }
   if (spec.abilities !== undefined) {
     if (!Array.isArray(spec.abilities) || !spec.abilities.length || spec.abilities.length > 2) throw new Error('"abilities" must list one or two abilities');
-    const ids = spec.abilities.map(ability => named(tables.abilities, ability, 'ability'));
-    row[ROW.abilities] = ids[0]; row[ROW.abilities + 1] = ids[1] ?? 0;
+    // (none the game has: its base's)
+    const ids = [...new Set(spec.abilities.map(ability => packAbility(tables, ability)).filter(Boolean))];
+    if (ids.length) { row[ROW.abilities] = ids[0]; row[ROW.abilities + 1] = ids[1] ?? 0; }
   }
   for (const [field, at] of [['stats', ROW.stats], ['evYield', ROW.evYield]]) {
     if (spec[field] === undefined) continue;
@@ -561,18 +666,26 @@ function buildRow(spec, tables, target) {
     row.writeUInt16BE(Math.max(1, Math.round(spec.weight * 22.0462)), ROW.weight);
   }
   // Its own National Pokédex number (a later generation's Pokémon have theirs), else its base's
-  if (spec.national !== undefined) row.writeUInt16BE(integer(spec.national, 1, 2000, '"national"'), ROW.national);
-  if (spec.cry !== undefined) row.writeUInt16BE(findSpecies(tables, spec.cry, 'cry').row.readUInt16BE(ROW.cry), ROW.cry);
+  // (a form with stats of its own has its base's National number in the game's row, as Showdown's baseSpecies: rowNational)
+  if (spec.national !== undefined) row.writeUInt16BE(integer(spec.rowNational ?? spec.national, 1, 2000, '"national"'), ROW.national);
+  // (a later generation's Pokémon's cry is its own file's: loadPacks)
+  let cryOf = null;
+  if (spec.cry !== undefined) {
+    cryOf = packSpecies(tables, spec.cry, 'cry');
+    if (!cryOf.looks) row.writeUInt16BE(cryOf.row.readUInt16BE(ROW.cry), ROW.cry);
+  }
   // (past a row's twenty level-up moves and five evolutions, the rest go to the MORE chunk)
   const more = { evolutions: [], moves: [] };
   if (spec.moves !== undefined) {
     const most = LEVEL_MOVES + MORE_MOVES;
     if (!Array.isArray(spec.moves) || !spec.moves.length || spec.moves.length > most) throw new Error(`"moves" must list 1 to ${most} [level, "Move"] pairs`);
-    row.fill(0, ROW.moves, ROW.moves + LEVEL_MOVES * 4);
-    spec.moves.map(pair => {
+    const pairs = spec.moves.map(pair => {
       if (!Array.isArray(pair) || pair.length !== 2) throw new Error('each of "moves" must be [level, "Move"]');
-      return [integer(pair[0], 1, 100, 'a move\'s level'), named(tables.moves, pair[1], 'move')];
-    }).sort((a, b) => a[0] - b[0]).forEach(([level, move], i) => {
+      return [integer(pair[0], 1, 100, 'a move\'s level'), packMove(tables, pair[1])];
+    }).filter(([, move]) => move);
+    // (none the game has: its base's)
+    if (pairs.length) row.fill(0, ROW.moves, ROW.moves + LEVEL_MOVES * 4);
+    pairs.sort((a, b) => a[0] - b[0]).forEach(([level, move], i) => {
       if (i >= LEVEL_MOVES) { more.moves.push([level, move]); return; }
       row[ROW.moves + i * 4] = level;
       row.writeUInt16BE(move, ROW.moves + i * 4 + 2);
@@ -601,8 +714,8 @@ function buildRow(spec, tables, target) {
     const most = EVOLUTIONS + MORE_EVOLUTIONS;
     if (!Array.isArray(spec.evolutions) || spec.evolutions.length > most) throw new Error(`"evolutions" must list up to ${most} evolutions`);
     row.fill(0, ROW.evolutions, ROW.evolutions + EVOLUTIONS * 6);
-    spec.evolutions.forEach((evolution, i) => {
-      const bytes = evolutionBytes(evolution, tables, target);
+    // (an evolution into, or with, a Pokémon the settings don't bring is left out)
+    spec.evolutions.map(evolution => skipNotInGame(() => evolutionBytes(evolution, tables, target))).filter(Boolean).forEach((bytes, i) => {
       if (i < EVOLUTIONS) bytes.copy(row, ROW.evolutions + i * 6); else more.evolutions.push(bytes);
     });
   }
@@ -615,15 +728,19 @@ function buildRow(spec, tables, target) {
       if (!isObject(way) || way.from === undefined) throw new Error('each of "evolvesFrom" needs "from": the game\'s Pokémon that evolves into this one');
       if (way.into !== undefined) throw new Error('"evolvesFrom" evolves into this Pokémon, so it has no "into"');
       let from;
-      try { from = findSpecies(tables, way.from, '"evolvesFrom"'); }
-      catch (error) { throw new Error(`${error.message}: it takes the game's own Pokémon (one of a pack's evolves by its own "evolutions")`); }
+      try { from = findSpecies(tables, way.from, '"evolvesFrom"'); } catch (error) {
+        if (error instanceof NotInGame) continue;
+        throw new Error(`${error.message}: it takes the game's own Pokémon (one of a pack's evolves by its own "evolutions")`);
+      }
       const { from: _, ...how } = way;
-      evolvesFrom.push({ from: from.id, bytes: evolutionBytes({ ...how, into: THIS_ONE }, tables, value => (value === THIS_ONE ? 0 : target(value))) });
+      const bytes = skipNotInGame(() => evolutionBytes({ ...how, into: THIS_ONE }, tables, value => (value === THIS_ONE ? 0 : target(value))));
+      if (bytes) evolvesFrom.push({ from: from.id, bytes });
     }
   }
-  return { row, base, name, form, evolvesFrom, more, description: typeof spec.description === 'string' ? spec.description.slice(0, 500) : '' };
+  return { row, base, name, form, evolvesFrom, more, cryOf, description: typeof spec.description === 'string' ? spec.description.slice(0, 500) : '' };
 }
 const THIS_ONE = Symbol('this Pokémon');
+const skipNotInGame = make => { try { return make(); } catch (error) { if (error instanceof NotInGame) return null; throw error; } };
 
 // A pack folder's own name: letters, numbers, - and _, so it can't reach outside mods/pokemon.
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/;
@@ -654,12 +771,32 @@ function loadPacks(dir, tables, registry) {
     problems.push({ pack: each.pack, entry: each.folder, message: `doesn't fit: the game has room for ${LAST_ID - FIRST_ID + 1} Pokémon from packs` });
   }
   const placed = found.filter(each => assigned.ids.has(each.key));
+  // An evolution's Pokémon as a player names it: a pack's by "pack/folder", or by its folder or its "name" (Frostfang)
+  // from any pack, the same pack's first, then the game's own, then another pack's (with two of those, "pack/folder")
+  const names = new Map(placed.map(each => {
+    try {
+      const spec = readJson(path.join(each.dir, ENTRY_FILE));
+      return [each.key, isObject(spec) && typeof spec.name === 'string' && spec.name.trim() ? key(spec.name) : null];
+    } catch { return [each.key, null]; }
+  }));
+  const named = (list, value) => [...list.filter(each => key(each.folder) === key(value)),
+    ...list.filter(each => key(each.folder) !== key(value) && names.get(each.key) === key(value))];
   const target = pack => value => {
-    if (typeof value === 'string') {
-      const name = value.includes('/') ? value : `${pack}/${value}`;
-      if (assigned.ids.has(name) && placed.some(each => each.key === name)) return assigned.ids.get(name);
+    if (typeof value !== 'string') return findSpecies(tables, value, 'evolution "into"').id;
+    if (value.includes('/')) {
+      const exact = placed.find(each => each.key === value) || placed.find(each => key(each.key) === key(value));
+      if (exact) return assigned.ids.get(exact.key);
+    } else {
+      const own = named(placed.filter(each => each.pack === pack), value);
+      if (own.length) return assigned.ids.get(own[0].key);
     }
-    return findSpecies(tables, value, 'evolution "into"').id;
+    try { return findSpecies(tables, value, 'evolution "into"').id; } catch (error) {
+      const others = value.includes('/') ? [] : named(placed.filter(each => each.pack !== pack), value);
+      if (others.length === 1) return assigned.ids.get(others[0].key);
+      if (others.length > 1) throw new Error(`evolution "into" "${value}" is in more than one pack: name it as ${others.map(each => `"${each.key}"`).join(' or ')}`);
+      if (error instanceof NotInGame) throw error;
+      throw new Error(`evolution "into" "${value}" isn't a Pokémon in the game or in your packs`);
+    }
   };
   const pokemon = [];
   for (const each of placed) {
@@ -693,9 +830,28 @@ function loadPacks(dir, tables, registry) {
         face: files.face && sprite(files.faceShiny ? 'faceShiny' : 'face', () => spriteFile('face', tables.headers.face, files.face, files.faceShiny)) };
       // Images the Pokédex shows, as they are
       const images = { body: files.body || null, bodyShiny: files.bodyShiny || null, face: files.face || null };
-      const icon = boxIconOrNone(files.body, files.bodyShiny);
+      let icon = boxIconOrNone(files.body, files.bodyShiny), doll = false;
+      // Based on a later generation's Pokémon (packSpecies), it looks and sounds as that one does where it has nothing
+      // of its own: the model, sprites and cry made for it, or Substitute's doll, as the row it starts from has
+      const from = built.base.looks;
+      if (from) {
+        if (!assets.model) { assets.model = from.assets?.model; assets.modelShiny = from.assets?.modelShiny; doll = Boolean(from.doll); }
+        // (a doll's row with a model of the pack's own: its stand-in's model id, as the game leaves the doll's to its own table)
+        else if (built.row.readUInt32BE(ROW.model) === DOLL_MODEL) {
+          const standIn = tables.later?.standInModel?.(built.base.national);
+          if (standIn !== null && standIn !== undefined) built.row.writeUInt32BE(standIn, ROW.model);
+        }
+        if (!assets.body) {
+          Object.assign(assets, { body: from.assets?.body, bodyShiny: from.assets?.bodyShiny });
+          Object.assign(images, { body: from.images?.body || null, bodyShiny: from.images?.bodyShiny || null });
+        }
+        if (!assets.face) { assets.face = from.assets?.face; images.face = from.images?.face || null; }
+        if (!icon) icon = from.icon || null;
+      }
+      // (and with "cry" naming one of a later generation's, its cry)
+      if (!cry) cry = (spec.cry !== undefined ? built.cryOf?.looks?.cry : from?.cry) || null;
       for (const evolution of built.evolvesFrom) evolution.bytes.writeUInt16BE(assigned.ids.get(each.key), 4);
-      pokemon.push({ ...each, id: assigned.ids.get(each.key), ...built, assets, images, icon, cry,
+      pokemon.push({ ...each, id: assigned.ids.get(each.key), ...built, assets, images, icon, cry, ...(doll ? { doll } : {}),
         packName: typeof each.about.name === 'string' ? each.about.name.slice(0, 80) : each.pack,
         author: typeof each.about.author === 'string' ? each.about.author.slice(0, 80) : '',
         credits: typeof each.about.credits === 'string' ? each.about.credits.slice(0, 300) : '' });
@@ -703,10 +859,14 @@ function loadPacks(dir, tables, registry) {
       problems.push({ pack: each.pack, entry: each.folder, message: error.message });
     }
   }
-  // An evolution into a Pokémon that was left out is no evolution.
+  // An evolution into a Pokémon that was left out is no evolution; nor is one into a later generation's the settings
+  // don't bring (a base's whose generation is off: Riolu's into Lucario), which says nothing.
+  const inGame = new Set(tables.species.map(species => species.id));
+  const isGenerationSpecies = require('./generations').isGenerationSpecies;
   for (const each of pokemon) for (let i = 0; i < EVOLUTIONS; i++) {
     const into = each.row.readUInt16BE(ROW.evolutions + i * 6 + 4);
-    if (into >= FIRST_ID && into <= LAST_ID && !pokemon.some(other => other.id === into)) {
+    if (isGenerationSpecies(into) && !inGame.has(into) && each.row[ROW.evolutions + i * 6]) { each.row.fill(0, ROW.evolutions + i * 6, ROW.evolutions + i * 6 + 6); continue; }
+    if (isPackRow(into) && !pokemon.some(other => other.id === into)) {
       each.row.fill(0, ROW.evolutions + i * 6, ROW.evolutions + i * 6 + 6);
       problems.push({ pack: each.pack, entry: each.folder, message: 'evolves into a Pokémon that couldn\'t be loaded, so that evolution is left out' });
     }
@@ -719,25 +879,39 @@ function loadPacks(dir, tables, registry) {
 
 // The game's file (host/pokemonpacks.c): chunks of Pokémon (SPEC), new moves (MOVE), battle rules (MECH, host/
 // mechanics.c), the game's own Pokémon as a later generation has them (ROWS, host/evolutions.c) and the game's own
-// Pokémon with models of their own (LOOK, host/packlooks.c), and the Fairy type (TYPE, host/types.c). `contents` is
+// Pokémon with models of their own (LOOK, host/packlooks.c), the Fairy type (TYPE, host/types.c) and the forms a save keeps
+// as their base species and form (FROW, host/formids.c). `contents` is
 // { pokemon, moves, rules, ownRows, relearner, looks, types } (src/generations.js build makes moves, rules and types,
 // ownRows its ownSpecies, ownModels the looks), or just the Pokémon. `relearner` has the Move Deleter offer to make a
 // Pokémon remember a move too.
 function compile(contents) {
-  const { pokemon = [], moves = [], rules = null, ownRows: own = [], relearner = false, looks = [], types = null, speciesChanges = [] } = Array.isArray(contents) ? { pokemon: contents } : contents;
+  const { pokemon = [], moves = [], rules = null, ownRows: own = [], relearner = false, looks = [], types = null, speciesChanges = [], forms: formLooks = [] } = Array.isArray(contents) ? { pokemon: contents } : contents;
   const padded = buffer => Buffer.concat([buffer, Buffer.alloc((4 - buffer.length % 4) % 4)]);
   const utf16 = text => { const out = Buffer.alloc(text.length * 2); [...text].forEach((c, i) => out.writeUInt16BE(c.charCodeAt(0), i * 2)); return out; };
   const u32 = value => { const out = Buffer.alloc(4); out.writeUInt32BE(value >>> 0, 0); return out; };
-  const chunks = [];
+  const chunks = [], hd = new Set();
   const chunk = (tag, parts) => { const body = Buffer.concat(parts); chunks.push(Buffer.from(tag, 'latin1'), u32(body.length), padded(body)); };
+  // a sprite going into the file, noted when it can be HD (hdSprites)
+  const sprite = data => { if (data && HD_SPRITES.has(data)) hd.add(data); return data; };
+  // a box icon's two images as ICON has them (normal, then shiny): u16 colours (0: none), u16 0, the colours (RGB5A3)
+  // padded to 4, then the pixels' colours (a byte each) padded to 4
+  const iconImages = icon => icon.images.map(image => {
+    if (!image) return Buffer.alloc(4);
+    const palette = Buffer.alloc(4 + image.palette.length * 2);
+    palette.writeUInt16BE(image.palette.length, 0);
+    image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
+    return Buffer.concat([padded(palette), padded(image.indexes)]);
+  });
   if (pokemon.length) {
     const parts = [u32(pokemon.length)];
     for (const each of pokemon) {
       const head = Buffer.alloc(8);
       head.writeUInt16BE(each.id, 0); head.writeUInt16BE(each.base.id, 2); head.writeUInt16BE(each.name.length, 4);
+      // flags: DOLL_FLAG, its looks are Substitute's doll (dollLooks)
+      head.writeUInt16BE(each.doll && !each.assets?.model ? DOLL_FLAG : 0, 6);
       parts.push(head, each.row, padded(utf16(each.name)));
       for (const asset of ASSETS) {
-        const data = each.assets[asset] || Buffer.alloc(0);
+        const data = (asset === 'model' || asset === 'modelShiny' ? each.assets[asset] : sprite(each.assets[asset])) || Buffer.alloc(0);
         parts.push(u32(data.length), padded(data));
       }
     }
@@ -823,6 +997,14 @@ function compile(contents) {
     expChanges.forEach((each, i) => { list.writeUInt16BE(each.id, i * 4); list.writeUInt16BE(each.exp, i * 4 + 2); });
     chunk('SPEX', [u32(expChanges.length), list]);
   }
+  const kept = formRows.chunkEntries(new Set(pokemon.map(each => each.id)));
+  if (kept.length) {
+    // the forms with rows of their own that a save keeps as their base species and form (host/formids.c, src/form-rows.js):
+    // u32 count, then each: u16 its row, u16 its base, u8 its form, three 0
+    const list = Buffer.alloc(kept.length * 8);
+    kept.forEach((each, i) => { list.writeUInt16BE(each.row, i * 8); list.writeUInt16BE(each.base, i * 8 + 2); list[i * 8 + 4] = each.form; });
+    chunk('FROW', [u32(kept.length), list]);
+  }
   const crying = pokemon.filter(each => each.cry);
   if (crying.length) {
     // u32 count, then each: u16 species, u16 0, u32 rate, u32 sample count, its samples (16-bit, big-endian), padded to 4
@@ -835,18 +1017,68 @@ function compile(contents) {
     }
     chunk('CRYS', parts);
   }
-  const forming = pokemon.filter(each => each.forms?.length);
-  if (forming.length) {
-    // the models of the forms Pokémon change into in battle (host/pokemonpacks.c read_forms): u32 count, then each:
-    // u16 species, u16 form, then its model and its shiny model as SPEC's blobs
-    const parts = [u32(forming.reduce((n, each) => n + each.forms.length, 0))];
-    for (const each of forming) for (const form of each.forms) {
+  // the forms' models: a pack Pokémon's battle form (Cherrim's Sunshine Form) and female model, the game's own
+  // Pokémon's female models with their models (Replace all models: left out with them), and every form formModels found
+  // (Mega Evolutions, Primal Reversion, battle and cosmetic forms, female models), each once
+  const allForms = [], seen = new Set();
+  for (const each of pokemon) for (const form of each.forms || []) allForms.push({ id: each.id, form: form.form, model: form.model, modelShiny: form.modelShiny, face: form.face, displayName: form.displayName });
+  for (const each of looks) if (each.female) allForms.push({ id: each.id, form: FORM_FEMALE, model: each.female.model, modelShiny: each.female.modelShiny });
+  for (const form of formLooks) allForms.push(form);
+  const forms = allForms.filter(form => { const k = `${form.id}:${form.form}`; if (seen.has(k) || !form.model) return false; seen.add(k); return true; });
+  if (forms.length) {
+    // (host/packlooks.c colo_pack_forms_read): u32 count, then each: u16 species, u16 form (the 3DS games' form number,
+    // 0x8000 for a female model), then its model and its shiny model as SPEC's blobs
+    const parts = [u32(forms.length)];
+    for (const form of forms) {
       const head = Buffer.alloc(4);
-      head.writeUInt16BE(each.id, 0); head.writeUInt16BE(form.form, 2);
+      head.writeUInt16BE(form.id, 0); head.writeUInt16BE(form.form, 2);
       parts.push(head);
       for (const data of [form.model, form.modelShiny || Buffer.alloc(0)]) parts.push(u32(data.length), padded(data));
     }
     chunk('FORM', parts);
+  }
+  // the forms' battle faces and display names (host/packlooks.c colo_pack_form_faces_read): each form in FORM that has
+  // a face sprite or a display name of its own, plus separate-species form rows (722 on, form 0) that have a form name.
+  // A game from before skips the chunk.
+  const formFaces = [], seenFace = new Set();
+  const addFormFace = entry => {
+    const k = `${entry.id}:${entry.form}`;
+    if (seenFace.has(k)) return;
+    const name = String(entry.displayName || '').slice(0, 32);
+    const face = entry.face || null;
+    if (!face && !name) return;
+    seenFace.add(k);
+    formFaces.push({ id: entry.id, form: entry.form, name, face });
+  };
+  for (const form of forms) addFormFace(form);
+  for (const each of pokemon) if (each.displayName) addFormFace({ id: each.id, form: 0, displayName: each.displayName, face: null });
+  if (formFaces.length) {
+    // u32 count, then each: u16 species, u16 form (0 for a separate-species form row's display name), u16 name_n, u16 0,
+    // name (UTF-16BE, padded to 4), u32 face_size, face (42x84 GX RGBA8 sprite as SPEC's, padded to 4)
+    const parts = [u32(formFaces.length)];
+    for (const entry of formFaces) {
+      const head = Buffer.alloc(8);
+      head.writeUInt16BE(entry.id, 0); head.writeUInt16BE(entry.form, 2); head.writeUInt16BE(entry.name.length, 4);
+      const face = sprite(entry.face) || Buffer.alloc(0);
+      parts.push(head, padded(utf16(entry.name)), u32(face.length), padded(face));
+    }
+    chunk('FFAC', parts);
+  }
+  const formBoxes = forms.filter(form => form.body || form.icon);
+  if (formBoxes.length) {
+    // the forms' PC box pictures (host/packlooks.c colo_pack_form_boxes_read): u32 count, then each: u16 species, u16 form
+    // (as FORM's), its body sprite and its shiny body sprite as SPEC's blobs (Colosseum's box), then u8 width, u8 height
+    // (0: none), u16 0 and its icon's two images as ICON's (XD's box). A game from before skips the chunk.
+    const parts = [u32(formBoxes.length)];
+    for (const form of formBoxes) {
+      const head = Buffer.alloc(4), size = Buffer.alloc(4);
+      head.writeUInt16BE(form.id, 0); head.writeUInt16BE(form.form, 2);
+      parts.push(head);
+      for (const data of [sprite(form.body) || Buffer.alloc(0), sprite(form.bodyShiny) || Buffer.alloc(0)]) parts.push(u32(data.length), padded(data));
+      if (form.icon) { size[0] = form.icon.width; size[1] = form.icon.height; }
+      parts.push(size, ...(form.icon ? iconImages(form.icon) : []));
+    }
+    chunk('FBOX', parts);
   }
   const icons = pokemon.filter(each => each.icon);
   if (icons.length) {
@@ -857,14 +1089,7 @@ function compile(contents) {
     for (const each of icons) {
       const head = Buffer.alloc(4);
       head.writeUInt16BE(each.id, 0); head[2] = each.icon.width; head[3] = each.icon.height;
-      parts.push(head);
-      for (const image of each.icon.images) {
-        if (!image) { parts.push(Buffer.alloc(4)); continue; }
-        const palette = Buffer.alloc(4 + image.palette.length * 2);
-        palette.writeUInt16BE(image.palette.length, 0);
-        image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
-        parts.push(padded(palette), padded(image.indexes));
-      }
+      parts.push(head, ...iconImages(each.icon));
     }
     chunk('ICON', parts);
   }
@@ -882,43 +1107,222 @@ function compile(contents) {
   }
   const header = Buffer.alloc(16);
   header.writeUInt32BE(MAGIC, 0); header.writeUInt32BE(VERSION, 4); header.writeUInt32BE(chunks.length / 3, 8);
-  return Buffer.concat([header, ...chunks]);
+  const file = Buffer.concat([header, ...chunks]);
+  SPRITES_IN.set(file, [...hd]);
+  return file;
 }
 
 // compile's file for a game that reads at most `limit` bytes of it: { bytes, looks, withLooks }. Over the limit, the
 // game's own Pokémon's models (Replace all models: contents.looks) are left out, and withLooks is the size it would have
 // been with them (0 when they're in, or there are none). bytes can still be over the limit: the caller doesn't start the game.
 function compileWithin(contents, limit) {
-  const bytes = compile(contents), looks = contents.looks || [];
-  if (bytes.length <= limit || !looks.length) return { bytes, looks, withLooks: 0 };
-  return { bytes: compile({ ...contents, looks: [] }), looks: [], withLooks: bytes.length };
+  const bytes = compile(contents), looks = contents.looks || [], forms = contents.forms || [];
+  // (a later generation's Pokémon's female models: Battle Revolution's, ownLooks')
+  const pokemon = contents.pokemon || [], female = pokemon.some(each => (each.forms || []).some(form => form.form & FORM_FEMALE));
+  if (bytes.length <= limit || (!looks.length && !forms.length && !female)) return { bytes, looks, withLooks: 0, withForms: 0 };
+  const withoutLooks = looks.length ? compile({ ...contents, looks: [] }) : bytes;
+  if (withoutLooks.length <= limit || (!forms.length && !female)) return { bytes: withoutLooks, looks: [], withLooks: looks.length ? bytes.length : 0, withForms: 0 };
+  // still too big: the cosmetic forms and female models go next, then every form (a Mega Evolution keeps its base's model)
+  const needed = forms.filter(form => form.kind === 'mega' || form.kind === 'battle');
+  const male = pokemon.map(each => (each.forms || []).some(form => form.form & FORM_FEMALE) ? { ...each, forms: each.forms.filter(form => !(form.form & FORM_FEMALE)) } : each);
+  const fewer = compile({ ...contents, pokemon: male, looks: [], forms: needed });
+  if (fewer.length <= limit) return { bytes: fewer, looks: [], withLooks: looks.length ? bytes.length : 0, withForms: withoutLooks.length };
+  return { bytes: compile({ ...contents, pokemon: male, looks: [], forms: [] }), looks: [], withLooks: looks.length ? bytes.length : 0, withForms: withoutLooks.length };
 }
 
+// The ALL-CAPS display name a form shows in battle and preview (when the Pokémon has no custom nickname), or '' when
+// the form keeps its species' own name (female looks and cosmetic variants like Vivillon patterns or Florges flowers).
+const ARCEUS_TYPES = new Set(['Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel', 'Fire', 'Water', 'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark', 'Fairy']);
+function formDisplayName(speciesName, entry) {
+  if (!entry || entry.female) return '';
+  const base = String(speciesName || '').trim().toUpperCase();
+  const raw = String(entry.name || '').trim();
+  if (!raw) return '';
+  const upper = raw.toUpperCase();
+  if (entry.kind === 'mega') {
+    if (upper === 'PRIMAL REVERSION') return base ? `PRIMAL ${base}` : '';
+    return upper;
+  }
+  if (upper === 'ALOLA FORM') return base ? `ALOLA ${base}` : '';
+  if (base && upper.includes(base)) return upper;   // Heat Rotom, Black/White Kyurem, Ash-Greninja, Hoopa Unbound...
+  if (entry.kind === 'battle') {
+    if (upper === 'SUNSHINE FORM') return base ? `SUNSHINE ${base}` : '';
+    if (upper === 'ZEN MODE') return base ? `ZEN ${base}` : '';
+    if (upper === 'PIROUETTE FORME') return base ? `PIROUETTE ${base}` : '';
+    if (upper === 'BLADE FORME') return base ? `BLADE ${base}` : '';
+  }
+  if (upper === 'ORIGIN FORME') return base ? `${base}-ORIGIN` : '';
+  if (upper === 'SKY FORME') return base ? `${base}-SKY` : '';
+  if (upper === 'THERIAN FORME') return base ? `${base}-THERIAN` : '';
+  if (upper === 'RESOLUTE FORM') return base ? `${base}-RESOLUTE` : '';
+  if (upper === '10% FORME') return base ? `${base} 10%` : '';
+  if (upper === 'COMPLETE FORME') return base ? `${base} COMPLETE` : '';
+  if (/^(ATTACK|DEFENSE|SPEED) FORME$/.test(upper)) return base ? `${base}-${upper.split(' ')[0]}` : '';
+  if (/^(SANDY|TRASH) CLOAK$/.test(upper)) return base ? `${base}-${upper.split(' ')[0]}` : '';
+  if (base === 'ARCEUS' && ARCEUS_TYPES.has(raw)) return `ARCEUS-${upper}`;
+  return '';
+}
+
+// Separate-species form rows (generation 6's 722 on, e.g. "Rotom-Heat", "Giratina-Origin", "Kyurem-Black"): their
+// battle/preview display name, or '' for size/gender/cosmetic rows that keep their species' own name.
+function formRowDisplayName(showdownName) {
+  const raw = String(showdownName || '').trim();
+  const dash = raw.indexOf('-');
+  if (dash < 1) return '';
+  const base = raw.slice(0, dash).toUpperCase(), rest = raw.slice(dash + 1).toUpperCase();
+  if (rest === 'F' || rest === 'BLUE-STRIPED' || /^(SMALL|LARGE|SUPER)$/.test(rest)) return '';
+  // (generation 7's forms are their base's name in the 3DS games: Lycanroc, Oricorio, Necrozma, Zygarde, Greninja, Rockruff)
+  if (/^(LYCANROC|ORICORIO|NECROZMA|ZYGARDE|GRENINJA|ROCKRUFF)$/.test(base)) return '';
+  if (rest === 'ALOLA') return `ALOLA ${base}`;   /* (as its look is named: formDisplayName) */
+  if (base === 'ROTOM') return `${rest} ROTOM`;
+  if (base === 'KYUREM') return `${rest} KYUREM`;
+  if (base === 'HOOPA') return `HOOPA ${rest}`;
+  return `${base}-${rest}`;
+}
+
+// Every form's model the 3DS conversion made (scripts/3ds2pkx make_pack.py's forms/NAME, listed in forms/forms.json),
+// for the species the game has: its own (Bulbasaur to Deoxys, by tables) and the later generations' rows loaded
+// (`pokemon`, generationPokemon's, with their national numbers): Mega Evolutions, Primal Reversion, battle forms, the
+// forms the game gives a Pokémon by what it holds or knows (Arceus' types, Genesect's Drives, Giratina's Origin Forme,
+// Keldeo's Resolute Form) or once (Vivillon's patterns...), the rest a player can choose as a Pokémon's look (an Alola
+// form's), and female models (not a form's own female model) of the Pokémon whose own models are the 3DS games' (Victini
+// on): a female Pokémon to Arceus has Battle Revolution's female model (ownLooks, ownModels), or looks like a male one,
+// never a 3DS model beside her species' others. Each: { id, national, form (the 3DS games' number, FORM_FEMALE for a
+// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon } (body and bodyShiny its PC box
+// sprites for Colosseum, icon its box icon for XD, as boxIcon makes it; null without the conversion's body.png).
+const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]), FIRST_3DS = 494;
+// female3ds: the Pokémon to Arceus whose models are the 3DS games' too (the player chose 3DS for them: model-sources.js),
+// whose female models are theirs.
+function formModels(tables, modelsDirectory, pokemon = [], { female3ds = () => false } = {}) {
+  if (!modelsDirectory) return [];
+  const ids = new Map(), names = new Map();
+  for (const each of tables.species || []) if (each.national >= 1 && each.national <= 386) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
+  for (const each of pokemon) if (each.national && each.national < require('./generations').FIRST_FORM && !ids.has(each.national)) { ids.set(each.national, each.id); if (each.name) names.set(each.national, each.name); }
+  const read = file => { try { const size = fs.statSync(file).size; return size >= 0x100 && size <= MAX_MODEL ? fs.readFileSync(file) : null; } catch { return null; } };
+  const readPng = file => { try { return fs.existsSync(file) ? fs.readFileSync(file) : null; } catch { return null; } };
+  const faceHeader = tables?.headers?.face || null, bodyHeader = tables?.headers?.body || null;
+  const out = [];
+  for (const [national, id] of ids) {
+    if (OWN_LOOKS.has(national)) continue;   /* (the disc's own forms are those Pokémon's: Unown's letters, Castform's weather, Deoxys) */
+    const folder = path.join(modelsDirectory, String(national));
+    let listed;
+    try { listed = JSON.parse(fs.readFileSync(path.join(folder, 'forms', 'forms.json'), 'utf8')); } catch { continue; }
+    if (!Array.isArray(listed)) continue;
+    const base = listed.find(each => each.kind === 'base') || null;
+    for (const each of listed) {
+      if (!FORM_FOLDER.test(String(each?.folder)) || !Number.isInteger(each.form) || each.form < 0 || each.form > 0x7F) continue;
+      const kind = each.female ? 'female' : each.kind;
+      if (kind === 'female' && each.form) continue;   /* (a form's female model: the form's own is enough) */
+      if (kind === 'female' && national < FIRST_3DS && !female3ds(national)) continue;   /* (Battle Revolution's, or none: see above) */
+      const dir = path.join(folder, 'forms', each.folder), model = read(path.join(dir, FILES.model));
+      if (!model) continue;
+      let face = null;
+      if (faceHeader) {
+        const facePng = readPng(path.join(dir, FILES.face));
+        if (facePng) {
+          try { face = spriteFile('face', faceHeader, facePng, readPng(path.join(dir, FILES.faceShiny)), threeDsFace); } catch (_) { face = null; }
+        }
+      }
+      // its PC box pictures: Colosseum's body sprites, XD's icon (the game shows them for a Pokémon in this form)
+      let body = null, bodyShiny = null, icon = null;
+      const bodyPng = readPng(path.join(dir, FILES.body)), bodyShinyPng = bodyPng && readPng(path.join(dir, FILES.bodyShiny));
+      if (bodyPng) {
+        if (bodyHeader) {
+          try { body = spriteFile('body', bodyHeader, bodyPng); } catch (_) { body = null; }
+          try { bodyShiny = body && bodyShinyPng ? spriteFile('body', bodyHeader, bodyShinyPng) : null; } catch (_) { bodyShiny = null; }
+        }
+        icon = boxIconOrNone(bodyPng, bodyShinyPng);
+      }
+      out.push({ id, national, form: (each.female ? FORM_FEMALE : 0) | each.form, kind, name: String(each.name || each.folder),
+        displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face,
+        body, bodyShiny, icon });
+    }
+    void base;
+  }
+  // a form's row that Ultra Bursts as its base would (Necrozma's Dusk Mane and Dawn Wings): its base's Ultra Necrozma
+  // under its own number too, as the game asks the row for it (host/gen6_mega.inc g6m_model)
+  const generations = require('./generations');
+  for (const each of pokemon) {
+    const form = each.national >= generations.FIRST_FORM ? generations.formFile(each.national)?.species[each.national] : null;
+    if (!form?.formOf || !ULTRA_BURST.has(form.formOf)) continue;
+    for (const entry of out.filter(other => other.national === form.formOf && ULTRA_BURST.get(form.formOf) === other.form))
+      out.push({ ...entry, id: each.id });
+  }
+  return out;
+}
+// The Pokémon whose forms' rows Ultra Burst, and the 3DS games' number of the form they become: Necrozma, Ultra Necrozma
+const ULTRA_BURST = new Map([[800, 3]]);
+
+// A later generation's Pokémon without a model of its own (its source not chosen, or not made yet) is Substitute's doll:
+// the game's own doll model (its model table's row 413 in both games, which fightOutPokemonCreateSequence asks for by
+// number, so colo_pack_model leaves it to the game's own table), its face and body pictures rendered from that model on
+// the player's disc (doll-icons.js; none until they are, when the base's show) and no cry. The row's model id says so to Colosseum, which keeps a row's id when the Pokémon
+// has no model; XD makes its rows from the base's, so SPEC's flag says so to it (DOLL_FLAG: host/xd/packs.c). A game
+// from before the flag shows the base standing in, with the doll's icons.
+const DOLL_MODEL = 413, DOLL_FLAG = 1;
+// a short silence: what the doll "cries" (host/packcries.c plays a Pokémon's own cry in place of its base's)
+const SILENT_CRY = (() => {
+  const samples = new Int16Array(400), wav = Buffer.alloc(44 + samples.length * 2);
+  wav.write('RIFF', 0, 'latin1'); wav.writeUInt32LE(36 + samples.length * 2, 4); wav.write('WAVEfmt ', 8, 'latin1');
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36, 'latin1'); wav.writeUInt32LE(samples.length * 2, 40);
+  return { rate: 8000, samples, wav };
+})();
+// `images`: the doll's rendered pictures ({ face, body }, PNGs), or none yet
+let dollCache = null;
+function dollLooks(tables, images = {}) {
+  const { face = null, body = null } = images || {};
+  if (dollCache?.tables === tables && dollCache.face === face && dollCache.body === body) return dollCache.looks;
+  const sprite = make => { try { return make(); } catch (_) { return undefined; } };
+  const looks = {
+    assets: { face: face && tables?.headers?.face ? sprite(() => spriteFile('face', tables.headers.face, face, null, decodePng)) : undefined,
+      body: body && tables?.headers?.body ? sprite(() => spriteFile('body', tables.headers.body, body)) : undefined },
+    images: { body, face }, icon: body ? boxIconOrNone(body, null) : null, cry: SILENT_CRY, doll: true
+  };
+  dollCache = { tables, face, body, looks };
+  return looks;
+}
+// A row with the doll's model id (see dollLooks)
+function withDollModel(row) { const out = Buffer.from(row); out.writeUInt32BE(DOLL_MODEL, ROW.model); return out; }
+
 // A converted Pokémon's own model, icons and cry, as a pack's are, or none. A cry that can't be read is left out.
-function ownLooks(folder, tables, { faceReader = battleRevolutionFace } = {}) {
+// listing: only what a list of Pokémon shows (the Pokédex's, the team builder's), so it can't be written into the game's
+// files: the game's sprite files and box icon, which take most of the time, are left out, and its models and cry are
+// their files' paths, to be read when one is shown or played (a few hundred models are well over a hundred megabytes).
+function ownLooks(folder, tables, { faceReader = battleRevolutionFace, listing = false } = {}) {
   const file = name => { const at = path.join(folder, name); return fs.existsSync(at) ? fs.readFileSync(at) : null; };
-  const cryAt = path.join(folder, FILES.cry), wav = fs.existsSync(cryAt) && fs.statSync(cryAt).size <= MAX_WAV ? fs.readFileSync(cryAt) : null;
+  const modelFile = listing ? name => { const at = path.join(folder, name); return fs.existsSync(at) ? at : null; } : file;
+  const cryAt = path.join(folder, FILES.cry), cryFits = fs.existsSync(cryAt) && fs.statSync(cryAt).size <= MAX_WAV;
   let cry = null;
-  try { cry = wav && { ...readCry(wav), wav }; } catch (_) { cry = null; }
-  const model = file(FILES.model);
+  if (listing) cry = cryFits ? { file: cryAt } : null;
+  else try { const wav = cryFits ? fs.readFileSync(cryAt) : null; cry = wav && { ...readCry(wav), wav }; } catch (_) { cry = null; }
+  const model = modelFile(FILES.model);
   if (!model) return { assets: {}, images: {}, cry };
   const body = file(FILES.body), bodyShiny = file(FILES.bodyShiny), face = file(FILES.face), faceShiny = file(FILES.faceShiny);
-  const sprite = make => { try { return make(); } catch (_) { return undefined; } };
-  // the form it changes into in battle (Cherrim's Sunshine Form: the game's host/gen4.c), where the conversion made it
-  const formModel = file(FILES.formModel), formModelShiny = file(FILES.formModelShiny);
-  const forms = formModel && formModel.length >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null }] : [];
+  const sprite = make => { if (listing) return undefined; try { return make(); } catch (_) { return undefined; } };
+  // its form 1, where the conversion made it: the form it changes into in battle (Cherrim's Sunshine Form: the game's
+  // host/gen4.c), or the East Sea's Shellos and Gastrodon (host/pokemonlook.c gives a Pokémon its sea), with that sea's
+  // face (Battle Revolution's)
+  const formModel = modelFile(FILES.formModel), formModelShiny = modelFile(FILES.formModelShiny), formFace = file(FILES.formFace);
+  const formSize = formModel ? (listing ? fs.statSync(formModel).size : formModel.length) : 0;
+  const forms = formSize >= 0x100 ? [{ form: 1, model: formModel, modelShiny: formModelShiny || null,
+    ...(formFace ? { face: sprite(() => spriteFile('face', tables.headers.face, formFace, file(FILES.formFaceShiny), faceReader)) } : {}) }] : [];
+  // a female one's model, where the conversion made one (Battle Revolution's: Shinx's mane, Pikachu's tail)
+  const female = femaleLooks(folder, { listing });
+  if (female) forms.push({ form: FORM_FEMALE, ...female });
   return {
     forms,
-    assets: { model, modelShiny: file(FILES.modelShiny) || undefined,
+    assets: { model, modelShiny: modelFile(FILES.modelShiny) || undefined,
       body: body ? sprite(() => spriteFile('body', tables.headers.body, body)) : undefined,
       bodyShiny: bodyShiny ? sprite(() => spriteFile('body', tables.headers.body, bodyShiny)) : undefined,
       face: face ? sprite(() => spriteFile('face', tables.headers.face, face, faceShiny, faceReader)) : undefined },
-    images: { body, bodyShiny, face }, icon: boxIconOrNone(body, bodyShiny), cry, converted: true
+    images: { body, bodyShiny, face, faceShiny }, icon: listing ? null : boxIconOrNone(body, bodyShiny), cry, converted: true, ...(listing ? { listing: true } : {})
   };
 }
 
 // The game's own Pokémon (Bulbasaur to Deoxys) whose Battle Revolution models are made, for the player who has them
-// replace every model: [{ id, national, model, modelShiny }] (modelShiny null without one), for compile's LOOK chunk.
+// replace every model: [{ id, national, model, modelShiny, female }] (modelShiny null without one; female its female
+// models, femaleLooks'), for compile's LOOK chunk (and FORM's, for the female ones).
 // modelsDirectory has a folder for each National Pokédex number, as generationPokemon's; a model that isn't there, or
 // can't be one, leaves that Pokémon looking as on the disc.
 function ownModels(tables, modelsDirectory, numbers = OWN_NATIONALS) {
@@ -934,16 +1338,40 @@ function ownModels(tables, modelsDirectory, numbers = OWN_NATIONALS) {
     const species = tables.species.find(each => each.national === national);
     if (!species) continue;
     const folder = path.join(modelsDirectory, String(national)), model = read(folder, FILES.model);
-    if (model) looks.push({ id: species.id, national, model, modelShiny: read(folder, FILES.modelShiny) });
+    if (model) looks.push({ id: species.id, national, model, modelShiny: read(folder, FILES.modelShiny), female: femaleLooks(folder) });
   }
   return looks;
 }
 
-// A later generation's Pokémon (src/generations.js build), as packs' Pokémon are: rows of their own, standing in
-// for their looks with a Pokémon Colosseum has, and with that generation's new moves among the moves they can learn.
-// modelsDirectory: where Battle Revolution models are made (src/pbr-models.js), a folder for each National Pokédex number
-// with model.pkx, model-shiny.pkx and its icons: a Pokémon with one has its own looks there instead of a stand-in's.
-function generationPokemon(tables, built, { modelsDirectory = null, modelsDirectories = null } = {}) {
+// A Battle Revolution Pokémon's female models in its folder (make_pack.py's model-female.pkx and its shiny one), as
+// { model, modelShiny }, or null where the conversion made none (a Pokémon whose female one looks like a male one, or
+// models made before the converter made them). listing: their files' paths (ownLooks).
+function femaleLooks(folder, { listing = false } = {}) {
+  const read = name => {
+    const at = path.join(folder, name);
+    try {
+      const size = fs.statSync(at).size;
+      return size >= 0x100 && size <= MAX_MODEL ? (listing ? at : fs.readFileSync(at)) : null;
+    } catch { return null; }
+  };
+  const model = read(FILES.femaleModel);
+  return model ? { model, modelShiny: read(FILES.femaleModelShiny) } : null;
+}
+
+// A later generation's Pokémon (src/generations.js build), as packs' Pokémon are: rows of their own, with that
+// generation's new moves among the moves they can learn, and their looks from the source the player chose for them
+// (src/model-sources.js): a folder for each National Pokédex number with model.pkx, model-shiny.pkx and its icons.
+//   - modelsDirectories: each generation's folder ({ 4: ..., 5: ..., 6: ..., 7: ... }), none for a generation whose source
+//     is the doll; sources: each generation's source ('pbr', '3ds' or 'substitute'), whose faces are read as that source
+//     makes them (by default Generation 4's are Battle Revolution's and the rest the 3DS games');
+//   - formsDirectory: where the 3DS converter's forms are (forms/NAME folders), whatever the generations' sources;
+//   - ownDirectory and ownSource: the game's own Pokémon's other models, for a form of one of them (an Alola form) without
+//     a model of its own, which looks as its base does.
+// A Pokémon with no model there is Substitute's doll (dollLooks), but a form of one of the game's own Pokémon, which is
+// that Pokémon until its own model is made; dollImages: the doll's pictures (dollLooks). modelsDirectory: the older
+// option, Generation 4's folder.
+// listing: each Pokémon's looks as a list shows them (ownLooks), not to be written into the game's files.
+function generationPokemon(tables, built, { modelsDirectory = null, modelsDirectories = null, sources = null, formsDirectory = null, ownDirectory = null, ownSource = null, dollImages = null, listing = false } = {}) {
   const generationsLib = require('./generations');
   // the generation's moves, and its abilities where its rules are on (the game has them then: host/gen4.c)
   const withMoves = { ...tables, ...(built.typeNames ? { types: built.typeNames } : {}),
@@ -954,37 +1382,86 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
     if (match) return generationsLib.speciesId(Number(match[1]));
     return findSpecies(tables, value, 'evolution "into"').id;
   };
+  const generationOf = national => national <= 493 ? 4 : national <= 649 ? 5 : national <= 721 ? 6 : 7;
+  const sourceFor = generation => sources?.[generation] ?? (generation >= 5 ? '3ds' : 'pbr');
+  const dirFor = generation => modelsDirectories ? modelsDirectories[generation] ?? null : generation === 4 ? modelsDirectory : null;
+  const readerFor = source => source === '3ds' ? threeDsFace : battleRevolutionFace;
+  const forms3ds = formsDirectory ?? modelsDirectories?.[6] ?? modelsDirectories?.[7] ?? null;
+  const none = () => ({ assets: {}, images: {}, cry: null });
   const pokemon = [], problems = [];
   for (const { id, number, generation, spec } of built.species) {
     try {
       const made = buildRow(spec, withMoves, target);
-      const is3ds = generation >= 5 || number >= 494;
-      const dir = modelsDirectories?.[generation] ?? (!is3ds ? modelsDirectory : null);
-      let own = dir ? ownLooks(path.join(dir, String(number)), tables, { faceReader: is3ds ? decodePng : battleRevolutionFace }) : { assets: {}, images: {}, cry: null };
-      // a form (722 on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
+      const source = sourceFor(generation), dir = dirFor(generation);
+      let own = dir ? ownLooks(path.join(dir, String(number)), tables, { faceReader: readerFor(source), listing }) : none();
+      // a form (FIRST_FORM on): its base's looks and cry, with its form's own model where it has one (the 3DS converter's
       // forms/NAME folder, or Battle Revolution's for a fourth-generation Pokémon's)
-      const form = number >= generationsLib.FIRST_FORM ? generationsLib.load(6).species[number] : null;
+      const form = number >= generationsLib.FIRST_FORM ? generationsLib.formFile(number)?.species[number] : null;
+      let assetSource = source;
       if (form?.formOf) {
-        const base3ds = form.formOf >= 494, faceReader = base3ds ? decodePng : battleRevolutionFace;
-        const baseDir = base3ds ? (modelsDirectories?.[6] ?? modelsDirectories?.[5]) : (modelsDirectories?.[4] ?? modelsDirectory);
-        own = baseDir ? ownLooks(path.join(baseDir, String(form.formOf)), tables, { faceReader }) : { assets: {}, images: {}, cry: null };
-        for (const formDir of [modelsDirectories?.[6], baseDir].filter(Boolean)) {
+        const ownBase = form.formOf <= 386;
+        const baseSource = ownBase ? ownSource : sourceFor(generationOf(form.formOf));
+        const baseDir = ownBase ? (ownSource && ownSource !== 'original' ? ownDirectory : null) : dirFor(generationOf(form.formOf));
+        assetSource = baseSource;
+        own = baseDir ? ownLooks(path.join(baseDir, String(form.formOf)), tables, { faceReader: readerFor(baseSource), listing }) : none();
+        own = { ...own, forms: (own.forms || []).filter(each => !(each.form & FORM_FEMALE)) };   /* (its base's female model isn't the form's) */
+        for (const formDir of [forms3ds, baseDir].filter(Boolean)) {
           const folder = form.folder && path.join(formDir, String(form.formOf), 'forms', form.folder);
           if (!folder || !fs.existsSync(path.join(folder, FILES.model))) continue;
-          const looks = ownLooks(folder, tables, { faceReader: formDir === modelsDirectories?.[6] ? decodePng : faceReader });
+          const looks = ownLooks(folder, tables, { faceReader: formDir === forms3ds ? threeDsFace : readerFor(baseSource), listing });
           own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images } };
+          if (formDir === forms3ds) assetSource = '3ds';
           break;
         }
+        // one of the game's own Pokémon's forms without a model: that Pokémon, as its row's base is
+        if (ownBase && !own.assets.model) own = { ...own, ownBase: true };
       }
-      pokemon.push({ pack: `generation-${generation}`, folder: String(number), key: `generation:${number}`, id, ...made, national: number,
+      const doll = !own.assets.model && !own.ownBase;
+      // (with its own cry, where one was made without the model)
+      if (doll) own = { ...dollLooks(tables, dollImages), cry: own.cry || SILENT_CRY };
+      pokemon.push({ pack: `generation-${generation}`, folder: String(number), key: `generation:${number}`, id, ...made,
+        ...(doll ? { row: withDollModel(made.row) } : {}), national: number,
+        ...(form ? { displayName: formRowDisplayName(form.name) } : {}),
         ...own, packName: `Generation ${generation}`, author: '',
-        credits: is3ds ? 'Pokémon Showdown\'s data (MIT); StarsMmd\'s Blender-Addon-Gamecube-Models (GPL-3.0) & SPICA' : 'Pokémon Showdown\'s data (MIT)',
-        generation, assetSource: is3ds ? '3ds' : 'pbr' });
+        credits: assetSource === '3ds' && !doll ? 'Pokémon Showdown\'s data (MIT); StarsMmd\'s Blender-Addon-Gamecube-Models (GPL-3.0) & SPICA' : 'Pokémon Showdown\'s data (MIT)',
+        generation, assetSource: doll ? 'substitute' : assetSource });
     } catch (error) {
       problems.push({ pack: `generation-${generation}`, entry: `#${number} ${spec.name}`, message: error.message });
     }
   }
   return { pokemon, problems };
+}
+
+// The tables a pack's pokemon.json is read against (loadPacks): the game's (readGameTables), and all seven generations'
+// for `built` (generations.build's, for the settings):
+//   - the Fairy type, with Gen 6 types on;
+//   - the later generations' moves and abilities (generations.laterNames), the game's where the settings give it them;
+//   - their Pokémon: those the settings bring (`pokemon`, generationPokemon's) as the game's own are, and any other of
+//     theirs as a base or a cry, made as it would be with its generation on (`looks`: generationPokemon's options, for
+//     its model, sprites and cry).
+function packTables(tables, built, pokemon = [], looks = {}) {
+  const generationsLib = require('./generations');
+  const later = generationsLib.laterNames(built), made = new Map();
+  const fullName = number => later.species(number)?.name || null;
+  const out = { ...tables, ...(built?.typeNames ? { types: built.typeNames } : {}), later,
+    species: [...(tables.species || []), ...pokemon.map(each => ({ id: each.id, national: each.national, name: each.name, fullName: fullName(each.national), row: each.row, looks: each }))] };
+  later.makeSpecies = value => {
+    const number = later.species(value)?.number;
+    if (!number) return null;
+    if (!made.has(number)) {
+      const one = generationsLib.oneSpecies(tables, built, number, later);
+      const entry = one && generationPokemon(tables, { ...built, species: [one] }, looks).pokemon[0];
+      made.set(number, entry ? { id: null, national: number, name: entry.name, fullName: fullName(number), row: entry.row, looks: entry } : null);
+    }
+    return made.get(number);
+  };
+  // the model id of the game's own Pokémon a later one's row starts from (generations.speciesSpec's stand-in), or null
+  later.standInModel = value => {
+    const number = later.species(value)?.number, one = number && generationsLib.oneSpecies(tables, built, number, later);
+    const standIn = one && (tables.species || []).find(each => key(each.name) === key(one.spec.base));
+    return standIn ? standIn.row.readUInt32BE(ROW.model) : null;
+  };
+  return out;
 }
 
 // The game's own Pokémon as a later generation has them (src/generations.js ownSpecies), and with the evolutions into
@@ -1036,6 +1513,19 @@ function ownRows(tables, built, pokemon, packs = []) {
   }
   for (const each of packs) for (const { from, bytes } of each.evolvesFrom || []) {
     const species = tables.species.find(item => item.id === from);
+    // from a later generation's Pokémon: into its own row, which the game's file has whole
+    const later = !species && pokemon.find(item => item.id === from);
+    if (later) {
+      const evolutions = later.row.subarray(ROW.evolutions, ROW.evolutions + EVOLUTIONS * 6);
+      later.more = later.more || { evolutions: [], moves: [] };
+      const already = Array.from({ length: EVOLUTIONS }, (_, i) => evolutions.subarray(i * 6, i * 6 + 6)).some(have => have.equals(bytes)) ||
+        later.more.evolutions.some(have => have.equals(bytes));
+      if (!already && !add(evolutions, bytes)) {
+        if (later.more.evolutions.length < MORE_EVOLUTIONS) later.more.evolutions.push(bytes);
+        else problems.push({ pack: each.pack, entry: each.folder, message: `${later.name} has no room for another evolution, so its evolution into this one is left out` });
+      }
+      continue;
+    }
     if (!species?.row) continue;
     const row = rowOf(species);
     const already = Array.from({ length: EVOLUTIONS }, (_, i) => row.evolutions.subarray(i * 6, i * 6 + 6)).some(have => have.equals(bytes)) ||
@@ -1057,15 +1547,21 @@ function ownRows(tables, built, pokemon, packs = []) {
 // A species row as a pokemon.json that makes the same row again: buildRow from it gives the very bytes the game has.
 // Moves, abilities and Pokémon are named where the name finds the same one again, else numbered; anything a
 // pokemon.json can't say is left out, and so stays the base's, which is this Pokémon.
+// A later generation's Pokémon (in a pack's tables: packTables) is its base by its full name, with its later moves and
+// abilities by their names, and Fairy where it is.
 function exportSpec(tables, value) {
-  const species = findSpecies(tables, value, 'Pokémon'), row = species.row, spec = { base: species.name, name: species.name };
+  const species = packSpecies(tables, value, 'Pokémon'), row = species.row, spec = { base: species.fullName || species.name, name: species.name };
+  const later = tables.later;
   const byName = (names, map, id) => (names?.get(id) && map.get(key(names.get(id))) === id ? names.get(id) : id);
+  const discMoves = new Set(tables.moves.values());
+  const typeNames = tables.types.includes('fairy') ? pokedex.TYPE_NAMES : pokedex.TYPES;
   const types = [row[ROW.types], row[ROW.types + 1]];
-  if (types.every(id => pokedex.TYPES[id] && pokedex.TYPES[id] !== '???'))
-    spec.types = (types[0] === types[1] ? types.slice(0, 1) : types).map(id => pokedex.TYPES[id]);
+  if (types.every(id => typeNames[id] && typeNames[id] !== '???'))
+    spec.types = (types[0] === types[1] ? types.slice(0, 1) : types).map(id => typeNames[id]);
+  const abilityName = id => ([...tables.abilities.values()].includes(id) ? byName(tables.abilityNames, tables.abilities, id) : null) ?? later?.abilityName(id) ?? null;
   const abilities = [row[ROW.abilities], row[ROW.abilities + 1]];
-  if (abilities[0] && abilities.every(id => !id || [...tables.abilities.values()].includes(id)))
-    spec.abilities = abilities.filter(Boolean).map(id => byName(tables.abilityNames, tables.abilities, id));
+  if (abilities[0] && abilities.every(id => !id || abilityName(id) !== null))
+    spec.abilities = abilities.filter(Boolean).map(abilityName);
   for (const [field, at, lowest, highest] of [['stats', ROW.stats, 1, 255], ['evYield', ROW.evYield, 0, 3]]) {
     const values = {};
     STATS.forEach((stat, i) => { const v = row.readUInt16BE(at + i * 2); if (v >= lowest && v <= highest) values[stat] = v; });
@@ -1085,9 +1581,10 @@ function exportSpec(tables, value) {
   for (let i = 0; i < LEVEL_MOVES; i++) {
     const level = row[ROW.moves + i * 4], move = row.readUInt16BE(ROW.moves + i * 4 + 2);
     if (!level || !move) break;
-    moves.push([level, byName(tables.moveNames, tables.moves, move)]);
+    // (a later generation's by its name: its number is the game's, not its own)
+    moves.push([level, discMoves.has(move) || !later ? byName(tables.moveNames, tables.moves, move) : later.moveName(move)]);
   }
-  if (moves.length && moves.every(([level], i) => !i || moves[i - 1][0] <= level)) spec.moves = moves;
+  if (moves.length && moves.every(([level, move], i) => move !== null && (!i || moves[i - 1][0] <= level))) spec.moves = moves;
   spec.tms = [];
   for (let i = 0; i < TM_COUNT + HM_COUNT; i++)
     if (row[ROW.tms + i]) spec.tms.push(i < TM_COUNT ? `TM${String(i + 1).padStart(2, '0')}` : `HM${String(i - TM_COUNT + 1).padStart(2, '0')}`);
@@ -1143,7 +1640,8 @@ function evolutionSpec(row, at, tables) {
 }
 
 // A move by its name where the name finds it again, else its number (which "knowsMove" takes as well)
-const byMoveName = (tables, id) => (tables.moveNames?.get(id) && tables.moves.get(key(tables.moveNames.get(id))) === id ? tables.moveNames.get(id) : id);
+const byMoveName = (tables, id) => (tables.moveNames?.get(id) && tables.moves.get(key(tables.moveNames.get(id))) === id ? tables.moveNames.get(id)
+  : tables.later?.moveName(id) ?? id);
 
 // JSON as a person would write it: two spaces in, a list or object on one line where it fits in 100 characters, and a
 // long list of numbers or names (TMs) wrapped to that width
@@ -1182,7 +1680,7 @@ function laterAbility(id) {
   if (id <= ABILITY_COUNT) return undefined;
   try {
     const generations = require('./generations'), number = generations.abilityNumber(id);   // 124: Tangled Feet; 125 on: generations 5 and 6's
-    return (generations.load(4).abilities[number] || generations.load(6).abilities[number])?.name;
+    return (generations.load(4).abilities[number] || generations.load(6).abilities[number] || generations.load(7).abilities[number])?.name;
   } catch { return undefined; }
 }
 
@@ -1197,17 +1695,14 @@ function abilityDisplayName(tables, id) {
 
 // Where a later generation's Pokémon's looks and cry are from, for the Pokédex.
 function generationNote(each) {
-  const is3ds = each.assetSource === '3ds' || each.generation >= 5 || each.national >= 494;
+  const is3ds = each.assetSource === '3ds';
   const source = is3ds ? '3DS Pokémon ROM' : 'Battle Revolution disc';
-  const assetsName = is3ds ? '3DS Pokémon assets' : 'Battle Revolution assets';
   const genLabel = each.generation === 6 ? '5 and 6' : each.generation;
   const start = `Added by the Generation ${genLabel} Pokémon setting`, end = 'From Pokémon Showdown\'s data.';
-  if (each.converted) {
-    const made = `with its ${each.cry ? 'model, icons and cry' : 'model and icons'} from your ${source} (StarsMmd's Blender-Addon-Gamecube-Models writes the models)`;
-    return `${start}, ${made}.${each.cry ? '' : ` ${each.base.name}'s cry stands in for its own.`} ${end}`;
-  }
-  if (each.cry) return `${start}, with its cry from your ${source}. ${each.base.name} stands in for its looks until its ${assetsName} are made. ${end}`;
-  return `${start}. ${each.base.name} stands in for its looks and cry until its ${assetsName} are made. ${end}`;
+  if (each.doll) return `${start}. Until it has a model of its own, it's a Substitute doll${each.cry === SILENT_CRY ? ', with no cry' : ''}: choose where its models come from under Settings → Later generations → Pokémon models. ${end}`;
+  if (each.ownBase) return `${start}. It looks like ${each.base.name} until its own model is made. ${end}`;
+  const made = `with its ${each.cry ? 'model, icons and cry' : 'model and icons'} from your ${source} (StarsMmd's Blender-Addon-Gamecube-Models writes the models)`;
+  return `${start}, ${made}.${each.cry ? '' : ` ${each.base.name}'s cry stands in for its own.`} ${end}`;
 }
 
 // A row's evolutions as the Pokédex names them: what each evolves into (a loaded Pokémon's key, else the game's
@@ -1235,6 +1730,19 @@ function rowEvolutions(row, start, pokemon, tables, from) {
 }
 
 // What the Pokédex shows of each: as its own entries do (pokedex.js), and where it's from.
+// A form with a row of its own (generations.js FIRST_FORM on: Alolan Vulpix, Rotom's appliances), for the Pokédex to show
+// under its base's Look menu: its base's National Pokédex number (formOf), its name in an evolution chain as the editor's
+// Form list has it ("Vulpix (Alola)"), and the look (formLooks' id, its folder) that is this form.
+function formRowOf(each) {
+  const generations = require('./generations');
+  if (!each.generation || !(each.national >= generations.FIRST_FORM)) return {};
+  const form = generations.formFile(each.national)?.species[each.national];
+  if (!form?.formOf) return {};
+  const [base, ...forme] = String(form.name || '').split('-');
+  return { formOf: form.formOf, ...(forme.length ? { formName: `${base} (${forme.join(' ')})` } : {}),
+    ...(form.folder && FORM_FOLDER.test(form.folder) ? { formLook: `${FORM_LOOK}${form.folder}` } : {}) };
+}
+
 function pokedexEntries(pokemon, tables) {
   const TYPES = pokedex.TYPE_NAMES;
   return pokemon.map(each => {
@@ -1250,8 +1758,8 @@ function pokedexEntries(pokemon, tables) {
       types: types[0] === types[1] ? types.slice(0, 1) : types, abilities: [...new Set(abilities)],
       height: `${Math.floor(height / 100)}'${String(height % 100).padStart(2, '0')}"`, weight: `${(row.readUInt16BE(ROW.weight) / 10).toFixed(1)} lbs`,
       catchRate: row[ROW.catchRate], stats: STATS.map((_, i) => row.readUInt16BE(ROW.stats + i * 2)),
-      evolutions, evolutionWays,
-      hasModel: Boolean(each.assets.model), hasShinyModel: Boolean(each.assets.modelShiny),
+      evolutions, evolutionWays, ...formRowOf(each),
+      hasModel: Boolean(each.assets.model), hasShinyModel: Boolean(each.assets.modelShiny), doll: Boolean(each.doll),
       status: each.generation
         ? { kind: 'generation', label: `Generation ${shownGeneration}`, locked: false,
           note: generationNote(each) }
@@ -1295,14 +1803,19 @@ function applyBuiltToPokedex(species, packs, { tables, built } = {}) {
 // model, Megas, Primal Reversion, regional, battle and other forms. As Pokédex looks, each then its shiny one:
 // [{ id: 'form:<name>' or 'form:<name>:shiny', label, title, note, info }], `title` and `note` saying what the form is in the game and
 // `info` what it has of its own in the Pokédex's shape (types, stats, abilities, height and weight as the entries
-// show them). One whose model isn't there is left out.
+// show them). One whose model isn't there is left out, and with `female` false its female model (a Pokémon to Arceus:
+// its female one has Battle Revolution's, or looks like a male one).
+// (a female one's look: the 3DS games' for a Pokémon of theirs, Battle Revolution's to Arceus: main.js's Pokédex)
+const FEMALE_LOOK = { title: 'Female look', note: 'How a female one looks. The game shows a female one with this model.' };
 const FORM_NOTES = {
-  female: ['Female look', 'How a female one looks in the 3DS games. The game shows female and male ones alike, as the usual model.'],
+  female: [FEMALE_LOOK.title, FEMALE_LOOK.note],
   battle: ['Battle form', 'It changes into this form in battle, with these types and stats. The game shows its usual model while it\'s in this form.'],
   mega: [null, null],
   form: ['Other form', 'The game has no way to have this form: its model from your 3DS ROM, to look at.']
 };
 function formNote(each) {
+  // (an Alola form is a Pokémon of its own in the game: generation 6's file, src/generations.js)
+  if (each.folder === 'alola-form') return ['Alola form', 'A Pokémon of its own in the game, with these types, stats and abilities, when Generation 5 and 6 Pokémon are on (Settings → Later generations). Change a saved Pokémon into it under Form when you edit it.'];
   if (each.kind === 'mega') {
     const what = String(each.name).startsWith('Primal') ? 'Primal Reversion' : 'Mega Evolution';
     return [what, `${what} isn't in the game, so no Pokémon becomes this: its model from your 3DS ROM, to look at.`];
@@ -1323,13 +1836,13 @@ function formInfo(each) {
 }
 const FORM_LOOK = 'form:';
 const FORM_FOLDER = /^[a-z0-9][a-z0-9-]{0,47}$/;
-function formLooks(folder) {
+function formLooks(folder, { female = true } = {}) {
   let listed;
   try { listed = JSON.parse(fs.readFileSync(path.join(folder, 'forms', 'forms.json'), 'utf8')); } catch (_) { return []; }
   if (!Array.isArray(listed)) return [];
   const looks = [];
   for (const each of listed) {
-    if (!FORM_FOLDER.test(String(each?.folder))) continue;
+    if (!FORM_FOLDER.test(String(each?.folder)) || (each.female && !female)) continue;
     const dir = path.join(folder, 'forms', each.folder), label = String(each.name || each.folder);
     if (!fs.existsSync(path.join(dir, FILES.model))) continue;
     const [title, note] = formNote(each), info = formInfo(each);
@@ -1346,8 +1859,8 @@ function formModelFile(folder, look) {
   return path.join(folder, 'forms', name, shiny ? FILES.modelShiny : FILES.model);
 }
 
-module.exports = { FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
-  decodePng, resize, encodeRgba8, spriteFile, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
-  exportSpec, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile,
+module.exports = { DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
+  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
+  exportSpec, packTables, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };

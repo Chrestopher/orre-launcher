@@ -6,7 +6,7 @@ const mac = require('../src/mac-tools');
 const tools = require('../src/build-tools');
 
 function fixture({ prefix = '/opt/homebrew', missing = [], sdk = true, cpu = 'arm64', rosetta = false, rosettaWorks = true,
-  cmakeVersion = '3.31.6', sdks = [], unlinkable = [] } = {}) {
+  cmakeVersion = '3.31.6', sdks = [], unlinkable = [], linker = 'ld-1115.7.3' } = {}) {
   const files = new Set([
     ...['git', 'make', 'patch', 'curl', 'hdiutil', 'clang', 'clang++', 'python3'].map(name => `/usr/bin/${name}`),
     ...['brew', 'cmake', 'python3'].map(name => `${prefix}/bin/${name}`),
@@ -17,6 +17,7 @@ function fixture({ prefix = '/opt/homebrew', missing = [], sdk = true, cpu = 'ar
   const list = directory => directory === '/SDK' ? sdks : [];
   const run = async (command, args, env) => {
     calls.push({ command, args, env });
+    if (command === '/usr/bin/xcrun' && args[0] === 'ld') return { ok: true, stdout: '', stderr: `@(#)PROGRAM:ld PROJECT:${linker}\nBUILD 18:16:53 Apr  5 2023` };
     if (command === '/usr/bin/xcrun') return { ok: sdk, stdout: sdk ? '/SDK/MacOSX.sdk' : '' };
     if (command === '/usr/sbin/sysctl') return { ok: true, stdout: cpu === 'arm64' ? '1' : '0' };
     if (command === '/usr/bin/arch') return { ok: rosettaWorks, stdout: '' };
@@ -73,6 +74,26 @@ test('a game marked for Rosetta keeps it on Apple Silicon: setup checks for it, 
   assert.ok(fake.calls.find(call => call.args.includes('-isysroot')).args.includes('x86_64'));
   assert.equal(mac.report(await mac.inspect({}, fixture({ rosetta: true }))).ready, true);
   assert.ok(!mac.report(await mac.inspect({}, fixture({ rosetta: true, cpu: 'x64' }))).requirements.some(item => item.id === 'rosetta'));
+});
+
+// Issue #318: Command Line Tools 14.3 (AppleClang 14.0.3, ld64-857.1) failed the build's last step on Apple Silicon.
+test('Apple\'s linker from Xcode 14 or older is asked to be updated on Apple Silicon, where it can\'t link the game', async () => {
+  const old = mac.report(await mac.inspect({}, fixture({ linker: 'ld64-857.1' })));
+  assert.equal(old.ready, false);
+  assert.deepEqual(old.requirements.filter(item => !item.ready).map(item => item.id), ['apple-linker']);
+  assert.match(old.requirements.find(item => item.id === 'apple-linker').problem, /ld64-857\.1/);
+  assert.equal(old.commands, 'sudo rm -rf /Library/Developer/CommandLineTools && xcode-select --install');
+  assert.match(old.message, /^Install Apple Command Line Tools 15 or newer/);
+  // Xcode 15 and later (ld-prime, or its classic ld64-907 and up) link it, as CI's Xcode 16 does
+  for (const linker of ['dyld-1015.7', 'ld-1115.7.3', 'ld64-907', 'ld64-951.9', 'something new']) assert.equal(mac.report(await mac.inspect({}, fixture({ linker }))).ready, true, linker);
+  // an Intel Mac's game, and a game for Rosetta, sit below 4 GiB: any linker reaches them, and it isn't asked
+  for (const options of [{ cpu: 'x64' }, { rosetta: true }]) {
+    const fake = fixture({ linker: 'ld64-857.1', ...options });
+    assert.equal(mac.report(await mac.inspect({}, fake)).ready, true);
+    assert.ok(!fake.calls.some(call => call.args[0] === 'ld'));
+  }
+  assert.equal(mac.oldAppleLinker('@(#)PROGRAM:ld  PROJECT:ld64-820.1\nBUILD 20:07:01 Nov  7 2022'), 'ld64-820.1');
+  assert.equal(mac.oldAppleLinker(''), '');
 });
 
 test('rejects old CMake', async () => {
@@ -132,7 +153,9 @@ test('falls back to the default SDK when no SDK links', async () => {
 test('a tool that fails to start says why: its exit code and error, a signal, or a timeout',
   { skip: process.platform === 'win32' && 'Uses a POSIX shell.' }, async () => {
   const sh = (script, timeout) => mac.probe('/bin/sh', ['-c', script], process.env, timeout);
-  assert.deepEqual(await sh('echo cmake version 3.31.6'), { ok: true, stdout: 'cmake version 3.31.6' });
+  assert.deepEqual(await sh('echo cmake version 3.31.6'), { ok: true, stdout: 'cmake version 3.31.6', stderr: '' });
+  // what a tool says on stderr, as `ld -v` does
+  assert.equal((await sh('echo "@(#)PROGRAM:ld PROJECT:ld64-857.1" >&2')).stderr, '@(#)PROGRAM:ld PROJECT:ld64-857.1');
   assert.equal((await sh('echo "dyld: Library not loaded" >&2; exit 6')).problem, 'sh exited with code 6: dyld: Library not loaded');
   assert.equal((await sh('kill -9 $$')).problem, 'sh was stopped by SIGKILL');
   assert.equal((await sh('exec sleep 5', 200)).problem, 'sh did not start within 0.2 s');

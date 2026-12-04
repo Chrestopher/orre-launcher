@@ -55,6 +55,36 @@ test('a Pokémon starts as its base and changes what its pokemon.json says', () 
   assert.equal(game.species[2].row.readUInt16BE(0x84), 95, 'the base\'s own row is left as it was');
 });
 
+test('a Fairy type is the game\'s 18 with Gen 6 types on, and its other type or Normal without', () => {
+  const game = tables(), withFairy = { ...game, types: [...game.types, 'fairy'] };
+  const types = (spec, from) => { const { row } = packs.buildRow({ base: 'Umbreon', name: 'X', ...spec }, from, noTarget); return [row[0x30], row[0x31]]; };
+  assert.deepEqual(types({ types: ['Fairy', 'Dark'] }, withFairy), [18, 17]);
+  assert.deepEqual(types({ types: ['fairy'] }, withFairy), [18, 18]);
+  assert.deepEqual(types({ types: ['Fairy', 'Dark'] }, game), [17, 17], 'its other type');
+  assert.deepEqual(types({ types: ['Fairy'] }, game), [0, 0], 'Normal');
+  assert.throws(() => types({ types: ['Fairy', 'Sound'] }, game), /type "Sound"/);
+});
+
+test('a later generation\'s moves and abilities are the game\'s where the settings give it them, and left out where not', () => {
+  const generations = require('../src/generations');
+  // Play Rough (583, the game's 586) and Pixilate loaded; Moonblast and Tangled Feet not (Tangled Feet's stand-in is Keen Eye)
+  const game = { ...tables(), later: generations.laterNames({ moves: [{ id: 586 }], abilities: [['Pixilate', 183]] }) };
+  game.abilities.set('keen eye', 51);
+  const make = spec => packs.buildRow({ base: 'Umbreon', name: 'X', ...spec }, game, () => 26);
+  const { row } = make({ moves: [[1, 'Tackle'], [9, 'Play Rough'], [12, 'Moonblast'], [20, 583]], abilities: ['Pixilate', 'Tangled Feet'],
+    evolutions: [{ into: 'Raichu', knowsMove: 'Play Rough' }, { into: 'Raichu', knowsMove: 583 }] });
+  assert.deepEqual([0, 1, 2, 3].map(i => [row[0xba + i * 4], row.readUInt16BE(0xbc + i * 4)]), [[1, 33], [9, 586], [20, 586], [0, 0]], 'Moonblast left out');
+  assert.deepEqual([row[0x32], row[0x33]], [183, 51], 'Tangled Feet as Keen Eye');
+  assert.equal(row.readUInt16BE(0x9c + 2), 586, 'knows Play Rough, by name');
+  assert.equal(row.readUInt16BE(0x9c + 6 + 2), 586, 'and by number');
+  // nothing the game has: its base's
+  const base = make({ moves: [[1, 'Moonblast']], abilities: ['Bulletproof'] }).row;
+  assert.deepEqual([base[0xba], base.readUInt16BE(0xbc), base[0x32]], [1, 33, 0]);
+  assert.throws(() => make({ moves: [[1, 'Hyper Moonbeam']] }), /move "Hyper Moonbeam" isn't one the game has/);
+  // without the later names (the later generations' own Pokémon, by the game's numbers), only the disc's
+  assert.throws(() => packs.buildRow({ base: 'Umbreon', name: 'X', moves: [[1, 'Play Rough']] }, tables(), noTarget), /move "Play Rough"/);
+});
+
 test('moves and abilities can be given by number, and TM moves by the moves they teach', () => {
   const game = tables();
   const { row } = packs.buildRow({ base: 'Umbreon', name: 'X', abilities: [26], moves: [[1, 33], [7, 'Bite']],
@@ -305,6 +335,37 @@ test('"evolvesFrom" adds an evolution into a pack Pokémon to the game\'s own Po
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('an evolution into a pack Pokémon names it by its folder or its name, from its own pack or another', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  try {
+    // The player's report: Fanglite in its own pack evolves into Frostfang, in another
+    writePack(root, 'fanglite', [['Fanglite', { base: 'Umbreon', name: 'Fanglite', evolutions: [{ into: 'Frostfang', level: 30 }] }]]);
+    writePack(root, 'frostfang', [['ice-wolf', { base: 'Umbreon', name: 'Frostfang' }]]);
+    writePack(root, 'mixed', [
+      ['pup', { base: 'Umbreon', name: 'Pup', evolutions: [{ into: 'WOLF', level: 20 }, { into: 'ice-wolf', level: 40 }, { into: 'frostfang/Ice-Wolf', level: 50 }, { into: 'Raichu', level: 60 }] }],
+      ['wolf', { base: 'Umbreon', name: 'Wolf' }],
+      ['raichu', { base: 'Umbreon', name: 'Raichu' }],
+      ['lost', { base: 'Umbreon', name: 'Lost', evolutions: [{ into: 'Nothing', level: 30 }] }]
+    ]);
+    writePack(root, 'twins', [['a', { base: 'Umbreon', name: 'Twin' }]]);
+    writePack(root, 'twins2', [['b', { base: 'Umbreon', name: 'Twin' }], ['c', { base: 'Umbreon', name: 'C', evolutions: [{ into: 'Twin', level: 30 }] }]]);
+    writePack(root, 'zz', [['d', { base: 'Umbreon', name: 'D', evolutions: [{ into: 'Twin', level: 30 }] }]]);
+    const loaded = packs.loadPacks(root, tables(), { ids: {} });
+    const id = name => loaded.pokemon.find(each => each.key === name).id;
+    const into = (name, i) => loaded.pokemon.find(each => each.key === name).row.readUInt16BE(0x9c + i * 6 + 4);
+    assert.equal(into('fanglite/Fanglite', 0), id('frostfang/ice-wolf'), 'by name, in another pack');
+    assert.equal(into('mixed/pup', 0), id('mixed/wolf'), 'by name in its own pack, whatever the case');
+    assert.equal(into('mixed/pup', 1), id('frostfang/ice-wolf'), 'by folder in another pack');
+    assert.equal(into('mixed/pup', 2), id('frostfang/ice-wolf'), 'as pack/folder');
+    assert.equal(into('mixed/pup', 3), id('mixed/raichu'), 'its own pack before the game');
+    assert.equal(into('twins2/c', 0), id('twins2/b'), 'its own pack before another');
+    const said = loaded.problems.map(problem => `${problem.entry}: ${problem.message}`);
+    assert.ok(said.includes('lost: evolution "into" "Nothing" isn\'t a Pokémon in the game or in your packs'), said.join('\n'));
+    assert.ok(said.includes('d: evolution "into" "Twin" is in more than one pack: name it as "twins/a" or "twins2/b"'), said.join('\n'));
+    assert.equal(said.length, 2);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('what "evolvesFrom" gets wrong is said plainly', () => {
   const game = tables();
   const wrong = (evolvesFrom, pattern) => assert.throws(() => packs.buildRow({ base: 'Umbreon', name: 'X', evolvesFrom }, game, noTarget), pattern);
@@ -363,6 +424,63 @@ test('a pokemon.json is written as a person would: short lists on one line, long
 });
 
 const STAT_VALUES = [95, 65, 110, 60, 130, 65];
+
+// A later generation's Pokémon as generationPokemon gives it: Lucario (448, the game's 474) with a model and cry of its own
+function lucario(game) {
+  const row = Buffer.from(game.species[2].row);
+  row.writeUInt16BE(448, 0x12); row[0x30] = 1; row[0x31] = 8;
+  return { id: 474, national: 448, name: 'LUCARIO', row, more: { evolutions: [], moves: [] }, assets: { model: Buffer.alloc(0x400, 4) },
+    images: { body: null, face: null }, icon: null, cry: { rate: 32000, samples: new Int16Array(4), wav: Buffer.from('cry') } };
+}
+
+test('a pack takes all seven generations\' Pokémon: the ones the settings bring, as the game\'s own are', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
+  try {
+    const game = tables(), generation = lucario(game);
+    const forPacks = packs.packTables(game, { moves: [], abilities: [] }, [generation]);
+    // (a later Pokémon the settings don't bring, made as its generation would: Riolu, here with nothing of its own)
+    forPacks.later.makeSpecies = value => (forPacks.later.species(value)?.number === 447
+      ? { id: null, national: 447, name: 'RIOLU', row: (() => { const row = Buffer.from(game.species[2].row); row.writeUInt32BE(packs.DOLL_MODEL, 0x2c); row[0x9c] = 1; row.writeUInt16BE(474, 0xa0); row[0xa2] = 1; row.writeUInt16BE(1100 - 1, 0xa6); return row; })(),
+        looks: { assets: {}, images: {}, doll: true, cry: null } } : null);
+    forPacks.later.standInModel = value => (forPacks.later.species(value)?.number === 447 ? 77 : null);
+    writePack(root, 'later', [
+      ['aura', { base: 'Lucario', name: 'Aura', evolutions: [{ into: 'Lucario', item: 'Dusk Stone' }, { into: 'Garchomp', level: 48 }, { into: 'Raichu', level: 30, gender: 'male' }],
+        evolvesFrom: [{ from: 'Lucario', heldItem: 'Razor Claw' }, { from: 'Garchomp', level: 60 }] }],
+      ['owncry', { base: 'Umbreon', name: 'Owncry', cry: 'lucario' }],
+      ['riolu', { base: 'Riolu', name: 'Riolux' }],
+      ['riolumodel', { base: 'Riolu', name: 'Riolumodel' }, { 'model.pkx': Buffer.alloc(0x400, 5) }],
+      ['wrong', { base: 'Lucariooo', name: 'Wrong' }]
+    ]);
+    const loaded = packs.loadPacks(root, forPacks, { ids: {} });
+    const by = folder => loaded.pokemon.find(each => each.folder === folder);
+    const aura = by('aura');
+    assert.equal(aura.base.looks, generation, 'based on Lucario as the settings bring it');
+    assert.deepEqual([aura.row.readUInt16BE(0x12), aura.row[0x30], aura.row[0x31]], [448, 1, 8]);
+    assert.equal(aura.assets.model, generation.assets.model, 'with no model of its own, Lucario\'s');
+    assert.equal(aura.cry, generation.cry, 'and its cry');
+    // into Lucario by a Dusk Stone: by level 35, as the later generations' own; Garchomp isn't in the game: left out
+    const evolutions = [0, 1, 2].map(i => [aura.row[0x9c + i * 6], aura.row.readUInt16BE(0x9e + i * 6), aura.row.readUInt16BE(0xa0 + i * 6)]);
+    assert.deepEqual(evolutions, [[4, 35, 474], [18, 30, 26], [0, 0, 0]]);
+    assert.equal(by('owncry').cry, generation.cry, '"cry" naming a later Pokémon: its cry');
+    // Riolu's generation isn't on: made as it would be, its doll; its evolution into Lucario stays, its other is left out
+    const riolu = by('riolu');
+    assert.equal(riolu.doll, true);
+    assert.equal(riolu.row.readUInt32BE(0x2c), packs.DOLL_MODEL);
+    // with a model of its own, no doll: its stand-in's model id, so the game shows its model
+    assert.equal(by('riolumodel').doll, undefined);
+    assert.equal(by('riolumodel').row.readUInt32BE(0x2c), 77);
+    assert.deepEqual([riolu.row[0x9c], riolu.row.readUInt16BE(0xa0), riolu.row[0xa2]], [1, 474, 0]);
+    assert.match(loaded.problems.map(problem => `${problem.entry}: ${problem.message}`).join('\n'), /^wrong: base "Lucariooo" isn't a Pokémon in the game$/);
+    // "evolvesFrom" Lucario: into Lucario's own row (by level 35 for its Razor Claw); Garchomp's is left out
+    packs.ownRows(game, { ownSpecies: [] }, [generation], loaded.pokemon);
+    assert.deepEqual([generation.row[0x9c], generation.row.readUInt16BE(0x9e), generation.row.readUInt16BE(0xa0)], [4, 35, aura.id]);
+    assert.equal(aura.evolvesFrom.length, 1);
+    // Make a pack of Lucario: the pack it makes is Lucario again
+    const spec = packs.exportSpec(forPacks, 448);
+    assert.equal(spec.base, 'Lucario');
+    assert.equal(spec.name, 'LUCARIO');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test('packs are read from their folders; what is wrong is left out and said', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
@@ -569,6 +687,78 @@ test('the models of the form a Battle Revolution Pokémon changes into go to the
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// The Pokédex and the team builder list hundreds of these: listing leaves out the game's sprite files and box icons, and
+// names the models' and cry's files rather than reading them, so a list doesn't read every model (well over 100 MB).
+test('listing a later generation\'s Pokémon reads only what a list shows: models and cry by their paths, no game sprites', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-listing-'));
+  try {
+    const model = byte => Buffer.alloc(0x100, byte), body = pokedex.png(2, 2, Buffer.alloc(16, 0xff));
+    const folder = path.join(root, '421');
+    fs.mkdirSync(folder, { recursive: true });
+    const files = { 'model.pkx': model(1), 'model-shiny.pkx': model(2), 'model-form1.pkx': model(3), 'model-female.pkx': model(7), 'body.png': body, 'cry.wav': Buffer.from('not a cry') };
+    for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), data);
+    const built = { species: [{ id: 447, number: 421, generation: 4, spec: { base: 'Umbreon', name: 'Cherrim' } }], moves: [] };
+    const [full] = packs.generationPokemon(tables(), built, { modelsDirectory: root }).pokemon;
+    const [listed] = packs.generationPokemon(tables(), built, { modelsDirectory: root, listing: true }).pokemon;
+    assert.ok(Buffer.isBuffer(full.assets.model) && full.assets.body && full.icon, 'as the game\'s file has it');
+    assert.equal(listed.listing, true);
+    assert.equal(listed.assets.model, path.join(folder, 'model.pkx'));
+    assert.equal(listed.assets.modelShiny, path.join(folder, 'model-shiny.pkx'));
+    assert.equal(listed.assets.body, undefined, 'no game sprite');
+    assert.equal(listed.icon, null, 'no box icon');
+    assert.deepEqual(listed.images.body, body, 'its picture, for the list to show');
+    assert.deepEqual(listed.forms.map(each => [each.form, each.model]),
+      [[1, path.join(folder, 'model-form1.pkx')], [packs.FORM_FEMALE, path.join(folder, 'model-female.pkx')]]);
+    assert.equal(full.cry, null, 'a cry that can\'t be read is left out of the game\'s file');
+    assert.deepEqual(listed.cry, { file: path.join(folder, 'cry.wav') }, 'read when it\'s played');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// Issue #296: Shellos and Gastrodon. pbr2pkx (version 28) makes model.pkx and face.png the West Sea's and model-form1 the
+// East Sea's with face-form1.png its face; the game gives a Pokémon its sea by its personality (host/pokemonlook.c), and
+// a form's face comes from FFAC, so the East Sea's model is shown with the East Sea's face, not the West Sea's.
+test('a Battle Revolution form 1 with a face of its own (the East Sea\'s Shellos) takes that face into FFAC', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-sea-'));
+  try {
+    const model = byte => Buffer.alloc(0x100, byte);
+    const face = (r, g, b) => pokedex.png(2, 2, Buffer.from(Array(4).fill([r, g, b, 0xff]).flat()));
+    const folders = { 422: { 'model.pkx': model(1), 'model-shiny.pkx': model(2), 'model-form1.pkx': model(3), 'model-form1-shiny.pkx': model(4),
+      'face.png': face(0xf0, 0x90, 0xc0), 'face-form1.png': face(0x20, 0x80, 0xf0), 'face-form1-shiny.png': face(0x60, 0x40, 0xa0) },
+      421: { 'model.pkx': model(5), 'model-form1.pkx': model(6) } };
+    for (const [number, files] of Object.entries(folders)) {
+      fs.mkdirSync(path.join(root, number), { recursive: true });
+      for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(root, number, name), data);
+    }
+    const t = tables();
+    const spec = name => ({ base: 'Umbreon', name });
+    const built = { species: [{ id: 448, number: 422, generation: 4, spec: spec('Shellos') }, { id: 447, number: 421, generation: 4, spec: spec('Cherrim') }], moves: [] };
+    const { pokemon } = packs.generationPokemon(t, built, { modelsDirectory: root });
+    const [shellos, cherrim] = pokemon;
+    assert.equal(shellos.forms.length, 1);
+    assert.ok(Buffer.isBuffer(shellos.forms[0].face), 'the East Sea\'s face');
+    assert.notDeepEqual(shellos.forms[0].face, shellos.assets.face, 'not the West Sea\'s');
+    // the East Sea's face (blue) above its shiny one (purple), as spriteFile lays them out
+    assert.deepEqual(shellos.forms[0].face, packs.spriteFile('face', t.headers.face, folders[422]['face-form1.png'], folders[422]['face-form1-shiny.png']));
+    assert.equal(cherrim.forms.length, 1);
+    assert.equal(cherrim.forms[0].face, undefined, 'Cherrim\'s Sunshine Form has no face of its own: as before');
+    const file = packs.compile({ pokemon });
+    const chunks = new Map();
+    for (let at = 16; at < file.length;) {
+      const tag = file.toString('latin1', at, at + 4), size = file.readUInt32BE(at + 4);
+      chunks.set(tag, file.subarray(at + 8, at + 8 + size));
+      at += 8 + Math.ceil(size / 4) * 4;
+    }
+    const form = chunks.get('FORM');
+    assert.equal(form.readUInt32BE(0), 2, 'both form 1 models');
+    const ffac = chunks.get('FFAC');
+    assert.ok(ffac, 'FFAC chunk emitted');
+    assert.equal(ffac.readUInt32BE(0), 1, 'one face: Shellos\'s East Sea, not Cherrim\'s');
+    assert.deepEqual([ffac.readUInt16BE(4), ffac.readUInt16BE(6), ffac.readUInt16BE(8)], [448, 1, 0], 'species, form 1, no name');
+    const faceLen = ffac.readUInt32BE(12);
+    assert.deepEqual(ffac.subarray(16, 16 + faceLen), shellos.forms[0].face);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('Replace all models: the game\'s own Pokémon\'s Battle Revolution models go to the game in a chunk of their own', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-look-'));
   try {
@@ -638,9 +828,13 @@ test('a pack\'s cry.wav and a Battle Revolution one are read beside their Pokém
     const spec = name => ({ base: 'Umbreon', name });
     const built = { species: [{ id: 413, number: 387, generation: 4, spec: spec('Turtwig') }, { id: 414, number: 388, generation: 4, spec: spec('Grotle') }], moves: [] };
     const { pokemon } = packs.generationPokemon(tables(), built, { modelsDirectory: models });
-    assert.deepEqual(pokemon.map(each => [each.national, Boolean(each.cry), Boolean(each.assets.model)]), [[387, true, false], [388, false, false]]);
-    const [entry] = packs.pokedexEntries([pokemon[0]], tables());
-    assert.match(entry.status.note, /with its cry from your Battle Revolution disc\. Umbreon stands in for its looks until its Battle Revolution assets are made\./);
+    // without a model each is Substitute's doll: its own cry where it has one, else silence
+    assert.deepEqual(pokemon.map(each => [each.national, each.cry?.samples.length, Boolean(each.assets.model), Boolean(each.doll)]), [[387, 2, false, true], [388, 400, false, true]]);
+    assert.ok(pokemon[1].cry.samples.every(sample => sample === 0));
+    assert.equal(pokemon[0].row.readUInt32BE(0x2c), packs.DOLL_MODEL);
+    const [own, silent] = packs.pokedexEntries(pokemon, tables());
+    assert.match(own.status.note, /it's a Substitute doll: choose where its models come from under Settings → Later generations → Pokémon models\./);
+    assert.match(silent.status.note, /it's a Substitute doll, with no cry: choose/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -662,7 +856,7 @@ test('a 3DS Pokémon\'s forms are Pokédex looks, each then its shiny one, and o
       { folder: '../escape', name: 'Escape', form: 3, female: false }]));
     const mega = { title: 'Mega Evolution', note: 'Mega Evolution isn\'t in the game, so no Pokémon becomes this: its model from your 3DS ROM, to look at.',
       info: { types: ['Fire', 'Dragon'], stats: [78, 130, 111, 130, 85, 100], abilities: ['Tough Claws'], height: '5\'07"', weight: '243.6 lbs' } };
-    const female = { title: 'Female look', note: 'How a female one looks in the 3DS games. The game shows female and male ones alike, as the usual model.', info: {} };
+    const female = { title: 'Female look', note: 'How a female one looks. The game shows a female one with this model.', info: {} };
     assert.deepEqual(packs.formLooks(root), [
       { id: 'form:mega-charizard-x', label: 'Mega Charizard X', ...mega }, { id: 'form:mega-charizard-x:shiny', label: 'Shiny Mega Charizard X', ...mega },
       { id: 'form:female', label: 'Female', ...female }]);
@@ -671,7 +865,210 @@ test('a 3DS Pokémon\'s forms are Pokédex looks, each then its shiny one, and o
     for (const bad of ['form:../escape', 'form:female:other', 'model', 'form:a:shiny:more', 'form:'])
       assert.throws(() => packs.formModelFile(root, bad), /no such form/);
     assert.deepEqual(packs.formLooks(path.join(root, 'nowhere')), [], 'none before they are made');
+    assert.deepEqual(packs.formLooks(root, { female: false }).map(look => look.id), ['form:mega-charizard-x', 'form:mega-charizard-x:shiny'],
+      'a Pokémon to Arceus: not its 3DS female model');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// The FORM chunk's entries: [species, form, model's first byte, shiny model's size]
+function formEntries(bin) {
+  for (let at = 16; at < bin.length;) {
+    const tag = bin.toString('ascii', at, at + 4), len = bin.readUInt32BE(at + 4), body = bin.subarray(at + 8, at + 8 + len);
+    at += 8 + ((len + 3) & ~3);
+    if (tag !== 'FORM') continue;
+    const out = [];
+    for (let i = 0, p = 4; i < body.readUInt32BE(0); i++) {
+      const entry = [body.readUInt16BE(p), body.readUInt16BE(p + 2)];
+      p += 4;
+      const size = body.readUInt32BE(p);
+      entry.push(body[p + 4]);
+      p += 4 + ((size + 3) & ~3);
+      const shiny = body.readUInt32BE(p);
+      entry.push(shiny);
+      p += 4 + ((shiny + 3) & ~3);
+      out.push(entry);
+    }
+    return out;
+  }
+  return [];
+}
+
+test('a female Pokémon to Arceus has Battle Revolution\'s female model, never a 3DS one beside her species\' others', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'female-'));
+  try {
+    const put = (dir, files) => {
+      fs.mkdirSync(dir, { recursive: true });
+      for (const [name, byte] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), Buffer.alloc(0x140, byte));
+    };
+    // the 3DS conversion: female models of Pikachu (the game's own), Shinx (Battle Revolution's) and Unfezant (its own)
+    const usum = path.join(root, 'usum');
+    for (const national of [25, 403, 521]) {
+      put(path.join(usum, String(national), 'forms', 'female'), { 'model.pkx': 0x3d, 'model-shiny.pkx': 0x3e });
+      fs.writeFileSync(path.join(usum, String(national), 'forms', 'forms.json'), JSON.stringify([{ folder: 'female', name: 'Female', form: 0, female: true, kind: 'female' }]));
+    }
+    put(path.join(usum, '25', 'forms', 'cap'), { 'model.pkx': 0x3c });
+    const listed = JSON.parse(fs.readFileSync(path.join(usum, '25', 'forms', 'forms.json'), 'utf8'));
+    fs.writeFileSync(path.join(usum, '25', 'forms', 'forms.json'), JSON.stringify([...listed, { folder: 'cap', name: 'Original Cap', form: 1, female: false, kind: 'form' }]));
+    const forms = packs.formModels(tables(), usum, [{ id: 429, national: 403, name: 'Shinx' }, { id: 547, national: 521, name: 'Unfezant' }]);
+    assert.deepEqual(forms.map(form => [form.national, form.form, form.kind]), [[25, 1, 'form'], [521, packs.FORM_FEMALE, 'female']],
+      'Pikachu keeps its other forms, Unfezant (a 3DS Pokémon) its female model; Pikachu and Shinx have no 3DS female model');
+
+    // Battle Revolution's: Shinx with a female model, Luxio without (made by an older converter)
+    const pbr = path.join(root, 'pbr');
+    put(path.join(pbr, '403'), { 'model.pkx': 0xb0, 'model-shiny.pkx': 0xb1, 'model-female.pkx': 0xf0, 'model-female-shiny.pkx': 0xf1 });
+    put(path.join(pbr, '404'), { 'model.pkx': 0xb0, 'model-shiny.pkx': 0xb1 });
+    const spec = name => ({ base: 'Umbreon', name });
+    const built = { species: [{ id: 429, number: 403, generation: 4, spec: spec('Shinx') }, { id: 430, number: 404, generation: 4, spec: spec('Luxio') }], moves: [] };
+    const { pokemon } = packs.generationPokemon(tables(), built, { modelsDirectory: pbr });
+    assert.deepEqual(pokemon.map(each => (each.forms || []).map(form => [form.form, form.model[0], form.modelShiny[0]])), [[[packs.FORM_FEMALE, 0xf0, 0xf1]], []]);
+
+    // Replace all models: Pikachu's Battle Revolution female model, with its models
+    put(path.join(pbr, '25'), { 'model.pkx': 0xa0, 'model-female.pkx': 0xa2 });
+    put(path.join(pbr, '26'), { 'model.pkx': 0xa0 });
+    const looks = packs.ownModels(tables(), pbr, [25, 26]);
+    assert.deepEqual(looks.map(each => [each.national, each.female && each.female.model[0], each.female && each.female.modelShiny]), [[25, 0xa2, null], [26, null, null]]);
+
+    const contents = { pokemon, looks, forms };
+    assert.deepEqual(formEntries(packs.compile(contents)), [[429, packs.FORM_FEMALE, 0xf0, 0x140], [25, packs.FORM_FEMALE, 0xa2, 0], [25, 1, 0x3c, 0], [547, packs.FORM_FEMALE, 0x3d, 0x140]],
+      'the game gets Shinx\'s and Pikachu\'s from Battle Revolution, Unfezant\'s from the 3DS');
+    // over the game's limit: Pikachu's goes with Replace all models, then the female models and cosmetic forms
+    const full = packs.compile(contents).length, withoutLooks = packs.compile({ ...contents, looks: [] });
+    assert.deepEqual(formEntries(packs.compileWithin(contents, full - 1).bytes), [[429, packs.FORM_FEMALE, 0xf0, 0x140], [25, 1, 0x3c, 0], [547, packs.FORM_FEMALE, 0x3d, 0x140]]);
+    assert.deepEqual(formEntries(packs.compileWithin(contents, withoutLooks.length - 1).bytes), []);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('forms\' PC box pictures go into FBOX: Colosseum\'s body sprites and XD\'s icon, for the forms that have a body.png', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fbox-'));
+  try {
+    const t = tables();
+    const pixels = (rgba, n = 4) => Buffer.concat(Array.from({ length: n }, () => Buffer.from(rgba)));
+    const put = (national, folder, entry, files) => {
+      const dir = path.join(root, String(national), 'forms', folder);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'model.pkx'), Buffer.alloc(0x140, 0xaa));
+      for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), data);
+      const list = path.join(root, String(national), 'forms', 'forms.json');
+      const listed = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : [];
+      fs.writeFileSync(list, JSON.stringify([...listed, { folder, ...entry }]));
+    };
+    // Umbreon: a Mega look with a normal and shiny body sprite, and a form without one (an older conversion's)
+    put(197, 'mega', { name: 'Mega Umbreon', form: 1, female: false, kind: 'mega' },
+      { 'body.png': pokedex.png(2, 2, pixels([0x20, 0x80, 0xf0, 0xff])), 'body-shiny.png': pokedex.png(2, 2, pixels([0xf0, 0x40, 0x20, 0xff])) });
+    put(197, 'other', { name: 'Other', form: 2, female: false, kind: 'form' }, {});
+    const forms = packs.formModels(t, root, []);
+    assert.deepEqual(forms.map(form => [form.form, !!form.body, !!form.bodyShiny, form.icon && [form.icon.width, form.icon.height]]),
+      [[1, true, true, [64, 64]], [2, false, false, null]]);
+    assert.equal(forms[0].body.length, 0x80 + 64 * 64 * 4, 'a body sprite as a pack Pokémon\'s: the disc\'s header, 64x64 RGBA8');
+
+    const bin = packs.compile({ forms });
+    const chunks = new Map();
+    for (let at = 16; at < bin.length;) {
+      const tag = bin.toString('ascii', at, at + 4), len = bin.readUInt32BE(at + 4);
+      chunks.set(tag, bin.subarray(at + 8, at + 8 + len));
+      at += 8 + ((len + 3) & ~3);
+    }
+    const fbox = chunks.get('FBOX');
+    assert.ok(fbox, 'FBOX chunk emitted');
+    assert.equal(fbox.readUInt32BE(0), 1, 'only the form with box pictures');
+    let at = 4;
+    assert.deepEqual([fbox.readUInt16BE(at), fbox.readUInt16BE(at + 2)], [197, 1]);
+    at += 4;
+    const blobs = [];
+    for (let s = 0; s < 2; s++) { const n = fbox.readUInt32BE(at); blobs.push(fbox.subarray(at + 4, at + 4 + n)); at += 4 + ((n + 3) & ~3); }
+    assert.ok(blobs[0].equals(forms[0].body) && blobs[1].equals(forms[0].bodyShiny), 'the body sprites');
+    assert.deepEqual([fbox[at], fbox[at + 1]], [64, 64], 'the icon\'s size');
+    at += 4;
+    for (let s = 0; s < 2; s++) {
+      const colours = fbox.readUInt16BE(at);
+      assert.deepEqual([...forms[0].icon.images[s].palette], Array.from({ length: colours }, (_, i) => fbox.readUInt16BE(at + 4 + i * 2)), 'its palette, as ICON\'s');
+      at += (4 + colours * 2 + 3) & ~3;
+      at += (64 * 64 + 3) & ~3;
+    }
+    assert.equal(at, fbox.length, 'nothing after it');
+    // with no form's body.png, no chunk
+    assert.ok(!packs.compile({ forms: forms.slice(1) }).includes(Buffer.from('FBOX')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('form display names and faces go into FFAC alongside FORM, keeping FORM unchanged', () => {
+  assert.equal(packs.formDisplayName('CHARIZARD', { kind: 'mega', name: 'Mega Charizard X' }), 'MEGA CHARIZARD X');
+  assert.equal(packs.formDisplayName('GROUDON', { kind: 'mega', name: 'Primal Reversion' }), 'PRIMAL GROUDON');
+  assert.equal(packs.formDisplayName('VULPIX', { kind: 'other', name: 'Alola Form' }), 'ALOLA VULPIX');
+  assert.equal(packs.formDisplayName('CHERRIM', { kind: 'battle', name: 'Sunshine Form' }), 'SUNSHINE CHERRIM');
+  assert.equal(packs.formDisplayName('AEGISLASH', { kind: 'battle', name: 'Blade Forme' }), 'BLADE AEGISLASH');
+  assert.equal(packs.formDisplayName('GIRATINA', { kind: 'held', name: 'Origin Forme' }), 'GIRATINA-ORIGIN');
+  assert.equal(packs.formDisplayName('ARCEUS', { kind: 'held', name: 'Fire' }), 'ARCEUS-FIRE');
+  assert.equal(packs.formDisplayName('PIKACHU', { kind: 'female', female: true, name: 'Female' }), '');
+  assert.equal(packs.formDisplayName('VIVILLON', { kind: 'other', name: 'Polar Pattern' }), '');
+
+  assert.equal(packs.formRowDisplayName('Rotom-Heat'), 'HEAT ROTOM');
+  assert.equal(packs.formRowDisplayName('Kyurem-Black'), 'BLACK KYUREM');
+  assert.equal(packs.formRowDisplayName('Hoopa-Unbound'), 'HOOPA UNBOUND');
+  assert.equal(packs.formRowDisplayName('Giratina-Origin'), 'GIRATINA-ORIGIN');
+  assert.equal(packs.formRowDisplayName('Meowstic-F'), '');
+  assert.equal(packs.formRowDisplayName('Pumpkaboo-Large'), '');
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ffac-'));
+  try {
+    const t = tables();
+    const charizard = t.species.find(each => each.national === 197) || t.species[0];
+    const dir = path.join(root, String(charizard.national), 'forms', 'mega-x');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'model.pkx'), Buffer.alloc(0x140, 0xaa));
+    fs.writeFileSync(path.join(dir, 'face.png'), pokedex.png(2, 2, Buffer.from([0x20, 0x80, 0xf0, 0xff, 0x20, 0x80, 0xf0, 0xff, 0x20, 0x80, 0xf0, 0xff, 0x20, 0x80, 0xf0, 0xff])));
+    fs.writeFileSync(path.join(dir, 'face-shiny.png'), pokedex.png(2, 2, Buffer.from([0xf0, 0x40, 0x20, 0xff, 0xf0, 0x40, 0x20, 0xff, 0xf0, 0x40, 0x20, 0xff, 0xf0, 0x40, 0x20, 0xff])));
+    fs.writeFileSync(path.join(root, String(charizard.national), 'forms', 'forms.json'), JSON.stringify([
+      { folder: 'mega-x', name: `Mega ${charizard.name} X`, form: 1, female: false, kind: 'mega' },
+    ]));
+    const forms = packs.formModels(t, root, []);
+    assert.equal(forms.length, 1);
+    assert.equal(forms[0].displayName, `MEGA ${charizard.name.toUpperCase()} X`);
+    assert.ok(Buffer.isBuffer(forms[0].face) && forms[0].face.length > 0x40, 'form face encoded as GX RGBA8 sprite');
+
+    const bin = packs.compile({
+      forms,
+      pokemon: [{ id: 800, displayName: 'HEAT ROTOM', name: 'ROTOM', row: Buffer.alloc(0x11c), assets: {}, base: {} }],
+    });
+    const chunks = new Map();
+    for (let at = 16; at < bin.length;) {
+      const tag = bin.toString('ascii', at, at + 4), len = bin.readUInt32BE(at + 4);
+      chunks.set(tag, bin.subarray(at + 8, at + 8 + len));
+      at += 8 + ((len + 3) & ~3);
+    }
+    assert.ok(chunks.has('FORM'), 'FORM chunk emitted');
+    assert.ok(chunks.has('FFAC'), 'FFAC chunk emitted');
+    const ffac = chunks.get('FFAC');
+    assert.equal(ffac.readUInt32BE(0), 2, 'one form face+name entry plus one separate-species form row name');
+    let at = 4;
+    const entries = [];
+    for (let i = 0; i < 2; i++) {
+      const species = ffac.readUInt16BE(at), form = ffac.readUInt16BE(at + 2), nameLen = ffac.readUInt16BE(at + 4);
+      at += 8;
+      let name = '';
+      for (let j = 0; j < nameLen; j++) name += String.fromCharCode(ffac.readUInt16BE(at + j * 2));
+      at += ((nameLen * 2) + 3) & ~3;
+      const faceLen = ffac.readUInt32BE(at);
+      at += 4;
+      const face = ffac.subarray(at, at + faceLen);
+      at += (faceLen + 3) & ~3;
+      entries.push({ species, form, name, faceLen: face.length });
+    }
+    assert.deepEqual(entries, [
+      { species: charizard.id, form: 1, name: `MEGA ${charizard.name.toUpperCase()} X`, faceLen: forms[0].face.length },
+      { species: 800, form: 0, name: 'HEAT ROTOM', faceLen: 0 },
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The game's faces look to the picture's right (it mirrors them in the box on the left of the screen); the 3DS
+// converter draws its faces turned to the left, so they're mirrored on the way into the game.
+test('a 3DS conversion\'s face is mirrored to look right, as the game\'s own faces do', () => {
+  const image = { width: 2, height: 1, rgba: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]) };
+  assert.deepEqual([...packs.mirrored(image).rgba], [5, 6, 7, 8, 1, 2, 3, 4]);
+  assert.deepEqual([...image.rgba], [1, 2, 3, 4, 5, 6, 7, 8], 'the image read stays as it was');
 });

@@ -105,6 +105,15 @@ test('real launcher game failures preserve status without quoting warnings and c
   assert.match(saved, /\[stdout\] ok\n\[launcher\] ✓ Next finished/);
 });
 
+test('a game that closes for a soft reset (B+X+START) is no failure, and play starts it again', async t => {
+  const runtime = main(t);
+  const reset = await runtime.launch(process.execPath, ['-e', 'process.exitCode=75'], {}, 'Play Pokémon XD', true);
+  assert.deepEqual({ ...reset }, { ok: true, softReset: true });
+  assert.ok(runtime.activityLog.snapshot().some(entry => entry.stream === 'launcher' && entry.text === 'Soft reset (B+X+START): starting the game again.'));
+  // only the game's exit means a reset: a task's 75 is a failure
+  await assert.rejects(runtime.launch(process.execPath, ['-e', 'process.exitCode=75'], {}, 'Build game'), /code 75/);
+});
+
 test('the launcher logs captured commands and errors while preserving their returned stdout', async t => {
   const runtime = main(t);
   assert.equal(await runtime.capture(process.execPath, ['-e',
@@ -244,7 +253,13 @@ test('XD gets the later generations the settings ask for, and its packs, made fr
   const read = [], built = [], originals = { readGameTables: pokemonPacks.readGameTables, generationPokemon: pokemonPacks.generationPokemon, ownRows: pokemonPacks.ownRows, build: generations.build };
   t.after(() => { Object.assign(pokemonPacks, { readGameTables: originals.readGameTables, generationPokemon: originals.generationPokemon, ownRows: originals.ownRows }); generations.build = originals.build; });
   pokemonPacks.readGameTables = rom => { read.push(rom); return { rom }; };
-  pokemonPacks.generationPokemon = (_tables, _built, options) => { assert.ok(options?.modelsDirectory, 'with the Battle Revolution models, as Colosseum\'s'); return { pokemon: [], problems: [] }; };
+  pokemonPacks.generationPokemon = (_tables, _built, options) => {
+    // each generation's models from the source Pokémon models chooses, as Colosseum's: Generation 4 Battle Revolution's
+    // (auto, without either file), the later ones the 3DS games'
+    assert.equal(JSON.stringify(options?.sources), JSON.stringify({ 4: 'pbr', 5: '3ds', 6: '3ds', 7: '3ds' }));
+    assert.ok(options.modelsDirectories[4] && options.modelsDirectories[6]);
+    return { pokemon: [], problems: [] };
+  };
   // the game's own Pokémon as Platinum has them (Yanma: its evolutions and level-up moves), which XD takes too (host/evolutions.c)
   pokemonPacks.ownRows = (_tables, built) => ({ rows: built.rules ? [{ id: 193, evolutions: Buffer.alloc(30), moves: Buffer.alloc(40) }] : [], problems: [] });
   generations.build = (tables, settings) => {
@@ -278,6 +293,47 @@ test('XD gets the later generations the settings ask for, and its packs, made fr
   assert.match(runtime.activityLog.snapshot().map(entry => entry.text).join('\n'),
     /Pokémon packs weren't loaded: XD's Pokémon packs and later generations are made from Pokémon Colosseum's disc\. Choose Colosseum on the Play page/);
   assert.equal(runtime.teamDiscReady(), false);
+});
+
+// A file of Pokémon that can't be written (issue: "no space left on device") stops the game: it had played without the
+// file, and the save's later-generation Pokémon left blank places in the party and forgot their later moves.
+test('a file of Pokémon the drive has no room for stops the game, and what was written of it goes', t => {
+  const runtime = main(t);
+  const { gcm } = require('./disc-fixture');
+  const pokemonPacks = require('../src/pokemon-packs'), generations = require('../src/generations');
+  const colosseum = path.join(runtime.root, 'colosseum.iso'), xd = path.join(runtime.root, 'xd.iso');
+  fs.writeFileSync(colosseum, gcm()); fs.writeFileSync(xd, gcm('GXXE01', 0, 'Pokemon XD'));
+  const originals = { readGameTables: pokemonPacks.readGameTables, generationPokemon: pokemonPacks.generationPokemon, ownRows: pokemonPacks.ownRows, build: generations.build, writeFileSync: fs.writeFileSync };
+  t.after(() => { Object.assign(pokemonPacks, { readGameTables: originals.readGameTables, generationPokemon: originals.generationPokemon, ownRows: originals.ownRows }); generations.build = originals.build; fs.writeFileSync = originals.writeFileSync; });
+  pokemonPacks.readGameTables = rom => ({ rom });
+  pokemonPacks.generationPokemon = () => ({ pokemon: [], problems: [] });
+  pokemonPacks.ownRows = () => ({ rows: [], problems: [] });
+  generations.build = (tables, settings) => ({ moves: [], species: [], abilities: [], rules: { generation: settings.battleRules, features: 3, categories: Buffer.alloc(4), changed: [], species: [] } });
+  const folder = path.join(runtime.root, 'cache');
+  fs.mkdirSync(folder);
+  const file = path.join(folder, 'pokemon-packs.bin');
+  let full = true;
+  fs.writeFileSync = (target, data, ...rest) => {
+    if (full && target === file) {
+      originals.writeFileSync(target, data.subarray(0, 8));   // cut short, as a full drive leaves it
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    }
+    return originals.writeFileSync(target, data, ...rest);
+  };
+  for (const game of ['xd', 'colosseum']) {
+    runtime.setConfig({ game, rom: game === 'xd' ? xd : colosseum, settings: { battleRules: 4, generationPokemon: [4] }, games: { colosseum: { rom: colosseum } } });
+    assert.throws(() => runtime.preparePlayPacks(game === 'xd' ? xd : colosseum, folder), error => {
+      assert.equal(error.stopsPlay, true, 'the game isn\'t started');
+      assert.match(error.message, /couldn't be written to .*the drive is full: it needs 1 MB.*so the game wasn't started.*missing from your party.*Free some space on that drive/);
+      return true;
+    }, game);
+    assert.equal(fs.existsSync(file), false, `${game}: the cut-short file is gone`);
+  }
+  assert.doesNotMatch(runtime.activityLog.snapshot().map(entry => entry.text).join('\n'), /weren't loaded/);
+  // with room again the file is written and played
+  full = false;
+  assert.equal(runtime.preparePlayPacks(colosseum, folder).file, file);
+  assert.equal(fs.readFileSync(file).subarray(0, 4).toString('latin1'), 'CPKM');
 });
 
 // crossLater reads the room's rules it is given: called with none (as main's Story party code did after generation 6's

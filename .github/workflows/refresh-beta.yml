@@ -5,7 +5,10 @@ name: Refresh Beta
 #     launcher, or the game's branch has commits that change the game (not docs,
 #     tests or workflows alone in either; put [skip ci] in a launcher commit
 #     message to skip the push build);
-#   - Actions > Refresh Beta > Run workflow rebuilds it right away.
+#   - Actions > Refresh Beta > Run workflow rebuilds it right away. Give it a
+#     launcher commit under "notes since" to announce every changelog note
+#     added since that commit, such as the Beta before last to post the last
+#     Beta's notes again, instead of only those since the Beta it replaces.
 # The build itself is build.yml with "beta". Pokémon XD (src/xd-release.json) is
 # on the same repository and branch (scripts/game-pins.js checks), so the game's
 # branch moving rebuilds both games, from the same newest commit.
@@ -15,6 +18,11 @@ on:
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
+    inputs:
+      notes_since:
+        description: Announce the changelog notes added since this launcher commit (empty for since the current Beta)
+        type: string
+        default: ''
 permissions:
   contents: read
 # One Beta build at a time. A push to main (merges are linear, so the newest
@@ -73,6 +81,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       beta: true
+      notes-since: ${{ inputs.notes_since || '' }}
     secrets: inherit
     permissions:
       contents: write

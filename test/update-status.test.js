@@ -113,3 +113,37 @@ test('an update stopped says so, and can be tried again', () => {
   assert.equal(view.lead, 'No network.');
   assert.deepEqual(view.primary, { label: 'Try again', action: 'update' });
 });
+
+test('with the other game installed, the offer can update it too; its step follows this game\'s', () => {
+  const otherGame = { id: 'xd', name: 'Pokémon XD', needsUpdate: true };
+  const d = data({ appUpdate: available, otherGame });
+  const plan = S.plan(d, notes);
+  assert.deepEqual(S.modal('offer', { data: d, notes, value: plan }).both, { label: 'Also update Pokémon XD' });
+  assert.equal(S.modal('offer', { data: data({ appUpdate: available }), notes, value: plan }).both, null, 'only when it is installed');
+  assert.equal(S.modal('offer', { data: d, notes, value: plan, context: 'play' }).both, null, 'not before Play');
+  assert.equal(S.modal('offer', { data: d, notes, value: plan, context: { title: 'Update to battle' } }).both, null);
+  const portable = S.plan(data({ appUpdate: { ...available, kind: 'portable' }, otherGame }), notes);
+  assert.equal(S.modal('offer', { data: d, notes, value: portable }).both, null, 'a portable launcher\'s update is a download');
+
+  // after the restart: this game, then the other
+  const flow = { phase: 'game', launcher: { from: '0.5.0', to: '0.5.1' }, game: { to: '2026.11.17.1' }, resumed: true, other: { id: 'xd', name: 'Pokémon XD' } };
+  let steps = S.steps(d, flow);
+  assert.deepEqual(steps.map(step => [step.state, step.title]), [['done', 'Downloaded launcher 0.5.1'], ['done', 'Restarted the launcher'],
+    ['active', 'Updating the game to 2026.11.17.1'], ['', 'Update Pokémon XD']]);
+  assert.equal(S.modal('progress', { data: d, flow }).eyebrow, 'UPDATING · STEP 3 OF 4');
+  const busy = { ...d, active: { label: 'Update game', percent: 25, detail: 'Building' } };
+  Object.assign(flow, { phase: 'other' });
+  steps = S.steps(busy, flow);
+  assert.deepEqual(steps.slice(2).map(step => [step.state, step.title, step.detail]), [['done', 'Updated the game to 2026.11.17.1', 'Your saves carried over.'],
+    ['active', 'Updating Pokémon XD', '25% · Building']]);
+  const view = S.modal('progress', { data: busy, flow });
+  assert.deepEqual([view.eyebrow, view.title, view.secondary.action], ['UPDATING · STEP 4 OF 4', 'Updating Pokémon XD', 'log']);
+  assert.deepEqual(S.chip(busy, plan, flow), { label: 'Updating game 25%', busy: true, title: 'Updating Pokémon XD' });
+  assert.equal(S.active(flow), true);
+  Object.assign(flow, { phase: 'done', other: { ...flow.other, state: 'done' } });
+  assert.deepEqual(S.steps(d, flow).at(-1).title, 'Updated Pokémon XD');
+  flow.other.state = 'skipped';
+  assert.deepEqual([S.steps(d, flow).at(-1).state, S.steps(d, flow).at(-1).title], ['done', 'Pokémon XD is up to date']);
+  // without the box, the steps are as before
+  assert.equal(S.steps(d, { ...flow, other: null }).length, 3);
+});

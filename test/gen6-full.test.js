@@ -20,11 +20,11 @@ const wire = (species, { item = 0, ability = 0, moves = [] } = {}) => {
 
 test('generation 6\'s file has all 721 Pokémon, each with everything a species row needs', () => {
   const data = generations.load(6);
-  assert.deepEqual([data.newSpecies, data.newMoves, data.newAbilities], [[494, 721], [355, 621], [77, 191]]);
-  assert.equal(Object.keys(data.species).length, 747, 'and the 26 forms with stats of their own, 722 on');
-  assert.deepEqual(data.forms, [722, 747]);
-  assert.equal(data.species[737].name, 'Landorus-Therian');
-  assert.equal(data.species[737].formOf, 645);
+  assert.deepEqual([data.newSpecies, data.newMoves, data.newAbilities], [[494, 721], [355, 621], [77, 223]]);
+  assert.equal(Object.keys(data.species).length, 765, 'and the 44 forms with stats of their own, 10748 on (their rows plus 10000)');
+  assert.deepEqual(data.forms, [10748, 10791]);
+  assert.equal(data.species[10763].name, 'Landorus-Therian');
+  assert.equal(data.species[10763].formOf, 645);
   for (let n = 1; n <= 721; n++) {
     const entry = data.species[n];
     for (const field of FIELDS) assert.ok(entry?.[field] !== undefined, `#${n} has ${field}`);
@@ -79,8 +79,21 @@ test('generations 5 and 6\'s held items are there, by the engine\'s numbers', ()
     assert.equal(Boolean(item.berry), name.endsWith('Berry'), name);
   });
   assert.equal(formats.gen6Item(676), true);
-  assert.equal(formats.gen6Item(677), false);
+  // then the Mega Stones and the Red and Blue Orbs (the game's host/gen6_megas.h: Venusaurite to Diancite)
+  assert.equal(byId.get(677)?.name, 'Venusaurite');
+  assert.equal(byId.get(725)?.name, 'Diancite');
+  assert.equal(items.filter(item => item.megaStone).length, 49);
+  assert.equal(formats.gen6Item(725), true);
+  // then the Z-Crystals (host/gen6_zmoves.h: Normalium Z to Mewnium Z)
+  assert.equal(byId.get(726)?.name, 'Normalium Z');
+  assert.equal(byId.get(747)?.name, 'Mewnium Z');
+  // (and generation 7's Pokémon's, Aloraichium Z to Ultranecrozium Z, 748 to 759)
+  assert.equal(items.filter(item => item.zCrystal).length, 34);
+  assert.equal(byId.get(759)?.name, 'Ultranecrozium Z');
+  assert.equal(formats.gen6Item(747), true);
+  assert.equal(formats.gen6Item(748), false);
   assert.equal(teamSets.itemGeneration(676), 6);
+  assert.equal(teamSets.itemGeneration(725), 6);
   // Prism Scale, Whipped Dream and Sachet are real trade-holding-item evolutions (kind 6)
   const data = generations.load(6);
   assert.deepEqual(generations.evolutionOf(data, { into: 685, trade: 'Whipped Dream' }, n => n), { into: 'generation:685', trade: 'Whipped Dream' });
@@ -113,8 +126,8 @@ test('a Generation 6 party has generations 5 and 6\'s Pokémon and moves; no oth
   const EXCADRILL = 556, DRILL_RUN = 532, HYPERSPACE_FURY = 624, MOONBLAST = 588;
   assert.equal(teamSets.validSpecies(EXCADRILL, 6), true);
   assert.equal(teamSets.validSpecies(EXCADRILL, 4), false);
-  assert.equal(teamSets.validSpecies(773, 6), true, 'Hoopa Unbound, the last form with stats of its own');
-  assert.equal(teamSets.validSpecies(774, 6), false);
+  assert.equal(teamSets.validSpecies(791, 6), true, 'Alolan Marowak, the last form with stats of its own');
+  assert.equal(teamSets.validSpecies(792, 6), false);
   assert.equal(teamSets.speciesGeneration(EXCADRILL), 6);
   assert.equal(teamSets.moveGeneration(DRILL_RUN), 6);
   assert.equal(teamSets.moveGeneration(MOONBLAST), 3, 'a Fairy move: any party in a room with the type');
@@ -198,4 +211,75 @@ test('3DS Pokémon assets command and per-generation model lookup work for Gen 5
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the Alola forms are Pokémon of their own, with their own types, stats, abilities and moves', () => {
+  const data = generations.load(6), byName = name => Object.entries(data.species).find(([, entry]) => entry.name === name);
+  const [number, ninetales] = byName('Ninetales-Alola');
+  assert.equal(Number(number), 10780);
+  assert.deepEqual([ninetales.types, ninetales.abilities, ninetales.hidden, ninetales.formOf, ninetales.folder],
+    [['Ice', 'Fairy'], ['Snow Cloak'], 'Snow Warning', 38, 'alola-form']);
+  assert.equal(ninetales.stats.speed, 109);
+  assert.ok(!ninetales.levelUp.some(([, move]) => move === 53), 'no Flamethrower');
+  // they evolve into each other, the Ice Stone by a level (gen6-colosseum.json)
+  const [vulpix, vulpixEntry] = byName('Vulpix-Alola');
+  assert.deepEqual(vulpixEntry.evolutions, [{ into: 10780, item: 'Ice Stone' }]);
+  assert.equal(data.colosseum.evolutionItems['Ice Stone'], 35);
+  assert.deepEqual(byName('Graveler-Alola')[1].evolutions, [{ into: Number(byName('Golem-Alola')[0]), trade: true }]);
+  assert.equal(Number(vulpix), 10779);
+  // generation 7's abilities they have, by Showdown's numbers (the game's one past)
+  assert.equal(data.abilities[207].name, 'Surge Surfer');
+  assert.deepEqual(byName('Raichu-Alola')[1].abilities, ['Surge Surfer']);
+  assert.equal(generations.colosseumAbility(207), 208);
+  assert.equal(Number(byName('Marowak-Alola')[0]), 10791, 'the last');
+});
+
+test('an Alola form\'s row evolves into the next Alola form, and the Pokédex shows that family under its base\'s look', () => {
+  const pokemonPacks = require('../src/pokemon-packs');
+  const pokedex = require('../src/pokedex');
+  const evolutionWays = require('../src/evolution-ways');
+  const key = text => String(text).toLowerCase().replace(/[\s_]+/g, ' ').replace(/é/g, 'e').trim();
+  const baseRow = Buffer.alloc(0x11c);
+  const names = ['Rattata', 'Raticate', 'Vulpix', 'Ninetales', 'Pikachu', 'Raichu'], nationals = [19, 20, 37, 38, 25, 26];
+  const tables = {
+    species: names.map((name, i) => { const row = Buffer.from(baseRow); row.writeUInt16BE(nationals[i], 0x12); return { id: nationals[i], national: nationals[i], name, row }; }),
+    moves: new Map(Array.from({ length: 354 }, (_, i) => [`move-${i + 1}`, i + 1])), tmMoves: new Map(),
+    moveRows: Array.from({ length: 358 }, () => Buffer.alloc(0x38)),
+    abilities: new Map([['run away', 50], ['guts', 62], ['flash fire', 18], ['static', 9], ['gluttony', 83], ['surge surfer', 84], ['snow cloak', 85], ['hustle', 55]]),
+    types: [...pokedex.TYPES.map(key), 'fairy'], headers: { body: Buffer.alloc(0x80), face: Buffer.alloc(0x80) }
+  };
+  const data = generations.load(6);
+  const numbers = [10774, 10775, 10776, 10779, 10780];
+  const built = { species: numbers.map(number => ({ id: generations.speciesId(number), number, generation: 6, spec: generations.speciesSpec(tables, data, number, [], true) })),
+    moves: [], abilities: [], typeNames: tables.types };
+  const { pokemon, problems } = pokemonPacks.generationPokemon(tables, built);
+  assert.deepEqual(problems, []);
+
+  // the game's own data: Alolan Vulpix's row (the game's 779) evolves at level 35 (the Ice Stone, which the game hasn't)
+  // into Alolan Ninetales' (780), not into Ninetales
+  const vulpixRow = pokemon.find(each => each.national === 10779).row;
+  assert.equal(generations.speciesId(10779), 779);
+  assert.deepEqual([vulpixRow[0x9c], vulpixRow.readUInt16BE(0x9e), vulpixRow.readUInt16BE(0xa0)], [4, 35, generations.speciesId(10780)]);
+  assert.equal(vulpixRow[0x9c + 6], 0, 'and nothing else');
+  const rattataRow = pokemon.find(each => each.national === 10774).row;
+  assert.deepEqual([rattataRow[0x9c], rattataRow.readUInt16BE(0x9e), rattataRow.readUInt16BE(0xa0)], [4, 20, generations.speciesId(10775)]);
+
+  // and the Pokédex's entries for those rows: their family, how, and which look of their base they are
+  const entries = pokemonPacks.pokedexEntries(pokemon, tables), byNational = n => entries.find(entry => entry.national === n);
+  const vulpix = byNational(10779);
+  assert.deepEqual(vulpix.evolutions, ['generation:10780']);
+  assert.equal(vulpix.evolutionWays[0].text, 'Level 35');
+  assert.match(vulpix.evolutionWays[0].note, /Ice Stone\. This game has none, so it evolves at level 35/);
+  assert.deepEqual([vulpix.formOf, vulpix.formName, vulpix.formLook], [37, 'Vulpix (Alola)', 'form:alola-form']);
+  assert.deepEqual([byNational(10780).formOf, byNational(10780).formName, byNational(10780).evolutions], [38, 'Ninetales (Alola)', []]);
+  assert.deepEqual(byNational(10774).evolutions, ['generation:10775']);
+  assert.match(byNational(10774).evolutionWays[0].note, /at night\. This game keeps no time of day, so level 20 alone does/);
+  assert.equal(byNational(10776).evolutions.length, 0, 'Alolan Raichu evolves into nothing');
+  // a Pokémon that isn't a form has none of it
+  assert.equal(pokemonPacks.pokedexEntries([pokemon[0]].map(each => ({ ...each, national: 25 })), tables)[0].formOf, undefined);
+
+  // the 3DS games' evolutions into an Alola form that this game makes into the usual form: shown as not here
+  assert.deepEqual(evolutionWays.regionalOnly(10776).map(each => [each.from, each.text, each.blocked]), [[25, 'Can\'t evolve here', true]]);
+  assert.deepEqual([10790, 10791, 10878].map(n => evolutionWays.regionalOnly(n)[0]?.from), [102, 104, 744]);
+  assert.deepEqual(evolutionWays.regionalOnly(10780), [], 'Alolan Ninetales: Alolan Vulpix evolves into it here');
 });

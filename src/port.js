@@ -7,6 +7,7 @@ const prompts = require('./prompts');
 const presets = require('./presets');
 const randomizer = require('./randomizer');
 const generations = require('./generations');
+const modelSources = require('./model-sources');
 const languagePacks = require('./language-packs');
 const { normalizeChannel } = require('./update-channel');
 const { prependWindowsPath } = require('./windows-path');
@@ -127,6 +128,8 @@ function numberSetting(value, fallback, lo, hi) {
 function choiceSetting(value, choices, fallback) { return choices.includes(value) ? value : fallback; }
 // The shiny odds the Gameplay list offers, 1 in each: the games' own first.
 const SHINY_ODDS = [8192, 4096, 1365, 512, 128, 32];
+// Prize money and Poké Coupons (host/rewards.c): what a battle's prize and the coupons the game gives are multiplied by.
+const REWARD_MULTIPLIERS = [1, 1.5, 2, 3, 5];
 // Difficulty (host/randomizer.c): how much higher the story's trainers' levels are, and the fewest Pokémon a trainer has.
 const DIFFICULTY_LEVELS = [0, 10, 20, 30, 50];
 // What the levels are higher than: the game's own for each trainer, or your strongest Pokémon (the game follows your party).
@@ -160,6 +163,21 @@ function generationSettings(input) {
   return settings;
 }
 
+// The setup guide's settings (the launcher's Choose how you play): every one is read when the game starts (the
+// environment below, and the later generations' file written before each launch), none by a build, so the guide can
+// save them while the game is being set up. Only these are taken from the input; new battle rules start from their
+// preset, as Settings does.
+const GUIDE_SETTINGS = ['generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'battleRules', 'randomizer', 'randomizerShadow', 'randomizerStarters',
+  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'expAll', 'healAfterBattle',
+  'infiniteTms', 'skipMovies', 'chooseHero', 'chooseStarters', 'moveRelearner', 'coop', 'ownModels', 'gen4Models', 'laterModels'];
+function withGuideSettings(settings, input = {}, platform = process.platform, arch = gameArch()) {
+  const merged = { ...settings };
+  for (const key of GUIDE_SETTINGS) if (input[key] !== undefined) merged[key] = input[key];
+  const before = Number(settings.battleRules) || 3, rules = Number(merged.battleRules) || 3;
+  if (rules !== before) Object.assign(merged, { mechanicChanges: {}, fairyType: rules >= 6 || (before < 6 && Boolean(settings.fairyType)) });
+  return normalizeSettings(merged, platform, arch);
+}
+
 function normalizeSettings(input = {}, platform = process.platform, arch = gameArch()) {
   const info = platformInfo(platform, arch);
   const settings = {
@@ -167,7 +185,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     widescreen: choiceSetting(input.widescreen, ['auto', '16:9', '16:10', '21:9', '4:3'], 'auto'),
     // Battle status panels and title portraits at the screen's edges, or in the 4:3 middle.
     hudEdges: input.hudEdges !== false,
-    resolution: [1, 2, 3, 4].includes(Number(input.resolution)) ? Number(input.resolution) : 4,
+    resolution: [1, 2, 3, 4, 5, 6].includes(Number(input.resolution)) ? Number(input.resolution) : 4,
     frameRate: [30, 60, 120].includes(Number(input.frameRate)) ? Number(input.frameRate) : 60,
     fullscreen: Boolean(input.fullscreen),
     // Borderless (desktop) fullscreen, or exclusive, which switches the display to exclusiveResolution.
@@ -178,9 +196,16 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
       : choiceSetting(input.display, ['launcher', 'primary'], 'launcher'),
     vsync: choiceSetting(input.vsync, ['off', 'on', 'adaptive'], 'off'),
     skipMovies: Boolean(input.skipMovies),
+    // How fast messages print (host/textspeed.c): normal is the game's own speed, fast three times that, instant a page at once.
+    textSpeed: choiceSetting(input.textSpeed, ['normal', 'fast', 'instant'], 'normal'),
     // Fast-forward (L + R, or its own binding) runs while held, or a press turns it on and the next off; and how fast.
     fastForward: choiceSetting(input.fastForward, ['hold', 'toggle'], 'hold'),
     fastForwardSpeed: [2, 3, 4, 6, 8].includes(Number(input.fastForwardSpeed)) ? Number(input.fastForwardSpeed) : 4,
+    // Sound effects and cries speed up with fast-forward, so they end with what they go with; off unless turned on,
+    // as players like the game's sound playing as it does while it runs faster.
+    fastForwardSounds: input.fastForwardSounds === true,
+    // Colosseum's Shadow Pokémon Lab alarm plays silent (host/labalarm.c); off unless turned on, the game as it is.
+    muteAlarm: input.muteAlarm === true,
     // A battle's animations skipped, or else played at battleSpeed: 1 is as on the disc.
     skipBattleAnimations: input.battleSpeed === 'skip' || Boolean(input.skipBattleAnimations),
     battleSpeed: battleSpeedSetting(input.battleSpeed),
@@ -196,6 +221,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     shinyStarters: input.shinyStarters !== false,
     // 1 in how many Pokémon that can be shiny are (host/shiny.c): 1 in 8192, the games' own, unless chosen.
     shinyOdds: SHINY_ODDS.includes(Number(input.shinyOdds)) ? Number(input.shinyOdds) : 8192,
+    // A won battle's prize money and the Poké Coupons the game gives, times this: 1, the original game's, unless chosen.
+    prizeMoney: REWARD_MULTIPLIERS.includes(Number(input.prizeMoney)) ? Number(input.prizeMoney) : 1,
+    pokeCoupons: REWARD_MULTIPLIERS.includes(Number(input.pokeCoupons)) ? Number(input.pokeCoupons) : 1,
     // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams. All
     // off unless chosen, so the game plays as it always has.
     difficultyLevels: DIFFICULTY_LEVELS.includes(Number(input.difficultyLevels)) ? Number(input.difficultyLevels) : 0,
@@ -209,10 +237,17 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     tmNames: input.tmNames !== false,
     // Teaching a TM leaves it in the bag, as in later games. Off unless turned on: it changes what TMs are worth.
     infiniteTms: Boolean(input.infiniteTms),
+    // A Premier Ball for every ten balls of any kind bought at once, as in later games. On unless turned off: it only adds.
+    premierBalls: input.premierBalls !== false,
     // Exp All: the Pokémon that battled get the game's own EXP from a knockout, and the rest of the party expAllShare of
     // what one of them gets, with a held EXP. SHARE still adding its own share. Off unless turned on.
     expAll: Boolean(input.expAll),
     expAllShare: expAllShareSetting(input.expAllShare),
+    // A Pokémon with four moves isn't asked to learn a move at its new level, and doesn't learn it (host/levelmoves.c).
+    // Off unless turned on.
+    skipMovePrompt: Boolean(input.skipMovePrompt),
+    // The party is healed as at a Pokémon Center after each story battle won (host/healafter.c). Off unless turned on.
+    healAfterBattle: Boolean(input.healAfterBattle),
     // Colosseum: the C-Stick walks and moves menu cursors like the Control Stick, as in XD. Off unless turned on.
     cstickMove: Boolean(input.cstickMove),
     // Colosseum: Wes walks through Rui in the field instead of pushing her back. On unless turned off.
@@ -220,6 +255,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Colosseum: the Move Deleter at Mt. Battle also makes a Pokémon remember a move (main.js preparePokemonPacks). On
     // unless turned off.
     moveRelearner: input.moveRelearner !== false,
+    // Colosseum's Mt. Battle walks on to the next ZONE without asking (host/mtbattle.c); off unless turned on, the game as it is.
+    skipMtBattleQuestion: input.skipMtBattleQuestion === true,
     // Split-screen co-op: a second controller's START in the field brings in player 2, with their own camera and half of
     // the screen. On unless turned off. Player 2's hero (auto: Red, or Wes when player 1 plays as another hero; in XD
     // Wes, or Michael; Michael is XD's only), the
@@ -231,9 +268,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // In battle, the lights behind the Pokémon come from the front and all are 15% brighter (host/battlelight.c). On
     // unless turned off.
     battleLighting: input.battleLighting !== false,
-    // A Shadow Pokémon's black aura stays on it all battle once you know it's one (host/shadowaura.c), in both games. On
-    // unless turned off.
-    shadowAura: input.shadowAura !== false,
+    // A Shadow Pokémon's black aura stays on it all battle once you know it's one (host/shadowaura.c), in both games. Off
+    // unless turned on.
+    shadowAura: Boolean(input.shadowAura),
     // XD: a Poké Spot draws from every Pokémon a player could find in the wild, not only its own three. Off unless chosen.
     pokeSpotPool: input.pokeSpotPool !== false,
     // A New Game asks who to play as (Wes, or a Game Boy Advance hero Mt. Battle shows) before the name, and the save
@@ -275,6 +312,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     shareUsage: input.shareUsage !== false,
     // While the game runs, Discord shows where the player is (src/presence.js).
     discordPresence: input.discordPresence !== false,
+    // A crashed game or a failed step offers to send its logs to the developers (src/log-report.js).
+    offerLogReports: input.offerLogReports !== false,
     darkMode: Boolean(input.darkMode),
     // Keys and controller buttons the player changed in Settings → Controls; the rest stay the game's defaults.
     keyBindings: bindings.normalize(input.keyBindings),
@@ -296,15 +335,21 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     volumeMaster: numberSetting(input.volumeMaster, 100, 0, 100),
     volumeMusic: numberSetting(input.volumeMusic, 100, 0, 100),
     volumeEffects: numberSetting(input.volumeEffects, 100, 0, 100),
+    // Pokémon cries at a volume of their own (COLO_CRY_VOLUME). Off, they keep the volume they always had: the music's in
+    // XD, which streams them as it streams its songs, and the sound effects' in Colosseum.
+    cryVolumeOwn: input.cryVolumeOwn === true,
+    volumeCries: numberSetting(input.volumeCries, 100, 0, 100),
     // What a new save randomizes (randomizer.js): a save keeps the seed it starts with.
     ...randomizer.normalize(input),
     // Later generations (generations.js): whose battle rules, and whose Pokémon are added. generation<N>Pokemon is the
     // Settings page's switch for one of them.
     ...generationSettings(input),
-    // Battle Revolution models for the game's own Pokémon too (Bulbasaur to Deoxys), not just the later generations':
-    // Make assets makes them, and the game shows them instead of its own (pokemon-packs.js ownModels). Off unless chosen.
-    pbrReplaceAll: Boolean(input.pbrReplaceAll)
+    // Where each range of Pokémon's models comes from (model-sources.js): the game's own, Generation 4's, and 5 to 7's.
+    ...modelSources.normalize(input)
   };
+  // Replace all models, the switch ownModels took over: still written, as Battle Revolution's is on or not, so a launcher
+  // from before ownModels (a player going back to an older version) keeps the player's choice. Drop it a release on.
+  settings.pbrReplaceAll = settings.ownModels === 'pbr';
   // The graphics preset chosen (src/presets.js), while the picture settings still match it; else Custom.
   settings.graphicsPreset = presets.reconcile({ ...settings, graphicsPreset: input.graphicsPreset });
   return settings;
@@ -323,18 +368,26 @@ function turnOnQuickBattles(settings, done) {
   return done ? settings : { ...settings, quickMoves: true, quickStatus: true };
 }
 
+// Shadow aura was on by default for its first Beta builds, so a config saved then says true without the player having
+// chosen it. It turns off once when it became off by default; after that the player's choice stays.
+function turnOffShadowAura(settings, done) {
+  return done ? settings : { ...settings, shadowAura: false };
+}
+
 function texturePackDirectory(root) { return path.join(root, 'mods', 'textures'); }
 
 // The HD texture pack a game's launcher pins (games.js texturePack): Colosseum's texture-pack.json, XD's its own.
 function texturePack(game = games.DEFAULT) { return games.get(game).texturePack || null; }
 
-// The pack this launcher pins, unpacked in full (install-textures.py writes the marker last).
+// The pack this launcher pins, unpacked in full (install-textures.py writes the marker last), with its `patch` over
+// it when the pin names one: the images fixed since the pack was published, one small zip, so a player who has the
+// pack downloads only those.
 function texturePackInstalled(root, game = games.DEFAULT) {
   const pack = texturePack(game);
   if (!pack) return false;
   try {
     const marker = JSON.parse(fs.readFileSync(path.join(texturePackDirectory(root), pack.folder, '.release'), 'utf8'));
-    return marker.sha256 === pack.sha256;
+    return marker.sha256 === pack.sha256 && (!pack.patch || marker.patch === pack.patch.sha256);
   } catch (_) { return false; }
 }
 
@@ -389,7 +442,8 @@ function pbrTexturesInstalled(work, pack = PBR_TEXTURE_PACK) {
 function pbrTextureFolder(work, pack = PBR_TEXTURE_PACK) { return path.join(pbrTextureDirectory(work), pack.folder); }
 
 // Images a published Battle Revolution HD pack has that the model draws better on its own (pbr-texture-pack.json
-// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands). Removed before
+// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, and Doduo's
+// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines). Removed before
 // launch and before the Pokédex reads the pack, so players needn't download the pack again.
 function dropLeftOutPbrTextures(work, pack = PBR_TEXTURE_PACK) {
   if (!pack?.leaveOut?.length || !pbrTexturesInstalled(work, pack)) return [];
@@ -421,24 +475,31 @@ const FEATURE_ENVIRONMENT = {
   widescreen: ['COLO_WIDESCREEN', 'COLO_WIDESCREEN_HUD'],
   hdTextures: ['SMS_TEXTURE_PACKS', 'SMS_TEXTURE_PACK_PRELOAD', 'SMS_TEXTURE_PACK_MB'],
   skipMovies: ['COLO_SKIP_MOVIES'],
-  fastForward: ['COLO_FAST_FORWARD', 'COLO_FAST_FORWARD_SPEED'],
+  fastForward: ['COLO_FAST_FORWARD', 'COLO_FAST_FORWARD_SPEED', 'COLO_FAST_FORWARD_SOUND'],
   randomizer: ['COLO_RANDOMIZER'],
   hdModels: ['COLO_HD_MODELS'],
   shiny: ['COLO_SHINY_SHADOW'],
   shinyStarters: ['COLO_SHINY_STARTERS'],
   shinyOdds: ['COLO_SHINY_ODDS'],
+  rewards: ['COLO_PRIZE_MONEY', 'COLO_POKE_COUPONS'],
   difficulty: ['COLO_DIFFICULTY'],
   starters: ['COLO_CHOOSE_STARTERS'],
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
+  premierBalls: ['COLO_PREMIER_BALLS'],
   expAll: ['COLO_EXP_ALL'],
+  skipMovePrompt: ['COLO_SKIP_MOVE_PROMPT'],
+  healAfterBattle: ['COLO_HEAL_AFTER_BATTLE'],
+  ecard: ['COLO_ECARD', 'COLO_ECARD_NEXT'],
   cstickMove: ['COLO_CSTICK_MOVE'],
   partnerPass: ['COLO_PARTNER_PASS'],
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
+  muteAlarm: ['COLO_MUTE_ALARM'],
+  mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
   coop: ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'],
-  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER'],
+  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER', 'COLO_HERO_MODEL'],
   battleSpeed: ['COLO_BATTLE_SPEED'],
   quickMoves: ['COLO_QUICK_MOVES', 'COLO_FAST_STATUS', 'SMS_BUTTON_PROMPTS', 'SMS_BUTTON_PROMPT_PAD'],
   hdText: ['COLO_HD_TEXT'],
@@ -448,7 +509,7 @@ const FEATURE_ENVIRONMENT = {
 // What the game reads when it starts, as run.sh and run.cmd set it up. `customTextures` is the custom
 // textures folder, for playing (texturePackFolders). `game` is which game (games.js): its renderer, display
 // and input settings are every game's, the rest only where the game has that feature.
-function buildEnvironment(settings, disc, root, { customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
+function buildEnvironment(settings, disc, root, { customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
   spread = false, game = games.DEFAULT } = {}) {
   if (!root) throw new Error('The port folder is required to configure texture packs.');
   const env = {
@@ -488,10 +549,14 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
     SMS_GX_SHADER_WARMUP: settings.shaderWarmup === false ? '0' : '1'
   };
   if (settings.skipMovies) env.COLO_SKIP_MOVIES = '1';
+  // Unset is the game's own text speed.
+  if (settings.textSpeed === 'fast' || settings.textSpeed === 'instant') env.COLO_TEXT_SPEED = settings.textSpeed;
   // Unset is hold at 4x, as in a game built before these settings.
   if (settings.fastForward === 'toggle') env.COLO_FAST_FORWARD = 'toggle';
   if (settings.fastForwardSpeed && settings.fastForwardSpeed !== 4) env.COLO_FAST_FORWARD_SPEED = String(settings.fastForwardSpeed);
-  const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, packPokemon, noRepeats, baseForms, spread });
+  if (settings.fastForwardSounds) env.COLO_FAST_FORWARD_SOUND = '1';
+  if (settings.muteAlarm) env.COLO_MUTE_ALARM = '1';
+  const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, gen7Randomizer, packPokemon, noRepeats, baseForms, spread });
   if (run) env.COLO_RANDOMIZER = run;
   if (settings.hdModels === false) env.COLO_HD_MODELS = '0';
   // Unset is on in the game, as it is in a game built before these settings.
@@ -499,20 +564,28 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.shinyStarters === false) env.COLO_SHINY_STARTERS = '0';
   // Unset is 1 in 8192 in the game, as on the disc.
   if (settings.shinyOdds && settings.shinyOdds !== 8192) env.COLO_SHINY_ODDS = String(settings.shinyOdds);
+  // Unset is x1 in the game, as on the disc.
+  if (settings.prizeMoney && settings.prizeMoney !== 1) env.COLO_PRIZE_MONEY = String(settings.prizeMoney);
+  if (settings.pokeCoupons && settings.pokeCoupons !== 1) env.COLO_POKE_COUPONS = String(settings.pokeCoupons);
   // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY, unset when all are off (the game as on the disc)
   if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows)
     env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}`;
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
+  // Unset is the original games' rule: one Premier Ball for ten or more Poké Balls only.
+  if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
   if (settings.expAll) env.COLO_EXP_ALL = settings.expAllShare.toFixed(2);
+  if (settings.skipMovePrompt) env.COLO_SKIP_MOVE_PROMPT = '1';
+  if (settings.healAfterBattle) env.COLO_HEAL_AFTER_BATTLE = '1';
   if (settings.cstickMove) env.COLO_CSTICK_MOVE = '1';
   if (settings.partnerPass === false) env.COLO_PARTNER_PASS = '0';
+  if (settings.skipMtBattleQuestion) env.COLO_SKIP_MT_BATTLE_QUESTION = '1';
   // Unset is on in the game: the Trade Center opens before the story's end.
   if (settings.gbaTradeAnytime === false) env.COLO_GBA_TRADE_ANYTIME = '0';
   if (settings.battleLighting === false) env.COLO_BATTLE_LIGHT = '0';
-  // Unset is on in the game.
-  if (settings.shadowAura === false) env.COLO_SHADOW_AURA = '0';
+  // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
+  env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
   if (settings.pokeSpotPool === false) env.COLO_POKESPOT_POOL = '0';
   if (settings.chooseHero === false) env.COLO_CHOOSE_HERO = '0';
   env.COLO_COOP = settings.coop === false ? '0' : '1';
@@ -531,6 +604,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // The volumes, when not as the game plays (host/settings.c)
   for (const [key, name] of [['volumeMaster', 'COLO_VOLUME'], ['volumeMusic', 'COLO_MUSIC_VOLUME'], ['volumeEffects', 'COLO_SFX_VOLUME']])
     if (settings[key] !== undefined && settings[key] !== 100) env[name] = String(settings[key]);
+  if (settings.cryVolumeOwn) env.COLO_CRY_VOLUME = String(settings.volumeCries ?? 100);
   if (/^\d+x\d+$/.test(settings.exclusiveResolution || '')) env.SMS_FULLSCREEN_MODE = settings.exclusiveResolution;
   if (settings.display === 'primary') env.SMS_DISPLAY = '0';
   else if (/^monitor\d+$/.test(settings.display || '')) env.SMS_DISPLAY = String(Number(settings.display.slice(7)) - 1);
@@ -691,7 +765,8 @@ function buildJobs(cores, totalMemory) {
 }
 
 // install-textures.py: downloads the pinned pack, checks it and unpacks it, reporting as it goes. A pack too big for
-// one release file (XD's, xd-texture-pack.json) lists its zips in parts; the first part's SHA-256 is the pack's.
+// one release file (XD's, xd-texture-pack.json) lists its zips in parts; the first part's SHA-256 is the pack's. A
+// pack's `patch` (fixed images, unpacked over it) is all that downloads when the pack is there already.
 function textureCommand(root, platform = process.platform, environment = process.env, game = games.DEFAULT) {
   const pack = texturePack(game);
   if (!pack) throw new Error(`${games.get(game).name} has no HD texture pack yet.`);
@@ -705,7 +780,8 @@ function pbrTextureCommand(work, platform = process.platform, environment = proc
 function packCommand(pack, directory, cwd, platform, environment) {
   const [first, ...more] = pack.parts || [{ url: pack.url, sha256: pack.sha256, size: pack.size }];
   const args = [launcherScript('install-textures.py'), directory, first.url, first.sha256,
-    String(first.size), pack.folder, ...more.flatMap(part => [part.url, part.sha256, String(part.size)])];
+    String(first.size), pack.folder, ...more.flatMap(part => [part.url, part.sha256, String(part.size)]),
+    ...(pack.patch ? ['--patch', pack.patch.url, pack.patch.sha256, String(pack.patch.size)] : [])];
   if (platform !== 'win32') return { command: 'python3', args, cwd, env: environment };
   const { msys } = msysBash(environment);
   return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd, env: msysEnvironment(msys, environment) };
@@ -771,8 +847,35 @@ function usumOutdated(models, numbers) {
   }
   return outdated;
 }
+// The 3DS games' Mega Evolution and Primal Reversion effects, which the 3DS model converter makes from the ROM beside the models
+// (scripts/3ds2pkx/megafx.py) and the game plays as a Pokémon Mega Evolves or undergoes Primal Reversion (COLO_MEGA_EFFECT): its file, and whether
+// the one there is the converter's version (header 'MGFX' then the version, big-endian).
+const MEGA_EFFECT = { file: 'mega-evolution.bin', version: 4 };
+function megaEffectFile(models) {
+  const file = path.join(models, MEGA_EFFECT.file);
+  try {
+    const head = Buffer.alloc(8), fd = fs.openSync(file, 'r');
+    try { if (fs.readSync(fd, head, 0, 8, 0) < 8) return null; } finally { fs.closeSync(fd); }
+    return head.toString('latin1', 0, 4) === 'MGFX' && head.readUInt32BE(4) === MEGA_EFFECT.version ? file : null;
+  } catch { return null; }
+}
 function usumModelsCommand(rom, work, numbers, platform = process.platform, environment = process.env) {
   const args = [usumModelsScript(), rom, work, ...numbers.map(String)];
+  if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
+  const { msys } = msysBash(environment);
+  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
+}
+
+// The bag's and shops' item pictures (the port's host/itemsprites.c, COLO_ITEM_SPRITES), from the same 3DS ROM:
+// scripts/3ds2pkx/item_icons.py writes them to `out`, item-icons-version.txt last, which says they're made.
+const ITEM_ICONS_VERSION = 1;   // item_icons.py VERSION: they're made again when it changes
+function itemIconsScript() { return launcherScript(path.join('3ds2pkx', 'item_icons.py')); }
+function itemIconsReady(out) {
+  try { return parseInt(fs.readFileSync(path.join(out, 'item-icons-version.txt'), 'utf8'), 10) === ITEM_ICONS_VERSION; }
+  catch { return false; }
+}
+function itemIconsCommand(rom, out, platform = process.platform, environment = process.env) {
+  const args = [itemIconsScript(), rom, out];
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
   const { msys } = msysBash(environment);
   return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
@@ -838,9 +941,9 @@ function gameRuntimeFolders(environment = process.env) {
   return [path.join(environment.MSYS2_ROOT || 'C:\\msys64', 'mingw64', 'bin')];
 }
 
-module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, moveToMetal, turnOnQuickBattles,
+module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
   gameBuildEnvironment, buildCommand, buildJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
-  usumModelsScript, usumModelsCommand, usumOutdated, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
+  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };

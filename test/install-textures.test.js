@@ -159,3 +159,94 @@ test('a pack in two parts downloads both, checks each and unpacks them into one 
   assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.release'), 'utf8')).sha256, hash(parts[0]), 'the first part names the pack');
   assert.deepEqual(fs.readdirSync(textures), ['xd-upscale-4x'], 'both downloads are gone');
 });
+
+// A patch: fixed images published after the pack, one zip of the same layout.
+function patchZip(directory) {
+  const file = path.join(directory, 'patch.zip');
+  const code = `import zipfile, sys
+with zipfile.ZipFile(sys.argv[1], 'w') as z:
+    z.writestr('README-texture-patch.txt', 'read me')
+    z.writestr('mods/textures/colo-upscale-4x/tex1_8x8_b_1.png', 'fixed' * 4000)
+`;
+  assert.equal(spawnSync(python, ['-c', code, file]).status, 0);
+  return fs.readFileSync(file);
+}
+
+function installWithPatch(textures, urls, bytes, patchBytes) {
+  const hash = b => crypto.createHash('sha256').update(b).digest('hex');
+  return new Promise(resolve => {
+    const child = spawn(python, ['-I', SCRIPT, textures, urls.pack, hash(bytes), String(bytes.length), 'colo-upscale-4x',
+      '--patch', urls.patch, hash(patchBytes), String(patchBytes.length)]);
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { output += chunk; });
+    child.on('close', code => resolve({ code, output }));
+  });
+}
+
+test('a patch of fixed images: only it downloads over an installed pack, and a new setup gets the pack and it', options, async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'colo textures-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const bytes = pack(directory), patchBytes = patchZip(directory);
+  const hash = b => crypto.createHash('sha256').update(b).digest('hex');
+  const asked = [];
+  const base = await serve(t, (request, response) => {
+    asked.push(request.url);
+    const body = request.url.includes('patch') ? patchBytes : bytes;
+    response.setHeader('Content-Length', body.length); response.end(body);
+  });
+  const urls = { pack: base, patch: base.replace('pack.zip', 'patch.zip') };
+  const textures = path.join(directory, 'mods', 'textures'), folder = path.join(textures, 'colo-upscale-4x');
+  // the pack as an earlier launcher installed it, with a file of the player's own beside it
+  assert.equal((await install(textures, urls.pack, bytes)).code, 0);
+  fs.writeFileSync(path.join(folder, 'tex1_8x8_c_1.png'), 'kept');
+  const elsewhere = path.join(directory, 'linked.png');   // a pack image hard-linked elsewhere is replaced, not written through
+  fs.linkSync(path.join(folder, 'tex1_8x8_b_1.png'), elsewhere);
+  asked.length = 0;
+  let { code, output } = await installWithPatch(textures, urls, bytes, patchBytes);
+  assert.equal(code, 0, output);
+  assert.deepEqual(asked, ['/patch.zip'], 'only the patch downloads');
+  assert.match(output, new RegExp(`Texture download: ${patchBytes.length}/${patchBytes.length} bytes`));
+  assert.equal(fs.readFileSync(path.join(folder, 'tex1_8x8_b_1.png'), 'utf8'), 'fixed'.repeat(4000));
+  assert.equal(fs.readFileSync(path.join(folder, 'tex1_8x8_a_1.png'), 'utf8'), 'first'.repeat(4000), 'the rest of the pack stays');
+  assert.equal(fs.existsSync(path.join(folder, 'tex1_8x8_c_1.png')), true);
+  assert.equal(fs.readFileSync(elsewhere, 'utf8'), 'second'.repeat(4000));
+  assert.match(output, /Installed 1 fixed textures/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, '.release'), 'utf8')), { sha256: hash(bytes), patch: hash(patchBytes) });
+  assert.deepEqual(fs.readdirSync(textures), ['colo-upscale-4x'], 'the download is gone');
+  // a new setup: the pack, then the patch over it
+  fs.rmSync(textures, { recursive: true, force: true });
+  asked.length = 0;
+  ({ code, output } = await installWithPatch(textures, urls, bytes, patchBytes));
+  assert.equal(code, 0, output);
+  assert.deepEqual(asked.sort(), ['/pack.zip', '/patch.zip']);
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['.release', 'tex1_8x8_a_1.png', 'tex1_8x8_b_1.png']);
+  assert.equal(fs.readFileSync(path.join(folder, 'tex1_8x8_b_1.png'), 'utf8'), 'fixed'.repeat(4000), 'the patch\'s image wins');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, '.release'), 'utf8')), { sha256: hash(bytes), patch: hash(patchBytes) });
+});
+
+test('a patch that fails its checksum leaves the installed pack as it was', options, async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'colo textures-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const bytes = pack(directory), patchBytes = patchZip(directory);
+  const base = await serve(t, (request, response) => {
+    const body = request.url.includes('patch') ? Buffer.from('not the patch') : bytes;
+    response.setHeader('Content-Length', body.length); response.end(body);
+  });
+  const urls = { pack: base, patch: base.replace('pack.zip', 'patch.zip') };
+  const textures = path.join(directory, 'mods', 'textures'), folder = path.join(textures, 'colo-upscale-4x');
+  assert.equal((await install(textures, urls.pack, bytes)).code, 0);
+  const marker = fs.readFileSync(path.join(folder, '.release'), 'utf8');
+  const { code, output } = await new Promise(resolve => {
+    const child = spawn(python, ['-I', SCRIPT, textures, urls.pack, crypto.createHash('sha256').update(bytes).digest('hex'), String(bytes.length),
+      'colo-upscale-4x', '--patch', urls.patch, crypto.createHash('sha256').update(patchBytes).digest('hex'), '13']);
+    let text = '';
+    child.stdout.on('data', chunk => { text += chunk; });
+    child.stderr.on('data', chunk => { text += chunk; });
+    child.on('close', status => resolve({ code: status, output: text }));
+  });
+  assert.notEqual(code, 0);
+  assert.match(output, /SHA-256/);
+  assert.equal(fs.readFileSync(path.join(folder, '.release'), 'utf8'), marker, 'still the pack, without the patch');
+  assert.equal(fs.readFileSync(path.join(folder, 'tex1_8x8_b_1.png'), 'utf8'), 'second'.repeat(4000));
+});

@@ -36,7 +36,7 @@ const retarget = require('./hero-retarget');
 const { colosseumPkx } = require('./xd-disc');
 
 // The models' version: made again when it changes (raise it whenever what buildFieldModel makes changes)
-const VERSION = 2;
+const VERSION = 3;
 const PKX_HEADER = 0x40;
 const CLIP_SLOTS = 155;
 // JObj: flags at +4, child +8, next +0x0C, constraints (RObj list) +0x3C. The flags that make a joint part of a leg the
@@ -670,8 +670,9 @@ function matchSpine(match, michael, hero) {
   return { michael: m, hero: h };
 }
 
-function prepare(heroBattlePkxXd, michaelPeople) {
-  const heroPkx = colosseumPkx(heroBattlePkxXd), heroDat = heroPkx.subarray(PKX_HEADER, PKX_HEADER + heroPkx.readUInt32BE(0));
+// (`heroPkx`: a model in Colosseum's layout to use instead of the XD battle pkx: an imported character's, imported-hero.js)
+function prepare(heroBattlePkxXd, michaelPeople, heroPkxGiven = null) {
+  const heroPkx = heroPkxGiven || colosseumPkx(heroBattlePkxXd), heroDat = heroPkx.subarray(PKX_HEADER, PKX_HEADER + heroPkx.readUInt32BE(0));
   const hero = hsd.parseModel(heroPkx), michael = hsd.parseModel(asPkx(michaelPeople));
   const slots = clipSlots(michaelPeople);
   if (slots.length !== CLIP_SLOTS) throw new Error('Michael\'s field model isn\'t as expected.');
@@ -680,8 +681,8 @@ function prepare(heroBattlePkxXd, michaelPeople) {
 
 // Where the field model's numbers differ from Michael's: the hero's joints for his neck and chest, and how much
 // further the hero's feet go than his (scale his PeopleInfo walk and run lengths by it).
-function fieldInfo(heroBattlePkxXd, michaelPeople) {
-  const { rig } = prepare(heroBattlePkxXd, michaelPeople);
+function fieldInfo(heroBattlePkxXd, michaelPeople, { heroPkx = null } = {}) {
+  const { rig } = prepare(heroBattlePkxXd, michaelPeople, heroPkx);
   return { neck: rig.torso.hero.head, chest: rig.torso.hero.chest, legScale: rig.legScale };
 }
 
@@ -693,8 +694,8 @@ function fieldInfo(heroBattlePkxXd, michaelPeople) {
 // and jump off a crate (34), timed by their lengths. The hero's one model stands in for all of Michael's
 // (host/xd/player.c), so it carries every clip any of his has: each slot from the first model, in the order given, that
 // has that slot, fitted from that model's own skeleton.
-function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more = [] } = {}) {
-  const { heroDat, hero, michael, slots, rig } = prepare(heroBattlePkxXd, michaelPeople);
+function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more = [], heroPkx = null } = {}) {
+  const { heroDat, hero, michael, slots, rig } = prepare(heroBattlePkxXd, michaelPeople, heroPkx);
   const rest = restValues(hero);
   const lists = [slots, ...more.map(people => {
     const other = clipSlots(people);
@@ -703,13 +704,18 @@ function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more 
   })];
   const from = clipSources(lists), sources = [];
   // only a model a clip comes from is fitted
+  const snag = require('./hero-snag');
   for (const k of new Set(from.filter(k => k >= 0))) {
     const people = k ? more[k - 1] : michaelPeople, body = k ? hsd.parseModel(asPkx(people)) : michael;
-    sources[k] = { michael: body, slots: lists[k], rig: k ? rigFor(body, hero) : rig, longer: longerClips(people, lists[k]) };
+    sources[k] = { michael: body, slots: lists[k], rig: k ? rigFor(body, hero) : rig, longer: longerClips(people, lists[k]), limbs: snag.rigOf(asPkx(people)) };
   }
   const clips = from.map((k, index) => {
     if (k < 0) return null;
-    const source = sources[k], slot = source.slots[index], clip = michaelClip(source.longer, index);
+    const source = sources[k], slot = source.slots[index];
+    // the costumes without the Snag Machine (rinto_0100, rinto_1100, rinto_2100: the letter read in Phenac, the Snag
+    // Machine put on) bend their arms and legs themselves, as his battle models do: their clips move targets the limbs
+    // reach for, not the limbs, which as keyed stand in the T-pose; the limbs are put where the game draws them first
+    const clip = snag.withLimbsSet(source.michael, source.limbs, michaelClip(source.longer, index));
     if (clip.frames !== Math.ceil(slot.end) + 1) throw new Error('Michael\'s field model isn\'t as expected.');
     const moved = fieldClip(source.michael, hero, source.rig, clip);
     steadyTurns(moved.values, moved.samples, rest);
@@ -730,7 +736,9 @@ function clipSources(lists) {
 module.exports = {
   VERSION, CLIP_SLOTS, buildFieldModel, fieldInfo, clipSources,
   // for hero-snag.js, which moves Michael's battle clips onto the heroes' battle models as these move his field clips
-  rigFor, fieldClip, addClip, readDat, writeDat, Added, reader, sceneSet, jointOffsets, worlds, restValues, steadyTurns,
+  rigFor, fieldClip, addClip, prepare, readDat, writeDat, Added, reader, sceneSet, jointOffsets, worlds, restValues, steadyTurns,
   // for the tests
   fieldDat, compactDat, clipSlots, encodeTrack, keyFrames, movedChannels, softReach, placeGroups, legJoints, matchPlaces, asPkx,
+  // for imported-hero.js, which moves Wes's field and battle clips onto an imported character
+  longerClips,
 };

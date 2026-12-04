@@ -4,6 +4,7 @@
 import * as THREE from '../node_modules/three/build/three.module.js';
 import { createRig, placeTexture } from './model-rig.js';
 import { createLighting, createMaterial, createTexture } from './hsd-material.js';
+import { createParticles } from './pbr-particles.js';
 
 // The scene's lights, as the turntable sees them: an ambient light, the main light from above and in front, and a
 // dim one from behind, below. The game's materials mix ambient and lights the way GX lighting does.
@@ -17,6 +18,9 @@ const VIEW = { yaw: -0.45, pitch: 0.12 }, FOV = 30;
 // Some drivers give out under a steady load, so the model moves for this long after the
 // player last did something, then holds still until they come back to it.
 const IDLE_MS = 15000;
+// A Battle Revolution model's fire, gas and sparkles (pbr-particles.js) step 60 times a second, as in the game, and
+// are drawn as often; it warms up for a second first, so its flames are already going when it's shown.
+const PARTICLE_RATE = 60, PARTICLE_WARMUP = 60, PARTICLE_CATCH_UP = 6;
 
 // --- The 3D view ---------------------------------------------------------------------
 
@@ -81,6 +85,31 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     if (shown.blinking) placeLayers(shown.blink, shown.blinking.frame);
     rig.pose(shown.values, rig.billboards ? toView : null);
     shown.posed = true;
+    shown.particles?.place(rig.world);
+  }
+
+  // The motion's particle keys from the frame after `from` to `to`, round the end when it has looped
+  function playKeys(from, to) {
+    const keys = shown?.clip?.particleKeys;
+    if (!shown.particles || !keys?.length || from === to) return;
+    const crossed = frame => (from < to ? frame > from && frame <= to : frame > from || frame <= to);
+    for (const { frame, joint, what } of keys) if (crossed(frame)) shown.particles.key(joint, what);
+  }
+
+  // The effects' steps since they were last stepped, and their quads facing the camera
+  const cameraRight = new THREE.Vector3(), cameraUp = new THREE.Vector3(), unturn = new THREE.Quaternion();
+  function stepParticles(now, still) {
+    const { particles } = shown;
+    if (!still) {
+      const due = Math.floor((now - shown.particleTime) * PARTICLE_RATE / 1000);
+      // (after a pause or a hidden page it goes on from where it was, not every step it missed)
+      shown.particleTime = due > PARTICLE_CATCH_UP ? now : shown.particleTime + due * 1000 / PARTICLE_RATE;
+      particles.step(Math.min(due, PARTICLE_CATCH_UP));
+    } else shown.particleTime = now;
+    unturn.copy(turntable.quaternion).invert();
+    cameraRight.setFromMatrixColumn(camera.matrixWorld, 0).applyQuaternion(unturn);
+    cameraUp.setFromMatrixColumn(camera.matrixWorld, 1).applyQuaternion(unturn);
+    particles.draw(cameraRight.toArray(), cameraUp.toArray());
   }
 
   function clearModel() {
@@ -90,6 +119,10 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       geometry.dispose();
     }
     for (const list of shown.materials) for (const material of list) material.dispose();
+    if (shown.particles) {
+      turntable.remove(shown.particles.group);
+      shown.particles.dispose();
+    }
     for (const texture of shown.textures) {
       texture.dispose();
       if (texture.image instanceof ImageBitmap) texture.image.close();
@@ -106,7 +139,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     // A material's shader depends on its mesh too (vertex colours, bump vectors): one for each kind it's used with
     const materials = data.materials.map(() => []), variants = new Map();
     const materialFor = shape => {
-      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}`;
+      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}:${shape.farSide ? 1 : 0}`;
       if (!variants.has(key)) {
         const source = data.materials[shape.material], material = createMaterial(source, textures, lighting, { shape, shiny });
         source.layers.forEach((layer, i) => { if (material.uniforms[`xform${i}`]) placeTexture(material.uniforms[`xform${i}`].value, layer, layer.translate[0], layer.translate[1], layer.scale[0], layer.scale[1]); });
@@ -132,7 +165,8 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       return { shape, mesh, geometry };
     };
     const rig = createRig(data, makeMesh);
-    shown = { rig, clip, jointCount: data.joints.length, materials, sources: data.materials, textures, values: undefined, blink, blinking: null, ticks: 0, lastTick: 0 };
+    shown = { rig, clip, jointCount: data.joints.length, materials, sources: data.materials, textures, values: undefined, blink, blinking: null, ticks: 0, lastTick: 0,
+      particles: data.particles ? createParticles(data.particles) : null, particleTime: 0, keyFrame: -1 };
     place();
     showFrame(0);
 
@@ -149,9 +183,21 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       box.union(each.geometry.boundingBox);
     }
     if (box.isEmpty()) for (const { geometry } of rig.meshes) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
+    // its flames too, once they're going (Rapidash's mane rises well above its head)
+    if (shown.particles) {
+      playKeys(-1, 0);
+      shown.keyFrame = 0;
+      shown.particles.step(PARTICLE_WARMUP);
+      shown.particles.extend(box);
+    }
     const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), radius = Math.max(size.x, size.y, size.z) / 2;
     centered.makeTranslation(-center.x, -center.y, -center.z);
     for (const { mesh } of rig.meshes) mesh.position.copy(center).negate();
+    if (shown.particles) {
+      shown.particles.group.position.copy(center).negate();
+      turntable.add(shown.particles.group);
+    }
+    shown.radius = radius;
     const half = THREE.MathUtils.degToRad(FOV / 2);
     view.home = view.distance = radius / Math.tan(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * 1.3;
     view.min = view.home * 0.35;
@@ -171,6 +217,11 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     shown.blinks = blinks;
     shown.blinking = null;
     frame = 0;
+    // the new motion's keys from its first frame, which say what each effect does in it
+    if (shown.particles) {
+      shown.particles.reset();
+      shown.keyFrame = -1;
+    }
     wake();
     redraw();
   }
@@ -232,13 +283,21 @@ export function createViewer(canvas, { onFrame = null } = {}) {
 
   let paused = false, running = false, started = 0, frame = 0, lastDraw = -Infinity, lastActive = performance.now(), background = document.hidden, redrawQueued = false;
   const listening = new AbortController();
-  const rate = () => shown?.clip?.fps || 30;
+  const rate = () => (shown?.particles ? PARTICLE_RATE : shown?.clip?.fps || 30);
+  const clipRate = () => shown?.clip?.fps || 30;
   const draw = now => {
     const { clip } = shown || {};
     place();
     const blinked = stepBlink(now);
     if (clip && !paused) frame = Math.floor(((now - started) / 1000 * clip.fps) % clip.frames + clip.frames) % clip.frames;
     if (shown && (clip || blinked || !shown.posed)) showFrame(frame);
+    if (shown?.particles) {
+      if (clip && frame !== shown.keyFrame) {
+        playKeys(shown.keyFrame, frame);
+        shown.keyFrame = frame;
+      }
+      stepParticles(now, paused);
+    }
     if (clip && onFrame) onFrame(frame, clip.frames);
     renderer.render(scene, camera);
     lastDraw = now;
@@ -253,7 +312,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     lastActive = performance.now();
     if (running || background || disposed) return;
     running = true;
-    started = performance.now() - frame / rate() * 1000;
+    started = performance.now() - frame / clipRate() * 1000;
     requestAnimationFrame(tick);
   }
   // One frame for a change made while the model holds still.
@@ -263,7 +322,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     redrawQueued = true;
     requestAnimationFrame(now => {
       redrawQueued = false;
-      if (!disposed) { started = now - frame / rate() * 1000; draw(now); }
+      if (!disposed) { started = now - frame / clipRate() * 1000; draw(now); }
     });
   }
   for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'dblclick']) canvas.addEventListener(type, wake, { passive: true });
@@ -277,14 +336,14 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     // Holds the motion at its frame (true), or plays it on from there.
     setPaused(on) {
       paused = Boolean(on);
-      started = performance.now() - frame / rate() * 1000;
+      started = performance.now() - frame / clipRate() * 1000;
       redraw();
     },
     // Shows one frame of the motion (and plays on from it, unless paused).
     setFrame(index) {
       const frames = shown?.clip?.frames || 1;
       frame = Math.max(0, Math.min(frames - 1, Math.round(index)));
-      started = performance.now() - frame / rate() * 1000;
+      started = performance.now() - frame / clipRate() * 1000;
       if (shown) shown.posed = false;
       redraw();
     },
@@ -296,6 +355,29 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       texture.image.data.set(rgba);
       texture.needsUpdate = true;
       redraw();
+    },
+    // One still picture of the model as it stands, `size` pixels square, as a PNG data URL (or null with none shown):
+    // turned to `yaw` and seen from `pitch` (the turntable's), `zoom` times its framed distance, with the camera looking
+    // `lift` of its size above its middle (a close-up of the head). The view goes back as it was. For pictures made
+    // from a model (the Substitute doll's icons: doll-icons.js).
+    snapshot({ size = 128, yaw = VIEW.yaw, pitch = VIEW.pitch, zoom = 1, lift = 0 } = {}) {
+      if (!shown) return null;
+      const before = { ...view }, aspect = camera.aspect;
+      renderer.setPixelRatio(1);
+      renderer.setSize(size, size, false);
+      camera.aspect = 1;
+      camera.updateProjectionMatrix();
+      Object.assign(view, { yaw, pitch, distance: view.home * zoom });
+      turntable.position.y = -lift * shown.radius;
+      place();
+      showFrame(frame);
+      renderer.render(scene, camera);
+      const png = canvas.toDataURL('image/png');
+      turntable.position.y = 0;
+      Object.assign(view, before);
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      return png;
     },
     // Frees every GPU resource and the WebGL context itself.
     dispose() {

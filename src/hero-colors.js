@@ -109,10 +109,63 @@
       { id: 'sky', label: 'Sky', colors: { jacket: '#3a8ad8', jeans: '#e8e8f0' } },
       { id: 'shadow', label: 'Shadow', colors: { jacket: '#2a2a33', jeans: '#14141a', hair: '#d8d8e0' } },
     ] },
+    // Rui is a companion appearance, never a playable or online trainer.
+    { id: 'rui', label: 'Rui', from: 'Pokémon Colosseum · Companion', playable: false, companion: true, games: ['colosseum'],
+      stand: { file: 'people_archive.fsys', entry: 0x0d4e0400, idle: 0 },
+      battle: { file: 'people_archive.fsys', entry: 0x0d4e0400 }, regions: [
+      { id: 'jacket', label: 'Jacket', seeds: seeds(['23516b', '38647b', '527e94', '163c52']) },
+      { id: 'skirt', label: 'Skirt', seeds: seeds(['b4c5cb', 'cedbe0', 'e5edef', '96adb8']) },
+      { id: 'trim', label: 'Pink trim', seeds: seeds(['bc8bab', 'd4aec7', '9f7897', 'ebd0e0']) },
+      { id: 'shorts', label: 'Top', seeds: seeds(['481777', '63258d', '321057', '7b3f9e']) },
+      { id: 'boots', label: 'Boots', seeds: seeds(['cf368e', 'e34ca0', 'ad2875', 'f062ae']) },
+      { id: 'socks', label: 'Socks', body: false, spatial: true, seeds: [] },
+      { id: 'hair', label: 'Hair', seeds: seeds(['ab5122', 'c5682a', 'df7e31', '7f3618']) },
+      { id: 'skin', label: 'Skin', face: true, body: true, seeds: seeds(['e9ba8c', 'edc99b', 'd4a579', 'c68e61']) },
+      { id: 'eyebrows', label: 'Eyebrows', face: true, body: false,
+        at: [[0.19, 0.285, 0.21, 0.09], [0.81, 0.285, 0.21, 0.09]],
+        seeds: seeds(['ba582c', 'cf6b35', 'df7e40', '9c4728', 'e99656']) },
+      { id: 'eyes', label: 'Eyes', face: true, body: false, onePatch: true,
+        at: [[0.25, 0.46, 0.10, 0.16], [0.75, 0.46, 0.10, 0.16]], seeds: seeds(['3b6394', '303f75', '638ec7', '89c5e8']) },
+    ], keep: seeds(['ffffff', 'f1eff2', '151824', '342131', 'ba6255', 'dc8d79']), keepBody: [], presets: [
+      { id: 'ocean', label: 'Ocean', colors: { jacket: '#284f94', skirt: '#284f94', trim: '#c9eaff', shorts: '#182548', boots: '#315b9e' } },
+      { id: 'forest', label: 'Forest', colors: { jacket: '#386448', skirt: '#386448', trim: '#e6cf8e', shorts: '#243b31', boots: '#6b5139' } },
+      { id: 'night', label: 'Night', colors: { jacket: '#292535', skirt: '#292535', trim: '#a878d4', shorts: '#181322', boots: '#4c255f' } },
+    ] },
+    { id: 'bike', label: 'Motorcycle', from: 'Pokémon Colosseum · Vehicle', playable: false, vehicle: true, games: ['colosseum'],
+      stand: { file: 'people_archive.fsys', entry: 0x06af0400, idle: 0 },
+      battle: { file: 'people_archive.fsys', entry: 0x06af0400 },
+      previewTextures: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,27,28,29,30],
+      regions: [
+        { id: 'body', label: 'Bodywork', spatial: true, seeds: [] },
+        { id: 'decals', label: 'Decals and flames', spatial: true, seeds: [] },
+        { id: 'seat', label: 'Seat and black trim', spatial: true, seeds: [] },
+        { id: 'tires', label: 'Tyres', spatial: true, seeds: [] },
+        { id: 'engine', label: 'Engine', spatial: true, seeds: [] },
+        { id: 'grilles', label: 'Grilles', spatial: true, seeds: [] },
+        { id: 'exhaust', label: 'Exhausts', spatial: true, seeds: [] },
+        { id: 'metal', label: 'Light metal and details', spatial: true, seeds: [] },
+        { id: 'lamps', label: 'Lights', spatial: true, seeds: [] },
+        { id: 'chrome', label: 'Metallic reflections', spatial: true, seeds: [] },
+        { id: 'blueReflection', label: 'Blue reflections', spatial: true, seeds: [] },
+      ], keep: [], presets: [
+        { id: 'ice', label: 'Ice', colors: { body: '#eeeeee', decals: '#56dce8', seat: '#252a32', engine: '#52616b', metal: '#c4d2db', lamps: '#9defff' } },
+        { id: 'shadow', label: 'Shadow', colors: { body: '#252233', decals: '#9356e0', seat: '#14121c', metal: '#666479', lamps: '#bd84ff' } },
+        { id: 'gold', label: 'Gold', colors: { body: '#c29b38', decals: '#272c36', seat: '#302821', metal: '#dcc785', lamps: '#fff0ae' } },
+      ] },
   ];
-  const hero = id => HEROES.find(each => each.id === id) || null;
-  // The heroes a game's disc has, and a hero as that game has them (its `xd` changes applied)
-  const heroesFor = (game = 'colosseum') => HEROES.filter(each => !each.games || each.games.includes(game));
+  // Characters the player imported (model-import.js; the main process keeps them, model-import-store.js): each shows as a
+  // hero of its own, in both games, with its own animations and Wes's moved onto it, and no colour regions. setImported
+  // takes their list ({ id, label, joints, clips: [{ name, frames }] }) as the main process reads it.
+  let IMPORTED = [];
+  const setImported = list => {
+    IMPORTED = (Array.isArray(list) ? list : []).filter(each => each && typeof each.id === 'string' && each.id.startsWith('import:')).map(each => ({
+      id: each.id, label: String(each.label || 'Imported model'), from: 'Imported model', imported: true, joints: Number(each.joints) || 0,
+      clips: Array.isArray(each.clips) ? each.clips.map(clip => ({ name: String(clip.name || ''), frames: Number(clip.frames) || 0 })) : [],
+      regions: [], keep: [], presets: [] }));
+  };
+  const hero = id => HEROES.find(each => each.id === id) || IMPORTED.find(each => each.id === id) || null;
+  // The heroes a game's disc has, and a hero as that game has them (its `xd` changes applied), then the imported ones
+  const heroesFor = (game = 'colosseum') => [...HEROES.filter(each => !each.games || each.games.includes(game)), ...IMPORTED];
   const heroIn = (id, game = 'colosseum') => {
     const found = heroesFor(game).find(each => each.id === id);
     return found ? { ...found, ...(found[game] || {}) } : null;
@@ -120,10 +173,14 @@
 
   // What the page can play. `slot` is a trainer's battle motion slot (the game's wazaSequenceTrainerCreate
   // sequence): a hero whose model has none in that slot plays Wes's, moved onto their skeleton (hero-retarget.js).
-  // Idle is the hero standing: Wes's field model, else the battle model's slot 0.
+  // Standing (idle) is the hero standing: their field model, else the battle model's slot 0. `field` is a clip of the
+  // game's own hero's field model, by game (Colosseum's Wes, ken_b1: 2 walking, 3 running; XD's Michael, rinto_0000: 5
+  // walking, 8 running), which every other hero plays moved onto them, as the game does for an imported character.
   const MOTIONS = [
-    { id: 'idle', label: 'Idle' },
-    { id: 'stance', label: 'Battle stance', slot: 0 },
+    { id: 'idle', label: 'Standing', group: 'field' },
+    { id: 'walk', label: 'Walking', group: 'field', field: { colosseum: 2, xd: 5 } },
+    { id: 'run', label: 'Running', group: 'field', field: { colosseum: 3, xd: 8 } },
+    { id: 'stance', label: 'Battle stance', slot: 0, group: 'battle' },
     { id: 'throw', label: 'Poké Ball throw', slot: 1 },
     { id: 'snag', label: 'Snag Ball throw', slot: 7 },
     { id: 'snagReady', label: 'Snag Machine ready', slot: 6 },
@@ -135,9 +192,50 @@
     { id: 'turn', label: 'Quick turn', slot: 8 },
     { id: 'headDown', label: 'Head down', slot: 10 },
   ];
-  const motionsOf = id => MOTIONS.filter(motion => !motion.only || motion.only === id);
-  // Which model a motion is played on: the battle model, but for a hero's idle when they have a model to stand as
-  const modelFor = (id, motion, game = 'colosseum') => (motion === 'idle' && heroIn(id, game)?.stand ? 'stand' : 'battle');
+  // An imported character's motions: its own animations (`own`, the clip's index), then Wes's, moved onto it; one with no
+  // skeleton only stands still.
+  const MOTION_GROUP = { own: 'Its own animations', field: 'Field', battle: 'Battle' };
+  // whose field moves a game's other heroes play: its own hero's (battle moves are always Wes's)
+  const fieldHero = (game = 'colosseum') => (game === 'xd' ? 'michael' : 'wes');
+  const wesHas = (motion, game) => !motion.field || Boolean(heroIn(fieldHero(game), game)?.stand);
+  const importedMotions = (found, game) => (found.joints ? [...found.clips.map((clip, own) => ({ id: `own:${own}`, label: clip.name || `Animation ${own + 1}`, own, group: 'own' })),
+    ...MOTIONS.filter(motion => wesHas(motion, game)).map(motion => ({ ...motion, wes: true, group: motion.group || 'battle' }))] : [{ id: 'still', label: 'Standing still', still: true }]);
+  const motionsOf = (id, game = 'colosseum') => {
+    const found = hero(id);
+    if (found?.imported) return importedMotions(found, game);
+    return found?.playable === false ? MOTIONS.filter(motion => motion.id === 'idle')
+      : MOTIONS.filter(motion => (!motion.only || motion.only === id) && wesHas(motion, game)).map(motion => ({ ...motion, group: motion.group || 'battle' }));
+  };
+  // Which model a motion is played on: the battle model, but for a hero's field motions when they have a model to stand as
+  const modelFor = (id, motion, game = 'colosseum') => ((motion === 'idle' || MOTIONS.find(each => each.id === motion)?.field) && heroIn(id, game)?.stand ? 'stand' : 'battle');
+  // a field motion's clip in the field hero's model (fieldHero), or its standing idle
+  const fieldClip = (motion, game = 'colosseum') => (motion.field ? motion.field[game] ?? -1 : heroIn(fieldHero(game), game)?.stand?.idle ?? -1);
+
+  // Vehicle atlas regions are spatial as well as chromatic: red bodywork and purple decals
+  // share an atlas with tyres, radiator, engine, seat and pipes. Small reflection maps stay separate.
+  function classifyBike(rgba, width, height, disc) {
+    const mask = new Uint8Array(width * height).fill(255);
+    const regions = hero('bike').regions, ids = Object.fromEntries(regions.map((r, i) => [r.id, i]));
+    const atlas = disc.width === 256 && disc.height === 256;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, o = i * 4;
+      if (rgba[o + 3] < 8) continue;
+      const r = rgba[o], g = rgba[o + 1], b = rgba[o + 2], u = (x + 0.5) / width, v = (y + 0.5) / height;
+      let id;
+      if (!atlas) id = disc.width === 32 && disc.height === 16 ? 'chrome' : b > r + 3 && b > g ? 'blueReflection' : 'chrome';
+      else if (r > g * 1.22 + 8 && r > b * 1.10 + 5) id = 'body';
+      else if (b > g * 1.14 + 4 && b > r * 1.08 + 3) id = 'decals';
+      else if (v < 0.075 && u > 0.36 && u < 0.80) id = 'exhaust';
+      else if (u > 0.11 && u < 0.245 && v > 0.675 && v < 0.79) id = 'lamps';
+      else if (u > 0.51 && u < 0.9 && v > 0.70) id = 'tires';
+      else if ((u < 0.38 && v > 0.43 && v < 0.54 || u > 0.80 && u < 0.91 && v < 0.08) && Math.max(r, g, b) < 105) id = 'seat';
+      else if (u > 0.41 && u < 0.69 && v > 0.07 && v < 0.21 || u < 0.11 && v > 0.51 && v < 0.80 || u > 0.90 && v > 0.21 && v < 0.86) id = 'grilles';
+      else if (u < 0.40 && v > 0.50) id = 'engine';
+      else id = 'metal';
+      mask[i] = ids[id];
+    }
+    return { mask, face: false };
+  }
 
   // CIE Lab, with lightness counted at half weight so shading within a region matters less than its hue.
   const LINEAR = Float64Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
@@ -186,6 +284,7 @@
   // A texel's colour picks its region, then where it is settles what colour can't: eye colours count as the eyes only
   // where they're ringed by the eye (not skin), and a speck of one region inside another goes with what's around it.
   function classify(heroId, rgba, width, height, labOf = labCache(), disc = { width, height }) {
+    if (heroId === 'bike') return classifyBike(rgba, width, height, disc);
     const { regions, keep, keepBody = keep } = hero(heroId);
     const mask = new Uint8Array(width * height).fill(255);
     if (disc.width * disc.height <= SMALLEST) return { mask, face: false };
@@ -285,6 +384,24 @@
       }
     }
     tidy(mask, rgba, width, height);
+    if (heroId === 'rui' && !face) {
+      // The white mini-skirt is the upper-right panel of the body atlas. The blue
+      // long panels are part of the jacket; they must keep the Jacket control.
+      const skirt = regions.findIndex(region => region.id === 'skirt');
+      const socks = regions.findIndex(region => region.id === 'socks');
+      const otherBody = all.filter(i => i !== skirt && regions[i].body !== false);
+      const kept = keepBody.map(lab);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * width + x, o = i * 4, u = (x + 0.5) / width, v = (y + 0.5) / height;
+        if (rgba[o + 3] < 8) continue;
+        // Similar pale colours elsewhere (boot soles, trim) are not the skirt.
+        if (mask[i] === skirt && !(u >= 0.60 && v <= 0.41))
+          mask[i] = nearest(labOf(rgba[o], rgba[o + 1], rgba[o + 2]), otherBody, kept);
+        // The dark sock panel has the jacket's blue in its shading, but is separate.
+        if (u >= 0.895 && v >= 0.72 && v <= 0.88 && Math.max(rgba[o], rgba[o + 1], rgba[o + 2]) < 110)
+          mask[i] = socks;
+      }
+    }
     return { mask, face };
   }
 
@@ -484,12 +601,38 @@
   function normalizeLooks(saved) {
     const colors = {};
     for (const { id } of HEROES) colors[id] = normalizeColors(id, saved?.colors?.[id]);
-    return { colors, shown: hero(saved?.shown) ? saved.shown : HEROES[0].id, online: hero(saved?.online) ? saved.online : null,
-      story: hero(saved?.story) ? saved.story : null };
+    // (an imported character plays the story, in Wes's place, but not online battles)
+    const playable = id => Boolean(hero(id)) && hero(id).playable !== false;
+    return { colors, shown: hero(saved?.shown) ? saved.shown : 'wes', online: playable(saved?.online) && !hero(saved.online).imported ? saved.online : null,
+      story: playable(saved?.story) ? saved.story : null };
   }
+  // A colour preset to share: heroes' chosen colours ({ wes: { coat: '#…' }, … }) as text, for a file or the clipboard.
+  const PRESET_TYPE = 'orre-hero-colors', PRESET_LIMIT = 64 * 1024;
+  function presetText(heroes, { pretty = false } = {}) {
+    const out = {};
+    for (const [id, chosen] of Object.entries(heroes || {})) if (hero(id)) out[id] = normalizeColors(id, chosen);
+    return JSON.stringify({ type: PRESET_TYPE, version: 1, heroes: out }, null, pretty ? 2 : 0);
+  }
+  // A shared preset's heroes and their colours, each kept only for real heroes and regions: { heroes: { wes: {…} } }.
+  // Throws, saying what's wrong, for text that isn't one.
+  function readPreset(text) {
+    let value = null;
+    const source = String(text ?? '').trim();
+    if (source.length <= PRESET_LIMIT) try { value = JSON.parse(source); } catch (_) {}
+    if (!value || typeof value !== 'object' || value.type !== PRESET_TYPE || !value.heroes || typeof value.heroes !== 'object')
+      throw new Error('That isn\'t a hero colour preset. Copy or save one from Customize first.');
+    const heroes = {};
+    for (const [id, chosen] of Object.entries(value.heroes)) if (hero(id)) heroes[id] = normalizeColors(id, chosen);
+    if (!Object.keys(heroes).length) throw new Error('That preset has no colours for these heroes.');
+    return { heroes };
+  }
+
   // The hero the story plays as in `game` whatever its save says, or null for the save's own: the looks' choice, when
   // that game has the hero (Michael is only XD's)
-  const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) ? looks.story : null);
+  // (an imported character plays either game's story, in Wes's place: host/player.c and host/xd/player.c's COLO_HERO_MODEL)
+  const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum' || game === 'xd';
+  const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && importedStory(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, hero, heroesFor, heroIn, motionsOf, modelFor, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex };
+  return { HEROES, MOTIONS, MOTION_GROUP, fieldHero, fieldClip, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+    PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });

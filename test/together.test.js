@@ -25,6 +25,32 @@ test('games play together at the very same commit', () => {
   assert.strictEqual(together.coopBuild('xd', null), 'xd-unknown');
 });
 
+test('a joining game has the host\'s Pokémon: its generations, battle rules, mechanics and Fairy type', () => {
+  const host = together.pokemonRules({ battleRules: 7, generationPokemon: [7, 4, 6, 99], mechanicChanges: { gen7Items: false }, fairyType: true, textures: true });
+  assert.deepStrictEqual(Object.keys(host).sort(), ['battleRules', 'fairyType', 'generationPokemon', 'learnsets', 'mechanicChanges']);
+  assert.deepStrictEqual(host.generationPokemon, [4, 6, 7]);
+  assert.strictEqual(host.battleRules, 7);
+  assert.strictEqual(host.fairyType, true);
+  assert.deepStrictEqual(host.mechanicChanges, { gen7Items: false });
+  // the joiner had Generation 7 off (a launcher from before it keeps the switch off) and its own other settings
+  const mine = { battleRules: 4, generationPokemon: [4, 6], generation4Pokemon: true, generation6Pokemon: true, generation7Pokemon: false, fairyType: false, mechanicChanges: {}, textures: false, moveRelearner: false };
+  const joined = together.withHostPokemon(mine, JSON.parse(JSON.stringify(host)));
+  assert.deepStrictEqual(joined.generationPokemon, [4, 6, 7]);
+  assert.strictEqual(joined.generation7Pokemon, true);
+  assert.strictEqual(joined.battleRules, 7);
+  assert.strictEqual(joined.fairyType, true);
+  assert.deepStrictEqual(together.pokemonRules(joined), host);
+  assert.strictEqual(joined.textures, false);
+  assert.strictEqual(joined.moveRelearner, false);
+  // a host whose launcher sent none: the player's own, as they are
+  assert.strictEqual(together.withHostPokemon(mine, null), mine);
+  assert.strictEqual(together.withHostPokemon(mine, { battleRules: 7 }), mine);
+  // a host without later generations takes them away from the joiner's game too
+  assert.deepStrictEqual(together.withHostPokemon(mine, { battleRules: 3, generationPokemon: [] }).generationPokemon, []);
+  assert.strictEqual(together.pokemonText(joined), 'Generations 4, 6 and 7 Pokémon, generation 7 battle rules and the Fairy type');
+  assert.strictEqual(together.pokemonText({ generationPokemon: [] }), 'no later generations\' Pokémon, the game\'s own battle rules');
+});
+
 test('the game\'s settings: the host on this computer only with its code, the joiner at the relay', () => {
   assert.deepStrictEqual(together.environment({ mode: 'host', port: 51000, code: 'KQ7-M2D', name: 'Wes', build: 'colosseum-abc' }),
     { COLO_MULTIPLAYER: 'host', COLO_MULTIPLAYER_NAME: 'Wes', COLO_MULTIPLAYER_PORT: '51000', COLO_MULTIPLAYER_LOCAL: '1',

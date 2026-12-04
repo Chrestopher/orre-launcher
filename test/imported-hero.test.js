@@ -1,0 +1,75 @@
+'use strict';
+
+// An imported character's game files, made from Wes's models on a Colosseum disc (COLO_TEST_ROM; skipped without one).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const hsd = require('../src/hsd-model');
+const field = require('../src/hero-field');
+const importedHero = require('../src/imported-hero');
+const modelImport = require('../src/model-import');
+
+const rom = process.env.COLO_TEST_ROM || '';
+const glbFile = process.env.COLO_TEST_GLB || '';   // a rigged character .glb with PNG textures
+const ready = fs.existsSync(rom) && fs.existsSync(glbFile);
+
+function wesModels() {
+  const { Disc } = require('../src/disc'), fsys = require('../src/fsys'), disc = new Disc(rom);
+  try {
+    const entry = ({ file, entry: id }) => { const all = fsys.entries(disc.file(file)); return Buffer.from((id === undefined ? all[0] : all.find(e => e.id === id)).data()); };
+    return { wesField: entry(importedHero.WES_FIELD), wesBattle: entry(importedHero.WES_BATTLE) };
+  } finally { disc.close(); }
+}
+
+test('a character plays Wes\'s field and battle clips, at his clip indices, with his battle slots on its own joints', { skip: !ready }, () => {
+  const { decodePng } = require('../src/pokemon-packs');
+  const decodeImage = bytes => { const i = decodePng(Buffer.from(bytes), { maxSide: 8192 }); return { width: i.width, height: i.height, rgba: i.rgba }; };
+  const glb = fs.readFileSync(glbFile), { pkx } = modelImport.convert(glb, { decodeImage });
+  const remake = still => modelImport.convert(glb, { decodeImage, still, weights: importedHero.GAME_WEIGHTS }).pkx;
+  const { wesField, wesBattle } = wesModels();
+  const fieldModel = hsd.parseModel(field.asPkx(importedHero.buildFieldModel(pkx, wesField, { remake })));
+  assert.deepEqual(fieldModel.animations, hsd.parseModel(field.asPkx(wesField)).animations);
+  assert.ok(fieldModel.shapes.length <= 120, `${fieldModel.shapes.length} meshes`);
+  const battle = importedHero.buildBattleModel(pkx, wesBattle, { remake }), battleModel = hsd.parseModel(battle), wes = hsd.parseModel(wesBattle);
+  assert.equal(battleModel.animations.length, wes.animations.length);
+  assert.deepEqual(battleModel.motions, wes.motions);
+  assert.equal(battleModel.blink, -1);
+  assert.equal(battle.readUInt32BE(0x10), 5);
+  const slots = 0x40 + Math.ceil(battle.readUInt32BE(0) / 32) * 32;
+  for (let i = 0; i < battle.readUInt32BE(8); i++) for (let k = 0; k < 16; k++) {
+    const joint = battle.readInt32BE(slots + i * 0xd0 + 0x4c + k * 4);
+    assert.ok(joint === -1 || (joint >= 2 && joint < battleModel.joints.length), `slot ${i} joint ${joint}`);
+  }
+});
+
+const xdRom = process.env.COLO_TEST_XD_ROM || '';
+test('XD: a character plays Michael\'s field clips at XD\'s numbers, with his Snag clips, and says its joints for the game', { skip: !(fs.existsSync(xdRom) && fs.existsSync(glbFile)) }, () => {
+  const { Disc } = require('../src/disc'), fsys = require('../src/fsys'), snag = require('../src/hero-snag'), { colosseumPkx } = require('../src/xd-disc');
+  const { decodePng } = require('../src/pokemon-packs');
+  const decodeImage = bytes => { const i = decodePng(Buffer.from(bytes), { maxSide: 8192 }); return { width: i.width, height: i.height, rgba: i.rgba }; };
+  const glb = fs.readFileSync(glbFile), { pkx } = modelImport.convert(glb, { decodeImage });
+  const remake = still => modelImport.convert(glb, { decodeImage, still, weights: importedHero.GAME_WEIGHTS }).pkx;
+  const disc = new Disc(xdRom);
+  let sources;
+  try {
+    const first = name => Buffer.from(fsys.entries(disc.file(name))[0].data());
+    const people = fsys.entries(disc.file('people_archive.fsys')), entry = id => Buffer.from(people.find(e => e.id === id).data());
+    sources = { michaelPeople: entry(importedHero.XD_MICHAEL_FIELD), more: importedHero.XD_MICHAEL_MORE.map(entry),
+      wesBattleXd: first('pkx_ken_a1.fsys'), snagXd: first(snag.MICHAEL_SNAG), throwXd: first(snag.MICHAEL_BATTLE) };
+  } finally { disc.close(); }
+  const made = importedHero.buildXdModels(pkx, sources, { remake });
+  const fieldModel = hsd.parseModel(field.asPkx(made.field));
+  assert.equal(fieldModel.animations.length, field.CLIP_SLOTS);
+  for (const index of [3, 5, 8]) assert.ok(fieldModel.animations[index] > 0, `XD's people clip ${index}`);
+  const [neck, chest, legs, neckY] = made.fit.trim().split(' ').map(Number);
+  assert.ok(neck >= 2 && neck < fieldModel.joints.length && chest >= 2 && chest < neck, `neck ${neck}, chest ${chest}`);
+  assert.ok(legs > 0.5 && legs < 3 && neckY > 5 && neckY < 30);
+  assert.equal(made.battle.subarray(made.battle.length - 16, made.battle.length - 12).toString('latin1'), 'CHCS');
+  // what XD checks before it serves the file (host/xd/player.c snag_file): the kind of model, 0xC at 0x1A; and the head
+  // joint one of the character's
+  assert.equal(made.battle.readUInt16BE(0x1a), 0xc);
+  assert.ok(made.battle.readUInt16BE(0x6e) >= 2 && made.battle.readUInt16BE(0x6e) < fieldModel.joints.length);
+  const battle = hsd.parseModel(colosseumPkx(made.battle.subarray(0, made.battle.length - 16)));
+  assert.ok(battle.animations.length > hsd.parseModel(colosseumPkx(sources.wesBattleXd)).animations.length, 'Michael\'s snag clips added');
+});

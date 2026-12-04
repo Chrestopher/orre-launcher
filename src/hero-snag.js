@@ -433,7 +433,7 @@ function withBallJoint(hero, clip, held, michael, raw, mBall, { flies = false } 
 // (`michaelXd`, pkx_rinto_1102) in its slots 6 and 7, and, given his battle model (`throwXd`, pkx_rinto_1101), his
 // Poké Ball throw in its slot 1. `cameraScale` is the hero's height against his (CAMERA_SCALE), which the file ends
 // with. Returns the new file.
-function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1 } = {}) {
+function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1, closeUp = { in: CLOSE_UP_IN, out: CLOSE_UP_OUT }, sourcePins = false } = {}) {
   const heroPkx = colosseumPkx(heroXd), hero = hsd.parseModel(heroPkx), heroLayout = xdLayout(heroXd);
   if (heroLayout.count <= Math.max(SLOT_THROW, ...SNAG_SLOTS)) throw new Error('A battle model file isn\'t as expected.');
   if (!(cameraScale > 0.5 && cameraScale < 2.5)) throw new Error('A hero\'s height isn\'t as expected.');
@@ -461,9 +461,9 @@ function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1 } =
   const snag = from(michaelXd), rig = snag.fieldRig;
   const specs = [
     // the Snag Machine readied (and the Aura Reader's reveal): eased there as it's raised
-    { source: snag, slot: 6, ball: balls[0], held: BALL, scale: cameraScale, weight: f => ease(f / CLOSE_UP_IN), face: 0, keyed: snagKeys },
+    { source: snag, slot: 6, ball: balls[0], held: BALL, scale: cameraScale, weight: f => ease(f / closeUp.in), face: 0, keyed: snagKeys },
     // the Snag Ball's throw: until he winds up to throw
-    { source: snag, slot: 7, ball: balls[1], held: BALL, scale: cameraScale, weight: f => 1 - ease((f - CLOSE_UP_OUT[0]) / (CLOSE_UP_OUT[1] - CLOSE_UP_OUT[0])), face: SLOT_THROW, keyed: snagKeys },
+    { source: snag, slot: 7, ball: balls[1], held: BALL, scale: cameraScale, weight: f => 1 - ease((f - closeUp.out[0]) / (closeUp.out[1] - closeUp.out[0])), face: SLOT_THROW, keyed: snagKeys },
   ];
   // the Poké Ball's throw, filmed from afar about the trainer's own model: all through, the ball in the hand the hero's
   // own throw holds it in (its slot's joint pinned to that palm), which is the hand Michael throws with
@@ -471,7 +471,7 @@ function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1 } =
   for (const spec of specs) if (slotClip(spec.source.xd, spec.slot) < 0 || !(spec.ball >= 0 && spec.ball < hero.joints.length)) throw new Error('Michael\'s Snag Machine motions aren\'t on this disc.');
   const clips = specs.map(({ source: { xd, pkx, model: michael, rig: michaelRig, dat: michaelDat, fieldRig }, slot, ball, held, scale, weight, keyed, own }) => {
     const index = slotClip(xd, slot), timing = clipTiming(michaelDat, index), raw = hsd.parseClip(pkx, index);
-    const source = withLimbsSet(michael, michaelRig, raw);
+    const source = withLimbsSet(michael, michaelRig, raw, { pins: sourcePins });
     let moved = field.fieldClip(michael, hero, fieldRig, source);
     // the ball hand where Michael's ball is (scaled as the camera is), the Snag Ball held in its palm, the Poké Ball where
     // the hero's own throw holds it
@@ -555,8 +555,80 @@ function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1 } =
   return Buffer.concat([out, model, heroXd.subarray(heroLayout.modelAt + heroLayout.size), scale]);
 }
 
+// --- Colosseum ------------------------------------------------------------------------------------------------------
+// Pokémon Colosseum's Snag Ball throw for Brendan, May, Red and Leaf. Colosseum's snag plays the trainer's own model's
+// slots 6 and 7, Wes's Snag Machine motions, while the snag's camera films them from places made around his motion
+// (wzx_snatch_attack_*, about the trainer's model and at its scale). The Game Boy Advance heroes' battle models have
+// neither: the game played their Poké Ball throw in slot 7 (host/player.c), so the close-up filmed the wall behind them
+// while the ball flashed where Wes's hand would be. This makes each one's battle model file (Colosseum's pkx, as on the
+// disc) with Wes's two motions added as XD's are (buildSnagModel, from Colosseum's file made XD's and back): the ball
+// hand where his is, scaled by the hero's height against his, which the game films the snag's close-ups by
+// (host/player.c's colo_hero_camera_scale), and the Snag Ball held in their palm. Wes's battle model pins his pelvis to a
+// joint his clips lower (his crouch) and his ball to his palm, which are put where the game draws them first.
+// Each hero's height against Wes's (XD's CAMERA_SCALE: theirs against Michael's, over Wes's)
+const COLOSSEUM_SCALE = Object.fromEntries(['brendan', 'may', 'red', 'leaf'].map(id => [id, Math.round(CAMERA_SCALE[id] / CAMERA_SCALE.wes * 1000) / 1000]));
+const WES_BATTLE = 'pkx_ken_a1.fsys';
+// Wes's Snag Ball close-up: he raises it in his hand from the clip's start, and winds up to throw from frame 48
+const WES_CLOSE_UP = { in: 6, out: [48, 60] };
+const SECONDS = 60;
+// Colosseum's pkx (hsd-model.js readHeader, xd-disc.js colosseumPkx): a 0x40-byte header (the model's size at 0, its
+// particles' at 4, the slots' count at 8), the model, the particles, the slots (timings in frames, a motion in use
+// marked 0), then the shiny filter
+function colosseumLayout(pkx) {
+  if (pkx.length < C_HEAD || pkx.readUInt32BE(0x10) !== 5) throw new Error('A battle model file is damaged.');
+  const dat = pkx.readUInt32BE(0), gpt = pkx.readUInt32BE(4), count = pkx.readUInt32BE(8), slots = C_HEAD + align32(dat) + align32(gpt);
+  if (count > 32 || slots + count * SLOT > pkx.length) throw new Error('A battle model file is damaged.');
+  return { dat, gpt, count, slots };
+}
+// A Colosseum slot as XD's (timings in seconds, a motion in use marked non-zero), or back
+function slotAsXd(from, at, to, out) {
+  from.copy(out, to, at, at + SLOT);
+  for (let t = 0; t < 4; t++) out.writeFloatBE(from.readUInt32BE(at + 0x10 + t * 4) / SECONDS, to + 0x10 + t * 4);
+  for (let k = 0; k < MOTIONS; k++) out.writeUInt32BE(from.readUInt32BE(at + SLOT_MOTIONS + k * 8) ? 0 : 1, to + SLOT_MOTIONS + k * 8);
+}
+function slotAsColosseum(from, at, to, out) {
+  from.copy(out, to, at, at + SLOT);
+  for (let t = 0; t < 4; t++) out.writeUInt32BE(Math.max(0, Math.round(from.readFloatBE(at + 0x10 + t * 4) * SECONDS)) >>> 0, to + 0x10 + t * 4);
+  for (let k = 0; k < MOTIONS; k++) out.writeUInt32BE(from.readUInt32BE(at + SLOT_MOTIONS + k * 8) ? 0 : 1, to + SLOT_MOTIONS + k * 8);
+}
+// Colosseum's pkx as XD's, as far as buildSnagModel reads one (the sizes, the slots, the particles and the model)
+function xdOf(pkx) {
+  const { dat, gpt, count, slots } = colosseumLayout(pkx), head = align32(X_HEAD + count * SLOT);
+  const out = Buffer.alloc(head + align32(gpt) + dat);
+  out.writeUInt32BE(dat, 0);
+  out.writeUInt32BE(gpt, 8);
+  out.writeUInt32BE(count, 0x10);
+  pkx.copy(out, 0x14, 0x0c, 0x10);
+  for (let i = 0; i < count; i++) slotAsXd(pkx, slots + i * SLOT, X_HEAD + i * SLOT, out);
+  pkx.copy(out, head, C_HEAD + align32(dat), C_HEAD + align32(dat) + gpt);
+  pkx.copy(out, head + align32(gpt), C_HEAD, C_HEAD + dat);
+  return out;
+}
+
+// A Game Boy Advance hero's Colosseum battle model file (`heroPkx`, from Colosseum's disc) with Wes's Snag Machine
+// motions from his (`wesPkx`, pkx_ken_a1) in its slots 6 and 7; the file ends with the hero's height against his,
+// `cameraScale` (COLOSSEUM_SCALE). Everything else is the hero's file as it was.
+function buildColosseumSnagModel(heroPkx, wesPkx, { cameraScale = 1 } = {}) {
+  const hero = colosseumLayout(heroPkx);
+  const made = buildSnagModel(xdOf(heroPkx), xdOf(wesPkx), { cameraScale, closeUp: WES_CLOSE_UP, sourcePins: true });
+  const { modelAt, size } = xdLayout(made), model = made.subarray(modelAt, modelAt + size);
+  const slots = C_HEAD + align32(size) + align32(hero.gpt), rest = heroPkx.subarray(hero.slots + hero.count * SLOT);
+  const out = Buffer.alloc(slots + hero.count * SLOT + rest.length);
+  heroPkx.copy(out, 0, 0, C_HEAD);
+  out.writeUInt32BE(size, 0);
+  model.copy(out, C_HEAD);
+  heroPkx.copy(out, C_HEAD + align32(size), C_HEAD + align32(hero.dat), C_HEAD + align32(hero.dat) + hero.gpt);
+  heroPkx.copy(out, slots, hero.slots, hero.slots + hero.count * SLOT);
+  for (const slot of SNAG_SLOTS) slotAsColosseum(made, X_HEAD + slot * SLOT, slots + slot * SLOT, out);
+  rest.copy(out, slots + hero.count * SLOT);
+  const scale = Buffer.alloc(16);
+  scale.write(SCALE_MAGIC, 0, 'latin1');
+  scale.writeFloatBE(cameraScale, 4);
+  return Buffer.concat([out, scale]);
+}
+
 module.exports = {
-  VERSION, MICHAEL_SNAG, MICHAEL_BATTLE, CAMERA_SCALE, SNAG_SLOTS, buildSnagModel, rigOfModel, withLimbsSet, withTargets,
+  VERSION, MICHAEL_SNAG, MICHAEL_BATTLE, CAMERA_SCALE, SNAG_SLOTS, buildSnagModel, COLOSSEUM_SCALE, WES_BATTLE, buildColosseumSnagModel, rigOfModel, withLimbsSet, withTargets,
   // for the tests
-  rigOf, posed, fitToKeys, keyedChannels, clipTiming, datOf, slotClip, slotJoints, fingersOf, palmPoint, xdLayout,
+  rigOf, posed, fitToKeys, keyedChannels, clipTiming, datOf, slotClip, slotJoints, fingersOf, palmPoint, xdLayout, xdOf, slotAsColosseum,
 };

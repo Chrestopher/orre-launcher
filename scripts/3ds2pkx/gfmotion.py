@@ -1,4 +1,6 @@
-"""Game Freak 3DS GFMotion (0x00060000) parser: skeletal, material constant colour, and visibility animations."""
+"""Game Freak 3DS GFMotion (0x00060000) parser: skeletal, texture coordinate, material constant colour, and visibility
+animations."""
+import bisect
 import math
 import struct
 
@@ -84,27 +86,93 @@ def evaluate_track(kfs, frame, default_val):
     """Evaluate a GFMotion keyframe list at integer/float `frame`."""
     if not kfs:
         return default_val
-    if len(kfs) == 1 or frame <= kfs[0][0]:
+    nk = len(kfs)
+    if nk == 1 or frame <= kfs[0][0]:
         return kfs[0][1]
     if frame >= kfs[-1][0]:
         return kfs[-1][1]
-    for i in range(len(kfs) - 1):
-        f0, v0, s0 = kfs[i]
-        f1, v1, s1 = kfs[i + 1]
-        if f0 <= frame <= f1:
-            dt = f1 - f0
-            if dt <= 0:
-                return v0
+    if nk > 8:
+        lo, hi = 0, nk - 1
+        while lo + 1 < hi:
+            mid = (lo + hi) >> 1
+            if kfs[mid][0] <= frame:
+                lo = mid
+            else:
+                hi = mid
+        i = lo
+    else:
+        i = 0
+        while i < nk - 2 and frame > kfs[i + 1][0]:
+            i += 1
+    f0, v0, s0 = kfs[i]
+    f1, v1, s1 = kfs[i + 1]
+    dt = f1 - f0
+    if dt <= 0:
+        return v0
+    t = (frame - f0) / dt
+    if s0 == 0.0 and s1 == 0.0:
+        return v0 + (v1 - v0) * t
+    t2 = t * t
+    t3 = t2 * t
+    return ((2 * t3 - 3 * t2 + 1) * v0 +
+            (t3 - 2 * t2 + t) * (s0 * dt) +
+            (-2 * t3 + 3 * t2) * v1 +
+            (t3 - t2) * (s1 * dt))
+
+
+def evaluate_timeline(kfs, timeline, default_val):
+    """Evaluate a GFMotion keyframe list over a sequence of frames in O(len(timeline) + len(kfs))."""
+    n = len(timeline)
+    if not kfs:
+        return [default_val] * n
+    nk = len(kfs)
+    if nk == 1:
+        return [kfs[0][1]] * n
+    f_first, v_first = kfs[0][0], kfs[0][1]
+    f_last, v_last = kfs[-1][0], kfs[-1][1]
+    out = [0.0] * n
+    i = 0
+    f0, v0, s0 = kfs[0]
+    f1, v1, s1 = kfs[1]
+    for idx, frame in enumerate(timeline):
+        if frame <= f_first:
+            out[idx] = v_first
+            continue
+        if frame >= f_last:
+            out[idx] = v_last
+            continue
+        if frame < f0:
+            # Timeline stepped backwards (hit-reaction rocking): reset cursor
+            lo, hi = 0, i
+            while lo + 1 < hi:
+                mid = (lo + hi) >> 1
+                if kfs[mid][0] <= frame:
+                    lo = mid
+                else:
+                    hi = mid
+            i = lo
+            f0, v0, s0 = kfs[i]
+            f1, v1, s1 = kfs[i + 1]
+        else:
+            while i < nk - 2 and frame > f1:
+                i += 1
+                f0, v0, s0 = f1, v1, s1
+                f1, v1, s1 = kfs[i + 1]
+        dt = f1 - f0
+        if dt <= 0:
+            out[idx] = v0
+        else:
             t = (frame - f0) / dt
             if s0 == 0.0 and s1 == 0.0:
-                return v0 + (v1 - v0) * t
-            t2 = t * t
-            t3 = t2 * t
-            return ((2 * t3 - 3 * t2 + 1) * v0 +
-                    (t3 - 2 * t2 + t) * (s0 * dt) +
-                    (-2 * t3 + 3 * t2) * v1 +
-                    (t3 - t2) * (s1 * dt))
-    return kfs[-1][1]
+                out[idx] = v0 + (v1 - v0) * t
+            else:
+                t2 = t * t
+                t3 = t2 * t
+                out[idx] = ((2 * t3 - 3 * t2 + 1) * v0 +
+                            (t3 - 2 * t2 + t) * (s0 * dt) +
+                            (-2 * t3 + 3 * t2) * v1 +
+                            (t3 - t2) * (s1 * dt))
+    return out
 
 
 def axis_angle_to_euler_xyz(rx, ry, rz):
@@ -149,6 +217,7 @@ def read_gfmotion(data):
     bones = {}       # bone_name -> {'is_axis_angle': bool, 'tracks': [9 keyframe lists]}
     visibility = {}  # mesh_name -> list[bool] per frame
     constants = {}   # material_name -> {constant index: [R, G, B, A keyframe lists]}
+    uv = {}          # material_name -> {texture unit: [scale U, scale V, rotation, translation U, V keyframe lists]}
 
     # Pass 1: Section 0 metadata (needed for frames_count)
     for sid, slen, saddr in secs:
@@ -184,6 +253,34 @@ def read_gfmotion(data):
                     tracks.append(kfs)
                 bones[bn] = {'is_axis_angle': is_axis_angle, 'tracks': tracks}
                 bp = end_b
+        elif sid == 3 and saddr + 8 <= len(data):
+            # Texture coordinates (SPICA GFMaterialMot): materials (with how many of their texture units move), names,
+            # then for each unit its index, its five channels' keyframe modes (3 bits each) and their keys. This is
+            # how a face changes: its eye and mouth textures are sheets of expressions, and these slide to one.
+            mat_cnt, names_len = struct.unpack_from('<II', data, saddr)
+            counts = struct.unpack_from('<%dI' % mat_cnt, data, saddr + 8)
+            np = saddr + 8 + 4 * mat_cnt
+            mat_names = []
+            for _ in range(mat_cnt):
+                mn, np = _read_len_str(data, np)
+                mat_names.append(mn)
+            cp = saddr + 8 + 4 * mat_cnt + names_len
+            for mn, count in zip(mat_names, counts):
+                for _ in range(count):
+                    if cp + 12 > len(data):
+                        break
+                    unit, flags, length = struct.unpack_from('<III', data, cp)
+                    cp += 12
+                    tp, channels = cp, []
+                    for ch in range(5):
+                        mode = (flags >> (ch * 3)) & 7
+                        if mode in (1, 2):   # a channel held at 0 or at 1, with no keys
+                            channels.append([(0, float(mode - 1), 0.0)])
+                        else:
+                            kfs, tp = _decode_keyframe_list(data, tp, mode, frames_count)
+                            channels.append(kfs)
+                    uv.setdefault(mn, {})[unit] = channels
+                    cp += length
         elif sid == 5 and saddr + 8 <= len(data):
             # Material constant colours: materials (with how many of their constants move), names, then for each
             # constant its index, its four channels' keyframe modes (R, G, B, A, 3 bits each) and their keys.
@@ -239,4 +336,5 @@ def read_gfmotion(data):
         'bones': bones,
         'visibility': visibility,
         'constants': constants,
+        'uv': uv,
     }
