@@ -105,9 +105,11 @@
       "Customize: Import model… makes a character from a rigged .glb model of your own (Mixamo rigs one for free), with its own textures, skeleton and animations, and plays Wes's moves on it too. Play the story as it, and it takes Wes's place in Pokémon Colosseum and Michael's in Pokémon XD, in the field and in battles, with their moves; online battles don't show it yet.",
       "Fixed the Wes's moves checkbox showing on Wes himself in Customize.",
       "Customize: Motion now has Walking and Running beside Standing (Idle before), grouped apart from the battle moves: the game's own hero's (Wes's in Colosseum, Michael's in XD), moved onto every other hero. Wes's moves on another hero now swing their thighs; they kept them still and only bent the knees.",
-      "Fixed 3DS Gastly from your ROM being hidden inside a solid purple ball: its gas now shows as a cloud around it. Torkoal's smoke is cream fading to brown instead of a flat white shape, Weezing's picture shows its big head, and Gastly, Koffing, Weezing and Torkoal lose the black and white streaks around them. They're made again with your next update."
+      "Fixed 3DS Gastly from your ROM being hidden inside a solid purple ball: its gas now shows as a cloud around it. Torkoal's smoke is cream fading to brown instead of a flat white shape, Weezing's picture shows its big head, and Gastly, Koffing, Weezing and Torkoal lose the black and white streaks around them. They're made again with your next update.",
+      "Making Pokémon models from your 3DS ROM is much faster (about 4× faster on a 4-core PC, and faster still on more cores) with the same models and pictures."
     ],
     "game": [
+      "Making Pokémon models from your Battle Revolution disc is much faster (nearly 4× faster on a 4-core PC, and faster still on more cores) with the same models and icons.",
       "A later generation's Pokémon without a model of its own is Substitute's doll in XD as well as Colosseum, as Pokémon models in the launcher asks.",
       "Dancer: a Pokémon with it joins in each dance move another Pokémon uses, at once, in both games.",
       "Sun and Moon battle rules in both games: every move and ability of generation 7, its held items, its Pokémon's own Z-Moves and Necrozma's Ultra Burst, and Sun and Moon's changes to burns, paralysis, confusion, Mega Evolution's speed and older moves, abilities and items.",

@@ -15,6 +15,8 @@ CHROMA = 1.5
 DARKER = 0.1
 STEPS = 10
 LIGHTNESS = 0.5
+_CBRT = 1.0 / 3.0
+_INV_GAMMA = 1.0 / 2.4
 
 
 def _linear(c):
@@ -23,18 +25,18 @@ def _linear(c):
 
 
 def _encoded(c):
-    c = 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+    c = 12.92 * c if c <= 0.0031308 else 1.055 * c ** _INV_GAMMA - 0.055
     return c * 255.0
 
 
-LINEAR = [_linear(float(c)) for c in range(256)]
+LINEAR = tuple(_linear(float(c)) for c in range(256))
 
 
 def _oklab(r, g, b):
-    r, g, b = LINEAR[r], LINEAR[g], LINEAR[b]
-    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
-    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
-    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    lr, lg, lb = LINEAR[r], LINEAR[g], LINEAR[b]
+    l = (0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb) ** _CBRT
+    m = (0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb) ** _CBRT
+    s = (0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb) ** _CBRT
     return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
             1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
             0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
@@ -42,57 +44,113 @@ def _oklab(r, g, b):
 
 def _rgb(L, a, b):
     """linear RGB of an OKLab colour (may be outside 0..1)"""
-    l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
-    m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
-    s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b
+    l = l_ * l_ * l_
+    m = m_ * m_ * m_
+    s = s_ * s_ * s_
     return (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
             -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
             -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
 
 
-def _inside(c):
-    return all(-1e-6 <= k <= 1 + 1e-6 for k in c)
+def _srgb(L, a, b):
+    rr, gg, bb = _rgb(L, a, b)
+    c0 = 0.0 if rr < 0.0 else 1.0 if rr > 1.0 else rr
+    c1 = 0.0 if gg < 0.0 else 1.0 if gg > 1.0 else gg
+    c2 = 0.0 if bb < 0.0 else 1.0 if bb > 1.0 else bb
+    r = int(round(_encoded(c0)))
+    g = int(round(_encoded(c1)))
+    bl = int(round(_encoded(c2)))
+    return (0 if r < 0 else 255 if r > 255 else r,
+            0 if g < 0 else 255 if g > 255 else g,
+            0 if bl < 0 else 255 if bl > 255 else bl)
 
 
 def _vivid(r, g, b, chroma):
-    L, a, bb = _oklab(r, g, b)
-    if a * a + bb * bb < 1e-8:
+    if r == g == b:
         return r, g, b
-    if _inside(_rgb(L, a * chroma, bb * chroma)):
+    L, a, bb = _oklab(r, g, b)
+    c2 = a * a + bb * bb
+    if c2 < 1e-8:
+        return r, g, b
+    # Precompute OKLab->LMS direction coefficients along (a, bb)
+    dl = 0.3963377774 * a + 0.2158037573 * bb
+    dm = -0.1055613458 * a - 0.0638541728 * bb
+    ds = -0.0894841775 * a - 1.2914855480 * bb
+
+    l_ = L + dl * chroma
+    m_ = L + dm * chroma
+    s_ = L + ds * chroma
+    l = l_ * l_ * l_
+    m = m_ * m_ * m_
+    s = s_ * s_ * s_
+    rr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    gg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    if -1e-6 <= rr <= 1.000001 and -1e-6 <= gg <= 1.000001 and -1e-6 <= bl <= 1.000001:
         return _srgb(L, a * chroma, bb * chroma)
-    # Too colourful for sRGB this light (a pale red or orange): as near to `chroma` times as colourful and to as
-    # light as it was as sRGB has room for, up to DARKER darker (as the disc's own reds and oranges are), where a
-    # step of LIGHTNESS in lightness costs as much as one of chroma.
-    best = None
+
+    # Too colourful for sRGB this light: search over darkened lightness levels
+    best_cost = 1e30
+    best_L2 = L
+    best_f = 0.0
+    step_d = DARKER / STEPS
     for i in range(STEPS + 1):
-        L2 = L - DARKER * i / STEPS
+        L2 = L - step_d * i
         lo, hi = 0.0, chroma
         for _ in range(14):
-            mid = (lo + hi) / 2
-            if _inside(_rgb(L2, a * mid, bb * mid)):
-                lo = mid
-            else:
-                hi = mid
-        cost = ((L - L2) * LIGHTNESS) ** 2 + (chroma - lo) ** 2 * (a * a + bb * bb)
-        if best is None or cost < best[0]:
-            best = (cost, L2, lo)
-    _, L2, f = best
-    return _srgb(L2, a * f, bb * f)
+            mid = (lo + hi) * 0.5
+            l_ = L2 + dl * mid
+            m_ = L2 + dm * mid
+            s_ = L2 + ds * mid
+            l = l_ * l_ * l_
+            m = m_ * m_ * m_
+            s = s_ * s_ * s_
+            rr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+            if -1e-6 <= rr <= 1.000001:
+                gg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+                if -1e-6 <= gg <= 1.000001:
+                    bl = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+                    if -1e-6 <= bl <= 1.000001:
+                        lo = mid
+                        continue
+            hi = mid
+        dl_cost = (L - L2) * LIGHTNESS
+        df = chroma - lo
+        cost = dl_cost * dl_cost + df * df * c2
+        if cost < best_cost:
+            best_cost = cost
+            best_L2 = L2
+            best_f = lo
+    return _srgb(best_L2, a * best_f, bb * best_f)
 
 
-def _srgb(L, a, b):
-    return tuple(min(255, max(0, int(round(_encoded(min(1.0, max(0.0, k))))))) for k in _rgb(L, a, b))
+# Persist colour mapping across textures within each worker process
+_CACHES = {}
 
 
 def vivid(pixels, chroma=None):
     """RGBA bytes with each pixel's chroma times `chroma` (CHROMA when None; alpha kept)"""
     chroma = CHROMA if chroma is None else chroma
+    done = _CACHES.get(chroma)
+    if done is None:
+        done = _CACHES[chroma] = {}
+    elif len(done) > 200000:
+        done.clear()
     out = bytearray(pixels)
-    done = {}
-    for i in range(0, len(out), 4):
-        key = bytes(out[i:i + 3])
-        to = done.get(key)
+    n = len(out)
+    get = done.get
+    for i in range(0, n, 4):
+        r = out[i]
+        g = out[i + 1]
+        b = out[i + 2]
+        if r == g == b:
+            continue
+        key = (r << 16) | (g << 8) | b
+        to = get(key)
         if to is None:
-            to = done[key] = bytes(_vivid(out[i], out[i + 1], out[i + 2], chroma))
+            to = done[key] = bytes(_vivid(r, g, b, chroma))
         out[i:i + 3] = to
     return out

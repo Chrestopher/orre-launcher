@@ -33,10 +33,20 @@ def decompress_lzss11(data):
     while out_pos < decomp_sz and pos < n:
         flags = data[pos]
         pos += 1
-        for bit in range(7, -1, -1):
-            if out_pos >= decomp_sz or pos >= n:
-                break
-            if not (flags & (1 << bit)):
+        if flags == 0:
+            # Fast path: all 8 entries are literal bytes
+            take = 8
+            if out_pos + take > decomp_sz:
+                take = decomp_sz - out_pos
+            if pos + take > n:
+                take = n - pos
+            out[out_pos:out_pos + take] = data[pos:pos + take]
+            out_pos += take
+            pos += take
+            continue
+        mask = 0x80
+        while mask and out_pos < decomp_sz and pos < n:
+            if not (flags & mask):
                 out[out_pos] = data[pos]
                 out_pos += 1
                 pos += 1
@@ -44,21 +54,27 @@ def decompress_lzss11(data):
                 b0 = data[pos]
                 top = b0 >> 4
                 if top == 0:
+                    if pos + 3 > n:
+                        raise ValueError('not an LZSS stream')
                     b1, b2 = data[pos + 1], data[pos + 2]
                     pos += 3
                     length = (((b0 & 0xF) << 4) | (b1 >> 4)) + 0x11
                     disp = (((b1 & 0xF) << 8) | b2) + 1
                 elif top == 1:
+                    if pos + 4 > n:
+                        raise ValueError('not an LZSS stream')
                     b1, b2, b3 = data[pos + 1], data[pos + 2], data[pos + 3]
                     pos += 4
                     length = (((b0 & 0xF) << 12) | (b1 << 4) | (b2 >> 4)) + 0x111
                     disp = (((b2 & 0xF) << 8) | b3) + 1
                 else:
+                    if pos + 2 > n:
+                        raise ValueError('not an LZSS stream')
                     b1 = data[pos + 1]
                     pos += 2
                     length = top + 1
                     disp = (((b0 & 0xF) << 8) | b1) + 1
-                if pos > n or disp > out_pos:
+                if disp > out_pos:
                     raise ValueError('not an LZSS stream')
                 if out_pos + length > decomp_sz:
                     length = decomp_sz - out_pos
@@ -66,13 +82,24 @@ def decompress_lzss11(data):
                     src = out_pos - disp
                     out[out_pos:out_pos + length] = out[src:src + length]
                     out_pos += length
+                elif disp == 1:
+                    out[out_pos:out_pos + length] = bytes((out[out_pos - 1],)) * length
+                    out_pos += length
                 else:
-                    for _ in range(length):
-                        out[out_pos] = out[out_pos - disp]
-                        out_pos += 1
+                    # Doubling slice copy for overlapping back-references
+                    src = out_pos - disp
+                    rem = length
+                    step = disp
+                    while rem > 0:
+                        copy_n = step if step < rem else rem
+                        out[out_pos:out_pos + copy_n] = out[src:src + copy_n]
+                        out_pos += copy_n
+                        rem -= copy_n
+                        step += copy_n
+            mask >>= 1
     if out_pos < decomp_sz:
         raise ValueError('LZSS stream ends early')
-    return bytes(out[:out_pos])
+    return bytes(out)
 
 
 def parse_mini(data):

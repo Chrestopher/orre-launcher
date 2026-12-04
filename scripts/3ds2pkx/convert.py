@@ -52,6 +52,7 @@ from exporter.phases.serialize.serialize import serialize                       
 from exporter.phases.package.package import package_output                                # noqa: E402
 
 import boundbox                                                                           # noqa: E402
+import fast_addon                                                                         # noqa: E402
 import portrait                                                                           # noqa: E402
 import textures                                                                           # noqa: E402
 import shared.texture_encoder                                                             # noqa: E402
@@ -62,6 +63,7 @@ import gftexture                                                                
 
 boundbox.install(compose_phase)
 textures.install(shared.texture_encoder)
+fast_addon.install()
 
 
 def _render_mode(ir_mat, build=compose_materials._build_render_mode):
@@ -322,17 +324,23 @@ def thin(values, tolerance):
     n = len(values)
     if n <= 2:
         return list(range(n))
-    keep, start = [0], 0
+    keep = [0]
+    start = 0
     while start < n - 1:
         end = start + 1
+        v_start = values[start]
         while end + 1 < n:
-            ok = all(
-                abs(values[start] + (values[end + 1] - values[start]) * (i - start) / (end + 1 - start) - values[i]) <= tolerance
-                for i in range(start + 1, end + 1)
-            )
+            nxt = end + 1
+            slope = (values[nxt] - v_start) / (nxt - start)
+            ok = True
+            for i in range(start + 1, nxt):
+                diff = v_start + slope * (i - start) - values[i]
+                if diff > tolerance or diff < -tolerance:
+                    ok = False
+                    break
             if not ok:
                 break
-            end += 1
+            end = nxt
         keep.append(end)
         start = end
     return keep
@@ -376,14 +384,57 @@ def limit_weights(weights, bone_names, most=4, step=0.1):
     return [(n, round(x, 6)) for n, x in merged.items()]
 
 
+class _LazyTexDict(dict):
+    """Lazily decodes GFTexture blobs on first lookup so unused normal/mask/LUT maps are never decoded."""
+
+    def __init__(self, tex_blobs):
+        super().__init__()
+        self._blobs = {}
+        for blob in tex_blobs:
+            hdr = gftexture.read_gftexture_header(blob)
+            if hdr:
+                self._blobs[hdr['name'].lower()] = blob
+
+    def __contains__(self, key):
+        return key in self._blobs or super().__contains__(key)
+
+    def __getitem__(self, key):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        blob = self._blobs.get(key)
+        if blob is None:
+            raise KeyError(key)
+        tex = gftexture.read_gftexture(blob)
+        if tex is None:
+            raise KeyError(key)
+        super().__setitem__(key, tex)
+        return tex
+
+    def get(self, key, default=None):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        blob = self._blobs.get(key)
+        if blob is None:
+            return default
+        tex = gftexture.read_gftexture(blob)
+        if tex is None:
+            return default
+        super().__setitem__(key, tex)
+        return tex
+
+    def keys(self):
+        return self._blobs.keys()
+
+    def __iter__(self):
+        return iter(self._blobs)
+
+    def __len__(self):
+        return len(self._blobs)
+
+
 def _decode_texture_pack(tex_blobs):
-    """Decode all GFTexture blobs in a pack -> dict(name_lower -> decoded_tex)."""
-    out = {}
-    for blob in tex_blobs:
-        t = gftexture.read_gftexture(blob)
-        if t:
-            out[t['name'].lower()] = t
-    return out
+    """Index all GFTexture blobs in a pack lazily -> dict-like(name_lower -> decoded_tex)."""
+    return _LazyTexDict(tex_blobs)
 
 
 ALPHA_KIND = {}
@@ -1158,28 +1209,145 @@ def _unit_colours(gf_mat, tex_dict, u, v, base, sets, averages):
     return out
 
 
+def _wrap_coord(t, mode):
+    if mode == 2:
+        return t - math.floor(t)
+    if mode == 3:
+        t = abs(t) % 2.0
+        return 2.0 - t if t > 1.0 else t
+    return 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
+
+
+_INV255 = tuple(i / 255.0 for i in range(256))
+
+
 def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
     """The material's combiner result over its texture coordinates 0..1, as a decoded texture (_bake_plan), as big
     as its biggest texture (up to max_size)."""
     size = 8
-    for unit in gf_mat['tex_coords']:
+    units = gf_mat.get('tex_coords') or []
+    for unit in units:
         tex = tex_dict.get(unit['name'].lower())
         if tex:
             size = max(size, tex['width'], tex['height'])
     size = min(size, max_size)
     prog = tev.program(regs, gf_mat)
-    px = bytearray(size * size * 4)
-    averages = {}
-    # drawn solid (neither blended nor cut out), its alpha is nothing: Ultra Necrozma's body's is 0, which took its
-    # colour with it (a texel with no alpha keeps none)
+    fn = tev.compile_program(prog)
     solid = not gf_mat.get('blend_enabled') and not gf_mat.get('alpha_test')
+
+    # Prepare the 3 texture units once (constant average vs separable X/Y table vs rotated UV sampler)
+    unit_info = []
+    any_rotated = False
+    for k in range(3):
+        tex = tex_dict.get(units[k]['name'].lower()) if k < len(units) else None
+        if not tex:
+            unit_info.append(('const', (1.0, 1.0, 1.0, 1.0)))
+            continue
+        reads = _unit_set(units[k], sets)
+        if reads != base:
+            unit_info.append(('const', _average(tex, sphere=reads is None)))
+            continue
+        tc = units[k]
+        w, h, tpx = tex['width'], tex['height'], tex['rgba_flipped']
+        if abs(tc['rotation']) > 1e-6:
+            any_rotated = True
+            unit_info.append(('rot', tex, tc))
+        else:
+            sx, sy = tc['scale']
+            tx, ty = tc['translation']
+            wu, wv = tc['wrap_u'], tc['wrap_v']
+            xs = [min(int(_wrap_coord(sx * ((x + 0.5) / size - tx), wu) * w), w - 1) * 4 for x in range(size)]
+            ys = [min(int(_wrap_coord(sy * ((y + 0.5) / size - ty), wv) * h), h - 1) * w * 4 for y in range(size)]
+            unit_info.append(('sep', tpx, xs, ys))
+
+    px = bytearray(size * size * 4)
+    inv255 = _INV255
+    cache = {}
+    get_cache = cache.get
+
+    def eval_bytes(t0, t1, t2):
+        c = fn(t0, t1, t2)
+        if solid:
+            return bytes((int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)), 255))
+        return bytes((int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)), int(round(c[3] * 255))))
+
+    if not any_rotated:
+        u0, u1, u2 = unit_info
+        c0 = u0[1] if u0[0] == 'const' else None
+        c1 = u1[1] if u1[0] == 'const' else None
+        c2 = u2[1] if u2[0] == 'const' else None
+        if c0 is not None and c1 is not None and c2 is not None:
+            b = eval_bytes(c0, c1, c2)
+            px[:] = b * (size * size)
+            return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
+
+        # Specialize for 1, 2, or 3 varying separable texture units with pixel-bytes memoization
+        varying = [k for k, u in enumerate(unit_info) if u[0] == 'sep']
+        if len(varying) == 1:
+            vk = varying[0]
+            _, tpx, xs, ys = unit_info[vk]
+            vals = [c0, c1, c2]
+            for y in range(size):
+                yo = ys[y]
+                row_o = y * size * 4
+                for x in range(size):
+                    so = yo + xs[x]
+                    key = tpx[so:so + 4]
+                    out_b = get_cache(key)
+                    if out_b is None:
+                        vals[vk] = (inv255[key[0]], inv255[key[1]], inv255[key[2]], inv255[key[3]])
+                        out_b = cache[key] = eval_bytes(vals[0], vals[1], vals[2])
+                    o = row_o + x * 4
+                    px[o:o + 4] = out_b
+        elif len(varying) == 2:
+            ka, kb = varying
+            _, tpxa, xsa, ysa = unit_info[ka]
+            _, tpxb, xsb, ysb = unit_info[kb]
+            vals = [c0, c1, c2]
+            for y in range(size):
+                yoa = ysa[y]; yob = ysb[y]
+                row_o = y * size * 4
+                for x in range(size):
+                    soa = yoa + xsa[x]; sob = yob + xsb[x]
+                    ba = tpxa[soa:soa + 4]; bb = tpxb[sob:sob + 4]
+                    key = ba + bb
+                    out_b = get_cache(key)
+                    if out_b is None:
+                        vals[ka] = (inv255[ba[0]], inv255[ba[1]], inv255[ba[2]], inv255[ba[3]])
+                        vals[kb] = (inv255[bb[0]], inv255[bb[1]], inv255[bb[2]], inv255[bb[3]])
+                        out_b = cache[key] = eval_bytes(vals[0], vals[1], vals[2])
+                    o = row_o + x * 4
+                    px[o:o + 4] = out_b
+        else:
+            _, tpx0, xs0, ys0 = u0
+            _, tpx1, xs1, ys1 = u1
+            _, tpx2, xs2, ys2 = u2
+            for y in range(size):
+                y0o = ys0[y]; y1o = ys1[y]; y2o = ys2[y]
+                row_o = y * size * 4
+                for x in range(size):
+                    s0 = y0o + xs0[x]; s1 = y1o + xs1[x]; s2 = y2o + xs2[x]
+                    b0 = tpx0[s0:s0 + 4]; b1 = tpx1[s1:s1 + 4]; b2 = tpx2[s2:s2 + 4]
+                    key = b0 + b1 + b2
+                    out_b = get_cache(key)
+                    if out_b is None:
+                        out_b = cache[key] = eval_bytes(
+                            (inv255[b0[0]], inv255[b0[1]], inv255[b0[2]], inv255[b0[3]]),
+                            (inv255[b1[0]], inv255[b1[1]], inv255[b1[2]], inv255[b1[3]]),
+                            (inv255[b2[0]], inv255[b2[1]], inv255[b2[2]], inv255[b2[3]]),
+                        )
+                    o = row_o + x * 4
+                    px[o:o + 4] = out_b
+        return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
+
+    averages = {}
     for y in range(size):            # (rows bottom up, as _sample reads them)
+        v = (y + 0.5) / size
+        row_o = y * size * 4
         for x in range(size):
-            c = tev.run(prog, _unit_colours(gf_mat, tex_dict, (x + 0.5) / size, (y + 0.5) / size, base, sets, averages))
-            if solid:
-                c = c[:3] + (1.0,)
-            o = (y * size + x) * 4
-            px[o:o + 4] = bytes(int(round(k * 255)) for k in c)
+            cols = _unit_colours(gf_mat, tex_dict, (x + 0.5) / size, v, base, sets, averages)
+            o = row_o + x * 4
+            px[o:o + 4] = eval_bytes(cols[0], cols[1], cols[2])
     return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
 
 
@@ -1393,37 +1561,90 @@ def _prepare_skeleton(gf_skel):
 
 
 def _undeform_normals(mesh, bones):
-    """Turn a mesh's normals as the add-on's compose turns its points, so the game turns both back alike.
-
-    Compose stores a rigid mesh's points in its bone's space, and a skinned mesh's points undone by the
-    matrix each envelope will apply (for a point all on one bone, that bone's world matrix), but writes the
-    normals as given. 3DS bones are turned at rest (often 90 degrees), so the game turned those normals
-    away from their surfaces and lit fronts as backs. This takes the linear part of compose's own
-    un-deformation at each point (_undeform_vertices, or the rigid bone's inverse) and applies it to the
-    normals of the corners there."""
+    """Turn a mesh's normals as the add-on's compose turns its points, so the game turns both back alike."""
     if not mesh.normals or not mesh.faces:
         return
     bw = mesh.bone_weights
     if bw and bw.type == SkinType.WEIGHTED and bw.assignments:
+        from shared.Constants.hsd import JOBJ_SKELETON_ROOT
+        from shared.helpers.math_shim import Matrix
         names = {b.name: i for i, b in enumerate(bones)}
         emap = compose_meshes._build_envelope_map(bw.assignments, names)
-        undo = lambda vs: compose_meshes._undeform_vertices(vs, emap, bones, names, mesh.parent_bone_index, None)
-        base = undo(mesh.vertices)
-        axes = [undo([tuple(p[i] + (1.0 if i == k else 0.0) for i in range(3)) for p in mesh.vertices]) for k in range(3)]
-        linear = lambda v: [[axes[k][v][r] - base[v][r] for k in range(3)] for r in range(3)]
+        v2e = emap['vertex_to_env']
+        coord = compose_meshes._envelope_coord_system(mesh.parent_bone_index, bones, JOBJ_SKELETON_ROOT)
+        world_cache = {}
+        ibm_cache = {}
+        inv3 = []
+        for weight_list in emap['envelopes']:
+            if coord is None and len(weight_list) == 1 and abs(weight_list[0][1] - 1.0) < 1e-6:
+                bi = names.get(weight_list[0][0], 0)
+                matrix = world_cache.get(bi)
+                if matrix is None:
+                    matrix = world_cache[bi] = Matrix(bones[bi].world_matrix)
+            else:
+                rows = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
+                for bname, weight in weight_list:
+                    bi = names.get(bname, 0)
+                    bwm = world_cache.get(bi)
+                    if bwm is None:
+                        bwm = world_cache[bi] = Matrix(bones[bi].world_matrix)
+                    ibm = ibm_cache.get(bi)
+                    if ibm is None:
+                        ibm = ibm_cache[bi] = compose_meshes._get_invbind_matrix(bi, bones)
+                    contrib = bwm @ ibm
+                    for r in range(4):
+                        rr = rows[r]; cr = contrib[r]
+                        rr[0] += weight * cr[0]; rr[1] += weight * cr[1]
+                        rr[2] += weight * cr[2]; rr[3] += weight * cr[3]
+                matrix = Matrix(rows)
+                if coord:
+                    matrix = matrix @ coord
+            try:
+                inv = matrix.inverted()
+                inv3.append((inv[0][0], inv[0][1], inv[0][2],
+                             inv[1][0], inv[1][1], inv[1][2],
+                             inv[2][0], inv[2][1], inv[2][2]))
+            except (ValueError, ZeroDivisionError):
+                inv3.append((1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
+        ident3 = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+        n_inv = len(inv3)
+        norms = mesh.normals
+        turned = []
+        append = turned.append
+        sqrt = math.sqrt
+        corner = 0
+        for face in mesh.faces:
+            for v in face:
+                ei = v2e.get(v)
+                a0, a1, a2, a3, a4, a5, a6, a7, a8 = inv3[ei] if (ei is not None and ei < n_inv) else ident3
+                nx, ny, nz = norms[corner]
+                tx = a0 * nx + a1 * ny + a2 * nz
+                ty = a3 * nx + a4 * ny + a5 * nz
+                tz = a6 * nx + a7 * ny + a8 * nz
+                ln = sqrt(tx * tx + ty * ty + tz * tz)
+                append((tx / ln, ty / ln, tz / ln) if ln > 1e-12 else (tx, ty, tz))
+                corner += 1
+        mesh.normals = turned
     elif bw and bw.type in (SkinType.SINGLE_BONE, SkinType.RIGID) and bones[mesh.parent_bone_index].world_matrix:
         inv = mat4.inv(bones[mesh.parent_bone_index].world_matrix)
-        rigid = [[inv[r][k] for k in range(3)] for r in range(3)]
-        linear = lambda v: rigid
-    else:
-        return
-    turned, corner = [], 0
-    for face in mesh.faces:
-        for v in face:
-            a, n = linear(v), mesh.normals[corner]
-            turned.append(mat4.normalized(tuple(sum(a[r][k] * n[k] for k in range(3)) for r in range(3))))
-            corner += 1
-    mesh.normals = turned
+        a0, a1, a2 = inv[0][0], inv[0][1], inv[0][2]
+        a3, a4, a5 = inv[1][0], inv[1][1], inv[1][2]
+        a6, a7, a8 = inv[2][0], inv[2][1], inv[2][2]
+        norms = mesh.normals
+        turned = []
+        append = turned.append
+        sqrt = math.sqrt
+        corner = 0
+        for face in mesh.faces:
+            for _ in face:
+                nx, ny, nz = norms[corner]
+                tx = a0 * nx + a1 * ny + a2 * nz
+                ty = a3 * nx + a4 * ny + a5 * nz
+                tz = a6 * nx + a7 * ny + a8 * nz
+                ln = sqrt(tx * tx + ty * ty + tz * tz)
+                append((tx / ln, ty / ln, tz / ln) if ln > 1e-12 else (tx, ty, tz))
+                corner += 1
+        mesh.normals = turned
 
 
 def _posed(gf_skel, order, bone_fields, motion, frame):
@@ -1456,85 +1677,148 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
     return skin
 
 
-def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable):
+def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable, portrait_cache=None):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries."""
-    names = [b['name'] for b in bone_fields]
-    index = {nm: i for i, nm in enumerate(names)}
-    heads = [i for i, nm in enumerate(names) if nm.lower() == 'head'] or \
-            [i for i, nm in enumerate(names) if 'head' in nm.lower() and 'skin' not in nm.lower()]
-    eyes_elsewhere = False
-    if not heads and index.get('Jaw') is not None and bone_fields[index['Jaw']]['parent_index'] is not None:
-        # no Head bone, and its Eye material is on another head than its mouth: Weezing's is its small head's (the
-        # big one's eyes are in its body's texture), and its face picture was the small head from the side. Its face
-        # is the bone its jaw hangs from.
-        face = bone_fields[index['Jaw']]['parent_index']
-        eye_bones = set()
-        for (mn, mat_name, _fields), m in zip(geometry, meshes):
-            if 'eye' in (mat_name or '').lower():
-                bw = m.bone_weights
-                eye_bones |= ({index[bn] for _vi, lw in bw.assignments for bn, _w in lw if bn in index}
-                              if bw.type == SkinType.WEIGHTED else {index.get(bw.bone_name, m.parent_bone_index)})
+    if portrait_cache is not None and 'posed' in portrait_cache:
+        posed_entries = portrait_cache['posed']
+        has_head = portrait_cache['has_head']
+        eyes_elsewhere = portrait_cache['eyes_elsewhere']
+    else:
+        names = [b['name'] for b in bone_fields]
+        index = {nm: i for i, nm in enumerate(names)}
+        heads = [i for i, nm in enumerate(names) if nm.lower() == 'head'] or \
+                [i for i, nm in enumerate(names) if 'head' in nm.lower() and 'skin' not in nm.lower()]
+        eyes_elsewhere = False
+        if not heads and index.get('Jaw') is not None and bone_fields[index['Jaw']]['parent_index'] is not None:
+            face = bone_fields[index['Jaw']]['parent_index']
+            eye_bones = set()
+            for (mn, mat_name, _fields), m in zip(geometry, meshes):
+                if 'eye' in (mat_name or '').lower():
+                    bw = m.bone_weights
+                    eye_bones |= ({index[bn] for _vi, lw in bw.assignments for bn, _w in lw if bn in index}
+                                  if bw.type == SkinType.WEIGHTED else {index.get(bw.bone_name, m.parent_bone_index)})
 
-        def under_face(i):
-            while i is not None and i != face:
-                i = bone_fields[i]['parent_index']
-            return i == face
-        if eye_bones and not any(under_face(i) for i in eye_bones):
-            heads, eyes_elsewhere = [face], True
-    head = names[heads[0]] if heads else None
-    # Its limbs: bones off the chain from the root to the head (arms, legs, wings, tails), each below a bone of that
-    # chain other than the root (not the mesh nodes, pm..._BodySkin, under the root itself), which the face picture
-    # leaves out where they are held before the face
-    limbs = set()
-    if heads:
-        chain, at = set(), bone_fields[heads[0]]['parent_index']
-        while at is not None:
-            chain.add(at)
-            at = bone_fields[at]['parent_index']
-        for i in range(len(bone_fields)):
-            at = i
-            while at is not None and at not in chain and at != heads[0]:
+            def under_face(i):
+                while i is not None and i != face:
+                    i = bone_fields[i]['parent_index']
+                return i == face
+            if eye_bones and not any(under_face(i) for i in eye_bones):
+                heads, eyes_elsewhere = [face], True
+        head = names[heads[0]] if heads else None
+        has_head = bool(head)
+        limbs = set()
+        if heads:
+            chain, at = set(), bone_fields[heads[0]]['parent_index']
+            while at is not None:
+                chain.add(at)
                 at = bone_fields[at]['parent_index']
-            if at != i and at in chain and bone_fields[at]['parent_index'] is not None:
-                limbs.add(i)
-    idle = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
-    motion = parsed_motions.get(idle) if idle is not None else None
-    skin = _posed(gf['skeleton'], order, bone_fields, motion, 0)
-    shown = motion.get('visibility', {}) if motion else {}
-    parts = []
-    for (mn, mat_name, _fields), m in zip(geometry, meshes):
-        if mn in hideable and shown.get(mn) and not shown[mn][0]:
-            continue
-        bw = m.bone_weights
-        if bw.type == SkinType.WEIGHTED:
-            weights = [[] for _ in m.vertices]
-            for vi, lw in bw.assignments:
-                weights[vi] = [(index[bn], w) for bn, w in lw if bn in index]
-        else:
-            weights = [[(index.get(bw.bone_name, m.parent_bone_index), 1.0)]] * len(m.vertices)
-        vertices = []
-        for v, lw in zip(m.vertices, weights):
-            if not lw:
-                vertices.append(tuple(v))
+            for i in range(len(bone_fields)):
+                at = i
+                while at is not None and at not in chain and at != heads[0]:
+                    at = bone_fields[at]['parent_index']
+                if at != i and at in chain and bone_fields[at]['parent_index'] is not None:
+                    limbs.add(i)
+        idle = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
+        motion = parsed_motions.get(idle) if idle is not None else None
+        skin_raw = _posed(gf['skeleton'], order, bone_fields, motion, 0)
+        skin = [
+            (s[0][0], s[0][1], s[0][2], s[0][3],
+             s[1][0], s[1][1], s[1][2], s[1][3],
+             s[2][0], s[2][1], s[2][2], s[2][3])
+            for s in skin_raw
+        ]
+        shown = motion.get('visibility', {}) if motion else {}
+        sqrt = math.sqrt
+        posed_entries = []
+        for gi, ((mn, mat_name, _fields), m) in enumerate(zip(geometry, meshes)):
+            if mn in hideable and shown.get(mn) and not shown[mn][0]:
                 continue
-            p = [0.0, 0.0, 0.0]
-            for bi, w in lw:
-                q = mat4.apply(skin[bi], v)
-                p = [p[k] + w * q[k] for k in range(3)]
-            vertices.append(tuple(p))
-        normals, corner = [], 0
-        for f in m.faces:
-            for vi in f:
-                n, lw = (m.normals[corner] if m.normals else (0.0, 0.0, 1.0)), weights[vi]
-                if lw:
-                    q = [0.0, 0.0, 0.0]
-                    for bi, w in lw:
-                        r = mat4.apply3(skin[bi], n)
-                        q = [q[k] + w * r[k] for k in range(3)]
-                    n = mat4.normalized(q)
-                normals.append(n)
-                corner += 1
+            bw = m.bone_weights
+            if bw.type == SkinType.WEIGHTED:
+                weights = [[] for _ in m.vertices]
+                for vi, lw in bw.assignments:
+                    weights[vi] = [(index[bn], w) for bn, w in lw if bn in index]
+                vertices = []
+                for v, lw in zip(m.vertices, weights):
+                    if not lw:
+                        vertices.append(tuple(v))
+                    elif len(lw) == 1:
+                        bi, w = lw[0]
+                        sm = skin[bi]
+                        vx, vy, vz = v
+                        vertices.append(((sm[0] * vx + sm[1] * vy + sm[2] * vz + sm[3]) * w,
+                                         (sm[4] * vx + sm[5] * vy + sm[6] * vz + sm[7]) * w,
+                                         (sm[8] * vx + sm[9] * vy + sm[10] * vz + sm[11]) * w))
+                    else:
+                        vx, vy, vz = v
+                        px = py = pz = 0.0
+                        for bi, w in lw:
+                            sm = skin[bi]
+                            px += w * (sm[0] * vx + sm[1] * vy + sm[2] * vz + sm[3])
+                            py += w * (sm[4] * vx + sm[5] * vy + sm[6] * vz + sm[7])
+                            pz += w * (sm[8] * vx + sm[9] * vy + sm[10] * vz + sm[11])
+                        vertices.append((px, py, pz))
+                normals, corner = [], 0
+                m_norms = m.normals
+                for f in m.faces:
+                    for vi in f:
+                        n = m_norms[corner] if m_norms else (0.0, 0.0, 1.0)
+                        lw = weights[vi]
+                        if lw:
+                            nx, ny, nz = n
+                            if len(lw) == 1:
+                                bi, w = lw[0]
+                                sm = skin[bi]
+                                qx = w * (sm[0] * nx + sm[1] * ny + sm[2] * nz)
+                                qy = w * (sm[4] * nx + sm[5] * ny + sm[6] * nz)
+                                qz = w * (sm[8] * nx + sm[9] * ny + sm[10] * nz)
+                            else:
+                                qx = qy = qz = 0.0
+                                for bi, w in lw:
+                                    sm = skin[bi]
+                                    qx += w * (sm[0] * nx + sm[1] * ny + sm[2] * nz)
+                                    qy += w * (sm[4] * nx + sm[5] * ny + sm[6] * nz)
+                                    qz += w * (sm[8] * nx + sm[9] * ny + sm[10] * nz)
+                            ln = sqrt(qx * qx + qy * qy + qz * qz)
+                            n = (qx / ln, qy / ln, qz / ln) if ln > 1e-12 else (qx, qy, qz)
+                        normals.append(n)
+                        corner += 1
+                head_bi = index[head] if head else -1
+                on_head = [sum(w for bi, w in lw if bi == head_bi) if head else 0.0 for lw in weights]
+                on_limbs = [sum(w for bi, w in lw if bi in limbs) for lw in weights]
+            else:
+                bi = index.get(bw.bone_name, m.parent_bone_index)
+                sm = skin[bi]
+                s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11 = sm
+                vertices = [(s0 * vx + s1 * vy + s2 * vz + s3,
+                             s4 * vx + s5 * vy + s6 * vz + s7,
+                             s8 * vx + s9 * vy + s10 * vz + s11) for vx, vy, vz in m.vertices]
+                m_norms = m.normals
+                if m_norms:
+                    normals = []
+                    for nx, ny, nz in m_norms:
+                        qx = s0 * nx + s1 * ny + s2 * nz
+                        qy = s4 * nx + s5 * ny + s6 * nz
+                        qz = s8 * nx + s9 * ny + s10 * nz
+                        ln = sqrt(qx * qx + qy * qy + qz * qz)
+                        normals.append((qx / ln, qy / ln, qz / ln) if ln > 1e-12 else (qx, qy, qz))
+                else:
+                    qx, qy, qz = s2, s6, s10
+                    ln = sqrt(qx * qx + qy * qy + qz * qz)
+                    nn = (qx / ln, qy / ln, qz / ln) if ln > 1e-12 else (qx, qy, qz)
+                    normals = [nn] * sum(len(f) for f in m.faces)
+                on_head = [1.0 if (head and names[bi] == head) else 0.0] * len(m.vertices)
+                on_limbs = [1.0 if bi in limbs else 0.0] * len(m.vertices)
+            posed_entries.append((gi, mat_name, vertices, normals, on_head, on_limbs))
+        if portrait_cache is not None:
+            portrait_cache['posed'] = posed_entries
+            portrait_cache['has_head'] = has_head
+            portrait_cache['eyes_elsewhere'] = eyes_elsewhere
+
+    parts = []
+    for gi, mat_name, vertices, normals, on_head, on_limbs in posed_entries:
+        m = meshes[gi]
         mat = m.material
         layer = mat.texture_layers[0] if mat.texture_layers else None
         fb = mat.fragment_blending
@@ -1554,8 +1838,6 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
         else:
             kind = 'opaque'
         seen = mat.texture_layers[1] if len(mat.texture_layers) > 1 and len(m.uv_layers) > 1 else None
-        on_head = [sum(w for bi, w in lw if names[bi] == head) if head else 0.0 for lw in weights]
-        on_limbs = [sum(w for bi, w in lw if bi in limbs) for lw in weights]
         parts.append(dict(vertices=vertices, faces=m.faces, normals=normals, uvs=m.uv_layers[0].uvs,
                           image=layer.image if layer else None,
                           wrap=(layer.wrap_s.value, layer.wrap_t.value) if layer else ('REPEAT', 'REPEAT'),
@@ -1568,7 +1850,8 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                           mask_times=bool(seen and seen.color_blend == LayerBlendMode.MULTIPLY),
                           tint=m.color_layers[0].colors if m.color_layers else None, flat=flat,
                           mat_color=mat.diffuse_color[:3], mat_alpha=mat.alpha))
-    return portrait.render(parts, has_head=bool(head))
+    layout = portrait_cache.setdefault('layout', {}) if portrait_cache is not None else None
+    return portrait.render(parts, has_head=has_head, layout_cache=layout)
 
 
 def _select_battle_motions(battle_blobs):
@@ -1687,14 +1970,22 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
     curves = []  # (mot_idx, pos, series)
     lengths = {}
     timelines = {}   # mot_idx: the motion's frame for each frame sampled
+    eval_tl = gfmotion.evaluate_timeline
+    aa_to_euler = gfmotion.axis_angle_to_euler_xyz
+    sin = math.sin
+    pi = math.pi
+    two_pi = 2.0 * pi
+    unit = UNIT
     for mot_idx in used_indices:
         mot = parsed_motions[mot_idx]
         frames = max(2, int(mot['frames']) + 1)
         timeline = _hit_timeline(mot) if mot_idx == hit_motion else None
-        timelines[mot_idx] = timeline or [float(f) for f in range(frames)]
-        frames = len(timelines[mot_idx])
+        tl = timeline or [float(f) for f in range(frames)]
+        timelines[mot_idx] = tl
+        frames = len(tl)
         lengths[mot_idx] = frames
         mot_bones = mot['bones']
+        parent_scales = {}
         for pos, orig in enumerate(order):
             b = gf_skel[orig]
             mb = mot_bones.get(b['name'])
@@ -1703,7 +1994,7 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
             undo = None
             if parent is not None and _compensates_scale(b):
                 pb = mot_bones.get(gf_skel[order[parent]]['name'])
-                if pb and any(pb['tracks'][k] for k in range(3)):
+                if pb and (pb['tracks'][0] or pb['tracks'][1] or pb['tracks'][2]):
                     undo = order[parent]
             if not mb and undo is None:
                 continue
@@ -1714,38 +2005,81 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
             rx0, ry0, rz0 = b['rotation']
             tx0, ty0, tz0 = b['translation']
             sx0, sy0, sz0 = b['scale']
-            # Check if rotation tracks are present when axis-angle
-            has_rot = any(tracks[3 + k] for k in range(3))
-            series = {'location': [[], [], []], 'rotation': [[], [], []], 'scale': [[], [], []]}
-            prev_rot = bone_fields[pos]['rotation']
-            for f in timelines[mot_idx]:
-                sx = gfmotion.evaluate_track(tracks[0], f, sx0)
-                sy = gfmotion.evaluate_track(tracks[1], f, sy0)
-                sz = gfmotion.evaluate_track(tracks[2], f, sz0)
-                if undo is not None:
-                    sx, sy, sz = _uncompensated((sx, sy, sz), _own_scale(gf_skel, undo, mot_bones, f))
-                if has_rot:
-                    if is_aa:
-                        ax = gfmotion.evaluate_track(tracks[3], f, 0.0)
-                        ay = gfmotion.evaluate_track(tracks[4], f, 0.0)
-                        az = gfmotion.evaluate_track(tracks[5], f, 0.0)
-                        rx, ry, rz = gfmotion.axis_angle_to_euler_xyz(ax, ay, az)
+            has_rot = bool(tracks[3] or tracks[4] or tracks[5])
+            sxs = eval_tl(tracks[0], tl, sx0)
+            sys_ = eval_tl(tracks[1], tl, sy0)
+            szs = eval_tl(tracks[2], tl, sz0)
+            if undo is not None:
+                ps = parent_scales.get(undo)
+                if ps is None:
+                    pb_skel = gf_skel[undo]
+                    pb_mot = mot_bones.get(pb_skel['name'])
+                    psx0, psy0, psz0 = pb_skel['scale']
+                    if pb_mot:
+                        pt = pb_mot['tracks']
+                        ps = (eval_tl(pt[0], tl, psx0), eval_tl(pt[1], tl, psy0), eval_tl(pt[2], tl, psz0))
                     else:
-                        rx = gfmotion.evaluate_track(tracks[3], f, rx0)
-                        ry = gfmotion.evaluate_track(tracks[4], f, ry0)
-                        rz = gfmotion.evaluate_track(tracks[5], f, rz0)
+                        ps = ([psx0] * frames, [psy0] * frames, [psz0] * frames)
+                    parent_scales[undo] = ps
+                psx, psy, psz = ps
+                sxs = [s / p if abs(p) > 1e-4 else s for s, p in zip(sxs, psx)]
+                sys_ = [s / p if abs(p) > 1e-4 else s for s, p in zip(sys_, psy)]
+                szs = [s / p if abs(p) > 1e-4 else s for s, p in zip(szs, psz)]
+            if has_rot:
+                if is_aa:
+                    axs = eval_tl(tracks[3], tl, 0.0)
+                    ays = eval_tl(tracks[4], tl, 0.0)
+                    azs = eval_tl(tracks[5], tl, 0.0)
+                    rxs = [0.0] * frames
+                    rys = [0.0] * frames
+                    rzs = [0.0] * frames
+                    for i in range(frames):
+                        rxs[i], rys[i], rzs[i] = aa_to_euler(axs[i], ays[i], azs[i])
                 else:
-                    rx, ry, rz = rx0, ry0, rz0
-                tx = gfmotion.evaluate_track(tracks[6], f, tx0)
-                ty = gfmotion.evaluate_track(tracks[7], f, ty0)
-                tz = gfmotion.evaluate_track(tracks[8], f, tz0)
-                m = trs_matrix((tx, ty, tz), (rx, ry, rz), (sx, sy, sz), UNIT)
-                tt, rr, ss = take_apart(m, prev_rot)
-                prev_rot = rr
-                for k in range(3):
-                    series['location'][k].append(float(tt[k]))
-                    series['rotation'][k].append(float(rr[k]))
-                    series['scale'][k].append(float(ss[k]))
+                    rxs = eval_tl(tracks[3], tl, rx0)
+                    rys = eval_tl(tracks[4], tl, ry0)
+                    rzs = eval_tl(tracks[5], tl, rz0)
+            else:
+                rxs = [rx0] * frames
+                rys = [ry0] * frames
+                rzs = [rz0] * frames
+            txs = eval_tl(tracks[6], tl, tx0)
+            tys = eval_tl(tracks[7], tl, ty0)
+            tzs = eval_tl(tracks[8], tl, tz0)
+
+            loc0 = []; loc1 = []; loc2 = []
+            rot0 = []; rot1 = []; rot2 = []
+            scl0 = []; scl1 = []; scl2 = []
+            p0, p1, p2 = bone_fields[pos]['rotation']
+            for i in range(frames):
+                sx = sxs[i]; sy = sys_[i]; sz = szs[i]
+                rx = rxs[i]; ry = rys[i]; rz = rzs[i]
+                tx = txs[i]; ty = tys[i]; tz = tzs[i]
+                if sx > 1e-12 and sy > 1e-12 and sz > 1e-12 and abs(sin(ry)) < 0.999:
+                    loc0.append(tx * unit); loc1.append(ty * unit); loc2.append(tz * unit)
+                    scl0.append(float(sx)); scl1.append(float(sy)); scl2.append(float(sz))
+                    a0 = rx + two_pi * round((p0 - rx) / two_pi)
+                    a1 = ry + two_pi * round((p1 - ry) / two_pi)
+                    a2 = rz + two_pi * round((p2 - rz) / two_pi)
+                    bx = rx + pi; by = pi - ry; bz = rz + pi
+                    b0 = bx + two_pi * round((p0 - bx) / two_pi)
+                    b1 = by + two_pi * round((p1 - by) / two_pi)
+                    b2 = bz + two_pi * round((p2 - bz) / two_pi)
+                    da = (a0 - p0) ** 2 + (a1 - p1) ** 2 + (a2 - p2) ** 2
+                    db = (b0 - p0) ** 2 + (b1 - p1) ** 2 + (b2 - p2) ** 2
+                    if db < da:
+                        p0, p1, p2 = b0, b1, b2
+                    else:
+                        p0, p1, p2 = a0, a1, a2
+                    rot0.append(p0); rot1.append(p1); rot2.append(p2)
+                else:
+                    m = trs_matrix((tx, ty, tz), (rx, ry, rz), (sx, sy, sz), unit)
+                    tt, rr, ss = take_apart(m, (p0, p1, p2))
+                    p0, p1, p2 = float(rr[0]), float(rr[1]), float(rr[2])
+                    loc0.append(float(tt[0])); loc1.append(float(tt[1])); loc2.append(float(tt[2]))
+                    rot0.append(p0); rot1.append(p1); rot2.append(p2)
+                    scl0.append(float(ss[0])); scl1.append(float(ss[1])); scl2.append(float(ss[2]))
+            series = {'location': [loc0, loc1, loc2], 'rotation': [rot0, rot1, rot2], 'scale': [scl0, scl1, scl2]}
             curves.append((mot_idx, pos, series))
 
     rests = {'rotation': 'rotation', 'location': 'position', 'scale': 'scale'}
@@ -1916,6 +2250,32 @@ def _merged(tracks):
     return list(out.values())
 
 
+def _clone_bone_fields(bone_fields):
+    out = []
+    for bf in bone_fields:
+        c = dict(bf)
+        for k in ('inverse_bind_matrix', 'world_matrix', 'local_matrix',
+                  'normalized_world_matrix', 'normalized_local_matrix', 'scale_correction'):
+            m = c.get(k)
+            if m is not None:
+                c[k] = [row[:] for row in m]
+        out.append(c)
+    return out
+
+
+def _clone_sampled(sampled):
+    out = {}
+    for mot_idx, tracks in sampled.items():
+        clones = []
+        for tr in tracks:
+            c = copy.copy(tr)
+            if c.rest_local_matrix is not None:
+                c.rest_local_matrix = [row[:] for row in c.rest_local_matrix]
+            clones.append(c)
+        out[mot_idx] = clones
+    return out
+
+
 def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
           smoke_regs=None):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
@@ -1934,19 +2294,21 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         order = reuse['order']
         orig_to_pos = reuse['orig_to_pos']
         unique_names = reuse['unique_names']
-        bone_fields = copy.deepcopy(reuse['bone_fields'])
+        bone_fields = _clone_bone_fields(reuse['bone_fields'])
         parsed_motions = reuse['parsed_motions']
         slot_actions = reuse['slot_actions']
         gf_mats = _idle_materials(gf_mats, parsed_motions, slot_actions)
         used_indices = reuse['used_indices']
         hideable = reuse['hideable']
-        geometry = copy.deepcopy(reuse['geometry'])
-        sampled = copy.deepcopy(reuse['sampled'])
-        mat_tracks = copy.deepcopy(reuse['mat_tracks'])
+        geometry = reuse['geometry']
+        sampled = _clone_sampled(reuse['sampled'])
+        mat_tracks = reuse['mat_tracks']
         lengths = reuse['lengths']
         plan = reuse['plan']
         fire_layers = reuse['fire_layers']
+        portrait_cache = reuse.get('portrait_cache')
     else:
+        portrait_cache = {} if portraits is not None else None
         order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs)
         gf_mats = _idle_materials(gf_mats, parsed_motions, slot_actions)
@@ -2112,15 +2474,22 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
 
     if portraits is not None:
         try:
-            portraits['body'], portraits['face'] = _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable)
+            portraits['body'], portraits['face'] = _portraits(
+                gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable,
+                portrait_cache=portrait_cache,
+            )
         except Exception as error:   # the 3DS's own pictures stay
             log('  portraits: %s' % error)
     for mi, m in enumerate(meshes):
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
     _xlu_flags(bones, meshes)
-    for m in meshes:
-        _undeform_normals(m, bones)
+    if reuse and reuse.get('undeformed_normals') is not None:
+        for m, norms in zip(meshes, reuse['undeformed_normals']):
+            m.normals = norms
+    else:
+        for m in meshes:
+            _undeform_normals(m, bones)
 
     # Blinking: the game keeps a texture animation on until another names that texture, so every body animation holds
     # the face where it rests, and the eye animations (EYE_ACTIONS) move it, from the face tables.
@@ -2209,17 +2578,19 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'order': order,
             'orig_to_pos': orig_to_pos,
             'unique_names': unique_names,
-            'bone_fields': copy.deepcopy(bone_fields),
+            'bone_fields': _clone_bone_fields(bone_fields),
             'parsed_motions': parsed_motions,
             'slot_actions': slot_actions,
             'used_indices': used_indices,
             'hideable': hideable,
-            'geometry': copy.deepcopy(geometry),
-            'sampled': copy.deepcopy(sampled),
-            'mat_tracks': copy.deepcopy(mat_tracks),
+            'geometry': geometry,
+            'sampled': _clone_sampled(sampled),
+            'mat_tracks': mat_tracks,
             'plan': plan,
             'fire_layers': fire_layers,
             'lengths': lengths,
+            'portrait_cache': portrait_cache,
+            'undeformed_normals': [m.normals for m in meshes],
         }
 
     log_ = StubLogger()
