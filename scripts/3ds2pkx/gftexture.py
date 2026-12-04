@@ -3,7 +3,7 @@ import struct
 import zlib
 
 # PICA200 8x8 Morton tile lookup table (tile pixel index -> (x, y) within 8x8 tile)
-SWIZZLE_LUT = [
+SWIZZLE_LUT = (
     0,  1,  8,  9,  2,  3, 10, 11,
    16, 17, 24, 25, 18, 19, 26, 27,
     4,  5, 12, 13,  6,  7, 14, 15,
@@ -12,7 +12,7 @@ SWIZZLE_LUT = [
    48, 49, 56, 57, 50, 51, 58, 59,
    36, 37, 44, 45, 38, 39, 46, 47,
    52, 53, 60, 61, 54, 55, 62, 63,
-]
+)
 
 ETC1_LUT = (
     (2, 8, -2, -8),
@@ -24,6 +24,11 @@ ETC1_LUT = (
     (33, 106, -33, -106),
     (47, 183, -47, -183),
 )
+
+# Precomputed clamp lookup: _CLAMP[v + 256] for v in -256..511
+_CLAMP = tuple(0 if i < 256 else 255 if i > 511 else i - 256 for i in range(768))
+# 4-bit nibble -> 8-bit replicated alpha
+_NIB8 = tuple((i << 4) | i for i in range(16))
 
 # GFTexture format enum (at header offset 0x6C)
 FMT_RGB565   = 0x02
@@ -41,13 +46,12 @@ FMT_A4       = 0x29
 FMT_ETC1     = 0x2A
 FMT_ETC1A4   = 0x2B
 
+_UNPACK_Q = struct.Struct('<Q').unpack_from
+_UNPACK_QQ = struct.Struct('<QQ').unpack_from
 
-def _clamp(v):
-    return 0 if v < 0 else 255 if v > 255 else v
 
-
-def _decode_etc1_block(color_u64, alpha_u64, has_alpha):
-    """Decode one 4x4 ETC1 (or ETC1A4) block -> list of 16 (r, g, b, a) in row-major order (y=0..3, x=0..3)."""
+def _decode_etc1_rows(color_u64, alpha_u64, has_alpha):
+    """Decode one 4x4 ETC1/ETC1A4 block -> tuple of 4 row bytes (each 16 bytes RGBA)."""
     diff = (color_u64 >> 33) & 1
     flip = (color_u64 >> 32) & 1
     if diff:
@@ -61,61 +65,165 @@ def _decode_etc1_block(color_u64, alpha_u64, has_alpha):
         if dg >= 4: dg -= 8
         if db >= 4: db -= 8
         r2, g2, b2 = (r1 + dr) & 0x1F, (g1 + dg) & 0x1F, (b1 + db) & 0x1F
-        c1 = ((r1 << 3) | (r1 >> 2), (g1 << 3) | (g1 >> 2), (b1 << 3) | (b1 >> 2))
-        c2 = ((r2 << 3) | (r2 >> 2), (g2 << 3) | (g2 >> 2), (b2 << 3) | (b2 >> 2))
+        r1c = ((r1 << 3) | (r1 >> 2)) + 256
+        g1c = ((g1 << 3) | (g1 >> 2)) + 256
+        b1c = ((b1 << 3) | (b1 >> 2)) + 256
+        r2c = ((r2 << 3) | (r2 >> 2)) + 256
+        g2c = ((g2 << 3) | (g2 >> 2)) + 256
+        b2c = ((b2 << 3) | (b2 >> 2)) + 256
     else:
         r1, r2 = (color_u64 >> 60) & 0xF, (color_u64 >> 56) & 0xF
         g1, g2 = (color_u64 >> 52) & 0xF, (color_u64 >> 48) & 0xF
         b1, b2 = (color_u64 >> 44) & 0xF, (color_u64 >> 40) & 0xF
-        c1 = ((r1 << 4) | r1, (g1 << 4) | g1, (b1 << 4) | b1)
-        c2 = ((r2 << 4) | r2, (g2 << 4) | g2, (b2 << 4) | b2)
+        r1c = ((r1 << 4) | r1) + 256
+        g1c = ((g1 << 4) | g1) + 256
+        b1c = ((b1 << 4) | b1) + 256
+        r2c = ((r2 << 4) | r2) + 256
+        g2c = ((g2 << 4) | g2) + 256
+        b2c = ((b2 << 4) | b2) + 256
+
     t1 = ETC1_LUT[(color_u64 >> 37) & 0x7]
     t2 = ETC1_LUT[(color_u64 >> 34) & 0x7]
-    out = [None] * 16
-    for x in range(4):
-        for y in range(4):
-            bit = x * 4 + y
-            idx = (((color_u64 >> (bit + 16)) & 1) << 1) | ((color_u64 >> bit) & 1)
-            second = (y >= 2) if flip else (x >= 2)
-            base = c2 if second else c1
-            mod = (t2 if second else t1)[idx]
-            a = 255
-            if has_alpha:
-                nib = (alpha_u64 >> (bit * 4)) & 0xF
-                a = (nib << 4) | nib
-            out[y * 4 + x] = (_clamp(base[0] + mod), _clamp(base[1] + mod), _clamp(base[2] + mod), a)
-    return out
+    cl = _CLAMP
+    p1 = (
+        bytes((cl[r1c + t1[0]], cl[g1c + t1[0]], cl[b1c + t1[0]])),
+        bytes((cl[r1c + t1[1]], cl[g1c + t1[1]], cl[b1c + t1[1]])),
+        bytes((cl[r1c + t1[2]], cl[g1c + t1[2]], cl[b1c + t1[2]])),
+        bytes((cl[r1c + t1[3]], cl[g1c + t1[3]], cl[b1c + t1[3]])),
+    )
+    p2 = (
+        bytes((cl[r2c + t2[0]], cl[g2c + t2[0]], cl[b2c + t2[0]])),
+        bytes((cl[r2c + t2[1]], cl[g2c + t2[1]], cl[b2c + t2[1]])),
+        bytes((cl[r2c + t2[2]], cl[g2c + t2[2]], cl[b2c + t2[2]])),
+        bytes((cl[r2c + t2[3]], cl[g2c + t2[3]], cl[b2c + t2[3]])),
+    )
+
+    lo = color_u64 & 0xFFFF
+    hi = (color_u64 >> 16) & 0xFFFF
+    if not has_alpha:
+        q1 = (p1[0] + b'\xff', p1[1] + b'\xff', p1[2] + b'\xff', p1[3] + b'\xff')
+        q2 = (p2[0] + b'\xff', p2[1] + b'\xff', p2[2] + b'\xff', p2[3] + b'\xff')
+        if flip:
+            return (
+                q1[(((hi >> 0) & 1) << 1) | ((lo >> 0) & 1)] + q1[(((hi >> 4) & 1) << 1) | ((lo >> 4) & 1)] +
+                q1[(((hi >> 8) & 1) << 1) | ((lo >> 8) & 1)] + q1[(((hi >> 12) & 1) << 1) | ((lo >> 12) & 1)],
+                q1[(((hi >> 1) & 1) << 1) | ((lo >> 1) & 1)] + q1[(((hi >> 5) & 1) << 1) | ((lo >> 5) & 1)] +
+                q1[(((hi >> 9) & 1) << 1) | ((lo >> 9) & 1)] + q1[(((hi >> 13) & 1) << 1) | ((lo >> 13) & 1)],
+                q2[(((hi >> 2) & 1) << 1) | ((lo >> 2) & 1)] + q2[(((hi >> 6) & 1) << 1) | ((lo >> 6) & 1)] +
+                q2[(((hi >> 10) & 1) << 1) | ((lo >> 10) & 1)] + q2[(((hi >> 14) & 1) << 1) | ((lo >> 14) & 1)],
+                q2[(((hi >> 3) & 1) << 1) | ((lo >> 3) & 1)] + q2[(((hi >> 7) & 1) << 1) | ((lo >> 7) & 1)] +
+                q2[(((hi >> 11) & 1) << 1) | ((lo >> 11) & 1)] + q2[(((hi >> 15) & 1) << 1) | ((lo >> 15) & 1)],
+            )
+        return (
+            q1[(((hi >> 0) & 1) << 1) | ((lo >> 0) & 1)] + q1[(((hi >> 4) & 1) << 1) | ((lo >> 4) & 1)] +
+            q2[(((hi >> 8) & 1) << 1) | ((lo >> 8) & 1)] + q2[(((hi >> 12) & 1) << 1) | ((lo >> 12) & 1)],
+            q1[(((hi >> 1) & 1) << 1) | ((lo >> 1) & 1)] + q1[(((hi >> 5) & 1) << 1) | ((lo >> 5) & 1)] +
+            q2[(((hi >> 9) & 1) << 1) | ((lo >> 9) & 1)] + q2[(((hi >> 13) & 1) << 1) | ((lo >> 13) & 1)],
+            q1[(((hi >> 2) & 1) << 1) | ((lo >> 2) & 1)] + q1[(((hi >> 6) & 1) << 1) | ((lo >> 6) & 1)] +
+            q2[(((hi >> 10) & 1) << 1) | ((lo >> 10) & 1)] + q2[(((hi >> 14) & 1) << 1) | ((lo >> 14) & 1)],
+            q1[(((hi >> 3) & 1) << 1) | ((lo >> 3) & 1)] + q1[(((hi >> 7) & 1) << 1) | ((lo >> 7) & 1)] +
+            q2[(((hi >> 11) & 1) << 1) | ((lo >> 11) & 1)] + q2[(((hi >> 15) & 1) << 1) | ((lo >> 15) & 1)],
+        )
+
+    nib8 = _NIB8
+    rows = []
+    for y in range(4):
+        b0, b1, b2, b3 = y, y + 4, y + 8, y + 12
+        if flip:
+            pa = pb = pc = pd = p2 if y >= 2 else p1
+        else:
+            pa = pb = p1
+            pc = pd = p2
+        c0 = pa[(((hi >> b0) & 1) << 1) | ((lo >> b0) & 1)]
+        c1 = pb[(((hi >> b1) & 1) << 1) | ((lo >> b1) & 1)]
+        c2 = pc[(((hi >> b2) & 1) << 1) | ((lo >> b2) & 1)]
+        c3 = pd[(((hi >> b3) & 1) << 1) | ((lo >> b3) & 1)]
+        rows.append(bytes((
+            c0[0], c0[1], c0[2], nib8[(alpha_u64 >> (b0 * 4)) & 0xF],
+            c1[0], c1[1], c1[2], nib8[(alpha_u64 >> (b1 * 4)) & 0xF],
+            c2[0], c2[1], c2[2], nib8[(alpha_u64 >> (b2 * 4)) & 0xF],
+            c3[0], c3[1], c3[2], nib8[(alpha_u64 >> (b3 * 4)) & 0xF],
+        )))
+    return tuple(rows)
 
 
 def decode_pica_texture(raw, width, height, fmt):
     """Decode PICA200 Morton-tiled texture to RGBA bytes (rows TOP to BOTTOM)."""
     out = bytearray(width * height * 4)
+    nraw = len(raw)
     if fmt in (FMT_ETC1, FMT_ETC1A4):
         has_alpha = (fmt == FMT_ETC1A4)
         stride_blk = 16 if has_alpha else 8
+        row_stride = width * 4
+        cache = {}
+        get = cache.get
         off = 0
+        aligned_wh = (width & 7) == 0 and (height & 7) == 0
+        if aligned_wh and not has_alpha:
+            for ty in range(0, height, 8):
+                for tx in range(0, width, 8):
+                    for sy in (0, 4):
+                        y0 = (ty + sy) * row_stride
+                        for sx in (0, 4):
+                            if off + 8 > nraw:
+                                break
+                            color_u64 = _UNPACK_Q(raw, off)[0]
+                            off += 8
+                            rows4 = get(color_u64)
+                            if rows4 is None:
+                                rows4 = cache[color_u64] = _decode_etc1_rows(color_u64, 0, False)
+                            o = y0 + (tx + sx) * 4
+                            out[o:o + 16] = rows4[0]; o += row_stride
+                            out[o:o + 16] = rows4[1]; o += row_stride
+                            out[o:o + 16] = rows4[2]; o += row_stride
+                            out[o:o + 16] = rows4[3]
+            return bytes(out)
+        if aligned_wh and has_alpha:
+            for ty in range(0, height, 8):
+                for tx in range(0, width, 8):
+                    for sy in (0, 4):
+                        y0 = (ty + sy) * row_stride
+                        for sx in (0, 4):
+                            if off + 16 > nraw:
+                                break
+                            key = _UNPACK_QQ(raw, off)
+                            off += 16
+                            rows4 = get(key)
+                            if rows4 is None:
+                                rows4 = cache[key] = _decode_etc1_rows(key[1], key[0], True)
+                            o = y0 + (tx + sx) * 4
+                            out[o:o + 16] = rows4[0]; o += row_stride
+                            out[o:o + 16] = rows4[1]; o += row_stride
+                            out[o:o + 16] = rows4[2]; o += row_stride
+                            out[o:o + 16] = rows4[3]
+            return bytes(out)
+
         for ty in range(0, height, 8):
             for tx in range(0, width, 8):
                 for sy in (0, 4):
                     for sx in (0, 4):
-                        if off + stride_blk > len(raw):
+                        if off + stride_blk > nraw:
                             break
                         if has_alpha:
-                            alpha_u64, color_u64 = struct.unpack_from('<QQ', raw, off)
+                            alpha_u64, color_u64 = _UNPACK_QQ(raw, off)
+                            key = (alpha_u64, color_u64)
                         else:
-                            alpha_u64, color_u64 = 0, struct.unpack_from('<Q', raw, off)[0]
+                            alpha_u64, color_u64 = 0, _UNPACK_Q(raw, off)[0]
+                            key = color_u64
                         off += stride_blk
-                        blk = _decode_etc1_block(color_u64, alpha_u64, has_alpha)
+                        rows4 = get(key)
+                        if rows4 is None:
+                            rows4 = cache[key] = _decode_etc1_rows(color_u64, alpha_u64, has_alpha)
+                        max_px = min(4, width - (tx + sx))
+                        if max_px <= 0:
+                            continue
+                        nbytes = max_px * 4
                         for py in range(4):
                             y = ty + sy + py
                             if y >= height:
-                                continue
-                            row_o = (y * width + tx + sx) * 4
-                            for px in range(4):
-                                if tx + sx + px < width:
-                                    r, g, b, a = blk[py * 4 + px]
-                                    o = row_o + px * 4
-                                    out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = a
+                                break
+                            row_o = y * row_stride + (tx + sx) * 4
+                            out[row_o:row_o + nbytes] = rows4[py][:nbytes]
         return bytes(out)
 
     # Non-ETC1 8x8 Morton-tiled formats
@@ -130,15 +238,15 @@ def decode_pica_texture(raw, width, height, fmt):
                 o = (y * width + x) * 4 if inside else -1
 
                 if fmt == FMT_RGBA8:
-                    if off + 4 > len(raw): break
+                    if off + 4 > nraw: break
                     a, b, g, r = raw[off], raw[off + 1], raw[off + 2], raw[off + 3]
                     off += 4
                 elif fmt == FMT_RGB8:
-                    if off + 3 > len(raw): break
+                    if off + 3 > nraw: break
                     b, g, r, a = raw[off], raw[off + 1], raw[off + 2], 255
                     off += 3
                 elif fmt == FMT_RGBA5551:
-                    if off + 2 > len(raw): break
+                    if off + 2 > nraw: break
                     v = raw[off] | (raw[off + 1] << 8)
                     off += 2
                     r = ((v >> 11) & 0x1F) * 255 // 31
@@ -146,7 +254,7 @@ def decode_pica_texture(raw, width, height, fmt):
                     b = ((v >> 1) & 0x1F) * 255 // 31
                     a = 255 if (v & 1) else 0
                 elif fmt == FMT_RGB565:
-                    if off + 2 > len(raw): break
+                    if off + 2 > nraw: break
                     v = raw[off] | (raw[off + 1] << 8)
                     off += 2
                     r = ((v >> 11) & 0x1F) * 255 // 31
@@ -154,7 +262,7 @@ def decode_pica_texture(raw, width, height, fmt):
                     b = (v & 0x1F) * 255 // 31
                     a = 255
                 elif fmt == FMT_RGBA4:
-                    if off + 2 > len(raw): break
+                    if off + 2 > nraw: break
                     v = raw[off] | (raw[off + 1] << 8)
                     off += 2
                     a = (v & 0xF) * 17
@@ -162,33 +270,33 @@ def decode_pica_texture(raw, width, height, fmt):
                     g = ((v >> 8) & 0xF) * 17
                     r = ((v >> 12) & 0xF) * 17
                 elif fmt == FMT_LA8:
-                    if off + 2 > len(raw): break
+                    if off + 2 > nraw: break
                     a, l = raw[off], raw[off + 1]
                     off += 2
                     r = g = b = l
                 elif fmt == FMT_HILO8:
-                    if off + 2 > len(raw): break
+                    if off + 2 > nraw: break
                     r, g, b, a = raw[off + 1], raw[off], 255, 255
                     off += 2
                 elif fmt == FMT_L8:
-                    if off + 1 > len(raw): break
+                    if off + 1 > nraw: break
                     r = g = b = raw[off]
                     a = 255
                     off += 1
                 elif fmt == FMT_A8:
-                    if off + 1 > len(raw): break
+                    if off + 1 > nraw: break
                     r = g = b = 255
                     a = raw[off]
                     off += 1
                 elif fmt == FMT_LA4:
-                    if off + 1 > len(raw): break
+                    if off + 1 > nraw: break
                     v = raw[off]
                     off += 1
                     a = (v & 0xF) * 17
                     r = g = b = (v >> 4) * 17
                 elif fmt in (FMT_L4, FMT_A4):
                     byte_idx = off >> 1
-                    if byte_idx >= len(raw): break
+                    if byte_idx >= nraw: break
                     nib = (raw[byte_idx] >> 4) if (off & 1) else (raw[byte_idx] & 0xF)
                     off += 1
                     val = nib * 17
@@ -204,8 +312,17 @@ def decode_pica_texture(raw, width, height, fmt):
     return bytes(out)
 
 
+def read_gftexture_header(data):
+    """Read just the header of a GFTexture (0x15041213) without decoding pixels."""
+    if len(data) < 0x80 or struct.unpack_from('<I', data, 0)[0] != 0x15041213:
+        return None
+    name = data[0x28:0x68].split(b'\x00', 1)[0].decode('ascii', errors='replace')
+    width, height, fmt, mips = struct.unpack_from('<HHHH', data, 0x68)
+    return {'name': name, 'width': width, 'height': height, 'format': fmt, 'mips': mips}
+
+
 def read_gftexture(data):
-    """Parse a GFTexture (0x15041213) chunk -> dict(name, width, height, format, rgba_top_down, rgba_bottom_up)."""
+    """Parse a GFTexture (0x15041213) chunk -> dict(name, width, height, format, rgba, rgba_flipped)."""
     if len(data) < 0x80 or struct.unpack_from('<I', data, 0)[0] != 0x15041213:
         return None
     data_len = struct.unpack_from('<I', data, 0x18)[0]
@@ -213,10 +330,6 @@ def read_gftexture(data):
     width, height, fmt, mips = struct.unpack_from('<HHHH', data, 0x68)
     raw = data[0x80:0x80 + data_len]
     top_down = decode_pica_texture(raw, width, height, fmt)
-    # PICA200 textures are natively bottom-up (V=0 at bottom in OpenGL/PICA, matching GameCube IR!).
-    #Wait: decode_pica_texture places tile (ty=0) at y=0, which in PICA200 IS the top row of the image on screen
-    # for 2D sprites (pokepic), OR bottom-up for 3D UV V=0 at bottom.
-    # Let's expose both top_down (y=0 is tile 0) and flipped (bottom-up rows reversed) cleanly.
     stride = width * 4
     flipped = b''.join(top_down[y * stride:(y + 1) * stride] for y in range(height - 1, -1, -1))
     return {
@@ -260,7 +373,6 @@ def crop_rgba(rgba, w, h, x0, y0, cw, ch):
 
 def make_face_png(rgba, w, h):
     """Frame a 128x128 pokepic portrait neatly into a square face crop focused on the upper/center body."""
-    # Find non-transparent bounding box
     min_x, min_y, max_x, max_y = w, h, -1, -1
     for y in range(h):
         row_o = y * w * 4
@@ -273,7 +385,6 @@ def make_face_png(rgba, w, h):
     if max_x < min_x:
         return encode_png(w, h, rgba)
     bw, bh = max_x - min_x + 1, max_y - min_y + 1
-    # Square crop covering ~78% of max dimension centered horizontally, biased slightly upward toward the head
     side = max(32, min(w, h, int(max(bw, bh) * 0.85) + 4))
     cx = (min_x + max_x) // 2
     cy = min_y + int(bh * 0.42)

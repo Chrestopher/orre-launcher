@@ -299,25 +299,33 @@ def main():
         json.dump({'name': pack_name, 'author': '3ds2pkx, from Pokémon Ultra Sun / Ultra Moon',
                    'credits': CREDITS}, f, indent=2, ensure_ascii=False)
 
-    # Precompute cry map and pokepic index once in parent so workers skip scanning /a/0/7/3 and /a/2/4/4
+    # Precompute cry map once in parent so workers skip scanning /a/0/7/3.
+    # Pokepic index (/a/2/4/4) stays lazy: portrait.py draws icons itself and only falls back on error.
     with rom3ds.Rom3DS(rom_path) as rom:
         cry_map = cries.build_cry_map(rom)
-        pokepic_index = usumdata.USUMData(rom).pokepic_index()
+        weights = {
+            n: len(rom.variations(n)) + (1 if (n >= FIRST_3DS or n in whole) else 0) + (1 if n in BASE_FORMS else 0)
+            for n in numbers
+        }
+    pokepic_index = None
 
-    count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(4, os.cpu_count() or 1)
+    count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(16, os.cpu_count() or 1)
     count = max(1, min(count, len(numbers)))
     setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
     if count == 1:
         start(setup)
-        done = map(make_one, numbers)
+        for i, n in enumerate(numbers, 1):
+            lines = make_one(n)
+            print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
     else:
-        from concurrent.futures import ProcessPoolExecutor
-        pool = ProcessPoolExecutor(count, initializer=start, initargs=(setup,))
-        done = pool.map(make_one, numbers)
-    for i, lines in enumerate(done, 1):
-        print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
-    if count > 1:
-        pool.shutdown()
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        # Start heavy multi-form Pokémon first so workers stay balanced to the end.
+        work_order = sorted(numbers, key=lambda n: -weights.get(n, 1))
+        with ProcessPoolExecutor(count, initializer=start, initargs=(setup,)) as pool:
+            futures = [pool.submit(make_one, n) for n in work_order]
+            for i, fut in enumerate(as_completed(futures), 1):
+                lines = fut.result()
+                print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
 
 
 if __name__ == '__main__':
