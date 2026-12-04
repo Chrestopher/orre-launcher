@@ -81,7 +81,7 @@ function createReader(rom, game = 'colosseum', userData = null) {
     return models.get(key);
   };
 
-  // A hero's model (`kind` 'stand' or 'battle') as the page draws it: `index` is texture-pack-lookup.js's index of the
+  // A hero's model (`kind` 'stand', 'field' or 'battle') as the page draws it: `index` is texture-pack-lookup.js's index of the
   // texture folders, for the HD images (each one found takes its texture's place; one this can't read leaves the
   // disc's).
   function hero(id, kind, index = null) {
@@ -166,8 +166,9 @@ function createReader(rom, game = 'colosseum', userData = null) {
       const index = kind === 'stand' ? hero.stand.idle : own.slots[0] ?? idleOf(own.model);
       return { clip: index >= 0 ? hsd.parseClip(own.pkx, index) : null, from: null };
     }
-    // walking and running: Wes's own field clips on his field model, moved over from them for everyone else
-    if (motion.field) return kind === 'stand' && id === colors.fieldHero(game) ? { clip: hsd.parseClip(own.pkx, colors.fieldClip(motion, game)), from: null } : fromWes(id, kind, motionId, motion.slot);
+    // walking and running: Wes's own field clips on his field model, and a hero's own on their field model (at his clip
+    // numbers), moved over from his for everyone else
+    if (motion.field) return (kind === 'stand' && id === colors.fieldHero(game)) || kind === 'field' ? { clip: hsd.parseClip(own.pkx, colors.fieldClip(motion, game)), from: null } : fromWes(id, kind, motionId, motion.slot);
     const index = own.slots[motion.slot] ?? -1;
     if (index >= 0) return { clip: hsd.parseClip(own.pkx, index), from: null };
     if (id === 'wes') return { clip: null, from: null };

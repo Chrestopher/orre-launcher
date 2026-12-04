@@ -108,3 +108,34 @@ test('Wes lowering his arms lowers the rig\'s from its own shoulders, which stay
     assert.ok(Math.sign(arm[0]) === (side === 'L' ? 1 : -1), `${side} hand still on its own side`);
   }
 });
+
+test('a toe on the ground turns with Wes\'s ankle, never his hips, though his hips joint sits on the ground nearer it', () => {
+  // Wes's layout with his hips joint on the ground between his feet (as his field model's is), his legs hanging from it
+  const wes = figure([
+    { name: 'root', at: [0, 0, 0] }, { name: 'hips', parent: 'root', at: [0, 0, 0.3] },
+    { name: 'spine', parent: 'hips', at: [0, 11, 0] }, { name: 'chest', parent: 'spine', at: [0, 13, 0] },
+    { name: 'head', parent: 'chest', at: [0, 14.5, 0] },
+    ...['L', 'R'].flatMap(side => {
+      const x = side === 'L' ? 1 : -1;
+      return [{ name: `${side}shoulder`, parent: 'chest', at: [1.5 * x, 14, 0] }, { name: `${side}elbow`, parent: `${side}shoulder`, at: [4 * x, 14, 0] },
+        { name: `${side}wrist`, parent: `${side}elbow`, at: [6.5 * x, 14, 0] }];
+    }),
+    ...legs('hips'),
+  ]);
+  // a hero whose toes reach in towards the middle, as a GBA hero's and some Mixamo rigs' do
+  const hero = figure([
+    { name: 'root', at: [0, 0, 0] }, { name: 'hips', parent: 'root', at: [0, 9, 0] },
+    { name: 'spine', parent: 'hips', at: [0, 11, 0] }, { name: 'chest', parent: 'spine', at: [0, 13, 0] },
+    { name: 'head', parent: 'chest', at: [0, 14.5, 0] },
+    ...['L', 'R'].flatMap(side => {
+      const x = side === 'L' ? 1 : -1;
+      return [{ name: `${side}shoulder`, parent: 'chest', at: [1.5 * x, 14, 0] }, { name: `${side}elbow`, parent: `${side}shoulder`, at: [4 * x, 14, 0] },
+        { name: `${side}wrist`, parent: `${side}elbow`, at: [6.5 * x, 14, 0] },
+        { name: `${side}thigh`, parent: 'hips', at: [x, 8.5, 0] }, { name: `${side}knee`, parent: `${side}thigh`, at: [x, 4.5, 0] },
+        { name: `${side}ankle`, parent: `${side}knee`, at: [x, 0.8, 0] }, { name: `${side}toe`, parent: `${side}ankle`, at: [0.5 * x, 0.1, 0.5] }];
+    }),
+  ]);
+  const { map } = retarget.matchJoints(wes, hero);
+  assert.equal(map[joint(hero, 'hips')], joint(wes, 'hips'));
+  for (const side of ['L', 'R']) assert.equal(map[joint(hero, `${side}toe`)], joint(wes, `${side}ankle`), `${side} toe`);
+});

@@ -19,7 +19,9 @@
   // model: `file` the archive, `entry` the model's id in it, `idle` the clip it stands in. Wes stands as his field
   // model, as on the name screen: his battle model's idle is his battle stance, and the opening's (ken_c1) has his
   // goggles down and no Snag Machine. The Game Boy Advance heroes' battle models stand at ease, with more detail
-  // than their field models. `games` are the games whose disc has the hero (both, unless it says): XD's carries
+  // than their field models, so they stand as those; `field` is their field model (Colosseum's agb_*_b1 and akami_*_b1,
+  // which the game opens in Wes's place), whose walking and running are their own, at Wes's clip numbers, and are what
+  // the game plays. XD's disc hasn't these models. `games` are the games whose disc has the hero (both, unless it says): XD's carries
   // Colosseum's battle models of all five, the same textures, but not Wes's field model (`xd` changes a hero there).
   // Michael, XD's hero, is on XD's disc only: his battle model's textures are one atlas, face and all, with his eyes
   // on a texture of their own.
@@ -38,7 +40,7 @@
       { id: 'midnight', label: 'Midnight', colors: { coat: '#20223a', suit: '#0d0d12', trim: '#3fa9f5' } },
       { id: 'snow', label: 'Snow', colors: { coat: '#d6dbe3', suit: '#3a3f4a', trim: '#2a7fd4' } },
     ] },
-    { id: 'brendan', label: 'Brendan', from: 'Pokémon Ruby and Sapphire', battle: { file: 'pkx_agb_m_a1.fsys' }, regions: [
+    { id: 'brendan', label: 'Brendan', from: 'Pokémon Ruby and Sapphire', battle: { file: 'pkx_agb_m_a1.fsys' }, field: { file: 'people_archive.fsys', entry: 0x0d220400 }, xd: { field: null }, regions: [
       { id: 'jacket', label: 'Jacket', seeds: seeds(['9f1d21', 'a41e23', 'a51e23', '631010', '751418', '841818']) },
       { id: 'black', label: 'Shirt and shorts', seeds: seeds(['212021', '2e2d2e', '2d2e2d']) },
       { id: 'white', label: 'Hat and white', seeds: seeds(['a2a0a2', 'c3c0c0', 'ffffff']) },
@@ -50,7 +52,7 @@
       { id: 'ocean', label: 'Ocean', colors: { jacket: '#2459b0', black: '#1a2233' } },
       { id: 'shadow', label: 'Shadow', colors: { jacket: '#2a2a33', black: '#101014', white: '#7a7a86', bag: '#5a5a66' } },
     ] },
-    { id: 'may', label: 'May', from: 'Pokémon Ruby and Sapphire', battle: { file: 'pkx_agb_f_a1.fsys' }, regions: [
+    { id: 'may', label: 'May', from: 'Pokémon Ruby and Sapphire', battle: { file: 'pkx_agb_f_a1.fsys' }, field: { file: 'people_archive.fsys', entry: 0x031e0400 }, xd: { field: null }, regions: [
       { id: 'shirt', label: 'Shirt and bandana', seeds: seeds(['811002', '9c2821', 'a42c21', 'a5261b', 'a52c21', 'ad3021']) },
       { id: 'shorts', label: 'Shorts', seeds: seeds(['333233', '363536']) },
       { id: 'white', label: 'White', seeds: seeds(['bdc3ce', 'dee3e7', 'ffffff']) },
@@ -66,7 +68,7 @@
       { id: 'sky', label: 'Sky', colors: { shirt: '#3a7ad8', shorts: '#1c2440' } },
       { id: 'sunset', label: 'Sunset', colors: { shirt: '#e07a20', shorts: '#3a2a5a', bag: '#c84a6a' } },
     ] },
-    { id: 'red', label: 'Red', from: 'Pokémon FireRed and LeafGreen', battle: { file: 'pkx_akami_m_a1.fsys' }, regions: [
+    { id: 'red', label: 'Red', from: 'Pokémon FireRed and LeafGreen', battle: { file: 'pkx_akami_m_a1.fsys' }, field: { file: 'people_archive.fsys', entry: 0x0d270400 }, xd: { field: null }, regions: [
       { id: 'vest', label: 'Vest and cap', seeds: seeds(['993a31', 'a54539', 'aa4639', '6b2418', '782920', '833026']) },
       { id: 'jeans', label: 'Jeans', seeds: seeds(['4a697b', '5a7b8e', '5a7d8e']) },
       { id: 'shirt', label: 'Shirt and wristbands', seeds: seeds(['101029', '1b1a3c', '1c1c41']) },
@@ -81,7 +83,7 @@
       { id: 'navy', label: 'Navy', colors: { vest: '#24346e', jeans: '#2a2a33' } },
       { id: 'gold', label: 'Gold', colors: { vest: '#d8a832', jeans: '#3a3a44', shirt: '#2a1a10' } },
     ] },
-    { id: 'leaf', label: 'Leaf', from: 'Pokémon FireRed and LeafGreen', battle: { file: 'pkx_akami_f_a1.fsys' }, regions: [
+    { id: 'leaf', label: 'Leaf', from: 'Pokémon FireRed and LeafGreen', battle: { file: 'pkx_akami_f_a1.fsys' }, field: { file: 'people_archive.fsys', entry: 0x0d260400 }, xd: { field: null }, regions: [
       { id: 'top', label: 'Top and socks', seeds: seeds(['6b9aad', '78a8b7']) },
       { id: 'skirt', label: 'Skirt and trim', seeds: seeds(['843831', '9c4942', 'a95145', '8c2c21', 'a74f42']) },
       { id: 'white', label: 'Hat and shoes', seeds: seeds(['ffffff', 'd0cdb7', 'e6e1d3', 'eeebde']) },
@@ -206,8 +208,13 @@
     return found?.playable === false ? MOTIONS.filter(motion => motion.id === 'idle')
       : MOTIONS.filter(motion => (!motion.only || motion.only === id) && wesHas(motion, game)).map(motion => ({ ...motion, group: motion.group || 'battle' }));
   };
-  // Which model a motion is played on: the battle model, but for a hero's field motions when they have a model to stand as
-  const modelFor = (id, motion, game = 'colosseum') => ((motion === 'idle' || MOTIONS.find(each => each.id === motion)?.field) && heroIn(id, game)?.stand ? 'stand' : 'battle');
+  // Which model a motion is played on: the battle model, but for a hero's field motions when they have a model to stand as,
+  // and for walking and running when they have a field model of their own
+  const modelFor = (id, motion, game = 'colosseum') => {
+    const found = heroIn(id, game), field = Boolean(MOTIONS.find(each => each.id === motion)?.field);
+    if ((motion === 'idle' || field) && found?.stand) return 'stand';
+    return field && found?.field ? 'field' : 'battle';
+  };
   // a field motion's clip in the field hero's model (fieldHero), or its standing idle
   const fieldClip = (motion, game = 'colosseum') => (motion.field ? motion.field[game] ?? -1 : heroIn(fieldHero(game), game)?.stand?.idle ?? -1);
 

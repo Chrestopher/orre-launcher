@@ -5020,7 +5020,7 @@ function registerHandlers() {
   // The Customize page: a hero's model with its textures sorted into colour regions, and the colours chosen.
   ipcMain.handle('hero-model', (_event, id, kind) => {
     requireFeature('customize', 'Customize');
-    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: kind === 'stand' ? 'stand' : 'battle', ...heroFolders(), ...importedForWorker() });
+    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: ['stand', 'field'].includes(kind) ? kind : 'battle', ...heroFolders(), ...importedForWorker() });
   });
   ipcMain.handle('hero-clip', (_event, id, motion, wesMoves) => {
     requireFeature('customize', 'Customize');
@@ -5055,7 +5055,7 @@ function registerHandlers() {
     if (!hero) throw new Error('There\'s no such hero.');
     const disc = new Disc(port.validateRom(config.rom, config.game));
     let files;
-    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || hero.battle); }
+    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || (kind === 'field' && hero.field) || hero.battle); }
     finally { disc.close(); }
     return saveModel(files);
   });
