@@ -4685,7 +4685,7 @@ function markChangelogSeen() {
 
 // Development runs stay out of the numbers unless pointed at a test API.
 // Launcher updates. Update automatically on: found updates download by themselves and install when the launcher
-// quits. Off: the launcher still checks, at start and every half hour, so the top bar can show Update ready. Its
+// quits. Off: the launcher still checks, as it opens and every half hour, so the top bar can show Update ready. Its
 // update (renderer.js startUpdate) downloads it (download-app-update), then restarts into it (install-app-update).
 function setupAppUpdater() {
   const url = process.env.COLO_LAUNCHER_UPDATE_URL;
@@ -4709,7 +4709,7 @@ function setupAppUpdater() {
       } catch (_) { /* offline, or GitHub's hourly limit: keep the last notice */ }
       return appUpdate;
     };
-    if (app.isPackaged) setTimeout(check, 10000);
+    if (app.isPackaged) check();
     ipcMain.handle('check-app-update', check);
     ipcMain.handle('download-app-update', () => shell.openExternal(releasesPage));
     return;
@@ -4748,7 +4748,8 @@ function setupAppUpdater() {
   });
   // Checks run whether or not updates are automatic; with them off, nothing downloads by itself.
   const check = () => { if (!['downloading', 'ready'].includes(appUpdate.state)) checkAppUpdate(); };
-  setTimeout(check, 10000);
+  // At once: the window reads appUpdate as it loads, and is sent each change after.
+  check();
   setInterval(check, 30 * 60 * 1000);
   ipcMain.handle('check-app-update', () => checkAppUpdate());
   ipcMain.handle('download-app-update', async () => {
