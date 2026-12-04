@@ -32,6 +32,11 @@ function createSessionLog(directory, onError) {
       return fs.readFileSync(ensureFile(), 'utf8') +
         (partial.length ? partial.map(formatEntry).join('\n') + '\n' : '');
     },
+    // Where the log is on disk, for Send logs (log-report.js), which reads only the start and end of a huge one.
+    file() {
+      if (failed) throw new Error('The session log could not be read. See the activity log.');
+      return ensureFile();
+    },
     save(destination, partial = []) {
       if (failed) throw new Error('The session log could not be saved. See the activity log.');
       fs.copyFileSync(ensureFile(), destination);

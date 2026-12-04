@@ -312,6 +312,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     shareUsage: input.shareUsage !== false,
     // While the game runs, Discord shows where the player is (src/presence.js).
     discordPresence: input.discordPresence !== false,
+    // A crashed game or a failed step offers to send its logs to the developers (src/log-report.js).
+    offerLogReports: input.offerLogReports !== false,
     darkMode: Boolean(input.darkMode),
     // Keys and controller buttons the player changed in Settings → Controls; the rest stay the game's defaults.
     keyBindings: bindings.normalize(input.keyBindings),

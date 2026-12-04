@@ -24,7 +24,7 @@ function host(platform) { return { linux: 'linux', macos: 'darwin', windows: 'wi
 
 async function renderer(data = state(), copyError = null, notes = { releases: [], unseen: [], current: '0.1.39' }, extra = {}) {
   const changelogSeen = [], calls = [], elements = new Map(), listeners = {}, gamepad = {}, featured = [];
-  let logCallback, resetCallback, activityCallback, settingsCallback, appUpdateCallback;
+  let logCallback, resetCallback, activityCallback, settingsCallback, appUpdateCallback, reportOfferCallback;
   const text = node => typeof node === 'string' ? node : node.textContent + node.children.map(text).join(' ');
   function element(classes = '') {
     const names = new Set(classes.split(' ')), listeners = new Map();
@@ -62,6 +62,10 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     toggleFullScreen: async () => { calls.push('toggleFullScreen'); return { fullscreen: true }; },
     onLog(callback) { logCallback = callback; }, onActivity(callback) { activityCallback = callback; }, onSettingsChanged(callback) { settingsCallback = callback; }, onAppUpdate(callback) { appUpdateCallback = callback; }, onWindowState() {},
     onLogReset(callback) { resetCallback = callback; },
+    onReportOffer(callback) { reportOfferCallback = callback; },
+    sendReport: async input => { calls.push(['sendReport', input]); return { id: input.id }; },
+    dismissReport: async input => { calls.push(['dismissReport', input]); return true; },
+    manualReportOffer: async () => ({ id: 'manual01', kind: 'manual', label: '', message: '', logSize: 2048 }),
     saveActivityLog: async () => { calls.push('saveActivityLog'); },
     copyActivityLog: async () => { calls.push('copyActivityLog'); if (copyError) throw copyError; },
     saveSettings: async value => { calls.push(['saveSettings', value]); return { ...data, config: { ...data.config, settings: port.normalizeSettings(value, host(data.platform)) } }; },
@@ -104,6 +108,7 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     async resetLog(sequence) { resetCallback(sequence); await new Promise(setImmediate); },
     async emitActivity(active) { activityCallback(active); await new Promise(setImmediate); },
     async emitAppUpdate(value) { appUpdateCallback(value); await new Promise(setImmediate); },
+    async emitReportOffer(offer) { reportOfferCallback(offer); await new Promise(setImmediate); },
     async emitSettingsChanged() { settingsCallback(); await new Promise(setImmediate); await new Promise(setImmediate); },
     async refresh() { vm.runInContext('refresh(current)', context); },
     run: code => vm.runInContext(code, context),
@@ -1799,4 +1804,68 @@ test('applying or reverting randomizer settings on the active save opens the con
   assert.equal(xdUi.elements.get('randomizer-apply-title').textContent, 'Remove randomizer from your save?');
   assert.match(xdUi.elements.get('randomizer-apply-lead').textContent, /Shadow Monitor/);
   assert.equal(xdUi.elements.get('randomizer-apply-go').textContent, 'Remove from save');
+});
+
+test('a crash offers to send its logs once; Send sends the note, and Not now lets it go', async () => {
+  const ui = await renderer();
+  const modal = ui.elements.get('report-logs');
+  await ui.emitReportOffer({ id: 'c0ffee01', kind: 'crash', label: 'Play Pokémon Colosseum', message: 'The game closed (exit code 139).',
+    game: 'Pokémon Colosseum', crashReport: true, logSize: 12 * 1048576 });
+  assert.equal(modal.open, true);
+  assert.equal(ui.elements.get('report-logs-title').textContent, 'Pokémon Colosseum crashed');
+  assert.equal(ui.elements.get('report-logs-error').textContent, 'The game closed (exit code 139).');
+  assert.match(ui.elements.get('report-logs-includes').textContent, /12\.0 MB, compressed and cut down to fit.*crash report/);
+  // the failed step's error comes just after: it doesn't close the offer
+  ui.run('showError(new Error("The game closed (exit code 139)."))');
+  assert.equal(modal.open, true);
+  assert.equal(ui.elements.get('report-logs-note-label').textContent, 'What were you doing when it happened?');
+  // an empty note is asked for once before anything is sent
+  await ui.click('report-logs-send');
+  assert.equal(ui.calls.some(call => call[0] === 'sendReport'), false);
+  assert.match(ui.elements.get('report-logs-status').textContent, /quick sentence/);
+  assert.equal(ui.elements.get('report-logs-note-box').classList.contains('wanted'), true);
+  ui.elements.get('report-logs-note').value = 'Opened the PC';
+  await ui.click('report-logs-send');
+  assert.deepEqual({ ...ui.calls.find(call => call[0] === 'sendReport')[1] }, { id: 'c0ffee01', note: 'Opened the PC', contact: '' });
+  assert.match(ui.elements.get('report-logs-status').textContent, /Sent.*c0ffee01/);
+  assert.equal(ui.elements.get('report-logs-send').hidden, true);
+  modal.close(); modal.dispatch('close');
+  await new Promise(setImmediate);
+  assert.equal(ui.calls.some(call => call[0] === 'dismissReport'), false);
+  // the same offer again (a page refresh) isn't shown twice
+  await ui.emitReportOffer({ id: 'c0ffee01', kind: 'crash', message: 'x' });
+  assert.equal(modal.open, false);
+
+  await ui.emitReportOffer({ id: 'beef0002', kind: 'step', label: 'Build game', message: 'make failed' });
+  assert.equal(ui.elements.get('report-logs-title').textContent, "Build game didn't finish");
+  assert.equal(ui.elements.get('report-logs-note-box').classList.contains('wanted'), false);
+  // with no note, the second Send logs sends anyway
+  await ui.click('report-logs-send');
+  await ui.click('report-logs-send');
+  assert.deepEqual({ ...ui.calls.filter(call => call[0] === 'sendReport')[1][1] }, { id: 'beef0002', note: '', contact: '' });
+  await ui.emitReportOffer({ id: 'beef0003', kind: 'step', label: 'Build game', message: 'make failed again' });
+  ui.elements.get('report-logs-never').checked = true;
+  await ui.click('report-logs-skip');
+  modal.dispatch('close');
+  await new Promise(setImmediate);
+  assert.deepEqual({ ...ui.calls.find(call => call[0] === 'dismissReport')[1] }, { id: 'beef0003', never: true });
+});
+
+test('Settings can send logs any time, and has the switch for the offers', async () => {
+  const ui = await renderer();
+  assert.equal(ui.elements.get('offerLogReports').checked, true);
+  await ui.click('send-logs');
+  assert.equal(ui.elements.get('report-logs').open, true);
+  assert.equal(ui.elements.get('report-logs-title').textContent, 'Send logs to the developers');
+  assert.equal(ui.elements.get('report-logs-never-row').hidden, true);
+  assert.equal(ui.elements.get('report-logs-error').hidden, true);
+  assert.equal(ui.elements.get('report-logs-note-label').textContent, "What's wrong?");
+  // with nothing failed, the note is all there is to go by: Send logs waits for one
+  await ui.click('report-logs-send');
+  await ui.click('report-logs-send');
+  assert.equal(ui.calls.some(call => call[0] === 'sendReport'), false);
+  assert.match(ui.elements.get('report-logs-status').textContent, /Say what's wrong first/);
+  ui.elements.get('report-logs-note').value = 'The music stops.';
+  await ui.click('report-logs-send');
+  assert.equal(ui.calls.filter(call => call[0] === 'sendReport').length, 1);
 });

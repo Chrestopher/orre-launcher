@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Send logs: when the game crashes or a launcher step fails, the launcher offers to send its logs to the developers, and asks for a quick line about what you were doing so they know where to look. Nothing is sent unless you choose Send logs, and your user folder is taken out of file paths. Settings → Launcher can send logs any time, or stop the offers.",
       "Pokémon packs work with all seven generations: a pack's Pokémon can be Fairy type with Gen 6 types on (Settings → Gameplay), know moves and abilities from Generation 4 on such as Play Rough, start from, evolve into or use the cry of a Generation 4 to 7 Pokémon, and evolve by a later item such as a Dusk Stone. Packs with these no longer fail to load. A pack based on a later Pokémon looks and sounds like it, and the Pokédex's Make a pack works for later generations' Pokémon too. What your settings don't bring into the game is left out, and a Fairy Pokémon without Gen 6 types plays as its other type, or Normal.",
       "The Pokédex, Pokémon and Online tabs open much faster with later generations turned on: the Pokédex now opens in about a second instead of several, and the launcher no longer stalls for seconds while these tabs load.",
       "Fixed 3DS models looking pale and washed out next to the game's own Pokémon (Charmeleon came out salmon pink): their colours are now as rich as the disc's models, with the same hues. The launcher remakes them by itself, and with HD textures on, the 3DS HD textures download once more to match (about 1.1 GB).",
