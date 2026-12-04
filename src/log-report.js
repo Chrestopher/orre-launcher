@@ -1,19 +1,21 @@
 'use strict';
 
 // Send logs: when the game crashes or a launcher step fails, the launcher offers to send that session's log (and the
-// game's crash report) to the developers' Discord channel through a webhook. Nothing is sent unless the player says so.
+// game's crash report) to the developers' Discord channel. Nothing is sent unless the player says so. Reports go to
+// colosseum-server-api's /v1/report, which holds the channel's webhook as a secret: a webhook written here, in a public
+// repository, was found and deleted by a scanner within hours.
 //
 // Discord takes at most 10 MB of files in a message on a server without boosts, and a log from a build or a long play can
 // be far bigger. A log that doesn't fit is gzipped, and one that still doesn't fit keeps its start (what was run, on what)
 // and as much of its end (where it failed) as fits, with a line saying how much was left out.
-// COLO_REPORT_WEBHOOK overrides the webhook for testing.
+// COLO_REPORT_URL overrides where reports go, for testing (COLO_TELEMETRY_URL moves them with the rest of the server).
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 const { promisify } = require('node:util');
+const telemetry = require('./telemetry');
 
 const gzip = promisify(zlib.gzip);
-const WEBHOOK = 'https://discord.com/api/webhooks/1578243769684459622/Aky2lpv28yycTrUOenQhjBB9xo0IiGcBDx8U22-VvjiEpueW0ZHpCamQwLKNqsKCba0r';
 const MiB = 1024 * 1024;
 // All the files of one message. A 413 (too large) tries the next, for a server whose limit is lower.
 const BUDGETS = [9 * MiB, 7 * MiB, 3.5 * MiB];
@@ -26,7 +28,7 @@ const DESCRIPTION = 4096, FIELD = 1024, TITLE = 256;
 // What a player types: a note and how to reach them.
 const NOTE = 1500, CONTACT = 100;
 
-function endpoint(env = process.env) { return env.COLO_REPORT_WEBHOOK || WEBHOOK; }
+function endpoint(env = process.env) { return env.COLO_REPORT_URL || `${telemetry.endpoint(env)}/v1/report`; }
 
 function newId() { return crypto.randomBytes(4).toString('hex'); }
 
@@ -146,6 +148,7 @@ function multipart(payload, files, boundary = `----orre${crypto.randomBytes(12).
 }
 
 // Sends a report: { report, log, crashReport, settings }. Resolves to { id, bytes } once Discord has the message.
+// The server answers 413 and 429 as Discord does (src/reports.js there), and 429 with a minute to wait for its own limit.
 async function send({ fetch, url = endpoint(), report, log, crashReport, settings,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let lastStatus = 0;
@@ -155,7 +158,7 @@ async function send({ fetch, url = endpoint(), report, log, crashReport, setting
     for (let attempt = 0; attempt < 2; attempt++) {
       let response;
       try {
-        response = await fetch(`${url}${url.includes('?') ? '&' : '?'}wait=true`, { method: 'POST', headers: { 'Content-Type': contentType }, body });
+        response = await fetch(url, { method: 'POST', headers: { 'Content-Type': contentType }, body });
       } catch (error) {
         throw new Error(`Couldn't send the logs: ${error.message}. Check your connection and try again.`);
       }
@@ -164,7 +167,8 @@ async function send({ fetch, url = endpoint(), report, log, crashReport, setting
       if (response.status === 429 && attempt === 0) {
         let after = 2;
         try { after = Number((await response.json()).retry_after) || after; } catch (_) { /* not JSON */ }
-        await wait(Math.min(10, after) * 1000);
+        if (after > 10) break; // the server's own limit: not worth the wait
+        await wait(after * 1000);
         continue;
       }
       break;
@@ -172,8 +176,8 @@ async function send({ fetch, url = endpoint(), report, log, crashReport, setting
     if (lastStatus !== 413) break;
   }
   if (lastStatus === 413) throw new Error('The logs were too large to send, even cut down.');
-  if (lastStatus === 404 || lastStatus === 401) throw new Error('Sending logs isn\'t working right now: the report channel is gone. Save the log from the activity log instead.');
-  throw new Error(`Couldn't send the logs (Discord answered ${lastStatus}). Try again in a minute.`);
+  if (lastStatus === 429) throw new Error('Too many reports were sent from here just now. Try again in a minute.');
+  throw new Error(`Sending logs isn't working right now (the server answered ${lastStatus}). Try again later, or save the log from the activity log.`);
 }
 
-module.exports = { endpoint, newId, redact, readBounded, fitText, prepareFiles, message, multipart, send, BUDGETS, WEBHOOK };
+module.exports = { endpoint, newId, redact, readBounded, fitText, prepareFiles, message, multipart, send, BUDGETS };

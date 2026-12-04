@@ -104,7 +104,7 @@ test('a report is posted as multipart with its files, and waits for Discord to k
   const sent = await logReport.send({ fetch, url: 'https://discord.test/hook', report, log: 'the log\n', crashReport: 'FATAL\n', settings: { a: 1 } });
   assert.equal(sent.id, 'abcd1234');
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://discord.test/hook?wait=true');
+  assert.equal(calls[0].url, 'https://discord.test/hook');
   const form = parts(calls[0].options.body, calls[0].options.headers['Content-Type']);
   assert.equal(JSON.parse(form.payload_json.data.toString()).embeds[0].fields.find(field => field.name === 'Contact').value, 'ash');
   assert.equal(form['files[0]'].filename, 'launcher.log');
@@ -131,8 +131,13 @@ test('too large tries a smaller upload, and rate limits wait and try again', asy
 
   answer = [413, 413, 413];
   await assert.rejects(logReport.send({ fetch, url: 'https://discord.test/hook', report, log }), /too large/);
-  answer = [404];
-  await assert.rejects(logReport.send({ fetch, url: 'https://discord.test/hook', report, log: 'x' }), /report channel is gone/);
+  answer = [502];
+  await assert.rejects(logReport.send({ fetch, url: 'https://discord.test/hook', report, log: 'x' }), /isn't working right now \(the server answered 502\)/);
+  // the server's own limit asks for a minute: no waiting, the player is told
+  const limited = async () => ({ ok: false, status: 429, json: async () => ({ retry_after: 60 }) });
+  const before = waits.length;
+  await assert.rejects(logReport.send({ fetch: limited, url: 'https://discord.test/hook', report, log: 'x', wait: async ms => waits.push(ms) }), /Too many reports/);
+  assert.equal(waits.length, before);
   await assert.rejects(logReport.send({ fetch: async () => { throw new Error('getaddrinfo ENOTFOUND'); }, url: 'https://discord.test/hook', report, log: 'x' }),
     /Check your connection/);
 });
@@ -148,7 +153,9 @@ test('a huge log file is read as its start and end only', t => {
   assert.match(text, /bytes of the log left out/);
 });
 
-test('the webhook can be pointed elsewhere for testing', () => {
-  assert.equal(logReport.endpoint({ COLO_REPORT_WEBHOOK: 'https://example.test/hook' }), 'https://example.test/hook');
-  assert.equal(logReport.endpoint({}), logReport.WEBHOOK);
+test('reports go to the server, never straight to a webhook', () => {
+  assert.equal(logReport.endpoint({}), 'https://colosseum-launcher-telemetry.chasemdev.workers.dev/v1/report');
+  assert.equal(logReport.endpoint({ COLO_TELEMETRY_URL: 'http://localhost:8787/' }), 'http://localhost:8787/v1/report');
+  assert.equal(logReport.endpoint({ COLO_REPORT_URL: 'https://example.test/report' }), 'https://example.test/report');
+  assert.doesNotMatch(require('node:fs').readFileSync(require.resolve('../src/log-report'), 'utf8'), /discord\.com\/api\/webhooks/);
 });
