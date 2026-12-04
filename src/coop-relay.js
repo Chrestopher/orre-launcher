@@ -183,7 +183,8 @@ class CoopRelay extends EventEmitter {
     return { code: room.code, gamePort: this.game.port };
   }
 
-  // Resolves with { relayPort, host }: the game joins 127.0.0.1:relayPort
+  // Resolves with { relayPort, host, pokemon }: the game joins 127.0.0.1:relayPort; pokemon: the host's (its launcher's
+  // together.pokemonRules, or null from a launcher or room server before them)
   async join(text, hello) {
     this.role = 'joiner';
     const code = parseCode(text);
@@ -207,7 +208,7 @@ class CoopRelay extends EventEmitter {
     this.wire();
     ws.send(JSON.stringify({ type: 'hello', protocol: COOP_PROTOCOL, ...hello }));
     try { await answer; } catch (error) { this.close(); throw error; }
-    return { relayPort, host: info.host };
+    return { relayPort, host: info.host, pokemon: info.pokemon && typeof info.pokemon === 'object' ? info.pokemon : null };
   }
 
   close() {

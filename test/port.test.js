@@ -867,3 +867,26 @@ test('the build runs a job a core, but no more than about 1.5 GB of memory each,
   assert.equal(port.buildJobs(1, 16 * GB), 2);
   assert.equal(port.buildJobs(0, 0), 2);
 });
+
+test("the setup guide's settings take only its own keys, and new battle rules start from their preset", () => {
+  const settings = port.normalizeSettings({ battleRules: 4, mechanicChanges: { zMoves: true }, textures: true, expAll: false });
+  assert.deepEqual(settings.mechanicChanges, { zMoves: true });
+  const next = port.withGuideSettings(settings, { expAll: true, generation4Pokemon: true, battleRules: 6, textures: false, autoUpdate: false });
+  assert.equal(next.expAll, true);
+  assert.equal(next.generation4Pokemon, true);
+  assert.equal(next.battleRules, 6);
+  assert.deepEqual(next.mechanicChanges, {});
+  assert.equal(next.fairyType, true);
+  // not the guide's: left as they were
+  assert.equal(next.textures, true);
+  assert.equal(next.autoUpdate, settings.autoUpdate);
+  // the same rules keep their changes
+  const kept = port.normalizeSettings({ battleRules: 4, mechanicChanges: settings.mechanicChanges });
+  assert.deepEqual(port.withGuideSettings(kept, { battleRules: 4, coop: false }).mechanicChanges, kept.mechanicChanges);
+  // Generation 7 and Sun and Moon's rules, and its place in the randomizer's mix
+  const seventh = port.withGuideSettings(settings, { generation7Pokemon: true, randomizerGen7: true, battleRules: 7 });
+  assert.equal(seventh.generation7Pokemon, true);
+  assert.ok(seventh.generationPokemon.includes(7));
+  assert.equal(seventh.randomizerGen7, true);
+  assert.equal(seventh.battleRules, 7);
+});

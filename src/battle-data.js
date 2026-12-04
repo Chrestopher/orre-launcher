@@ -158,11 +158,14 @@ function readBattleData(rom) {
     if (moves[0]?.name !== 'Pound' || moves[0].power !== 40) throw new Error('The move data on this disc isn\'t where it should be.');
     base = { moves, ...readItems(dol, messages, bagText(disc)), species: readSpecies(data, messages, machineMoves(dol)) };
   } finally { disc.close(); }
-  // generation 4's, and generation 6's (X and Y's rules) on it, when the launcher has its data
+  // generation 4's, generation 6's (X and Y's rules) on it, and generation 7's (Sun and Moon's) on that, when the launcher
+  // has their data
   const tables = require('./pokemon-packs').readGameTables(rom), generations = require('./generations');
+  const has = generation => generations.available().some(each => each.generation === generation);
   const fourth = laterGeneration(rom, base, 4, tables);
-  const sixth = generations.available().some(each => each.generation === 6) ? laterGeneration(rom, base, 6, tables, fourth) : null;
-  return { ...base, generations: { 4: fourth, ...(sixth ? { 6: sixth } : {}) } };
+  const sixth = has(6) ? laterGeneration(rom, base, 6, tables, fourth) : null;
+  const seventh = sixth && has(7) ? laterGeneration(rom, base, 7, tables, sixth) : null;
+  return { ...base, generations: { 4: fourth, ...(sixth ? { 6: sixth } : {}), ...(seventh ? { 7: seventh } : {}) } };
 }
 
 // What a later generation's party is offered (the module's header): { moves: [as readMoves's, the generation's numbers
@@ -252,10 +255,15 @@ function laterGeneration(rom, base, generation = 4, tables = null, before = null
   return { generation, moves, items: laterItems(base.items, generation), species };
 }
 
-// The disc's held items and the generation's own, by name.
+// The disc's held items and the generation's own, by name (generation 7's file inherits generation 6's: its items are
+// generation 6's and its own, each with the generation it's from)
+function itemsOf(generation) {
+  const file = require(`./generations/gen${generation}-items.json`);
+  return [...(file.inherits ? itemsOf(file.inherits) : []), ...file.items.map(item => ({ ...item, generation: item.generation || generation }))];
+}
 function laterItems(items, generation = 4) {
-  const later = require(`./generations/gen${generation}-items.json`).items, own = new Set(items.map(item => item.id));
-  return [...items, ...later.filter(item => !own.has(item.id)).map(item => ({ ...item, berry: Boolean(item.berry), generation }))]
+  const later = itemsOf(generation), own = new Set(items.map(item => item.id));
+  return [...items, ...later.filter(item => !own.has(item.id)).map(item => ({ ...item, berry: Boolean(item.berry) }))]
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

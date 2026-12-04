@@ -11,6 +11,7 @@ const { newestPlain } = require('./gci-save');
 const { FIRST_ID, LAST_ID, FIRST_PAST_GAP } = require('./pokemon-packs');
 const { speciesToColosseum } = require('./trade-convert');
 const xdSave = require('./xd-save');
+const formRows = require('./form-rows');
 
 const SAVE = 'pokemon_colosseum.dat';
 const XD_SAVE = 'PokemonXD.dat';
@@ -143,7 +144,8 @@ function readStoryParty(saveDir, gameId = 'colosseum') {
   for (let i = 0; i < PARTY_SIZE; i++) {
     const at = PARTY + i * POKEMON;
     if (!plain.readUInt16BE(at)) continue;
-    const member = readMember(plain, at);
+    const own = formRows.asRow(plain.subarray(at, at + POKEMON), 'colosseum');   // (a form kept as its base and form: its row, src/form-rows.js)
+    const member = { ...readMember(plain, at), species: own.readUInt16BE(0), variant: forcedVariant(own, 0x135) };
     if (member.egg) continue;
     if (member.shadow) { leftOut++; continue; }
     if (packSpecies(member.species)) { packsLeftOut++; continue; }

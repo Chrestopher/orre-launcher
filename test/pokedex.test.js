@@ -184,6 +184,18 @@ test('triangles wind the other way round for WebGL', () => {
   assert.deepEqual([...shape.index], [0, 1, 2]);
   assert.deepEqual([...shape.position.subarray(3, 9)], [0, 1, 0, 1, 0, 0]);
   assert.equal(shape.doubleSided, false);
+  assert.equal(shape.farSide, false);
+});
+
+test('a mesh that culls its front draws only its far side (3DS Gastly\'s gas around its ball)', () => {
+  const frontCulled = (data, pointer) => {
+    const root = triangleModel(data, pointer);
+    data.writeUInt16BE(0x4000, 0x80 + 0x0c);  // the POBJ culls its front, not its back
+    return root;
+  };
+  const [shape] = hsd.parseModel(pkx(frontCulled)).shapes;
+  assert.equal(shape.doubleSided, false);
+  assert.equal(shape.farSide, true);
 });
 
 test('display list vertices read attributes in GX hardware order even when the descriptor table lists TEX0 before CLR0', () => {
@@ -742,4 +754,29 @@ test('the Pokédex overlays Gen 5/6 Fairy types, updated abilities, hidden abili
   assert.deepEqual(findPack(700).types, ['Fairy']);
   assert.deepEqual(findPack(700).abilities, ['Cute Charm']);
   assert.equal(findPack(700).hiddenAbility, 'Pixilate');
+});
+
+test('on the disc, each Alola form\'s row evolves into the next Alola form, as the Pokédex shows under its base\'s look', withDisc, () => {
+  const pokemonPacks = require('../src/pokemon-packs');
+  const generations = require('../src/generations');
+  const tables = pokemonPacks.readGameTables(disc);
+  const built = generations.build(tables, { battleRules: 6, generationPokemon: [4, 6] });
+  const { pokemon } = pokemonPacks.generationPokemon(tables, built);
+  const entries = pokemonPacks.pokedexEntries(pokemon, tables);
+  const shown = {};
+  for (const entry of entries) if (entry.formLook === 'form:alola-form')
+    shown[entry.formName] = entry.evolutions.map((into, i) => `${entry.evolutionWays[i].text} -> ${entries.find(other => `generation:${other.national}` === into)?.formName}`);
+  assert.deepEqual(shown, {
+    'Rattata (Alola)': ['Level 20 -> Raticate (Alola)'], 'Raticate (Alola)': [], 'Raichu (Alola)': [],
+    'Sandshrew (Alola)': ['Level 35 -> Sandslash (Alola)'], 'Sandslash (Alola)': [],
+    'Vulpix (Alola)': ['Level 35 -> Ninetales (Alola)'], 'Ninetales (Alola)': [],
+    'Diglett (Alola)': ['Level 26 -> Dugtrio (Alola)'], 'Dugtrio (Alola)': [],
+    'Meowth (Alola)': ['High friendship -> Persian (Alola)'], 'Persian (Alola)': [],
+    'Geodude (Alola)': ['Level 25 -> Graveler (Alola)'], 'Graveler (Alola)': ['Trade -> Golem (Alola)'], 'Golem (Alola)': [],
+    'Grimer (Alola)': ['Level 38 -> Muk (Alola)'], 'Muk (Alola)': [], 'Exeggutor (Alola)': [], 'Marowak (Alola)': []
+  });
+  // each the look of its base's 3DS forms, and the usual Vulpix still evolves with a Fire Stone into Ninetales
+  assert.equal(entries.find(entry => entry.formName === 'Ninetales (Alola)').formOf, 38);
+  const vulpix = pokedex.readPokedex(disc).find(entry => entry.name === 'Vulpix');
+  assert.deepEqual([vulpix.evolutions, vulpix.evolutionWays.map(way => way.text)], [[38], ['Fire Stone']]);
 });

@@ -37,7 +37,8 @@ function fakeServer({ refuse = null } = {}) {
     }
     close() { this.readyState = 3; }
   }
-  const fetch = async () => ({ ok: true, status: 200, json: async () => ({ host: room.hello.host?.name, game: room.hello.host?.game, build: room.hello.host?.build, status: 'waiting' }) });
+  const fetch = async () => ({ ok: true, status: 200, json: async () => ({ host: room.hello.host?.name, game: room.hello.host?.game, build: room.hello.host?.build, status: 'waiting',
+    ...(room.hello.host?.pokemon ? { pokemon: room.hello.host.pokemon } : {}) }) });
   return { FakeSocket, fetch, room };
 }
 
@@ -45,7 +46,7 @@ const hello = name => ({ name, game: 'colosseum', build: 'colosseum-abc', versio
 const next = socket => new Promise(resolve => socket.once('message', (data, from) => resolve({ data, from })));
 
 test('the two games\' packets go through the room, both ways, untouched', async () => {
-  const { FakeSocket, fetch } = fakeServer();
+  const { FakeSocket, fetch, room } = fakeServer();
   const host = new CoopRelay({ url: 'http://room', WebSocket: FakeSocket, fetch });
   const joiner = new CoopRelay({ url: 'http://room', WebSocket: FakeSocket, fetch });
   const { code, gamePort } = await host.host(hello('Wes'));
@@ -54,8 +55,11 @@ test('the two games\' packets go through the room, both ways, untouched', async 
   const hostGame = dgram.createSocket('udp4');
   await new Promise(resolve => hostGame.bind(gamePort, '127.0.0.1', resolve));
   const peer = new Promise(resolve => host.once('peer', resolve));
-  const { relayPort, host: hostName } = await joiner.join('kq7-m2d', hello('Rui'));
+  const pokemon = { battleRules: 7, generationPokemon: [4, 6, 7], mechanicChanges: {}, learnsets: 'auto', fairyType: true };
+  room.hello.host.pokemon = pokemon;   // as the room keeps the host's hello's
+  const { relayPort, host: hostName, pokemon: hostPokemon } = await joiner.join('kq7-m2d', hello('Rui'));
   assert.strictEqual(hostName, 'Wes');
+  assert.deepStrictEqual(hostPokemon, pokemon);
   assert.deepStrictEqual(await peer, { name: 'Rui', game: 'colosseum' });
   // the joining game, joining its own launcher
   const joinGame = dgram.createSocket('udp4');

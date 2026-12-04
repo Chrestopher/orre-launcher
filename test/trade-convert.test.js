@@ -84,6 +84,8 @@ test('the fourth generation\'s numbers and XD\'s own Bonsly and Munchlax', () =>
   assert.equal(tc.speciesToColosseum('xd', 686), 684);
   assert.equal(tc.speciesFromColosseum('xd', 773), 775);
   assert.equal(tc.speciesToColosseum('xd', 775), 773);
+  assert.equal(tc.speciesFromColosseum('xd', 791), 793, 'Alolan Marowak, the last form row');
+  assert.equal(tc.speciesToColosseum('xd', 793), 791);
   // a later Pokémon round trip through XD lands where it was
   const bonsly = colosseum({ species: 464 });
   const there = tc.convert('colosseum', bonsly, anyReceiver('xd')).bytes;

@@ -89,6 +89,34 @@ def cry_wav(cwar_data):
     return wav(samples, rate), len(samples) / rate
 
 
+def relabel_shifted(groups):
+    """Fix a run of voices labelled one number low, in place.
+
+    The ROM labels Pyukumuku's, Sandygast's and Palossand's voices PVNJ_821, PVNJ_821, PVNJ_822 (dev IDs 821-823), so
+    Palossand had none and Sandygast had Palossand's. The wave archives keep dev-ID order, so a separate voice that
+    repeats the one before it, followed by labels counting up to a one-number gap, is renumbered up to fill that gap.
+    """
+    labels = {lbl for _, lbl in groups}
+    plain = []   # (group index, prefix, number) of the plain PVXY / PVNJ_ labels, in order
+    for k, (_, lbl) in enumerate(groups):
+        m = re.fullmatch(r'(PVXY|PVNJ_)(\d{3})', lbl)
+        if m:
+            plain.append([k, m.group(1), int(m.group(2))])
+    for a in range(1, len(plain)):
+        k, prefix, number = plain[a]
+        if plain[a - 1][1:] != [prefix, number]:
+            continue
+        b = a
+        while b + 1 < len(plain) and plain[b + 1][1] == prefix and plain[b + 1][2] == plain[b][2] + 1:
+            b += 1
+        missing = '%s%03d' % (prefix, plain[b][2] + 1)
+        if b + 1 < len(plain) and plain[b + 1][1] == prefix and plain[b + 1][2] == plain[b][2] + 2 and missing not in labels:
+            for c in range(a, b + 1):
+                plain[c][2] += 1
+                groups[plain[c][0]] = (groups[plain[c][0]][0], '%s%03d' % (prefix, plain[c][2]))
+            labels.add(missing)
+
+
 def build_cry_map(rom):
     """Build a dict mapping PV label (e.g. 'PV495', 'PVXY725') -> GARC entry index in /a/0/7/3."""
     g73 = rom.garc('/a/0/7/3')
@@ -118,6 +146,7 @@ def build_cry_map(rom):
         if groups and groups[-1][1] == lbl and i - groups[-1][0] <= 4 and 'PV025' not in lbl:
             continue
         groups.append((i, lbl))
+    relabel_shifted(groups)
     offset = cwar_cnt - len(groups)
     label_to_entry = {}
     for idx, (_, lbl) in enumerate(groups):

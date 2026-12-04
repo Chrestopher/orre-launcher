@@ -136,7 +136,14 @@ function moveCategories(generation) {
 }
 
 const colosseumMove = number => number >= FIRST_NEW_MOVE ? number + MOVE_OFFSET : number;
-const speciesId = national => national + SPECIES_OFFSET;
+// A Pokémon's number in the game, from its number in these files: the National Pokédex's for a species (the fourth to
+// sixth generations' 26 past it; the seventh's past the Alola forms' rows, 792 on: SPECIES_OFFSET_7), and for a form
+// with stats of its own its row in the game plus FIRST_FORM (10748 is Deoxys' Attack Forme, the game's 748)
+const FIRST_FORM = 10000, FIRST_GEN7 = 722, SPECIES_OFFSET_7 = 70;
+const speciesId = number => number >= FIRST_FORM ? number - FIRST_FORM : number >= FIRST_GEN7 ? number + SPECIES_OFFSET_7 : number + SPECIES_OFFSET;
+// and back: a game number's number in these files (0 for none of theirs)
+const numberOfSpecies = id => id >= 387 + SPECIES_OFFSET && id <= 721 + SPECIES_OFFSET ? id - SPECIES_OFFSET
+  : id >= FIRST_GEN7 + SPECIES_OFFSET_7 && id <= 807 + SPECIES_OFFSET_7 ? id - SPECIES_OFFSET_7 : id > 721 + SPECIES_OFFSET && id < 1100 ? id + FIRST_FORM : 0;
 const isGenerationSpecies = id => id >= 387 + SPECIES_OFFSET && id < 1100;
 
 // What Colosseum's own moves tell about its move table: which byte each of the generation's ranges is, and "never
@@ -345,11 +352,15 @@ const levelUpMoves = (entry, usable) =>
   entry.levelUp.map(([level, move]) => [Math.max(1, level), usable(move)]).filter(([, move]) => move).slice(0, 60);
 
 // The generation a Pokémon came in, by its National Pokédex number (generation 6's file has the fifth's too)
-const GENERATION_STARTS = [[650, 6], [494, 5], [387, 4], [252, 3], [152, 2], [1, 1]];
-const FIRST_FORM = 722;   // generation 6's file's forms with stats of their own, 722 on (a form's generation is 6)
-const generationOf = number => (GENERATION_STARTS.find(([first]) => number >= first) || [0, 0])[1];
-// a form's base's National number (722 on), else the number itself
-const baseNational = number => (number >= FIRST_FORM ? (available().some(each => each.generation === 6) && load(6).species[number]?.formOf) || number : number);
+const GENERATION_STARTS = [[722, 7], [650, 6], [494, 5], [387, 4], [252, 3], [152, 2], [1, 1]];
+// (a form's: the file it's in, generation 6's to the Alola forms' rows, 791, the seventh's after)
+const FIRST_GEN7_FORM_ROW = 878;
+const generationOf = number => number >= FIRST_FORM ? (number - FIRST_FORM >= FIRST_GEN7_FORM_ROW ? 7 : 6)
+  : (GENERATION_STARTS.find(([first]) => number >= first) || [0, 0])[1];
+// the file of a form's number (FIRST_FORM on)
+const formFile = number => (available().some(each => each.generation === generationOf(number)) ? load(generationOf(number)) : null);
+// a form's base's National number (FIRST_FORM on), else the number itself
+const baseNational = number => (number >= FIRST_FORM ? formFile(number)?.species[number]?.formOf || number : number);
 
 // The generations whose Pokémon a generation's rules play (online, and the team builder's party of that generation):
 // it and each before it with Pokémon of their own (generation 6's: the fourth's, and the fifth's and sixth's)
@@ -438,7 +449,7 @@ function stageOf(data, number) {
 }
 
 // A Pokémon's name as the game has it: capitals, ten letters at most (a saved Pokémon's nickname holds ten), with a
-// shortening of its own for one that has more (Fletchinder, the only one to #721)
+// shortening of its own for one that has more (Fletchinder; Crabominable, Fletchinder and the others to #807)
 const SHORT_NAMES = { Fletchinder: 'FLETCHINDR' };
 const gameName = name => SHORT_NAMES[name] || name.toUpperCase().slice(0, 10);
 
@@ -464,9 +475,10 @@ function speciesSpec(tables, data, number, moves, ownAbilities, learnData = null
   const evolutions = entry.evolutions.map(evolution => evolutionOf(data, evolution, usable, number)).filter(Boolean);
   const types = [...new Set(entry.types)];
   return {
-    base: (STAND_INS[types[0]] || STAND_INS.Normal)[stageOf(data, number) - 1],
-    // (a form, 722 on: its base's name in the game, and its base's National number in the description)
-    name: gameName(entry.gameName || entry.name), national: number,
+    // (a form of one of the game's own Pokémon, Alolan Ninetales or Deoxys' Formes: that Pokémon, until its model is made)
+    base: entry.formOf && entry.formOf <= 386 && entry.gameName ? entry.gameName : (STAND_INS[types[0]] || STAND_INS.Normal)[stageOf(data, number) - 1],
+    // (a form, FIRST_FORM on: its base's name in the game, and its base's National number in the description)
+    name: gameName(entry.gameName || entry.name), national: number, ...(entry.formOf ? { rowNational: entry.formOf } : {}),
     description: entry.formOf ? `${entry.name}: a form of #${entry.formOf}, ${entry.gameName}.` : `Generation ${generationOf(number)}, National Pokédex #${number}.`,
     types, stats: entry.stats, ...(entry.evYield ? { evYield: entry.evYield } : {}),
     ...(entry.catchRate ? { catchRate: entry.catchRate } : {}), ...(entry.baseExp ? { baseExp: entry.baseExp } : {}),
@@ -499,9 +511,10 @@ const abilityNumber = id => id === 124 ? 77 : id > 124 ? id - 1 : id;
 // from the disc's row.
 const STAT_KEYS = ['hp', 'attack', 'defense', 'spAttack', 'spDefense', 'speed'];   // a species row's order (0x84: src/pokemon-packs.js STATS)
 function speciesChanges(tables, chosen, abilityId) {
-  const wantStats = chosen.mechanics.includes('gen6Stats'), wantHidden = chosen.mechanics.includes('hiddenAbilities');
+  const wantStats = Boolean(statsGeneration(chosen)), wantHidden = chosen.mechanics.includes('hiddenAbilities');
   if (!wantStats && !wantHidden || !available().some(each => each.generation === 6)) return [];
-  const data = load(6), out = [];
+  // (generation 7's file with Gen 7 base stats, or under Sun and Moon battle rules: its hidden abilities too)
+  const data = load(statsGeneration(chosen) === 7 || (chosen.battleRules >= 7 && available().some(each => each.generation === 7)) ? 7 : 6), out = [];
   for (const each of tables.species || []) {
     const entry = each.national >= 1 && each.national <= 386 ? data.species[each.national] : null;
     if (!entry || !each.row) continue;
@@ -514,6 +527,12 @@ function speciesChanges(tables, chosen, abilityId) {
   }
   return out;
 }
+
+// The base stats (and base experience) a Pokémon has with the mechanics chosen: generation 7's with Gen 7 base stats,
+// generation 6's with Gen 6 base stats, as those generations' files have them (null: its own file's)
+const statsGeneration = chosen => (chosen.mechanics.includes('gen7Stats') && available().some(each => each.generation === 7) ? 7
+  : chosen.mechanics.includes('gen6Stats') && available().some(each => each.generation === 6) ? 6 : 0);
+const laterStats = (chosen, number) => (statsGeneration(chosen) ? load(statsGeneration(chosen)).species[number] || null : null);
 
 const withoutFairy = types => types.includes('Fairy') ? (types.filter(type => type !== 'Fairy').length ? types.filter(type => type !== 'Fairy') : ['Normal']) : types;
 
@@ -544,17 +563,18 @@ function build(tables, settings) {
   const learnData = learned > COLOSSEUM_RULES ? load(learned) : null;
   for (const generation of chosen.generationPokemon) {
     const data = load(generation);
-    // (and the forms with stats of their own, past them: generation 6's file's, 722 on)
+    // (and the forms with stats of their own, past them: FIRST_FORM on)
     const numbers = [];
     for (let number = data.newSpecies[0]; number <= data.newSpecies[1]; number++) numbers.push(number);
-    if (data.forms) for (let number = data.forms[0]; number <= data.forms[1]; number++) numbers.push(number);
+    // (generation 7's file has generation 6's forms too, with its data: only its own are its Pokémon)
+    const forms = data.gen7Forms || data.forms;
+    if (forms) for (let number = forms[0]; number <= forms[1]; number++) numbers.push(number);
     for (const number of numbers) {
       if (!data.species[number]) continue;
       // (its abilities that the rules play: all under its own generation's rules, else those of the generations before)
       const spec = speciesSpec(tables, data, number, out.moves,
         chosen.battleRules >= generation || (name => out.abilities.some(([each]) => key(each) === key(name))), learnData);
-      const later = chosen.mechanics.includes('gen6Stats') && learnData?.generation >= 6 && learnData.species[number] ? learnData.species[number]
-        : chosen.mechanics.includes('gen6Stats') && available().some(each => each.generation === 6) ? load(6).species[number] : null;
+      const later = laterStats(chosen, number);
       // (generation 6's base stats, and generation 5 on's base experience)
       if (later) { spec.stats = later.stats; if (later.baseExp) spec.baseExp = later.baseExp; }
       out.species.push({ id: speciesId(number), number, generation, spec });
@@ -597,7 +617,8 @@ function build(tables, settings) {
   // game has)
   if (chosen.mechanics.includes('hiddenAbilities') && available().some(each => each.generation === 6))
     for (const each of out.species) {
-      const name = load(6).species[each.number]?.hidden, id = name ? abilityId(name) : 0;
+      const file = each.generation >= 7 || chosen.battleRules >= 7 ? load(7) : load(6);
+      const name = (file.species[each.number] || load(6).species[each.number])?.hidden, id = name ? abilityId(name) : 0;
       if (id && !out.speciesChanges.some(change => change.id === each.id)) out.speciesChanges.push({ id: each.id, stats: null, hidden: id });
     }
   const features = mechanics.features(chosen.mechanics);
@@ -613,5 +634,66 @@ function build(tables, settings) {
   return out;
 }
 
-module.exports = { gameName, baseNational, FIRST_FORM, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
+// Every later generation's move and ability (and the Fairy type's moves), for a pack's pokemon.json to name: by name and
+// by its own number (the same in every game from Ruby and Sapphire on), each with the game's number and whether `built`
+// (build's, for the settings) gives the game it. An ability it doesn't has its stand-in among the disc's (the
+// generation's colosseum file's), where there is one.
+//   { moves: { names: Map, numbers: Map }, abilities: { names: Map, numbers: Map }, each to { id, name, loaded, standIn } }
+function laterNames(built) {
+  const loose = text => key(text).replace(/[\s-]/g, '');
+  const loadedMoves = new Set((built?.moves || []).map(move => move.id)), loadedAbilities = new Set((built?.abilities || []).map(([, id]) => id));
+  const moves = { names: new Map(), numbers: new Map() }, abilities = { names: new Map(), numbers: new Map() };
+  const add = (into, number, entry) => { into.numbers.set(number, entry); into.names.set(loose(entry.name), entry); };
+  for (const { generation } of available()) {
+    const data = load(generation);
+    for (let number = data.newMoves[0]; number <= data.newMoves[1]; number++) {
+      const move = data.moves[number];
+      if (move) add(moves, number, { id: colosseumMove(number), name: move.name, loaded: loadedMoves.has(colosseumMove(number)) });
+    }
+    for (let number = data.newAbilities[0]; number <= data.newAbilities[1]; number++) {
+      const ability = data.abilities[number];
+      if (ability) add(abilities, number, { id: colosseumAbility(number), name: ability.name, loaded: loadedAbilities.has(colosseumAbility(number)),
+        standIn: data.colosseum.abilities?.[ability.name] || null });
+    }
+  }
+  for (const [number, move] of Object.entries(loadFairy().newMoves))
+    add(moves, Number(number), { id: colosseumMove(Number(number)), name: move.name, loaded: loadedMoves.has(colosseumMove(Number(number))) });
+  // their Pokémon (and forms, FIRST_FORM on), as build makes them: { number, generation (its file's), name }; and the
+  // items they evolve by that the game hasn't, each the level the game evolves them at instead (Dusk Stone at 35)
+  const species = { names: new Map(), numbers: new Map() }, itemLevels = new Map();
+  for (const { generation } of available()) {
+    const data = load(generation), numbers = [];
+    for (let number = data.newSpecies[0]; number <= data.newSpecies[1]; number++) numbers.push(number);
+    const forms = data.gen7Forms || data.forms;
+    if (forms) for (let number = forms[0]; number <= forms[1]; number++) numbers.push(number);
+    for (const number of numbers) if (data.species[number]) {
+      const entry = { number, generation, name: data.species[number].name };
+      species.numbers.set(number, entry);
+      if (!species.names.has(loose(entry.name))) species.names.set(loose(entry.name), entry);
+    }
+    for (const [item, level] of Object.entries(data.colosseum.evolutionItems || {})) if (Number.isInteger(level)) itemLevels.set(key(item), level);
+  }
+  const find = into => value => (typeof value === 'string' ? into.names.get(loose(value)) : Number.isInteger(value) ? into.numbers.get(value) : null) || null;
+  const byId = into => { const ids = new Map([...into.numbers.values()].map(entry => [entry.id, entry.name])); return id => ids.get(id) ?? null; };
+  return { moves, abilities, move: find(moves), ability: find(abilities), moveName: byId(moves), abilityName: byId(abilities),
+    species: find(species), itemLevel: item => itemLevels.get(key(item)) ?? null };
+}
+
+// One of a later generation's Pokémon (laterNames' species) as build makes it with its generation turned on, under the
+// settings `built` is for: { id, number, generation, spec }, for generationPokemon. A pack's base can be one whose
+// generation isn't on.
+function oneSpecies(tables, built, number, later = laterNames(built)) {
+  const generation = later.species(number)?.generation;
+  if (!generation) return null;
+  const data = load(generation), moves = built?.moves || [], abilities = built?.abilities || [];
+  const spec = speciesSpec(tables, data, number, moves, name => abilities.some(([each]) => key(each) === key(name)));
+  if (built?.typeNames) {
+    const fairy = loadFairy();
+    if (fairy.species[number]) spec.types = [...fairy.species[number]];
+    spec.moves = withFairyMoves(spec.moves, number);
+  } else spec.types = withoutFairy(spec.types);
+  return { id: speciesId(number), number, generation, spec };
+}
+
+module.exports = { gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
   newMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

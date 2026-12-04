@@ -23,6 +23,7 @@ const gciSave = require('./gci-save');
 const pcBoxes = require('./pc-boxes');
 const xdSave = require('./xd-save');
 const entries = require('./shadow-entries');
+const formRows = require('./form-rows');
 const { colosseumFlag, setColosseumFlag } = entries;
 
 // Bit 7 of flagAmari (0xCE in Colosseum, 0x1A in XD): marks a Pokémon modified by the launcher's save editor.
@@ -187,6 +188,18 @@ function xdElsewhere(ctx) { return xdElsewherePlaces(ctx).map(place => place.buf
 function xdAll(ctx) { return [...xdSlots(ctx), ...xdElsewherePlaces(ctx)]; }
 const allPlaces = ctx => (ctx.game === 'xd' ? xdAll(ctx) : colosseumAll(ctx));
 
+// A form with stats of its own (src/form-rows.js): the launcher reads it as its own row, and a card keeps it as its base
+// species and form. Turns every Pokémon of a context (or only those in `only`, one of its buffers) either way, in place.
+function turnForms(ctx, toStored, only = null) {
+  const size = ctx.game === 'xd' ? XD.size : COLOSSEUM.size;
+  for (const place of allPlaces(ctx)) {
+    if ((only && place.buffer !== only) || !place.buffer || place.at + size > place.buffer.length) continue;
+    const bytes = place.buffer.subarray(place.at, place.at + size);
+    if (toStored) formRows.toStored(bytes, ctx.game); else formRows.toRow(bytes, ctx.game);
+  }
+  return ctx;
+}
+
 function xdModel(ctx) {
   const { plain, sections } = ctx;
   const slots = xdSlots(ctx).map(place => ({ place, pokemon: withEntry(ctx, xdPokemon(ctx, place.buffer.subarray(place.at, place.at + XD.size))) }));
@@ -223,7 +236,7 @@ function cardCopies(saveDir, gameId) {
     xdSave.SLOTS.forEach((start, index) => {
       if (data.length < start + xdSave.SLOT_SIZE || data[start] !== 1 || data[start + 1] !== 1 || data[start + 2] !== 1) return;
       const { plain, valid } = xdSave.decipher(data.subarray(start + xdSave.PACK, start + xdSave.SLOT_SIZE));
-      if (valid) copies.push({ index, count: data.readInt32BE(start + 4), ctx: withSide(saveDir, xdCardContext(plain)) });
+      if (valid) copies.push({ index, count: data.readInt32BE(start + 4), ctx: turnForms(withSide(saveDir, xdCardContext(plain)), false) });
     });
     return { data, copies: copies.sort((a, b) => b.count - a.count) };
   }
@@ -236,7 +249,7 @@ function cardCopies(saveDir, gameId) {
     if (!plain) continue;
     const hash = pcBoxes.stampedHash(plain);
     const extra = hash === null ? null : pcBoxes.boxesFor(saveDir, hash);
-    copies.push({ index, count: slot.readInt32BE(4), ctx: withSide(saveDir, { game: 'colosseum', plain, extra: extra ? Buffer.from(extra) : null, hash }) });
+    copies.push({ index, count: slot.readInt32BE(4), ctx: turnForms(withSide(saveDir, { game: 'colosseum', plain, extra: extra ? Buffer.from(extra) : null, hash }), false) });
   }
   return { data, copies: copies.sort((a, b) => b.count - a.count) };
 }
@@ -275,12 +288,12 @@ function parseLive(bytes) {
   const sideAt = bytes.readUInt32BE(0x34), sideSize = bytes.readUInt32BE(0x38);
   const side = sideAt && sideAt + sideSize <= bytes.length ? Buffer.from(bytes.subarray(sideAt, sideAt + sideSize)) : Buffer.alloc(0);
   if (game === 'xd') {
-    return { head, ctx: { game, live: true, plain: Buffer.from(body), sections: { ...XD.ram }, side } };
+    return { head, ctx: turnForms({ game, live: true, plain: Buffer.from(body), sections: { ...XD.ram }, side }, false) };
   }
   // the slot's plain bytes from its offset 8 on: put back the 8 bytes of header in front, so offsets are the card's
   const plain = Buffer.concat([Buffer.alloc(8), body]);
   const extra = extraSize ? Buffer.from(bytes.subarray(LIVE_HEADER + bodySize, LIVE_HEADER + bodySize + extraSize)) : null;
-  return { head, ctx: { game, live: true, plain, extra, side } };
+  return { head, ctx: turnForms({ game, live: true, plain, extra, side }, false) };
 }
 
 function readLive(file) {
@@ -315,13 +328,16 @@ function findPokemon(ctx, identity, place) {
 // national + 26, XD two higher), which goes only to a game with Generation 4 Pokémon turned on (colosseum-server-api
 // src/shadowtrade.js); null for a pack's, which each launcher numbers its own way.
 const SHADOWTRADE_LATER = { colosseum: [413, 519], xd: [415, 521] };
-const SHADOWTRADE_GEN6 = { colosseum: [520, 773], xd: [522, 775] };
+const SHADOWTRADE_GEN6 = { colosseum: [520, 791], xd: [522, 793] };
+const SHADOWTRADE_GEN7 = { colosseum: [792, 887], xd: [794, 889] };
 function shadowtradeKind(game, species) {
   if ((species >= 1 && species <= 251) || (species >= 277 && species <= 411) || (game === 'xd' && (species === 413 || species === 414))) return 'base';
   const later = SHADOWTRADE_LATER[game];
   if (later && species >= later[0] && species <= later[1]) return 'later';
   const gen6 = SHADOWTRADE_GEN6[game];
-  return gen6 && species >= gen6[0] && species <= gen6[1] ? 'gen6' : null;
+  if (gen6 && species >= gen6[0] && species <= gen6[1]) return 'gen6';
+  const gen7 = SHADOWTRADE_GEN7[game];
+  return gen7 && species >= gen7[0] && species <= gen7[1] ? 'gen7' : null;
 }
 
 function offerProblem(saveModel, pokemon) {
@@ -506,11 +522,14 @@ function editCard(saveDir, gameId, change) {
   let result = null;
   const boxEntries = [], sideAdded = [];
   copies.forEach((copy, order) => {
+    // (boxes 4 to 10 as the file keeps them: forms as their base species and form)
     const before = copy.ctx.extra ? Buffer.from(copy.ctx.extra) : null;
+    if (before) turnForms({ ...copy.ctx, extra: before }, true, before);
     const sideBefore = entries.usedSide(copy.ctx.side, gameId);
     const done = change(copy.ctx);
     if (order === 0) result = done;
     if (!done || done.already || done.refused) return;
+    turnForms(copy.ctx, true);   // forms as the card keeps them (src/form-rows.js)
     const sideAfter = entries.usedSide(copy.ctx.side, gameId);
     if (!sideAfter.equals(sideBefore)) {
       const hash = sideAfter.length ? entries.sideHash(sideAfter) : 0n;
@@ -546,4 +565,4 @@ function slotAt(ctx, place) {
 }
 
 module.exports = { COLOSSEUM, XD, EDITED_FLAG, COLOSSEUM_STORY_IDS, XD_STATUS, XD_WHERE, PARTY_SIZE, model, readCard, readLive, liveFrom, parseLive, cardCopies,
-  colosseumFlag, offerProblem, shadowtradeKind, tradeProblem, shadowAccepts, acceptsAfterTaking, outgoing, allPlaces, restoreTo, mergeXdRecord, takeFrom, giveTo, editCard, findPokemon, slotAt, xdRecord, allPokemon, keyOf, xdElsewhere };
+  colosseumFlag, offerProblem, shadowtradeKind, tradeProblem, shadowAccepts, acceptsAfterTaking, outgoing, allPlaces, restoreTo, mergeXdRecord, takeFrom, giveTo, editCard, turnForms, findPokemon, slotAt, xdRecord, allPokemon, keyOf, xdElsewhere };

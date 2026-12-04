@@ -134,7 +134,7 @@ test('in XD\'s layout only the model and its size change: the header, slots and 
 });
 
 test('each game has the heroes its disc has: Michael in XD only, and Wes stands as his battle model there', () => {
-  assert.deepEqual(colors.heroesFor('colosseum').map(hero => hero.id), ['wes', 'brendan', 'may', 'red', 'leaf']);
+  assert.deepEqual(colors.heroesFor('colosseum').map(hero => hero.id), ['wes', 'brendan', 'may', 'red', 'leaf', 'rui', 'bike']);
   assert.deepEqual(colors.heroesFor('xd').map(hero => hero.id), ['wes', 'brendan', 'may', 'red', 'leaf', 'michael']);
   assert.equal(colors.heroIn('michael', 'colosseum'), null);
   assert.equal(colors.heroIn('wes', 'xd').stand, null);

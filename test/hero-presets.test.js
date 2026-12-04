@@ -67,7 +67,9 @@ function fakeDocument() {
       append(...items) { node.children.push(...items); },
       replaceChildren(...items) { node.children = items; },
       cloneNode: () => element(id), replaceWith(other) { byId.set(id, other); },
+      get parentElement() { return parent || (parent = element()); },
     };
+    let parent = null;
     return node;
   }
   return { getElementById(id) { if (!byId.has(id)) byId.set(id, element(id)); return byId.get(id); }, createElement: () => element() };
