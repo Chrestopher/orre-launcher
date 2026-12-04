@@ -833,7 +833,7 @@ test('a pack\'s cry.wav and a Battle Revolution one are read beside their Pokém
     assert.ok(pokemon[1].cry.samples.every(sample => sample === 0));
     assert.equal(pokemon[0].row.readUInt32BE(0x2c), packs.DOLL_MODEL);
     const [own, silent] = packs.pokedexEntries(pokemon, tables());
-    assert.match(own.status.note, /it's a Substitute doll: choose where its models come from under Settings → Gameplay → Pokémon models\./);
+    assert.match(own.status.note, /it's a Substitute doll: choose where its models come from under Settings → Later generations → Pokémon models\./);
     assert.match(silent.status.note, /it's a Substitute doll, with no cry: choose/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

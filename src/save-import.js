@@ -448,8 +448,8 @@ function judge(entry, receiver) {
   // a form the game has as a Pokémon of its own (Rotom's Wash Rotom, Landorus's Therian Forme, a female Meowstic)
   const row = formRow(national, entry.form);
   if (row) {
-    if (row >= 10878 && !receiver.gen7Pokemon) problems.push(`Its ${speciesData(row)?.name || 'form'} needs Generation 7 Pokémon (Settings → Gameplay).`);
-    else if (row < 10878 && !receiver.gen6Pokemon) problems.push(`Its ${speciesData(row)?.name || 'form'} needs Generation 5 and 6 Pokémon (Settings → Gameplay).`);
+    if (row >= 10878 && !receiver.gen7Pokemon) problems.push(`Its ${speciesData(row)?.name || 'form'} needs Generation 7 Pokémon (Settings → Later generations).`);
+    else if (row < 10878 && !receiver.gen6Pokemon) problems.push(`Its ${speciesData(row)?.name || 'form'} needs Generation 5 and 6 Pokémon (Settings → Later generations).`);
     else { p.species = row - 10000; finish(p, row); }
   }
   notes.push(...(entry.notes || []));
@@ -463,8 +463,8 @@ function judge(entry, receiver) {
     else if (receiver.hiddenAbilities) { markHidden = true; notes.push(`It keeps its hidden ability, ${ability.hidden}.`); }
     else if (receiver.game === 'xd') {
       markHidden = true;
-      notes.push(`It keeps its hidden ability, ${ability.hidden}, for when Hidden abilities is on (Settings → Gameplay → Customize rules); until then it has ${first}.`);
-    } else notes.push(`It comes with ${first}, not its hidden ability ${ability.hidden}: turn on Hidden abilities (Settings → Gameplay → Customize rules) before you bring it to keep that.`);
+      notes.push(`It keeps its hidden ability, ${ability.hidden}, for when Hidden abilities is on (Settings → Later generations → Customize rules); until then it has ${first}.`);
+    } else notes.push(`It comes with ${first}, not its hidden ability ${ability.hidden}: turn on Hidden abilities (Settings → Later generations → Customize rules) before you bring it to keep that.`);
   } else if (ability?.missing) notes.push(`It comes with ${ability.missing}: ${speciesName} can't have ${ability.name} in the game.`);
   // EVs past the 510 the games allow (a cheat, or Diamond and Pearl's Pomeg glitch): lowered to 510, each in proportion
   const total = p.evs.reduce((sum, ev) => sum + ev, 0);

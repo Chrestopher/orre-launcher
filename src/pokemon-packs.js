@@ -1699,7 +1699,7 @@ function generationNote(each) {
   const source = is3ds ? '3DS Pokémon ROM' : 'Battle Revolution disc';
   const genLabel = each.generation === 6 ? '5 and 6' : each.generation;
   const start = `Added by the Generation ${genLabel} Pokémon setting`, end = 'From Pokémon Showdown\'s data.';
-  if (each.doll) return `${start}. Until it has a model of its own, it's a Substitute doll${each.cry === SILENT_CRY ? ', with no cry' : ''}: choose where its models come from under Settings → Gameplay → Pokémon models. ${end}`;
+  if (each.doll) return `${start}. Until it has a model of its own, it's a Substitute doll${each.cry === SILENT_CRY ? ', with no cry' : ''}: choose where its models come from under Settings → Later generations → Pokémon models. ${end}`;
   if (each.ownBase) return `${start}. It looks like ${each.base.name} until its own model is made. ${end}`;
   const made = `with its ${each.cry ? 'model, icons and cry' : 'model and icons'} from your ${source} (StarsMmd's Blender-Addon-Gamecube-Models writes the models)`;
   return `${start}, ${made}.${each.cry ? '' : ` ${each.base.name}'s cry stands in for its own.`} ${end}`;
@@ -1815,7 +1815,7 @@ const FORM_NOTES = {
 };
 function formNote(each) {
   // (an Alola form is a Pokémon of its own in the game: generation 6's file, src/generations.js)
-  if (each.folder === 'alola-form') return ['Alola form', 'A Pokémon of its own in the game, with these types, stats and abilities, when Generation 5 and 6 Pokémon are on (Settings → Gameplay). Change a saved Pokémon into it under Form when you edit it.'];
+  if (each.folder === 'alola-form') return ['Alola form', 'A Pokémon of its own in the game, with these types, stats and abilities, when Generation 5 and 6 Pokémon are on (Settings → Later generations). Change a saved Pokémon into it under Form when you edit it.'];
   if (each.kind === 'mega') {
     const what = String(each.name).startsWith('Primal') ? 'Primal Reversion' : 'Mega Evolution';
     return [what, `${what} isn't in the game, so no Pokémon becomes this: its model from your 3DS ROM, to look at.`];

@@ -70,10 +70,15 @@ onPage('jukebox', { show: () => window.coloJukebox?.show(), hide: () => window.c
 // Online (online-page.js) asks for the room list only while it's showing.
 onPage('online', { show: () => window.coloOnline?.show(), hide: () => window.coloOnline?.hide() });
 
-// Settings is one page with a tab per section; it reopens on the last one shown.
-const settingsTabs = ['gameplay', 'display', 'graphics', 'sound', 'controls', 'gba', 'manage', 'launcher'];
+// Settings is one page with a tab per section; it reopens on the last one shown. The big choices (Battles and
+// Difficulty, the Randomizer, later generations, co-op) have tabs of their own, so Gameplay keeps only the everyday ones.
+const settingsTabs = ['gameplay', 'battles', 'randomizer', 'generations', 'coop', 'display', 'graphics', 'sound', 'controls', 'gba', 'manage', 'launcher'];
 let settingsTab = 'gameplay';
-function showSettingsTab(name) {
+// a tab this game has (a game without GBA link, say, has no Game Boy Advance tab)
+const settingsTabShown = tab => !$(`tab-${tab}`).classList.contains('feature-off') && !$(`tab-${tab}`).hidden;
+function showSettingsTab(name, row) {
+  clearSettingsSearch();
+  if (!settingsTabShown(name)) name = 'gameplay';
   if (settingsTab === 'controls' && name !== 'controls') stopCapture();
   settingsTab = name;
   for (const tab of settingsTabs) {
@@ -84,14 +89,122 @@ function showSettingsTab(name) {
   $('settings-panes').scrollTop = 0;
   if (name === 'controls') { renderBindings(); loadGcAdapter(); }
   if (name === 'launcher') loadUpdateChannels();
+  clampDescriptions($(`pane-${name}`));
+  // row: an element to bring into view, for a button elsewhere that sends the player to one setting
+  if (row) $(row)?.closest?.('.field, .switch, .settings-group')?.scrollIntoView?.({ block: 'center' });
 }
 for (const tab of settingsTabs) $(`tab-${tab}`).addEventListener('click', () => showSettingsTab(tab));
 window.coloOpenSplitSettings = () => {
   showPage('settings');
-  showSettingsTab('gameplay');
-  const el = $('coop');
-  if (el) el.closest('.settings-group')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showSettingsTab('coop');
 };
+
+// Search: every tab at once, keeping the rows whose text has all the words typed. A group's title (or a tab's name)
+// matching keeps all of it, and a game's hidden features stay hidden. Clearing it, Escape, or a tab brings the tabs back.
+// (a box of rows, like the Randomizer's choices or Customize rules, shows when a row in it does, or all of it when its
+// summary matches)
+const SETTINGS_ROWS = '.settings-group > .field, .settings-group > .switch, .settings-group > .path-row, .settings-group > .actions, .settings-group > details, .randomizer-options, .randomizer-options > *, .mechanics-panel > .switch, .mechanics-list > *';
+function clearSettingsSearch() {
+  const box = $('settings-search');
+  if (!box.value && !$('settings-panes').classList.contains('searching')) return;
+  box.value = '';
+  $('settings-panes').classList.remove('searching');
+  for (const el of $('settings-panes').querySelectorAll('.search-miss')) el.classList.remove('search-miss');
+  $('settings-search-empty').hidden = true;
+}
+// a hidden element or a feature this game hasn't got, between el and its pane
+function settingsHidden(el, pane) {
+  for (let node = el; node && node !== pane; node = node.parentElement) if (node.hidden || node.classList.contains('feature-off')) return true;
+  return false;
+}
+function searchSettings() {
+  const query = $('settings-search').value.trim().toLowerCase(), panes = $('settings-panes');
+  if (!query) { showSettingsTab(settingsTab); return; }
+  panes.classList.add('searching');
+  const words = query.split(/\s+/), matches = text => words.every(word => text.toLowerCase().includes(word));
+  let any = false;
+  for (const tab of settingsTabs) {
+    const pane = $(`pane-${tab}`), tabName = $(`tab-${tab}`).textContent;
+    pane.dataset.title = tabName;
+    pane.hidden = false;
+    let shown = 0, title = null, wholeTitle = false;
+    // a pane is headings, notes and groups in order; a heading's matching keeps its group whole
+    for (const el of pane.children) {
+      if (el.classList.contains('group-title')) { title = el; wholeTitle = matches(el.textContent); el.classList.add('search-miss'); continue; }
+      if (!el.classList.contains('settings-group')) { el.classList.add('search-miss'); continue; }
+      const whole = matches(tabName) || wholeTitle;
+      const all = [...el.querySelectorAll(SETTINGS_ROWS)];
+      const boxes = all.filter(row => all.some(other => other !== row && row.contains(other)));
+      const rows = all.filter(row => !boxes.includes(row));
+      const wholeBox = row => boxes.some(box => box.contains(row) && matches(box.querySelector('summary')?.textContent || ''));
+      let hits = 0;
+      for (const row of rows) {
+        const hit = whole || wholeBox(row) || matches(row.textContent);
+        row.classList.toggle('search-miss', !hit);
+        if (hit && !settingsHidden(row, pane)) hits++;
+      }
+      for (const box of boxes) box.classList.toggle('search-miss', !rows.some(row => box.contains(row) && !row.classList.contains('search-miss')));
+      // a hit that's hidden for now (the Randomizer's seed while it's off, say) shows the group's first row instead
+      if (!hits && rows.some(row => !row.classList.contains('search-miss')) && rows[0] && !settingsHidden(rows[0], pane)) { rows[0].classList.remove('search-miss'); hits = 1; }
+      // a group with no rows of its own (the Game Boy Advance's saves, say) goes by its text
+      if (!rows.length && (whole || matches(el.textContent)) && !settingsHidden(el, pane)) hits = 1;
+      el.classList.toggle('search-miss', !hits);
+      if (hits && title) title.classList.remove('search-miss');
+      shown += hits;
+    }
+    pane.hidden = !settingsTabShown(tab) || !shown;
+    any ||= !pane.hidden;
+    if (!pane.hidden) clampDescriptions(pane);
+  }
+  for (const tab of settingsTabs) { $(`tab-${tab}`).classList.remove('active'); $(`tab-${tab}`).setAttribute('aria-selected', 'false'); }
+  $('settings-search-empty').hidden = any;
+  panes.scrollTop = 0;
+}
+$('settings-search').addEventListener('input', searchSettings);
+$('settings-search').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !$('settings-search').value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showSettingsTab(settingsTab);
+});
+// Ctrl+F (Cmd+F on a Mac) on Settings goes to the search box.
+window.addEventListener('keydown', event => {
+  if (page !== 'settings' || !(event.ctrlKey || event.metaKey) || event.key?.toLowerCase() !== 'f') return;
+  event.preventDefault();
+  $('settings-search').focus();
+  $('settings-search').select?.();
+});
+
+// A setting's description shows two lines, with More for the rest, so a tab reads as a list of settings rather than a
+// wall of text. The More button goes when the text fits (a note that changes is measured again when its size does).
+const clampWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => { for (const entry of entries) clampMore(entry.target); }) : null;
+function clampMore(small) {
+  const more = small.nextElementSibling?.classList.contains('more-toggle') ? small.nextElementSibling : null;
+  if (!more || small.classList.contains('open')) return;
+  more.hidden = small.scrollHeight <= small.clientHeight + 1;
+}
+function clampDescriptions(pane) {
+  for (const row of pane?.querySelectorAll?.('.settings-group > .switch, .settings-group > .field, .randomizer-options > .switch, .randomizer-options > .field, .mechanics-panel > .switch') || []) {
+    const small = [...row.querySelectorAll(':scope > span > small')].find(each => !each.classList.contains('locked-note'));
+    if (!small || small.classList.contains('clamp')) { if (small) clampMore(small); continue; }
+    small.classList.add('clamp');
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'more-toggle';
+    more.textContent = 'More';
+    more.hidden = true;
+    // (a button in a label doesn't change its switch, but the click mustn't reach the label either)
+    more.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const open = small.classList.toggle('open');
+      more.textContent = open ? 'Less' : 'More';
+    });
+    small.after(more);
+    clampWatch?.observe(small);
+    clampMore(small);
+  }
+}
 onPage('settings', {
   show() {
     showSettingsTab(settingsTab);
@@ -825,7 +938,7 @@ function renderGame(data) {
   // split-screen co-op's player 2: Michael is XD's own hero; Colosseum's game picks another for a save made in XD
   $('coop-michael').hidden = chosen.id !== 'xd';
   if (chosen.id !== 'xd' && $('coopHero').value === 'michael') $('coopHero').value = 'auto';
-  if (!gameHas(data, 'gbaLink') && settingsTab === 'gba') settingsTab = 'gameplay';
+  if (!settingsTabShown(settingsTab)) settingsTab = 'gameplay';
   if (pages[page] && !gameHas(data, { pokedex: 'pokedex', jukebox: 'jukebox', online: 'online', customize: 'customize' }[page] || '')) showPage('play');
 }
 
@@ -1711,8 +1824,8 @@ function renderPbrBanner(data) {
     : pbr.outdated ? 'Your Battle Revolution assets need making again'
     : !missing && pbr.noCry ? 'Your Generation 4 Pokémon can have their own cries' : 'Some Battle Revolution assets aren\'t made yet';
   $('pbr-banner-detail').textContent = (pbr.discProblem && pbr.discFound
-    ? `${pbr.discProblem} Choose it under Settings → Gameplay.`
-    : !pbr.discFound ? `Your Battle Revolution disc isn't where it was. Choose it again under Settings → Gameplay, then make them.`
+    ? `${pbr.discProblem} Choose it under Settings → Later generations.`
+    : !pbr.discFound ? `Your Battle Revolution disc isn't where it was. Choose it again under Settings → Later generations, then make them.`
     : pbr.outdated ? `A fix changed ${count(pbr.outdated, `${who}'s model`, `${who}'s models`)}. Until they're made again, they look as they did before the fix.`
       : !missing && pbr.noCry ? `${count(pbr.noCry, 'Generation 4 Pokémon cries', 'Generation 4 Pokémon cry')} with a Colosseum Pokémon's voice. Battle Revolution's own is on your disc.`
         : `${count(missing, `${who} has`, `${who} have`)} no ${who === 'Pokémon' ? 'Battle Revolution model' : 'model of its own'} yet.`);
@@ -1793,8 +1906,8 @@ function renderUsumBanner(data) {
     : usum.outdated ? 'Your 3DS Pokémon assets need making again'
     : !missing && usum.noCry ? 'Your 3DS Pokémon can have their own cries' : 'Some 3DS Pokémon assets aren\'t made yet';
   $('usum-banner-detail').textContent = usum.romProblem && usum.romFound
-    ? `${usum.romProblem} Choose it under Settings → Gameplay.`
-    : !usum.romFound ? 'Your 3DS Pokémon ROM isn\'t where it was. Choose it again under Settings → Gameplay, then make them.'
+    ? `${usum.romProblem} Choose it under Settings → Later generations.`
+    : !usum.romFound ? 'Your 3DS Pokémon ROM isn\'t where it was. Choose it again under Settings → Later generations, then make them.'
     : usum.outdated ? `A fix changed ${count(usum.outdated, 'Pokémon\'s model', 'Pokémon\'s models')}. Until they're made again, they look as they did before the fix.`
     : !missing && usum.noCry ? `${count(usum.noCry, 'Pokémon cries', 'Pokémon cry')} with a stand-in voice.`
     : `${count(missing, 'Pokémon has', 'Pokémon have')} no 3DS model made yet.`;
@@ -2646,7 +2759,7 @@ function renderGuideSummary() {
     return `${text[0].toUpperCase()}${text.slice(1)} Pokémon`;
   };
   const lines = sources.map(kind => guideSourceStatus(kind).kind === 'ok' ? `${whoOf(kind)} get their models from ${GUIDE_SOURCES[kind].name}.`
-    : `${whoOf(kind)} are Substitute dolls until you choose ${GUIDE_SOURCES[kind].name}, under Settings → Gameplay → Pokémon models.`);
+    : `${whoOf(kind)} are Substitute dolls until you choose ${GUIDE_SOURCES[kind].name}, under Settings → Later generations → Pokémon models.`);
   const dolls = [guideOn('generation4Pokemon') && guideRange('gen4') === 'substitute' && 'Generation 4', guideLaterOn() && guideRange('later') === 'substitute' && guideGenerations(['generation6Pokemon', 'generation7Pokemon'])].filter(Boolean);
   if (dolls.length) lines.push(`${dolls.join(' and ')} Pokémon are Substitute dolls.`);
   $('guide-summary-models').hidden = !lines.length || !gameHas(current, 'pbrAssets');
@@ -2876,14 +2989,14 @@ $('make-pbr-models').addEventListener('click', () => action('makePbrModels'));
 $('pbr-check-close').addEventListener('click', () => { pbrCheckDismissed = $('pbr-check').dataset.key; $('pbr-check').hidden = true; });
 $('pbr-banner-make').addEventListener('click', () => {
   if (pbrDiscUsable(current?.pbr)) action('makePbrModels');
-  else { showPage('settings'); showSettingsTab('gameplay'); }
+  else { showPage('settings'); showSettingsTab('generations', 'pbr-row'); }
 });
 $('choose-usum-rom').addEventListener('click', chooseUsumRom);
 $('make-usum-models').addEventListener('click', () => action('makeUsumModels'));
 $('usum-check-close').addEventListener('click', () => { usumCheckDismissed = $('usum-check').dataset.key; $('usum-check').hidden = true; });
 $('usum-banner-make').addEventListener('click', () => {
   if (usumRomUsable(current?.usum)) action('makeUsumModels');
-  else { showPage('settings'); showSettingsTab('gameplay'); }
+  else { showPage('settings'); showSettingsTab('generations', 'usum-row'); }
 });
 $('open-languages').addEventListener('click', () => window.colo.openLanguages().catch(showError));
 const MODEL_SELECTS = ['ownModels', 'gen4Models', 'laterModels'];
@@ -3367,7 +3480,8 @@ const openDialog = () => [...document.querySelectorAll('.launcher-modal[open]')]
 function stepPage(step) {
   if (openDialog()) return;
   if (page === 'settings') {
-    const target = settingsTabs[settingsTabs.indexOf(settingsTab) + step];
+    const shown = settingsTabs.filter(settingsTabShown);
+    const target = shown[shown.indexOf(settingsTab) + step];
     if (!target) return;
     showSettingsTab(target);
     $(`tab-${target}`).focus();

@@ -290,7 +290,7 @@ test('Generation 4 left on auto in the setup guide stays auto; a range chosen as
   assert.equal(ui.elements.get('guide-source-usum').hidden, true);
   assert.equal(ui.elements.get('guide-source-pbr').hidden, false);
   for (let page = 0; page < 3; page++) await ui.click('guide-next');
-  assert.match(ui.elements.get('guide-summary-models').textContent, /^Generation 4 Pokémon are Substitute dolls until you choose your Battle Revolution disc, under Settings → Gameplay → Pokémon models\. Generation 5 and 6 Pokémon are Substitute dolls\.$/);
+  assert.match(ui.elements.get('guide-summary-models').textContent, /^Generation 4 Pokémon are Substitute dolls until you choose your Battle Revolution disc, under Settings → Later generations → Pokémon models\. Generation 5 and 6 Pokémon are Substitute dolls\.$/);
   assert.equal(ui.elements.get('guide-summary-models').classList.contains('warn'), true);
   await ui.click('guide-next');
   const [settings] = saved(ui);
@@ -977,10 +977,59 @@ test("the What's new tab lists every release and opens on the newest", async () 
   assert.equal(empty.elements.get('changelog-head').hidden, true);
 });
 
+test('Settings gives the Randomizer, Battles, later generations and co-op tabs of their own, and Gameplay keeps the everyday settings', async () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../src/index.html'), 'utf8');
+  const pane = name => html.slice(html.indexOf(`<section id="pane-${name}"`), html.indexOf('</section>', html.indexOf(`<section id="pane-${name}"`)));
+  const where = id => ['gameplay', 'battles', 'randomizer', 'generations', 'coop'].filter(name => pane(name).includes(`id="${id}"`));
+  for (const [id, tab] of [['skipMovies', 'gameplay'], ['fastForward', 'gameplay'], ['chooseHero', 'gameplay'], ['shinyOdds', 'gameplay'], ['language', 'gameplay'],
+    ['open-setup-guide', 'gameplay'], ['battleSpeed', 'battles'], ['expAll', 'battles'], ['difficultyLevels', 'battles'], ['randomizer', 'randomizer'],
+    ['randomizerSeed', 'randomizer'], ['randomizer-apply', 'randomizer'], ['battleRules', 'generations'], ['mechanics-panel', 'generations'], ['pbr-row', 'generations'],
+    ['usum-row', 'generations'], ['coop', 'coop'], ['coopPads', 'coop']]) assert.deepEqual(where(id), [tab], id);
+  const ui = await renderer(state());
+  const { elements } = ui;
+  await ui.click('settings-cog');
+  await ui.click('tab-randomizer');
+  assert.equal(elements.get('pane-randomizer').hidden, false);
+  assert.equal(elements.get('pane-gameplay').hidden, true);
+  assert.equal(elements.get('tab-randomizer')['aria-selected'], 'true');
+  // Online's split-screen button opens the Co-op tab
+  ui.window.coloOpenSplitSettings();
+  assert.equal(elements.get('pane-coop').hidden, false);
+  assert.equal(elements.get('pane-randomizer').hidden, true);
+});
+
+test('searching Settings leaves the tabs, and Escape brings back the tab it was on', async () => {
+  const ui = await renderer(state());
+  const { elements } = ui;
+  await ui.click('settings-cog');
+  await ui.click('tab-battles');
+  const search = elements.get('settings-search');
+  search.value = 'nothing like this';
+  search.dispatch('input');
+  assert.equal(elements.get('settings-panes').classList.contains('searching'), true);
+  assert.equal(elements.get('settings-search-empty').hidden, false);
+  assert.equal(elements.get('tab-battles')['aria-selected'], 'false');
+  const keys = { key: 'Escape', preventDefault() { this.prevented = true; }, stopPropagation() {} };
+  search.dispatch('keydown', keys);
+  assert.equal(keys.prevented, true);
+  assert.equal(search.value, '');
+  assert.equal(elements.get('settings-panes').classList.contains('searching'), false);
+  assert.equal(elements.get('settings-search-empty').hidden, true);
+  assert.equal(elements.get('pane-battles').hidden, false);
+  assert.equal(elements.get('tab-battles')['aria-selected'], 'true');
+  // emptying the box does the same
+  search.value = 'speed';
+  search.dispatch('input');
+  search.value = '';
+  search.dispatch('input');
+  assert.equal(elements.get('settings-panes').classList.contains('searching'), false);
+  assert.equal(elements.get('pane-battles').hidden, false);
+});
+
 test('controller buttons open settings, step through its tabs, go back and pause while the game runs', async () => {
   const view = await renderer(state());
   const { elements, gamepad } = view;
-  const tabs = ['gameplay', 'display', 'graphics', 'controls', 'manage', 'launcher'];
+  const tabs = ['gameplay', 'battles', 'randomizer', 'generations', 'coop', 'display', 'graphics', 'sound', 'controls', 'gba', 'manage', 'launcher'];
   const shown = () => tabs.filter(name => !elements.get(`pane-${name}`).hidden);
   assert.equal(gamepad.paused(), false);
   gamepad.actions.menu();
@@ -990,8 +1039,8 @@ test('controller buttons open settings, step through its tabs, go back and pause
   gamepad.actions.previous();
   assert.deepEqual(shown(), ['gameplay']);
   gamepad.actions.next();
-  assert.deepEqual(shown(), ['display']);
-  for (let i = 0; i < 10; i++) gamepad.actions.next();
+  assert.deepEqual(shown(), ['battles']);
+  for (let i = 0; i < 12; i++) gamepad.actions.next();
   assert.deepEqual(shown(), ['launcher']);
   assert.equal(elements.get('tab-launcher')['aria-selected'], 'true');
   assert.equal(elements.get('tab-gameplay')['aria-selected'], 'false');
