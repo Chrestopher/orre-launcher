@@ -746,6 +746,8 @@
             <div class="settings-group">
               <div class="field"><span><strong>Reports from the game</strong><small id="crash-reports-note"></small></span></div>
               <div class="actions"><button class="subtle" id="copy-crash-report">Copy newest report</button><button class="subtle" id="open-crash-reports">Open folder</button><span id="crash-report-result" class="helper" role="status"></span></div>
+              <label class="switch"><span><strong>Offer to send logs</strong><small>When the game crashes or a step fails, the launcher asks whether to send its logs to the developers. Nothing is sent unless you say so.</small></span><input id="offerLogReports" type="checkbox"><i></i></label>
+              <div class="actions"><button class="subtle" id="send-logs">Send logs to the developers</button></div>
             </div>
             <h2 class="group-title">About</h2>
             <div class="settings-group">
@@ -853,6 +855,19 @@
         <p id="shadowtrade-confirm-hooh" class="pbr-offer-warning" hidden><strong>Ho-Oh needs all 48 of the story's Shadow Pokémon purified.</strong> Once this one leaves, you can't purify it yourself. It only counts again if Shadowtrade brings you another player's copy of this same story Shadow Pokémon and you purify that.</p>
         <p id="shadowtrade-confirm-live" class="helper" hidden>The game is running: it makes the trade itself and saves your game once you're walking around in the field.</p>
         <div class="actions"><button class="subtle" data-close-modal>Keep it</button><button id="shadowtrade-confirm-send" class="solid">Send to Shadowtrade</button></div>
+      </div>
+    </dialog>
+
+    <dialog id="report-logs" class="launcher-modal report-logs" aria-labelledby="report-logs-title">
+      <div class="modal-head"><div><p class="eyebrow">SEND LOGS</p><h1 id="report-logs-title">Something went wrong</h1><p id="report-logs-lead">Sending the logs to the developers helps them find and fix it.</p></div><button class="modal-close" data-close-modal aria-label="Close">×</button></div>
+      <div class="modal-body">
+        <label id="report-logs-note-box" class="report-logs-field report-logs-note"><span id="report-logs-note-label">What were you doing when it happened?</span><small>A sentence or two tells the developers where to look in the log.</small><textarea id="report-logs-note" rows="4" maxlength="1500"></textarea></label>
+        <pre id="report-logs-error" class="report-logs-error" hidden></pre>
+        <label class="report-logs-field"><span>Your Discord name, if you'd like a reply <small>Optional</small></span><input id="report-logs-contact" type="text" maxlength="100" autocomplete="off" spellcheck="false"></label>
+        <p id="report-logs-includes" class="report-logs-includes"></p>
+        <label id="report-logs-never-row" class="report-logs-never"><input id="report-logs-never" type="checkbox"> Don't offer to send logs again (Settings → Launcher can turn it back on)</label>
+        <p id="report-logs-status" class="helper report-logs-status" role="status" aria-live="polite"></p>
+        <div class="actions"><button id="report-logs-skip" class="subtle">Not now</button><button id="report-logs-send" class="solid">Send logs</button></div>
       </div>
     </dialog>
 

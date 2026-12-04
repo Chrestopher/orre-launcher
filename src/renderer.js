@@ -1191,6 +1191,7 @@ function refresh(data) {
   $('graphicsPreset').value = config.settings.graphicsPreset || 'custom';
   renderPreset();
   renderCrashReports(data.crashReports);
+  if (data.reportOffer) showReportOffer(data.reportOffer);
   if (data.directPlayFailure && data.directPlayFailure !== directPlayShown) setMessage(directPlayShown = data.directPlayFailure, true);
   renderTheme();
   keyBindings = config.settings.keyBindings || {};
@@ -1229,7 +1230,7 @@ function refresh(data) {
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
 const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
+const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1443,7 +1444,12 @@ $('check-mac-tools').addEventListener('click', async () => {
 function errorText(error) {
   return String(error?.message || error).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 }
-function showError(error) { closeModal(); setMessage(errorText(error), true); }
+// (Send logs stays open: its offer arrives just before the failed step's error does.)
+function showError(error) {
+  for (const dialog of document.querySelectorAll('.launcher-modal'))
+    if (dialog.open && dialog.id !== 'report-logs') dialog.close();
+  setMessage(errorText(error), true);
+}
 
 // Actions that build the game or need its build tools. Play only builds when
 // the game isn't set up, needs HD visuals, or updates automatically.
@@ -2205,6 +2211,92 @@ $('copy-crash-report').addEventListener('click', async () => {
   catch (error) { showError(error); }
 });
 $('open-crash-reports').addEventListener('click', () => window.colo.openCrashReports().catch(showError));
+
+// Send logs (log-report.js): the main process offers them when the game crashes or a step fails, and Settings → Launcher
+// can send them any time. Each offer is shown once; Not now and the close button let it go.
+let reportOffer = null, reportSent = false, reportAsked = false;
+// What the note's box suggests, for what went wrong.
+const REPORT_NOTE = {
+  crash: ['What were you doing when it happened?', "For example: I'd just beaten Miror B. and opened the PC, and the game closed."],
+  step: ['What were you doing when it happened?', 'For example: I turned on HD textures and clicked Update & play.'],
+  manual: ["What's wrong?", 'For example: the music stops after I leave the Pokémon Center in Phenac.']
+};
+const reportOffersShown = new Set();
+const megabytes = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+function showReportOffer(offer) {
+  if (!offer) {
+    // a new log started: the one offered is gone
+    if (reportOffer && !reportSent && $('report-logs').open) $('report-logs').close();
+    return;
+  }
+  if (reportOffersShown.has(offer.id)) return;
+  reportOffersShown.add(offer.id);
+  reportOffer = offer;
+  reportSent = false;
+  $('report-logs-title').textContent = offer.kind === 'crash' ? `${offer.game || 'The game'} crashed`
+    : offer.kind === 'step' ? `${offer.label || 'A step'} didn't finish` : 'Send logs to the developers';
+  $('report-logs-lead').textContent = offer.kind === 'manual'
+    ? 'Something not right? The log of this session shows the developers what the launcher and game did.'
+    : 'Sending the logs to the developers helps them find and fix it. Nothing is sent unless you choose Send logs.';
+  $('report-logs-error').hidden = !offer.message;
+  $('report-logs-error').textContent = offer.message || '';
+  $('report-logs-note').value = '';
+  const [noteLabel, notePlaceholder] = REPORT_NOTE[offer.kind] || REPORT_NOTE.step;
+  $('report-logs-note-label').textContent = noteLabel;
+  $('report-logs-note').placeholder = notePlaceholder;
+  $('report-logs-note-box').classList.remove('wanted');
+  reportAsked = false;
+  $('report-logs-includes').textContent = `Sends the activity log of this session${offer.logSize ? ` (${megabytes(offer.logSize)}${offer.logSize > 9 * 1048576 ? ', compressed and cut down to fit' : ''})` : ''}`
+    + `${offer.crashReport ? ', the game\'s crash report' : ''}, your launcher settings, and your launcher, game and system versions`
+    + ' to the developers on Discord. Your user folder is taken out of file paths.';
+  $('report-logs-never-row').hidden = offer.kind === 'manual';
+  $('report-logs-never').checked = false;
+  $('report-logs-status').textContent = '';
+  $('report-logs-send').disabled = false;
+  $('report-logs-send').hidden = false;
+  $('report-logs-skip').textContent = 'Not now';
+  if (!$('report-logs').open) $('report-logs').showModal();
+  $('report-logs-note').focus();
+}
+// Closed without sending (Not now, ×, Escape): this offer isn't made again.
+$('report-logs').addEventListener('close', () => {
+  const offer = reportOffer;
+  reportOffer = null;
+  if (!offer || reportSent) return;
+  const never = $('report-logs-never').checked && offer.kind !== 'manual';
+  window.colo.dismissReport({ id: offer.id, never }).then(() => { if (never) return sync(); }).catch(showError);
+});
+$('report-logs-skip').addEventListener('click', () => $('report-logs').close());
+$('report-logs-send').addEventListener('click', async () => {
+  const offer = reportOffer;
+  if (!offer) return;
+  // An empty note is asked for once (Send logs again sends without it); logs sent from Settings need one, with no error to go by.
+  const noteBox = $('report-logs-note-box');
+  if (!$('report-logs-note').value.trim() && (offer.kind === 'manual' || !reportAsked)) {
+    reportAsked = true;
+    noteBox.classList.add('wanted');
+    $('report-logs-status').textContent = offer.kind === 'manual'
+      ? 'Say what\'s wrong first, so the developers know what to look for in the log.'
+      : 'A quick sentence about what you were doing helps a lot. Click Send logs again to send without one.';
+    $('report-logs-note').focus();
+    return;
+  }
+  noteBox.classList.remove('wanted');
+  $('report-logs-send').disabled = true;
+  $('report-logs-status').textContent = 'Sending…';
+  try {
+    const sent = await window.colo.sendReport({ id: offer.id, note: $('report-logs-note').value, contact: $('report-logs-contact').value });
+    reportSent = true;
+    $('report-logs-status').textContent = `Sent. Thank you! If you ask about it on Discord, mention report ${sent.id}.`;
+    $('report-logs-send').hidden = true;
+    $('report-logs-skip').textContent = 'Close';
+  } catch (error) {
+    $('report-logs-status').textContent = errorText(error);
+    $('report-logs-send').disabled = false;
+  }
+});
+$('send-logs').addEventListener('click', () => window.colo.manualReportOffer().then(showReportOffer).catch(showError));
+window.colo.onReportOffer(offer => showReportOffer(offer));
 $('get-installer').addEventListener('click', () => window.colo.openReleasesPage().catch(showError));
 
 // Steam, the banner on Play: Add to Steam while the launcher can add

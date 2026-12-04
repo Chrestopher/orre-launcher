@@ -30,7 +30,7 @@ const portable = require('./portable');
 const changelog = require('./changelog');
 const onlineVersions = require('./online-versions');
 const { cleanOutputLine, createActivityReader } = require('./progress');
-const { createActivityLog } = require('./activity-log');
+const { createActivityLog, formatEntry } = require('./activity-log');
 const { observeProcess, exitDescription, failureMessage, gameStopReason, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
   spawnFailureMessage } = require('./process-output');
 const { createSessionLog } = require('./session-log');
@@ -38,6 +38,7 @@ const displayScale = require('./display-scale');
 const windowMode = require('./window-mode');
 const steam = require('./steam');
 const crashReports = require('./crash-reports');
+const logReport = require('./log-report');
 const telemetry = require('./telemetry');
 const online = require('./online');
 const together = require('./together');
@@ -400,8 +401,10 @@ async function exclusive(label, callback, newLog = false) {
     partialOutput.clear();
     broadcast('log-reset', activityLog.resetSequence());
     sessionLog.reset();
+    clearReportOffer(); // the log it would send is gone
   }
   operation = { label, detail: 'Starting…', percent: null, startedAt: Date.now() };
+  const startedAt = operation.startedAt;
   broadcast('activity', operation);
   try {
     if (removingOldVersions) {
@@ -413,11 +416,14 @@ async function exclusive(label, callback, newLog = false) {
   catch (caught) {
     // A full drive, or Windows' Mandatory ASLR breaking MSYS2's fork(), says
     // what to do about it instead of the raw ENOSPC or Git's fork error.
-    const error = hintedError(caught) || caught;
+    const hinted = hintedError(caught);
+    const error = hinted || caught;
     if (!error.activityLogged) {
       log(`✕ ${label}: ${error.message}`);
       error.activityLogged = true;
     }
+    // A full drive or Windows' ASLR setting already says what to do; Stop isn't a failure.
+    if (!hinted && !wasStopped(startedAt)) offerReport(label, error);
     throw error;
   }
   finally {
@@ -2215,10 +2221,86 @@ async function ensureLanguage(settings) {
 
 // A game that closed with an error says where its crash report is, when it left one.
 function noteCrashReport(error, since) {
+  error.gameCrash = true; // Send logs calls it a crash, not a failed step
   const report = crashReports.newestSince(crashReports.directory(), since);
   if (!report) return;
+  error.crashReport = report.file;
   log(`Crash report: ${report.file}`);
   error.message += ' Settings → Launcher can copy its crash report for a bug report.';
+}
+
+// --- Send logs (log-report.js): a crashed game or a failed step offers to send the session's log, and the game's crash
+// report, to the developers. One offer at a time, the newest; the player can turn the offers off (offerLogReports).
+let reportOffer = null;
+// What the player said Not now to this run of the launcher, so the same failure isn't offered again and again.
+const declinedReports = new Set();
+const reportKey = offer => `${offer.label}\n${offer.message}`;
+function publicOffer(offer = reportOffer) {
+  if (!offer) return null;
+  let logSize = 0;
+  try { logSize = fs.statSync(sessionLog.file()).size; } catch (_) { /* no log yet */ }
+  return { id: offer.id, kind: offer.kind, label: offer.label, message: offer.message, game: offer.gameName,
+    crashReport: Boolean(offer.crashReport), logSize };
+}
+function offerReport(label, error) {
+  if (!config?.settings?.offerLogReports || error.noReport) return;
+  const offer = { id: logReport.newId(), kind: error.gameCrash ? 'crash' : 'step', label, message: String(error.message || error),
+    crashReport: error.crashReport || null, game: config.game, gameName: gameName(), at: Date.now() };
+  if (declinedReports.has(reportKey(offer))) return;
+  reportOffer = offer;
+  broadcast('report-offer', publicOffer());
+}
+function clearReportOffer() {
+  if (!reportOffer) return;
+  reportOffer = null;
+  broadcast('report-offer', null);
+}
+// Settings → Launcher's Send logs: the session so far, with nothing failed.
+function manualReportOffer() {
+  reportOffer = { id: logReport.newId(), kind: 'manual', label: activityState()?.label || '', message: '', crashReport: null,
+    game: config.game, gameName: gameName(), at: Date.now() };
+  return publicOffer();
+}
+function reportVersions(id) {
+  const chosen = games.GAMES[id] || activeGame();
+  const fields = games.allFields(config)[id] || {};
+  const installed = fields.repo ? game.installed(fields.repo, id) : null;
+  return {
+    game: [chosen.name, installed?.gameVersion, installed?.commit && `(${installed.commit.slice(0, 10)})`].filter(Boolean).join(' '),
+    launcher: `${app.getVersion()} · ${config.settings.updateChannel}${portableRoot ? ' · portable' : ''}${app.isPackaged ? '' : ' · from source'}`,
+    system: `${process.platform} ${os.release()} · ${process.arch}${port.gameArch() !== process.arch ? ` (game ${port.gameArch()})` : ''} · ${config.settings.renderer}`
+  };
+}
+async function sendReport({ id, note, contact } = {}) {
+  const offer = reportOffer;
+  if (!offer || offer.id !== id) throw new Error('Those logs are no longer there to send: a new log started since.');
+  const home = os.homedir(), clean = text => logReport.redact(text, { home });
+  const partial = [...partialOutput.values()].sort((a, b) => a.id - b.id);
+  let logText;
+  try { logText = logReport.readBounded(sessionLog.file()) + (partial.length ? `${partial.map(formatEntry).join('\n')}\n` : ''); }
+  catch (error) { logText = `(The session log could not be read: ${error.message})\n${activityLog.snapshot().map(formatEntry).join('\n')}\n`; }
+  let crashReport = null;
+  if (offer.crashReport) { try { crashReport = crashReports.read(offer.crashReport); } catch (_) { /* gone since */ } }
+  const report = { id: offer.id, kind: offer.kind, label: offer.label, error: clean(offer.message), at: offer.at,
+    note: clean(String(note || '').trim()), contact: String(contact || '').trim(), ...reportVersions(offer.game) };
+  const settings = JSON.parse(clean(JSON.stringify(config.settings)));
+  const sent = await logReport.send({ fetch: (...args) => net.fetch(...args), url: logReport.endpoint(), report,
+    log: clean(logText), crashReport: crashReport && clean(crashReport), settings });
+  log(`Sent the logs to the developers (report ${sent.id}).`);
+  if (reportOffer === offer) reportOffer = null;
+  return { id: sent.id };
+}
+function dismissReport({ id, never } = {}) {
+  if (reportOffer && reportOffer.id === id) {
+    if (reportOffer.kind !== 'manual') declinedReports.add(reportKey(reportOffer));
+    reportOffer = null;
+  }
+  if (never && config.settings.offerLogReports) {
+    config.settings = port.normalizeSettings({ ...config.settings, offerLogReports: false });
+    saveConfig();
+    broadcast('settings-changed', null);
+  }
+  return true;
 }
 
 // --- The Jukebox (jukebox-page.js): the game's songs, rendered from the player's disc without the game. A worker thread mixes a
@@ -4497,7 +4579,7 @@ function state() {
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
-    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure,
+    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(),
     // The run on the memory card, and whether the game on disk can play one.
     randomizerSave: rSave, randomizerReady: rReady,
     randomizerApply: rCanApply ? {
@@ -5448,6 +5530,9 @@ function registerHandlers() {
     if (!report) throw new Error('There are no crash reports.');
     clipboard.writeText(crashReports.read(report.file));
   });
+  ipcMain.handle('report-offer-manual', () => manualReportOffer());
+  ipcMain.handle('send-report', (_event, input) => sendReport(input));
+  ipcMain.handle('dismiss-report', (_event, input) => dismissReport(input));
   ipcMain.handle('open-crash-reports', () => {
     fs.mkdirSync(crashReports.directory(), { recursive: true });
     return shell.openPath(crashReports.directory());

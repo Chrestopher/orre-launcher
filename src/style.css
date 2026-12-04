@@ -1945,6 +1945,24 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .ecard-level.next { border-color: var(--dex-accent, #f5c44d); color: inherit; }
 .ecard-pick { flex: none; font-size: 11.5px; padding: 4px 9px; }
 .shadowtrade-confirm { width: min(520px, calc(100vw - 40px)); }
+.report-logs { width: min(560px, calc(100vw - 40px)); }
+.report-logs .modal-body { display: grid; gap: 12px; }
+.report-logs-error { height: auto; max-height: 120px; overflow: auto; margin: 0; padding: 10px 12px; border: 1px solid #ecc3c3; border-radius: 10px; background: #fff1f1; color: #6b1c1c; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-logs-field { display: grid; gap: 5px; color: #5e4257; font-size: 13px; font-weight: 600; }
+.report-logs-field small { color: #968590; font-weight: 400; }
+.report-logs-note > span { color: #3b1930; font-size: 14px; }
+.report-logs-note.wanted textarea { border-color: #e0902a; box-shadow: 0 0 0 3px #e0902a33; }
+.report-logs-note.wanted ~ .report-logs-status { color: #9a4f05; font-size: 12.5px; font-weight: 600; }
+.dark .report-logs-note.wanted ~ .report-logs-status { color: #ffc27a; }
+.dark .report-logs-note > span { color: #f5e6f0; }
+.report-logs-field textarea, .report-logs-field input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #ddd0dc; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 13px; font-weight: 400; resize: vertical; }
+.report-logs-includes { color: #7f6476; font-size: 12px; line-height: 1.5; }
+.report-logs-never { display: flex; align-items: center; gap: 8px; color: #7f6476; font-size: 12px; }
+.report-logs .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dark .report-logs-error { border-color: #7a3434; background: #3a1818; color: #ffd6d6; }
+.dark .report-logs-field { color: #e6d3e0; }
+.dark .report-logs-field textarea, .dark .report-logs-field input { border-color: #5a4656; background: #2a2028; }
+.dark .report-logs-includes, .dark .report-logs-never { color: #bfa9b8; }
 .shadowtrade-confirm .modal-body { display: grid; gap: 12px; padding: 18px 24px 20px; }
 .shadowtrade-confirm-body { display: flex; align-items: center; gap: 14px; font-size: 13px; line-height: 1.45; }
 .shadowtrade-confirm .actions { display: flex; justify-content: flex-end; gap: 8px; }
