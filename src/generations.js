@@ -1,6 +1,6 @@
 'use strict';
 
-// Later generations, which the player opts into under Settings → Gameplay: their battle rules, and their Pokémon and
+// Later generations, which the player opts into under Settings → Later generations: their battle rules, and their Pokémon and
 // moves. Each is a file of src/generations (gen<N>.json, made from Pokémon Showdown's data and, for moves, Pokémon
 // Platinum's by scripts/generation-data/make.js) and how Colosseum plays what it lacks (gen<N>-colosseum.json, written
 // by hand).

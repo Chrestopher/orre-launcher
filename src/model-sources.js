@@ -1,5 +1,5 @@
 'use strict';
-// Where the Pokémon's models, icons and cries come from (Settings → Gameplay → Pokémon models): a source for each range
+// Where the Pokémon's models, icons and cries come from (Settings → Later generations → Pokémon models): a source for each range
 // of them, apart from which generations are turned on (src/generations.js). A Pokémon whose source isn't chosen, or
 // whose model isn't made yet, is Substitute's doll, silent (src/pokemon-packs.js dollLooks), so a missing model never
 // looks like another Pokémon.

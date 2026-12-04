@@ -1383,7 +1383,7 @@ function pbrDiscProblem() {
 }
 function pbrModels() { return path.join(pbrWork(), 'models'); }
 
-// --- Where each range of Pokémon's models comes from (Settings → Gameplay → Pokémon models: src/model-sources.js), as it
+// --- Where each range of Pokémon's models comes from (Settings → Later generations → Pokémon models: src/model-sources.js), as it
 // plays now: the game's own Pokémon (as on the disc, or the player's Battle Revolution or 3DS models of them, where the
 // game can show them), Generation 4's and Generations 5 to 7's. A Pokémon whose source's model isn't made is Substitute's
 // doll (pokemonPacks.dollLooks).
@@ -1584,14 +1584,14 @@ async function ensureModelAssets() {
   if (pbr.supported && pbr.wanted > pbr.made && pbr.discFound && !pbr.discProblem && modelAssetsTried.pbr !== pbrKey) {
     modelAssetsTried.pbr = pbrKey;
     try { await makePbrModels(); }
-    catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Gameplay.`); }
+    catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
   }
   const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}`;
   // (and once for the Mega Evolution effect, which models made before it came don't have yet)
   if (usum.supported && (usum.wanted > usum.made || (usum.wanted && !usum.megaEffect)) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
     modelAssetsTried.usum = usumKey;
     try { await makeUsumModels(); }
-    catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Gameplay.`); }
+    catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
   }
 }
 
@@ -2039,7 +2039,7 @@ function withUsumForms(entry, national = entry.national) {
 }
 function usumFormLook(national, form) {
   const file = pokemonPacks.formModelFile(path.join(usumModels(), String(national)), form);
-  if (!fs.existsSync(file)) throw new Error('That form\'s model isn\'t made yet: choose your 3DS ROM under Settings → Gameplay, below Generation 5 and 6 Pokémon.');
+  if (!fs.existsSync(file)) throw new Error('That form\'s model isn\'t made yet: choose your 3DS ROM under Settings → Later generations, below Generation 5 and 6 Pokémon.');
   return { pkx: fs.readFileSync(file) };
 }
 
@@ -3178,7 +3178,7 @@ function importReceiver(game) {
 // Why the chosen game can't import from that kind of save now, or null
 function importProblem(kind) {
   if (kind === 'ds' && !tradeReceiver(config.game).laterPokemon)
-    return 'Turn on Generation 4 Pokémon first, under Settings → Gameplay → Later generations: Pokémon from a DS save need it.';
+    return 'Turn on Generation 4 Pokémon first, under Settings → Later generations: Pokémon from a DS save need it.';
   return null;
 }
 // The Pokémon already in the chosen game's save, by species:personality:trainer (the page's model)

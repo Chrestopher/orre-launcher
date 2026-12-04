@@ -67,12 +67,16 @@ The progress bar shows what's happening. **View build log** opens more detail; c
 
 After setup, the main screen is just **Play** and the tabs above it.
 
-- **Gameplay** skips the movies and chooses how the game's text is drawn.
+- **Gameplay** has the everyday settings in short groups: speed (movies, text speed, fast-forward), the story, shiny and Shadow Pokémon, items and money, and text and language.
+- **Battles** has the battle animation speed, quick moves, Exp All and healing, and Difficulty.
+- **Randomizer**, **Later generations** and **Co-op** each have a tab of their own.
 - **Display** has the screen format, fullscreen, frame rate (30, 60 or 120 fps) and V-Sync.
 - **Graphics** has presets (Low, Medium, High, Ultra and Steam Deck), the renderer (Vulkan or OpenGL, and Metal on Apple Silicon, where it is the default), picture sharpness up to 4×, anti-aliasing, filtering, upscaling, the HD textures and HD models.
 - **Controls** sets the keys and controller buttons for each GameCube button, and the sticks, triggers and rumble.
 - **Manage game** has game updates, rebuilding, the setup folder and disc file, and space cleanup.
 - **Launcher** has dark mode, automatic updates, crash reports and your launcher, game and tool versions for support.
+
+The search box above the tabs finds any setting by a word in its name or description (Ctrl+F, or Cmd+F on a Mac). A setting's description shows two lines, with **More** for the rest.
 
 The defaults are **HD textures on**, **4×** picture sharpness, **60 fps** and a picture **as wide as the window**. Changes take effect the next time you start the game.
 
@@ -80,7 +84,7 @@ The defaults are **HD textures on**, **4×** picture sharpness, **60 fps** and a
 
 The launcher also works with a game controller: move with the left stick or d-pad and press **A** to select, **B** to go back and **Start** for Settings. The launcher ignores the controller while the game is running.
 
-In the game, hold **L + R** (Q + E on the keyboard) to fast-forward at 4×, and **A** skips a movie. Under Settings → Gameplay, fast-forward can instead turn on with one press and off with the next, and run at 2× to 8×.
+In the game, hold **L + R** (Q + E on the keyboard) to fast-forward at 4×, and **A** skips a movie. Under Settings → Gameplay → Speed, fast-forward can instead turn on with one press and off with the next, and run at 2× to 8×.
 
 ### Controllers
 
@@ -142,7 +146,7 @@ A Pokémon pack adds Pokémon of your own making to the game: new species, fakem
 
 ### Later generations
 
-Under **Settings → Gameplay**, three choices that go together or apart:
+Under **Settings → Later generations**, three choices that go together or apart:
 
 - **Battle rules**: Colosseum (Gen 3), Diamond and Pearl (Gen 4), where each move is physical or special by itself rather than by its type, a sandstorm raises Rock types' Sp. Def, and the moves Diamond and Pearl changed play as they did there, or X and Y (Gen 6), which have every mechanic below, Gen 6 types, and Generation 6's level-up moves. An online room plays by the rules its host chose under **Rules**, whatever either player's setting.
 - **Customize rules** (below Battle rules, open by default): Gen 6 types first, then what each generation changed about how a battle plays, each its own switch, so a player can mix them: the battle rules turn on their generation's, and any can be turned on or off on top. Under Colosseum's rules, the battle engine's mechanics aren't listed. They are listed in `src/mechanics.js` (with which generation brought each), and the game plays each as a bit of the expansion file's MECH chunk (the port's `host/mechanics.h`); the battle engine's need Diamond and Pearl or X and Y rules. Generation 6's are checked against Pokémon Showdown: critical hits 1.5× with its stage rates; Generation 5 and 6's damage, its modifiers in 4096ths in Showdown's order; sleep of 1 to 3 turns; Electric types can't be paralyzed; Grass types ignore powder and spore moves; Ghost types escape traps; weather abilities last 5 turns (8 with their rock); Protect in a row a third as likely each time; 2 to 5 hit moves hitting 2 or 3 times more often; sound moves through substitutes; Generation 6's move changes (Knock Off, Hidden Power, Toxic, Defog, Wring Out and Crush Grip, Disable, Encore and Taunt's turns, binding moves) and ability changes (Sturdy, Lightning Rod, Storm Drain, Effect Spore, Keen Eye, Frisk, Oblivious against Taunt, Stench's flinch); Assault Vest, Eviolite, Rocky Helmet and Weakness Policy, and Mental Herb curing Taunt, Encore, Torment and Disable too; Generation 6's higher base stats (Pikachu, Clefable, Alakazam and others); and hidden abilities the game has (Ninetales' Drought), which a team builder set can have and the game reads from an online member's ability slot 2. An online room's host can turn any of them on or off under **Customize rules**; a room keeps only the changes (`mechanics`).
@@ -153,7 +157,7 @@ Their data is [Pokémon Showdown's](https://github.com/smogon/pokemon-showdown) 
 
 ### Randomizer
 
-Under **Settings → Gameplay**, the randomizer swaps the game's Pokémon for others, chosen by a seed: your starters, Shadow Pokémon, trainers' Pokémon and gifts, each on its own switch. You can limit it to the generations you like, let it choose the Pokémon of your Pokémon packs too, keep Pokémon about as strong as the ones they replace, and leave legendaries out.
+Under **Settings → Randomizer**, the randomizer swaps the game's Pokémon for others, chosen by a seed: your starters, Shadow Pokémon, trainers' Pokémon and gifts, each on its own switch. You can limit it to the generations you like, let it choose the Pokémon of your Pokémon packs too, keep Pokémon about as strong as the ones they replace, and leave legendaries out.
 
 It starts with your next **New Game**, and the seed is kept inside that save. Fights stay the same when you lose and try again, and the run goes with the save through backups and imports. An existing save is never changed, and a run keeps its seed whatever the settings say later. Share a seed and the same choices to play the same run as a friend.
 
