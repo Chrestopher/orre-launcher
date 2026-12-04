@@ -634,5 +634,66 @@ function build(tables, settings) {
   return out;
 }
 
-module.exports = { gameName, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
+// Every later generation's move and ability (and the Fairy type's moves), for a pack's pokemon.json to name: by name and
+// by its own number (the same in every game from Ruby and Sapphire on), each with the game's number and whether `built`
+// (build's, for the settings) gives the game it. An ability it doesn't has its stand-in among the disc's (the
+// generation's colosseum file's), where there is one.
+//   { moves: { names: Map, numbers: Map }, abilities: { names: Map, numbers: Map }, each to { id, name, loaded, standIn } }
+function laterNames(built) {
+  const loose = text => key(text).replace(/[\s-]/g, '');
+  const loadedMoves = new Set((built?.moves || []).map(move => move.id)), loadedAbilities = new Set((built?.abilities || []).map(([, id]) => id));
+  const moves = { names: new Map(), numbers: new Map() }, abilities = { names: new Map(), numbers: new Map() };
+  const add = (into, number, entry) => { into.numbers.set(number, entry); into.names.set(loose(entry.name), entry); };
+  for (const { generation } of available()) {
+    const data = load(generation);
+    for (let number = data.newMoves[0]; number <= data.newMoves[1]; number++) {
+      const move = data.moves[number];
+      if (move) add(moves, number, { id: colosseumMove(number), name: move.name, loaded: loadedMoves.has(colosseumMove(number)) });
+    }
+    for (let number = data.newAbilities[0]; number <= data.newAbilities[1]; number++) {
+      const ability = data.abilities[number];
+      if (ability) add(abilities, number, { id: colosseumAbility(number), name: ability.name, loaded: loadedAbilities.has(colosseumAbility(number)),
+        standIn: data.colosseum.abilities?.[ability.name] || null });
+    }
+  }
+  for (const [number, move] of Object.entries(loadFairy().newMoves))
+    add(moves, Number(number), { id: colosseumMove(Number(number)), name: move.name, loaded: loadedMoves.has(colosseumMove(Number(number))) });
+  // their Pokémon (and forms, FIRST_FORM on), as build makes them: { number, generation (its file's), name }; and the
+  // items they evolve by that the game hasn't, each the level the game evolves them at instead (Dusk Stone at 35)
+  const species = { names: new Map(), numbers: new Map() }, itemLevels = new Map();
+  for (const { generation } of available()) {
+    const data = load(generation), numbers = [];
+    for (let number = data.newSpecies[0]; number <= data.newSpecies[1]; number++) numbers.push(number);
+    const forms = data.gen7Forms || data.forms;
+    if (forms) for (let number = forms[0]; number <= forms[1]; number++) numbers.push(number);
+    for (const number of numbers) if (data.species[number]) {
+      const entry = { number, generation, name: data.species[number].name };
+      species.numbers.set(number, entry);
+      if (!species.names.has(loose(entry.name))) species.names.set(loose(entry.name), entry);
+    }
+    for (const [item, level] of Object.entries(data.colosseum.evolutionItems || {})) if (Number.isInteger(level)) itemLevels.set(key(item), level);
+  }
+  const find = into => value => (typeof value === 'string' ? into.names.get(loose(value)) : Number.isInteger(value) ? into.numbers.get(value) : null) || null;
+  const byId = into => { const ids = new Map([...into.numbers.values()].map(entry => [entry.id, entry.name])); return id => ids.get(id) ?? null; };
+  return { moves, abilities, move: find(moves), ability: find(abilities), moveName: byId(moves), abilityName: byId(abilities),
+    species: find(species), itemLevel: item => itemLevels.get(key(item)) ?? null };
+}
+
+// One of a later generation's Pokémon (laterNames' species) as build makes it with its generation turned on, under the
+// settings `built` is for: { id, number, generation, spec }, for generationPokemon. A pack's base can be one whose
+// generation isn't on.
+function oneSpecies(tables, built, number, later = laterNames(built)) {
+  const generation = later.species(number)?.generation;
+  if (!generation) return null;
+  const data = load(generation), moves = built?.moves || [], abilities = built?.abilities || [];
+  const spec = speciesSpec(tables, data, number, moves, name => abilities.some(([each]) => key(each) === key(name)));
+  if (built?.typeNames) {
+    const fairy = loadFairy();
+    if (fairy.species[number]) spec.types = [...fairy.species[number]];
+    spec.moves = withFairyMoves(spec.moves, number);
+  } else spec.types = withoutFairy(spec.types);
+  return { id: speciesId(number), number, generation, spec };
+}
+
+module.exports = { gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
   newMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };
