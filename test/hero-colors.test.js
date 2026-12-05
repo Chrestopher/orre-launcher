@@ -165,9 +165,12 @@ test('every motion is named once; Idle comes first and is played standing when a
   assert.equal(colors.modelFor('wes', 'idle'), 'stand');
   assert.equal(colors.modelFor('wes', 'snag'), 'battle');
   assert.equal(colors.modelFor('brendan', 'idle'), 'battle');
-  // walking and running are Wes's field clips (on his field model, moved over for the others), the rest battle slots
+  // walking and running are Wes's field clips on his field model, the Game Boy Advance heroes' own on theirs (Colosseum's
+  // disc has them, at his clip numbers; XD's hasn't, so there they're his moved onto the battle model), the rest battle slots
   assert.equal(colors.modelFor('wes', 'walk'), 'stand');
-  assert.equal(colors.modelFor('may', 'run'), 'battle');
+  assert.equal(colors.modelFor('may', 'run'), 'field');
+  assert.equal(colors.modelFor('may', 'run', 'xd'), 'battle');
+  assert.deepEqual(['brendan', 'may', 'red', 'leaf'].map(id => colors.heroIn(id, 'colosseum').field.file), Array(4).fill('people_archive.fsys'));
   assert.ok(colors.MOTIONS.filter(motion => motion.id !== 'idle').every(motion => Number.isInteger(motion.slot) || (Number.isInteger(motion.field?.colosseum) && Number.isInteger(motion.field?.xd))));
   assert.deepEqual(colors.motionsOf('red', 'colosseum').slice(0, 3).map(motion => [motion.id, motion.group]), [['idle', 'field'], ['walk', 'field'], ['run', 'field']]);
   // XD's field moves are Michael's (his field model's walk 5 and run 8), which the others play moved onto them

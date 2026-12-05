@@ -4100,12 +4100,16 @@ function makeStoryColors(rom, game, settings, root) {
 // plays as the save's own hero).
 function makeImportedHero(rom, id, game = 'colosseum') {
   const userData = app.getPath('userData');
-  let paths, images;
-  try { paths = importStore.paths(userData, id); images = decodeJpegs(fs.readFileSync(paths.glb)); }
+  let paths, images, roles = null;
+  try {
+    paths = importStore.paths(userData, id); images = decodeJpegs(fs.readFileSync(paths.glb));
+    // its own animations picked to stand, walk and run with (imported-moves.js), else Wes's or Michael's moves
+    roles = require('./imported-moves').rolesOf(importStore.list(userData).find(each => each.id === id));
+  }
   catch (error) { log(`The imported character couldn't be read for the story (${error.message}).`); return Promise.resolve(null); }
   return new Promise(done => {
     // (each game's files in a folder of their own: the worker keeps one set a folder)
-    const worker = new Worker(path.join(__dirname, 'imported-hero-worker.js'), { workerData: { rom, model: paths.model, glb: paths.glb, root: path.join(paths.game, game), images, game } });
+    const worker = new Worker(path.join(__dirname, 'imported-hero-worker.js'), { workerData: { rom, model: paths.model, glb: paths.glb, root: path.join(paths.game, game), images, game, roles } });
     worker.once('message', ({ folder, error }) => {
       worker.terminate();
       if (error) log(`The imported character couldn't be made for the story (${error}); it plays as the save's own hero.`);
@@ -5050,7 +5054,7 @@ function registerHandlers() {
   // The Customize page: a hero's model with its textures sorted into colour regions, and the colours chosen.
   ipcMain.handle('hero-model', (_event, id, kind) => {
     requireFeature('customize', 'Customize');
-    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: kind === 'stand' ? 'stand' : 'battle', ...heroFolders(), ...importedForWorker() });
+    return heroAsk({ rom: port.validateRom(config.rom, config.game), game: config.game, hero: String(id), kind: ['stand', 'field'].includes(kind) ? kind : 'battle', ...heroFolders(), ...importedForWorker() });
   });
   ipcMain.handle('hero-clip', (_event, id, motion, wesMoves) => {
     requireFeature('customize', 'Customize');
@@ -5074,6 +5078,13 @@ function registerHandlers() {
     heroStopWorker();   // (it may hold the model read)
     return importStore.remove(app.getPath('userData'), String(id));
   });
+  // Which of an imported character's own animations it stands, walks and runs with in the story; returns its entry
+  ipcMain.handle('hero-import-roles', (_event, id, roles) => {
+    requireFeature('customize', 'Customize');
+    const entry = importStore.setRoles(app.getPath('userData'), String(id), roles);
+    log(`Customize: ${entry.label} stands, walks and runs with ${JSON.stringify(entry.roles)}`);
+    return entry;
+  });
   ipcMain.handle('hero-close', () => heroStopWorker());
   // A hero's model as the page shows it (`kind` 'stand' or 'battle', as hero-look.js reads it): the battle model's own
   // archive (or the .pkx in it), or the field model's entry of the shared one it's in.
@@ -5085,7 +5096,7 @@ function registerHandlers() {
     if (!hero) throw new Error('There\'s no such hero.');
     const disc = new Disc(port.validateRom(config.rom, config.game));
     let files;
-    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || hero.battle); }
+    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || (kind === 'field' && hero.field) || hero.battle); }
     finally { disc.close(); }
     return saveModel(files);
   });
