@@ -4,7 +4,8 @@
 // the player's disc, into a folder of `root`, the game's COLO_HERO_MODEL (host/player.c). Made once for a model and disc:
 // made.json says for which. `images` are the .glb's JPEG textures, decoded by the main process. `game` 'xd' makes XD's
 // files from XD's disc instead (imported-hero.js buildXdModels: Michael's field and Snag clips, and fit.txt, for
-// host/xd/player.c). Answers { folder } or { error }.
+// host/xd/player.c). `roles`: the character's own animations to stand, walk and run with (imported-moves.js rolesOf).
+// Answers { folder } or { error }.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,7 +18,7 @@ const { decodePng } = require('./pokemon-packs');
 const heroSnag = require('./hero-snag');
 
 try {
-  const { rom, model, glb: glbFile, root, images, game = 'colosseum' } = workerData;
+  const { rom, model, glb: glbFile, root, images, game = 'colosseum', roles = null } = workerData;
   const disc = new Disc(rom), xd = game === 'xd';
   let wesField, wesBattle, xdSources;
   try {
@@ -44,18 +45,18 @@ try {
     return { width: image.width, height: image.height, rgba: image.rgba };
   };
   const remake = still => convert(glb, { decodeImage, still, weights: importedHero.GAME_WEIGHTS }).pkx;
-  const key = crypto.createHash('sha256').update(`imported-hero:${game}:${importedHero.VERSION}:${heroSnag.VERSION}`).update(glb).update(wesField).update(wesBattle).digest('hex').slice(0, 16);
+  const key = crypto.createHash('sha256').update(`imported-hero:${game}:${importedHero.VERSION}:${heroSnag.VERSION}:${JSON.stringify(roles)}`).update(glb).update(wesField).update(wesBattle).digest('hex').slice(0, 16);
   const folder = path.join(root, key);
   if (!fs.existsSync(path.join(folder, 'made.json'))) {
     const temporary = `${folder}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.mkdirSync(temporary, { recursive: true });
     if (xd) {
-      const made = importedHero.buildXdModels(pkx, xdSources, { remake });
+      const made = importedHero.buildXdModels(pkx, xdSources, { remake, roles });
       fs.writeFileSync(path.join(temporary, 'field.dat'), made.field);
       fs.writeFileSync(path.join(temporary, 'battle.pkx'), made.battle);
       fs.writeFileSync(path.join(temporary, 'fit.txt'), made.fit);
     } else {
-      fs.writeFileSync(path.join(temporary, 'field.dat'), importedHero.buildFieldModel(pkx, wesField, { remake }));
+      fs.writeFileSync(path.join(temporary, 'field.dat'), importedHero.buildFieldModel(pkx, wesField, { remake, roles }));
       fs.writeFileSync(path.join(temporary, 'battle.pkx'), importedHero.buildBattleModel(pkx, wesBattle, { remake }));
     }
     fs.writeFileSync(path.join(temporary, 'made.json'), JSON.stringify({ version: importedHero.VERSION, key }));

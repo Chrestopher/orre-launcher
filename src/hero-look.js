@@ -17,6 +17,8 @@ const texturePackLookup = require('./texture-pack-lookup');
 const { decodePng } = require('./pokemon-packs');
 const { colosseumPkx } = require('./xd-disc');
 const importStore = require('./model-import-store');
+const moves = require('./imported-moves');
+const heroField = require('./hero-field');
 
 const PKX_HEADER = 0x40;   // hsd-model.js's
 // A pkx's battle motion slots (sequence.c fn_801DD5E8, as hsd-model.js readHeader reads them)
@@ -175,12 +177,39 @@ function createReader(rom, game = 'colosseum', userData = null) {
     return fromWes(id, kind, motionId, motion.slot);
   }
 
-  // An imported character's motion: one of its own animations as converted, or Wes's moved onto its skeleton
+  // How fast the ground passes under the game's own hero walking or running (imported-moves.js goalPace), as the game
+  // paces an imported character: Wes's pace in Colosseum, Michael's in XD times how much longer the character's legs are
+  // than his (hero-field.js fieldInfo). Null when the disc hasn't the hero's field model.
+  const goals = new Map();
+  function goalFor(id, role) {
+    const key = `${id}:${role.id}`;
+    if (!goals.has(key)) {
+      const sourceId = colors.fieldHero(game);
+      let goal = null;
+      if (colors.heroIn(sourceId, game)?.stand) {
+        const source = modelOf(sourceId, 'stand').pkx;
+        goal = moves.goalPace(source, role.slot[game]);
+        if (game === 'xd') goal *= heroField.fieldInfo(null, source.subarray(PKX_HEADER, PKX_HEADER + source.readUInt32BE(0)), { heroPkx: modelOf(id, 'battle').pkx }).legScale;
+      }
+      goals.set(key, goal);
+    }
+    return goals.get(key);
+  }
+
+  // An imported character's motion: one of its own animations as converted, or Wes's moved onto its skeleton. Standing,
+  // walking and running are its own animation when the player picked one for the story (colors.rolesOf), as the story
+  // plays it (imported-moves.js prepare): `own` its index, `pace` how much faster than made it plays.
   function importedClip(id, motionId) {
     const motion = colors.motionsOf(id, game).find(each => each.id === motionId);
     if (!motion) throw new Error('There\'s no such motion.');
     if (motion.still) return { clip: null, from: null };
-    if (motion.own !== undefined) return { clip: hsd.parseClip(modelOf(id, 'battle').pkx, motion.own), from: null };
+    const own = modelOf(id, 'battle');
+    if (motion.own !== undefined) return { clip: hsd.parseClip(own.pkx, motion.own), from: null };
+    const role = colors.ROLES.find(each => each.id === motionId), index = role ? colors.hero(id).roles?.[role.id] : null;
+    if (Number.isInteger(index) && index < own.model.animations.length) {
+      const clip = hsd.parseClip(own.pkx, index), prepared = moves.prepare(own.model, clip, role.id, role.paced ? goalFor(id, role) : null);
+      return { clip: { ...clip, frames: prepared.frames, values: prepared.values, materials: [], alphas: [] }, from: null, own: index, pace: prepared.pace };
+    }
     return fromWes(id, 'battle', motionId, motion.slot);
   }
 

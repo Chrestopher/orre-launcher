@@ -10,7 +10,9 @@
 // Each clip is moved onto the character's skeleton as the Customize page shows it (hero-look.js fromWes): Wes's model
 // and the character's at rest as the game draws them, Wes's bent limbs set where the game puts them, the joints matched
 // limb by limb (hero-retarget.js). The joints that move in any clip are keyed in every clip, as the game blends clips.
-// The character's own animations aren't used in the game yet. XD's files are at the end (buildXdModels).
+// The player can pick the character's own animations to stand, walk and run with instead (imported-moves.js): those
+// take the clip numbers the game plays the motions at, their travel taken out and walking and running played at the
+// game's pace. XD's files are at the end (buildXdModels).
 //
 // The game holds every mesh and envelope of its models as objects in a small heap, and an imported model has many more
 // than the game's own (a Mixamo rig's fingers and extra bones make envelopes of their own): a character's full model ran
@@ -25,9 +27,10 @@ const hsd = require('./hsd-model');
 const retarget = require('./hero-retarget');
 const field = require('./hero-field');
 const snag = require('./hero-snag');
+const moves = require('./imported-moves');
 
 // The files' version: made again when it changes (raise it whenever what these make changes)
-const VERSION = 5;
+const VERSION = 6;
 const PKX_HEADER = 0x40;
 const WES_FIELD = { file: 'field_common.fsys', entry: 0x00f70400 };
 const WES_BATTLE = { file: 'pkx_ken_a1.fsys' };
@@ -47,17 +50,28 @@ function asDrawn(model) {
     rotation: Array.from(values.subarray(j * 9 + 3, j * 9 + 6)), translation: Array.from(values.subarray(j * 9 + 6, j * 9 + 9)) })) };
 }
 
+// The character's own animation at a slot of the game's hero's: its values with the joints the model has folded held at
+// rest (`folded`, by joint), turned as little as can be from frame to frame
+function ownSlot(prepared, slot, rest, folded) {
+  if (!slot) return null;
+  const values = moves.heldAtRest(Float32Array.from(prepared.values), prepared.frames, rest, folded);
+  field.steadyTurns(values, prepared.frames, rest);
+  return { samples: prepared.frames, values, end: prepared.frames - 1, flags: slot.flags };
+}
+
 // Every clip of Wes's model (`wesDat`, a bare .dat) moved onto the character's, at its own index: { clips (each
-// { samples, values, end, flags } or null for an empty slot), keyed, tolerances, match, hero, wes }
-function movedClips(wesDat, heroPkx) {
+// { samples, values, end, flags } or null for an empty slot), keyed, tolerances, match, hero, wes }. `own`: the
+// character's own animations to play instead at some (imported-moves.js fieldClips), and the joints the model has folded.
+function movedClips(wesDat, heroPkx, { own = new Map(), folded = [] } = {}) {
   const slots = field.clipSlots(wesDat), wesPkx = field.asPkx(wesDat), longer = field.longerClips(wesDat, slots);
   const wes = hsd.parseModel(wesPkx), hero = hsd.parseModel(heroPkx), rig = snag.rigOfModel(wes);
   const source = asDrawn(wes), target = asDrawn(hero), match = retarget.matchJoints(source, target);
   const rest = Float32Array.from(field.restValues(hero));
   const clips = slots.map((slot, index) => {
+    if (own.has(index)) return ownSlot(own.get(index), slot, rest, folded);
     if (!slot) return null;
     // frames 0 to the clip's end, the frame a looping clip comes back to included (hero-field.js longerClips)
-    const own = hsd.parseClip(longer, index), clip = snag.withLimbsSet(wes, rig, { ...own, frames: own.frames }, { pins: true });
+    const his = hsd.parseClip(longer, index), clip = snag.withLimbsSet(wes, rig, { ...his, frames: his.frames }, { pins: true });
     const moved = retarget.retarget(source, clip, target, match);
     field.steadyTurns(moved.values, moved.frames, rest);
     return { samples: moved.frames, values: moved.values, end: slot.end, flags: slot.flags };
@@ -73,21 +87,36 @@ function movedClips(wesDat, heroPkx) {
 }
 
 // The joints of the character's skeleton (model-import.js's numbering: the model's joints after its root and mesh owner)
-// that Wes's model (`wesDat`) moves none of: their indices, for convert's `still`
-function stillJoints(wesDat, heroPkx) {
-  const wes = hsd.parseModel(field.asPkx(wesDat)), hero = hsd.parseModel(heroPkx);
-  const { map } = retarget.matchJoints(asDrawn(wes), asDrawn(hero)), still = new Set();
-  for (let j = 2; j < hero.joints.length; j++) if (map[j] < 0) still.add(j - 2);
+// that the game's hero's model (`sourcePkx`) moves none of: their indices, for convert's `still`. `own`: the character's
+// own animations the file plays too (imported-moves.js fieldClips), whose joints between turned ones stay turning.
+function stillAgainst(sourcePkx, heroPkx, own = new Map()) {
+  const source = hsd.parseModel(sourcePkx), hero = hsd.parseModel(heroPkx);
+  const { map } = retarget.matchJoints(asDrawn(source), asDrawn(hero)), still = new Set();
+  const turning = own.size ? moves.unfolded(hero, map, moves.movedJoints(hero, [...own.values()])) : new Set();
+  for (let j = 2; j < hero.joints.length; j++) if (map[j] < 0 && !turning.has(j)) still.add(j - 2);
   return still;
 }
+const stillJoints = (wesDat, heroPkx, own) => stillAgainst(field.asPkx(wesDat), heroPkx, own);
 
-// The character's model for a file of Wes's: made again by `remake(still)` with the joints Wes's model moves none of
-// weighted to the ones above them, when it can be
-const modelFor = (wesDat, heroPkx, remake) => (remake ? remake(stillJoints(wesDat, heroPkx)) : heroPkx);
+// The character's model for a file of the game's hero's: made again by `remake(still)` with the joints that hero's
+// model moves none of weighted to the ones above them, when it can be. { model, folded (by joint) }
+function modelFor(sourcePkx, heroPkx, remake, own = new Map()) {
+  if (!remake) return { model: heroPkx, folded: [] };
+  const still = stillAgainst(sourcePkx, heroPkx, own), model = remake(still);
+  if (own.size && hsd.parseModel(model).joints.length !== hsd.parseModel(heroPkx).joints.length) throw new Error('The character\'s model changed as it was made again.');
+  return { model, folded: [...still].map(j => j + 2) };
+}
 
-// The field model: the character's .dat with Wes's field clips
-function buildFieldModel(heroPkx, wesFieldDat, { remake = null } = {}) {
-  const model = modelFor(wesFieldDat, heroPkx, remake), { clips, keyed, tolerances } = movedClips(wesFieldDat, model);
+// The character's own animations picked for `game`'s field (`roles`, imported-moves.js rolesOf), walking and running at
+// the pace the game's hero does in their clip at that number (`sourcePkx`) times `paceScale`
+function ownFor(heroPkx, roles, game, sourcePkx, paceScale = 1) {
+  return moves.fieldClips(heroPkx, roles, game, role => moves.goalPace(sourcePkx, role.slot[game]) * paceScale);
+}
+
+// The field model: the character's .dat with Wes's field clips, and its own animations in place of those `roles` picks
+function buildFieldModel(heroPkx, wesFieldDat, { remake = null, roles = null } = {}) {
+  const wesPkx = field.asPkx(wesFieldDat), own = ownFor(heroPkx, roles, 'colosseum', wesPkx);
+  const { model, folded } = modelFor(wesPkx, heroPkx, remake, own), { clips, keyed, tolerances } = movedClips(wesFieldDat, model, { own, folded });
   return field.fieldDat(Buffer.from(datOfPkx(model)), clips, keyed, tolerances, { plain: [], unpinned: [] }, { compact: true });
 }
 
@@ -106,7 +135,7 @@ function jointMap(match, sourceCount, targetCount) {
 // The battle model: the character's .dat with Wes's battle clips, in Wes's battle file in place of his
 function buildBattleModel(heroPkx, wesBattlePkx, { remake = null } = {}) {
   if (wesBattlePkx.readUInt32BE(0x10) !== 5) throw new Error('Wes\'s battle model isn\'t as expected.');
-  const wesDat = Buffer.from(datOfPkx(wesBattlePkx)), model = modelFor(wesDat, heroPkx, remake);
+  const wesDat = Buffer.from(datOfPkx(wesBattlePkx)), { model } = modelFor(field.asPkx(wesDat), heroPkx, remake);
   const { clips, keyed, tolerances, match, hero, wes } = movedClips(wesDat, model);
   const dat = field.fieldDat(Buffer.from(datOfPkx(model)), clips, keyed, tolerances, { plain: [], unpinned: [] }, { compact: true });
   const gpt = wesBattlePkx.readUInt32BE(4), count = wesBattlePkx.readUInt32BE(8);
@@ -138,19 +167,17 @@ const MICHAEL_NECK_Y = 10.27;   // rinto_0000's neck joint at rest (host/xd/play
 // head joint at 0x6E
 const XD_HEAD = 0x84, XD_HEADER_KEPT = 0x18, XD_PARTS = 0x1c, XD_PART = 19, XD_PARTS_N = 4, XD_HEAD_JOINT = 0x6e;
 
-// The joints Michael's field clips don't turn on the character (as stillJoints, against his field model)
-function stillAgainst(sourcePkx, heroPkx) {
-  const source = hsd.parseModel(sourcePkx), hero = hsd.parseModel(heroPkx);
-  const { map } = retarget.matchJoints(asDrawn(source), asDrawn(hero)), still = new Set();
-  for (let j = 2; j < hero.joints.length; j++) if (map[j] < 0) still.add(j - 2);
-  return still;
-}
-
 // XD's files of the character: { field, battle, fit }. `discFile(name)` / `peopleEntry(id)` read XD's disc.
-function buildXdModels(heroPkx, { michaelPeople, more, wesBattleXd, snagXd, throwXd }, { remake = null } = {}) {
+// `roles`: the character's own animations to stand, walk and run with (imported-moves.js rolesOf), walking and running
+// at Michael's pace in his clips as the game paces the character (his, times how much longer its legs are than his).
+function buildXdModels(heroPkx, { michaelPeople, more, wesBattleXd, snagXd, throwXd }, { remake = null, roles = null } = {}) {
   const { colosseumPkx } = require('./xd-disc');
-  const fieldModel = remake ? remake(stillAgainst(field.asPkx(michaelPeople), heroPkx)) : heroPkx;
-  const fieldDat = field.buildFieldModel(null, michaelPeople, { more, heroPkx: fieldModel });
+  const michaelPkx = field.asPkx(michaelPeople);
+  const legScale = roles ? field.fieldInfo(null, michaelPeople, { heroPkx }).legScale : 1;
+  const own = ownFor(heroPkx, roles, 'xd', michaelPkx, legScale);
+  const { model: fieldModel, folded } = modelFor(michaelPkx, heroPkx, remake, own);
+  const replace = new Map([...own].map(([slot, prepared]) => [slot, { ...prepared, values: moves.heldAtRest(Float32Array.from(prepared.values), prepared.frames, field.restValues(hsd.parseModel(fieldModel)), folded) }]));
+  const fieldDat = field.buildFieldModel(null, michaelPeople, { more, heroPkx: fieldModel, replace });
   const info = field.fieldInfo(null, michaelPeople, { heroPkx: fieldModel });
   const model = hsd.parseModel(fieldModel), world = field.worlds(model, field.restValues(model), 0);
   const neckY = world[info.neck][13], cameraScale = Math.min(2.4, Math.max(0.6, neckY / MICHAEL_NECK_Y));

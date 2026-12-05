@@ -163,7 +163,7 @@
     IMPORTED = (Array.isArray(list) ? list : []).filter(each => each && typeof each.id === 'string' && each.id.startsWith('import:')).map(each => ({
       id: each.id, label: String(each.label || 'Imported model'), from: 'Imported model', imported: true, joints: Number(each.joints) || 0,
       clips: Array.isArray(each.clips) ? each.clips.map(clip => ({ name: String(clip.name || ''), frames: Number(clip.frames) || 0 })) : [],
-      regions: [], keep: [], presets: [] }));
+      roles: rolesOf(each), regions: [], keep: [], presets: [] }));
   };
   const hero = id => HEROES.find(each => each.id === id) || IMPORTED.find(each => each.id === id) || null;
   // The heroes a game's disc has, and a hero as that game has them (its `xd` changes applied), then the imported ones
@@ -194,6 +194,29 @@
     { id: 'turn', label: 'Quick turn', slot: 8 },
     { id: 'headDown', label: 'Head down', slot: 10 },
   ];
+  // The motions an imported character can play one of its own animations for in the story, in place of the game's hero's
+  // moved onto it (imported-moves.js): the clip number each game's field model plays it at (as `field` above, and 1 and
+  // 3 standing), and the animation names that suggest it
+  const ROLES = [
+    { id: 'idle', label: 'Standing', slot: { colosseum: 1, xd: 3 }, names: /\b(idle|stand(ing)?|breath(e|ing)?)\b/i, paced: false },
+    { id: 'walk', label: 'Walking', slot: { colosseum: 2, xd: 5 }, names: /walk/i, paced: true },
+    { id: 'run', label: 'Running', slot: { colosseum: 3, xd: 8 }, names: /run|jog|sprint/i, paced: true },
+  ];
+  // The animation an imported character's entry ({ clips, roles }) plays for each of them ({ idle, walk, run }: the
+  // animation's index, or null for the game's hero's). One that has never picked plays the animations named for them.
+  const rolesOf = entry => {
+    const clips = Array.isArray(entry?.clips) ? entry.clips : [], saved = entry?.roles && typeof entry.roles === 'object' ? entry.roles : null, out = {};
+    for (const role of ROLES) {
+      if (saved) {
+        const index = saved[role.id];
+        out[role.id] = Number.isInteger(index) && index >= 0 && index < clips.length ? index : null;
+      } else {
+        const index = clips.findIndex(clip => role.names.test(String(clip?.name || '')) && clip.frames > 1);
+        out[role.id] = index >= 0 ? index : null;
+      }
+    }
+    return out;
+  };
   // An imported character's motions: its own animations (`own`, the clip's index), then Wes's, moved onto it; one with no
   // skeleton only stands still.
   const MOTION_GROUP = { own: 'Its own animations', field: 'Field', battle: 'Battle' };
@@ -640,6 +663,6 @@
   const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum' || game === 'xd';
   const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && importedStory(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, MOTION_GROUP, fieldHero, fieldClip, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+  return { HEROES, MOTIONS, MOTION_GROUP, ROLES, rolesOf, fieldHero, fieldClip, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
     PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });

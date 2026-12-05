@@ -43,6 +43,21 @@ test('a character plays Wes\'s field and battle clips, at his clip indices, with
   }
 });
 
+test('a character walks and runs with its own animations when they\'re picked, as fast over the ground as Wes', { skip: !ready }, () => {
+  const moves = require('../src/imported-moves'), { decodePng } = require('../src/pokemon-packs');
+  const decodeImage = bytes => { const i = decodePng(Buffer.from(bytes), { maxSide: 8192 }); return { width: i.width, height: i.height, rgba: i.rgba }; };
+  const glb = fs.readFileSync(glbFile), { pkx, info } = modelImport.convert(glb, { decodeImage });
+  const roles = moves.rolesOf(info);
+  if (!Number.isInteger(roles.walk)) return;   // (a model with no walking animation)
+  const remake = still => modelImport.convert(glb, { decodeImage, still, weights: importedHero.GAME_WEIGHTS }).pkx;
+  const { wesField } = wesModels(), wesPkx = field.asPkx(wesField);
+  const dat = field.asPkx(importedHero.buildFieldModel(pkx, wesField, { remake, roles })), model = hsd.parseModel(dat);
+  assert.ok(model.shapes.length <= 120, `${model.shapes.length} meshes`);
+  const walk = hsd.parseClip(dat, 2), goal = moves.goalPace(wesPkx, 2), pace = moves.groundPace(model, walk.values, walk.frames);
+  assert.ok(Math.abs(pace / goal - 1) < 0.05, `its feet pass the ground at ${pace} a frame, Wes's at ${goal}`);
+  assert.deepEqual(model.animations.slice(4), hsd.parseModel(wesPkx).animations.slice(4), 'the rest are Wes\'s');
+});
+
 const xdRom = process.env.COLO_TEST_XD_ROM || '';
 test('XD: a character plays Michael\'s field clips at XD\'s numbers, with his Snag clips, and says its joints for the game', { skip: !(fs.existsSync(xdRom) && fs.existsSync(glbFile)) }, () => {
   const { Disc } = require('../src/disc'), fsys = require('../src/fsys'), snag = require('../src/hero-snag'), { colosseumPkx } = require('../src/xd-disc');

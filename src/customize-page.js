@@ -192,8 +192,12 @@ function renderRegions() {
 // The motions the hero can play, in groups: an imported character's own animations, then the field's (standing,
 // walking, running) and the battle's. One moved over from Wes's says so once it's chosen.
 function renderMotions(id) {
-  const option = each => Object.assign(document.createElement('option'), { value: each.id, textContent: each.label });
-  const list = colors.motionsOf(id, looks.game), imported = colors.hero(id)?.imported;
+  const list = colors.motionsOf(id, looks.game), found = colors.hero(id), imported = found?.imported;
+  // (standing, walking or running as one of an imported character's own animations, when one is picked for the story)
+  const option = each => {
+    const index = imported && each.wes ? found.roles?.[each.id] : null, own = Number.isInteger(index) ? found.clips[index] : null;
+    return Object.assign(document.createElement('option'), { value: each.id, textContent: own ? `${each.label}: ${own.name || `Animation ${index + 1}`}` : each.label });
+  };
   const groups = [...new Set(list.map(each => each.group).filter(Boolean))];
   if (groups.length > 1) {
     const mover = key => (key === 'field' ? colors.hero(colors.fieldHero(looks.game)).label : 'Wes');
@@ -216,7 +220,41 @@ function renderImported(id) {
   $('customize-imported-stats').textContent = `${count(entry.triangles, 'triangle')}, ${count(entry.joints, 'joint')}, ${count((entry.clips || []).length, 'animation')}`
     + `${textures ? `, textures ${textures}` : ''}. ${(entry.bytes / 1048576).toFixed(1)} MB in the game's format.`;
   $('customize-imported-motions').hidden = !entry.joints;
+  renderRoles(id);
   $('customize-imported-warnings').replaceChildren(...(entry.warnings || []).map(text => Object.assign(document.createElement('li'), { textContent: text })));
+}
+
+// Which of an imported character's own animations it stands, walks and runs with in the story: a choice for each, the
+// game's hero's moves (Wes's, or Michael's in XD) or one of its animations that moves.
+function renderRoles(id) {
+  const hero = colors.hero(id), clips = (hero?.clips || []).map((clip, index) => ({ ...clip, index })).filter(clip => clip.frames > 1);
+  $('customize-imported-roles').hidden = !hero?.joints || !clips.length;
+  if ($('customize-imported-roles').hidden) return;
+  const mover = colors.hero(colors.fieldHero(looks.game)).label;
+  $('customize-roles').replaceChildren(...colors.ROLES.flatMap(role => {
+    const select = Object.assign(document.createElement('select'), { id: `customize-role-${role.id}` });
+    select.append(Object.assign(document.createElement('option'), { value: '', textContent: `${mover}'s` }),
+      ...clips.map(clip => Object.assign(document.createElement('option'), { value: String(clip.index), textContent: clip.name || `Animation ${clip.index + 1}` })));
+    const index = hero.roles?.[role.id];
+    select.value = Number.isInteger(index) ? String(index) : '';
+    select.addEventListener('change', () => setRoles(id));
+    return [Object.assign(document.createElement('label'), { textContent: role.label, htmlFor: select.id }), select];
+  }));
+}
+
+async function setRoles(id) {
+  const roles = Object.fromEntries(colors.ROLES.map(role => {
+    const value = $(`customize-role-${role.id}`)?.value;
+    return [role.id, value ? Number(value) : null];
+  }));
+  try {
+    await window.colo.heroImportRoles(id, roles);
+    await refreshHeroes();
+    if (looks.shown !== id) return;
+    renderRoles(id);
+    renderMotions(id);
+    if (colors.ROLES.some(role => role.id === motion)) show(id, motion);
+  } catch (error) { setStatus(message(error), { retry: true }); }
 }
 
 // The hero playing `motionId`, on the model it's played on: Wes stands as his field model and battles as his battle
@@ -249,8 +287,13 @@ async function show(id, motionId) {
     showFrameNumber(0, played.clip?.frames || 0);
     // (moved over from Wes's, or in XD the field's from Michael's)
     const mover = played.from && colors.hero(played.from)?.label;
-    $('customize-motion-note').hidden = !mover;
-    $('customize-motion-note').textContent = !mover ? '' : wesMoves || hero.imported ? `${mover}'s moves, on ${hero.label}.`
+    // (an imported character's own animation, picked for the story: as the story plays it)
+    const own = Number.isInteger(played.own) ? hero.clips?.[played.own] : null, pacer = colors.hero(colors.fieldHero(looks.game))?.label;
+    const pace = !own || !played.pace || played.pace === 1 ? '' : played.pace < 1 ? `, slowed to ${Math.round(played.pace * 100)}% to keep pace with ${pacer}`
+      : `, sped up to ${Math.round(played.pace * 100)}% to keep pace with ${pacer}`;
+    $('customize-motion-note').hidden = !mover && !own;
+    $('customize-motion-note').textContent = own ? `Its own animation "${own.name || `Animation ${played.own + 1}`}", as the story plays it${pace}.`
+      : !mover ? '' : wesMoves || hero.imported ? `${mover}'s moves, on ${hero.label}.`
       : `${hero.label}'s model has no motion of its own for this: these are ${mover}'s moves, on ${hero.label}.`;
     const still = colors.motionsOf(id, looks.game).find(each => each.id === motionId)?.still;
     setStatus(played.clip || hero.vehicle || still ? '' : `${hero.label} has no such motion.`);
