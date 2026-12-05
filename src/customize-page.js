@@ -289,8 +289,9 @@ async function show(id, motionId) {
     const mover = played.from && colors.hero(played.from)?.label;
     // (an imported character's own animation, picked for the story: as the story plays it)
     const own = Number.isInteger(played.own) ? hero.clips?.[played.own] : null, pacer = colors.hero(colors.fieldHero(looks.game))?.label;
-    const pace = !own || !played.pace || played.pace === 1 ? '' : played.pace < 1 ? `, slowed to ${Math.round(played.pace * 100)}% to keep pace with ${pacer}`
-      : `, sped up to ${Math.round(played.pace * 100)}% to keep pace with ${pacer}`;
+    // (walking and running timed as the game's hero's, whose length sets how fast the game moves the character)
+    const pace = !own || !played.pace || Math.abs(played.pace - 1) < 0.005 ? ''
+      : `, played at ${Math.round(played.pace * 100)}% to last as long as ${pacer}'s, so it moves at the usual speed`;
     $('customize-motion-note').hidden = !mover && !own;
     $('customize-motion-note').textContent = own ? `Its own animation "${own.name || `Animation ${played.own + 1}`}", as the story plays it${pace}.`
       : !mover ? '' : wesMoves || hero.imported ? `${mover}'s moves, on ${hero.label}.`

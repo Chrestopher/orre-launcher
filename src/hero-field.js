@@ -717,7 +717,7 @@ function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more 
     if (replace.has(index)) {
       const own = replace.get(index), values = Float32Array.from(own.values);
       steadyTurns(values, own.frames, rest);
-      return { samples: own.frames, values, end: own.frames - 1, flags: slot.flags };
+      return { samples: own.frames, values, end: own.frames === Math.ceil(slot.end) + 1 ? slot.end : own.frames - 1, flags: slot.flags };
     }
     // the costumes without the Snag Machine (rinto_0100, rinto_1100, rinto_2100: the letter read in Phenac, the Snag
     // Machine put on) bend their arms and legs themselves, as his battle models do: their clips move targets the limbs

@@ -9,20 +9,19 @@
 //   - its travel is taken out: an animation that walks forward (Mixamo's without "In Place") would walk off and snap
 //     back every loop, so the hips' move across the ground, from the first frame to the last, is taken off evenly (their
 //     bob up and down stays);
-//   - walking and running are played at the pace the game moves the character: the game moves it as fast as its own
-//     hero, so a stride made for faster ground would skate. The ground's pace is how fast the foot on the ground slides
-//     back (an animation in place is a treadmill); the animation is played slower or faster until its matches the game's
-//     own hero's in its clip for that motion (in the game's units, so a taller character's steps come out longer).
+//   - walking and running are timed to the game's own hero's clips for them: the game moves a person by the length of
+//     its walk and run clips, a PeopleInfo row's walk or run distance each time the clip plays through
+//     (people.c peopleSetMotionIndex, peopleMoveAlongAngle), so a longer clip walks slower. Played over as many frames
+//     as the hero's clip, the character moves as fast as the hero; its feet slide as much as its stride is longer or
+//     shorter than the hero's, which no timing changes.
 
 const hsd = require('./hsd-model');
 const field = require('./hero-field');
 const retarget = require('./hero-retarget');
-const snag = require('./hero-snag');
 
 // The motions an animation can stand in for, and the ones picked (hero-colors.js, which the page shares)
 const { ROLES, rolesOf } = require('./hero-colors');
 const roleOf = id => ROLES.find(role => role.id === id) || null;
-const MIN_PACE = 0.25, MAX_PACE = 4;
 
 // Roles as the page sends them, kept to what the entry has
 function cleanRoles(entry, roles) {
@@ -30,24 +29,6 @@ function cleanRoles(entry, roles) {
 }
 
 const placeOf = m => [m[12], m[13], m[14]];
-
-// How fast the ground goes by under the feet, a frame: the foot on the ground (the lower) sliding back across it, in
-// the model's units, the middle of every frame's. `values` are nine a joint a frame (hsd-model.js's order).
-function groundPace(model, values, frames) {
-  if (frames < 2) return 0;
-  const legs = retarget.limbs(retarget.skeletonOf(model)).legs, feet = legs.map(leg => leg[leg.length - 1]);
-  const steps = [];
-  let before = field.worlds(model, values, 0);
-  for (let f = 1; f < frames; f++) {
-    const now = field.worlds(model, values, f);
-    const low = feet.reduce((a, b) => (now[a][13] <= now[b][13] ? a : b));
-    const a = placeOf(before[low]), b = placeOf(now[low]);
-    steps.push(Math.hypot(b[0] - a[0], b[2] - a[2]));
-    before = now;
-  }
-  steps.sort((x, y) => x - y);
-  return steps[Math.floor(steps.length / 2)];
-}
 
 // The animation with the hips' travel across the ground taken off evenly from the first frame to the last; `moved` is
 // how far they went (in the model's units).
@@ -90,17 +71,12 @@ function atPace(values, frames, count, pace) {
 
 // One of the character's animations (`clip`, hsd-model.js parseClip on its model) made ready to stand in for `role`:
 // { frames, values, pace (how much faster it plays than made, 1 for as made), moved (the travel taken off) }.
-// `groundGoal`: how fast the game's own hero's feet pass the ground in its clip for the motion, a frame, in the game's
-// units (groundPace), or null to play it at its own pace.
-function prepare(model, clip, role, groundGoal = null) {
+// `frames`: how many frames the game's own hero's clip for the motion has (its end frame and the one it loops back to),
+// for walking and running to take as long; null to keep the animation's own.
+function prepare(model, clip, role, frames = null) {
   const count = model.joints.length, { values, moved } = withoutTravel(model, clip.values, clip.frames);
-  let out = { values, frames: clip.frames }, pace = 1;
-  if (roleOf(role)?.paced && groundGoal > 0) {
-    const own = groundPace(model, values, clip.frames);
-    if (own > 0) pace = Math.min(MAX_PACE, Math.max(MIN_PACE, groundGoal / own));
-    if (Math.abs(pace - 1) > 0.02) out = atPace(values, clip.frames, count, pace);
-    else pace = 1;
-  }
+  if (!roleOf(role)?.paced || !(frames > 1) || clip.frames < 2 || frames === clip.frames) return { frames: clip.frames, values, pace: 1, moved };
+  const pace = (clip.frames - 1) / (frames - 1), out = atPace(values, clip.frames, count, pace);
   return { frames: out.frames, values: out.values, pace, moved };
 }
 
@@ -114,18 +90,17 @@ function movedJoints(model, clips) {
   return moved;
 }
 
-// How fast the ground passes under the game's own hero in one of their clips (clip `index` of `pkx`, a frame, in their
-// model's units): with their bent limbs where the game draws them (hero-snag.js), since a bent leg's own values aren't
-// where its foot is
-function goalPace(pkx, index) {
-  const model = hsd.parseModel(pkx), clip = snag.withLimbsSet(model, snag.rigOfModel(model), hsd.parseClip(pkx, index), { pins: true });
-  return groundPace(model, clip.values, clip.frames);
+// How many frames a people model's clip has (`peopleDat`, a bare .dat; hero-field.js clipSlots): its end frame and the
+// frame it loops back to, as the game counts it to pace walking and running. Null for an empty slot.
+function clipFrames(peopleDat, index) {
+  const slot = field.clipSlots(peopleDat)[index];
+  return slot ? Math.ceil(slot.end) + 1 : null;
 }
 
 // The character's own animations picked for the field (`roles`, rolesOf), made ready, by the clip number `game` plays
-// each motion at: a Map of { frames, values, pace, moved, role, index }. `goalOf(role)` is the pace to walk or run at
-// (goalPace, in the game's units), or null for the animation's own.
-function fieldClips(heroPkx, roles, game, goalOf = () => null) {
+// each motion at: a Map of { frames, values, pace, moved, role, index }. `framesOf(role)` is how many frames to walk or
+// run over (the game's hero's clip's, clipFrames), or null for the animation's own.
+function fieldClips(heroPkx, roles, game, framesOf = () => null) {
   const out = new Map();
   if (!roles || !ROLES.some(role => Number.isInteger(roles[role.id]))) return out;
   const model = hsd.parseModel(heroPkx);
@@ -134,7 +109,7 @@ function fieldClips(heroPkx, roles, game, goalOf = () => null) {
     if (!Number.isInteger(index) || index < 0 || index >= model.animations.length) continue;
     const clip = hsd.parseClip(heroPkx, index);
     if (clip.frames < 1) continue;
-    out.set(role.slot[game], { ...prepare(model, clip, role.id, role.paced ? goalOf(role) : null), role: role.id, index });
+    out.set(role.slot[game], { ...prepare(model, clip, role.id, role.paced ? framesOf(role) : null), role: role.id, index });
   }
   return out;
 }
@@ -156,4 +131,4 @@ function heldAtRest(values, frames, rest, joints) {
   return values;
 }
 
-module.exports = { ROLES, roleOf, rolesOf, cleanRoles, groundPace, withoutTravel, atPace, prepare, movedJoints, goalPace, fieldClips, unfolded, heldAtRest };
+module.exports = { ROLES, roleOf, rolesOf, cleanRoles, withoutTravel, atPace, prepare, movedJoints, clipFrames, fieldClips, unfolded, heldAtRest };
