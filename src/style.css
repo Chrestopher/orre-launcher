@@ -481,7 +481,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .pane-intro button { flex: none; }
 /* two lines of a setting's description, and More for the rest */
 .settings-pane small.clamp:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.more-toggle { grid-column: 1 / -1; justify-self: start; width: max-content; margin-top: -2px; padding: 0; border: 0; background: none; color: #9b2c80; font-size: 11px; font-weight: 700; cursor: pointer; }
+.more-toggle { display: block; grid-column: 1 / -1; justify-self: start; width: max-content; margin-top: -2px; padding: 0; border: 0; background: none; color: #9b2c80; font-size: 11px; font-weight: 700; cursor: pointer; }
 .more-toggle:hover { text-decoration: underline; }
 .more-toggle[hidden] { display: none; }
 :is(.tab-dot, .nav-dot)[hidden] { display: none; }
