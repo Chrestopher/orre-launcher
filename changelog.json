@@ -118,7 +118,8 @@
       "Fixed heroes and imported characters holding their arms in tight like a penguin when walking, running or standing with the game's own hero's moves: their shoulders sank into the chest, and with a Mixamo rig an arm could end up behind the back. Arms now hang from each character's own shoulders, and a Mixamo rig's chest no longer nods with Wes's head. Imported characters' game files are made again by themselves.",
       "Customize: Brendan, May, Red and Leaf walk and run with their own field models' moves in Pokémon Colosseum, as the game plays them; they were shown Wes's moves instead. Fixed feet turning inward in Wes's and Michael's moves on some heroes and imported characters (Leaf, May and Mixamo's X Bot among them), and legs that barely swung in Michael's moves on the heroes in XD.",
       "Customize: an imported character can stand, walk and run in the story with its own animations instead of Wes's or Michael's moves: pick them under In the story (animations named Idle, Walking or Running are picked for you). Walking and running are timed to the game's own, so it moves at the usual speed, and an animation that walks forward stays in place.",
-      "The rides between places show the hero you play as: when you travel on the world map, Brendan, May, Red, Leaf or your imported character rides Wes's motorcycle in Colosseum, and Wes or a Game Boy Advance hero rides Michael's scooter in XD, with Rui, Umbreon and Espeon, or Jovi still along for the ride. The launcher makes them once for your disc."
+      "The rides between places show the hero you play as: when you travel on the world map, Brendan, May, Red, Leaf or your imported character rides Wes's motorcycle in Colosseum, and Wes or a Game Boy Advance hero rides Michael's scooter in XD, with Rui, Umbreon and Espeon, or Jovi still along for the ride. The launcher makes them once for your disc.",
+      "When a game stops responding and Windows closes it, the launcher now says so (\"stopped responding and was closed\") instead of only showing the exit code 0xCFFFFFFF."
     ],
     "game": [
       "Making Pokémon models from your Battle Revolution disc is much faster (nearly 4× faster on a 4-core PC, and faster still on more cores) with the same models and icons.",
@@ -254,7 +255,8 @@
       "With the Fairy type on, the type chart on XD's summary moves page has a FAIRY row under DARK, showing how well the move hits Fairy types.",
       "Purify them all at once: in XD, when two or more Shadow Pokémon in the Purification Chamber are ready and the PC has room for them all, the hologram asks whether to purify them together, with one jingle and one message naming them and the box they went to. Lugia still gets its own ceremony, a Pokémon that already knows four moves still asks which to forget, and the Name Rater in Agate Village can nickname them afterwards.",
       "Fixed the descriptions of Generation 4, 5 and 6 moves and pack moves using a bigger font than the game's own on the summary's moves page, so they ran below the box (Close Combat) or past its edge (Poison Jab): they now match the game's own descriptions and fit inside the box, in both games.",
-      "Fixed the world map's motorcycle (Colosseum) and scooter (XD) still showing Wes or Michael when you play as someone else."
+      "Fixed the world map's motorcycle (Colosseum) and scooter (XD) still showing Wes or Michael when you play as someone else.",
+      "When a game stops responding (the picture freezes while the sound plays on), it now writes where it stopped to the activity log after 10 seconds, so a bug report sent with Send logs shows what froze it."
     ]
   },
   "releases": [
