@@ -188,18 +188,22 @@ function clampDescriptions(pane) {
     const small = [...row.querySelectorAll(':scope > span > small')].find(each => !each.classList.contains('locked-note'));
     if (!small || small.classList.contains('clamp')) { if (small) clampMore(small); continue; }
     small.classList.add('clamp');
-    const more = document.createElement('button');
-    more.type = 'button';
+    // A span, not a <button>: a button is labelable, and as the first one in the row's <label> it would become the
+    // label's control, so a click anywhere on the row pressed More instead of toggling the switch.
+    const more = document.createElement('span');
+    more.setAttribute('role', 'button');
+    more.tabIndex = 0;
     more.className = 'more-toggle';
     more.textContent = 'More';
     more.hidden = true;
-    // (a button in a label doesn't change its switch, but the click mustn't reach the label either)
-    more.addEventListener('click', event => {
+    const toggle = event => {
       event.preventDefault();
       event.stopPropagation();
       const open = small.classList.toggle('open');
       more.textContent = open ? 'Less' : 'More';
-    });
+    };
+    more.addEventListener('click', toggle);
+    more.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') toggle(event); });
     small.after(more);
     clampWatch?.observe(small);
     clampMore(small);
