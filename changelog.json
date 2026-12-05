@@ -261,7 +261,8 @@
       "Fixed the descriptions of Generation 4, 5 and 6 moves and pack moves using a bigger font than the game's own on the summary's moves page, so they ran below the box (Close Combat) or past its edge (Poison Jab): they now match the game's own descriptions and fit inside the box, in both games.",
       "Fixed the world map's motorcycle (Colosseum) and scooter (XD) still showing Wes or Michael when you play as someone else.",
       "When a game stops responding (the picture freezes while the sound plays on), it now writes where it stopped to the activity log after 10 seconds, so a bug report sent with Send logs shows what froze it.",
-      "Fixed Bigger teams filling a randomized trainer's team with legendary Pokémon whenever the randomizer gave it one, so trainers such as Thug Zook came with a Shadow Palkia, a Giratina and a Regigigas back to back: the Pokémon it adds are now as random as the rest of the team, or close in strength to the team's own Pokémon with Similar strength on."
+      "Fixed Bigger teams filling a randomized trainer's team with legendary Pokémon whenever the randomizer gave it one, so trainers such as Thug Zook came with a Shadow Palkia, a Giratina and a Regigigas back to back: the Pokémon it adds are now as random as the rest of the team, or close in strength to the team's own Pokémon with Similar strength on.",
+      "Fixed the heart gauge of an extra Shadow Pokémon from More Shadow Pokémon running past the end of its box and off the screen in XD's Shadow Monitor and summary after a setting or the randomizer seed moved it to another trainer: it shows its real share again, in saves already affected too."
     ]
   },
   "releases": [
