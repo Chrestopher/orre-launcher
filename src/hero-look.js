@@ -18,7 +18,6 @@ const { decodePng } = require('./pokemon-packs');
 const { colosseumPkx } = require('./xd-disc');
 const importStore = require('./model-import-store');
 const moves = require('./imported-moves');
-const heroField = require('./hero-field');
 
 const PKX_HEADER = 0x40;   // hsd-model.js's
 // A pkx's battle motion slots (sequence.c fn_801DD5E8, as hsd-model.js readHeader reads them)
@@ -177,23 +176,16 @@ function createReader(rom, game = 'colosseum', userData = null) {
     return fromWes(id, kind, motionId, motion.slot);
   }
 
-  // How fast the ground passes under the game's own hero walking or running (imported-moves.js goalPace), as the game
-  // paces an imported character: Wes's pace in Colosseum, Michael's in XD times how much longer the character's legs are
-  // than his (hero-field.js fieldInfo). Null when the disc hasn't the hero's field model.
-  const goals = new Map();
-  function goalFor(id, role) {
-    const key = `${id}:${role.id}`;
-    if (!goals.has(key)) {
-      const sourceId = colors.fieldHero(game);
-      let goal = null;
-      if (colors.heroIn(sourceId, game)?.stand) {
-        const source = modelOf(sourceId, 'stand').pkx;
-        goal = moves.goalPace(source, role.slot[game]);
-        if (game === 'xd') goal *= heroField.fieldInfo(null, source.subarray(PKX_HEADER, PKX_HEADER + source.readUInt32BE(0)), { heroPkx: modelOf(id, 'battle').pkx }).legScale;
-      }
-      goals.set(key, goal);
+  // How many frames the game's own hero's clip for a motion has (Wes's in Colosseum, Michael's in XD; imported-moves.js
+  // clipFrames), which an imported character's own walking and running are timed to, as the story times them. Null when
+  // the disc hasn't the hero's field model.
+  const lengths = new Map();
+  function framesFor(role) {
+    if (!lengths.has(role.id)) {
+      const sourceId = colors.fieldHero(game), source = colors.heroIn(sourceId, game)?.stand ? modelOf(sourceId, 'stand').pkx : null;
+      lengths.set(role.id, source ? moves.clipFrames(source.subarray(PKX_HEADER, PKX_HEADER + source.readUInt32BE(0)), role.slot[game]) : null);
     }
-    return goals.get(key);
+    return lengths.get(role.id);
   }
 
   // An imported character's motion: one of its own animations as converted, or Wes's moved onto its skeleton. Standing,
@@ -207,7 +199,7 @@ function createReader(rom, game = 'colosseum', userData = null) {
     if (motion.own !== undefined) return { clip: hsd.parseClip(own.pkx, motion.own), from: null };
     const role = colors.ROLES.find(each => each.id === motionId), index = role ? colors.hero(id).roles?.[role.id] : null;
     if (Number.isInteger(index) && index < own.model.animations.length) {
-      const clip = hsd.parseClip(own.pkx, index), prepared = moves.prepare(own.model, clip, role.id, role.paced ? goalFor(id, role) : null);
+      const clip = hsd.parseClip(own.pkx, index), prepared = moves.prepare(own.model, clip, role.id, role.paced ? framesFor(role) : null);
       return { clip: { ...clip, frames: prepared.frames, values: prepared.values, materials: [], alphas: [] }, from: null, own: index, pace: prepared.pace };
     }
     return fromWes(id, 'battle', motionId, motion.slot);

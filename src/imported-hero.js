@@ -11,8 +11,8 @@
 // and the character's at rest as the game draws them, Wes's bent limbs set where the game puts them, the joints matched
 // limb by limb (hero-retarget.js). The joints that move in any clip are keyed in every clip, as the game blends clips.
 // The player can pick the character's own animations to stand, walk and run with instead (imported-moves.js): those
-// take the clip numbers the game plays the motions at, their travel taken out and walking and running played at the
-// game's pace. XD's files are at the end (buildXdModels).
+// take the clip numbers the game plays the motions at, their travel taken out and walking and running timed as the game's
+// own (which sets how fast the character moves). XD's files are at the end (buildXdModels).
 //
 // The game holds every mesh and envelope of its models as objects in a small heap, and an imported model has many more
 // than the game's own (a Mixamo rig's fingers and extra bones make envelopes of their own): a character's full model ran
@@ -30,7 +30,7 @@ const snag = require('./hero-snag');
 const moves = require('./imported-moves');
 
 // The files' version: made again when it changes (raise it whenever what these make changes)
-const VERSION = 6;
+const VERSION = 7;
 const PKX_HEADER = 0x40;
 const WES_FIELD = { file: 'field_common.fsys', entry: 0x00f70400 };
 const WES_BATTLE = { file: 'pkx_ken_a1.fsys' };
@@ -56,7 +56,8 @@ function ownSlot(prepared, slot, rest, folded) {
   if (!slot) return null;
   const values = moves.heldAtRest(Float32Array.from(prepared.values), prepared.frames, rest, folded);
   field.steadyTurns(values, prepared.frames, rest);
-  return { samples: prepared.frames, values, end: prepared.frames - 1, flags: slot.flags };
+  // (timed as the slot's clip, walking and running end where it does: the game paces them by it)
+  return { samples: prepared.frames, values, end: prepared.frames === Math.ceil(slot.end) + 1 ? slot.end : prepared.frames - 1, flags: slot.flags };
 }
 
 // Every clip of Wes's model (`wesDat`, a bare .dat) moved onto the character's, at its own index: { clips (each
@@ -107,15 +108,16 @@ function modelFor(sourcePkx, heroPkx, remake, own = new Map()) {
   return { model, folded: [...still].map(j => j + 2) };
 }
 
-// The character's own animations picked for `game`'s field (`roles`, imported-moves.js rolesOf), walking and running at
-// the pace the game's hero does in their clip at that number (`sourcePkx`) times `paceScale`
-function ownFor(heroPkx, roles, game, sourcePkx, paceScale = 1) {
-  return moves.fieldClips(heroPkx, roles, game, role => moves.goalPace(sourcePkx, role.slot[game]) * paceScale);
+// The character's own animations picked for `game`'s field (`roles`, imported-moves.js rolesOf), walking and running
+// timed as the game's hero's clips at those numbers (`peopleDat`, their field model): the game moves the character by
+// their lengths, so it walks and runs as fast as the hero
+function ownFor(heroPkx, roles, game, peopleDat) {
+  return moves.fieldClips(heroPkx, roles, game, role => moves.clipFrames(peopleDat, role.slot[game]));
 }
 
 // The field model: the character's .dat with Wes's field clips, and its own animations in place of those `roles` picks
 function buildFieldModel(heroPkx, wesFieldDat, { remake = null, roles = null } = {}) {
-  const wesPkx = field.asPkx(wesFieldDat), own = ownFor(heroPkx, roles, 'colosseum', wesPkx);
+  const wesPkx = field.asPkx(wesFieldDat), own = ownFor(heroPkx, roles, 'colosseum', wesFieldDat);
   const { model, folded } = modelFor(wesPkx, heroPkx, remake, own), { clips, keyed, tolerances } = movedClips(wesFieldDat, model, { own, folded });
   return field.fieldDat(Buffer.from(datOfPkx(model)), clips, keyed, tolerances, { plain: [], unpinned: [] }, { compact: true });
 }
@@ -169,12 +171,12 @@ const XD_HEAD = 0x84, XD_HEADER_KEPT = 0x18, XD_PARTS = 0x1c, XD_PART = 19, XD_P
 
 // XD's files of the character: { field, battle, fit }. `discFile(name)` / `peopleEntry(id)` read XD's disc.
 // `roles`: the character's own animations to stand, walk and run with (imported-moves.js rolesOf), walking and running
-// at Michael's pace in his clips as the game paces the character (his, times how much longer its legs are than his).
+// timed as Michael's clips (the game's people code walks the character by their lengths, his PeopleInfo lengths scaled by
+// how much longer its legs are than his: fit.txt).
 function buildXdModels(heroPkx, { michaelPeople, more, wesBattleXd, snagXd, throwXd }, { remake = null, roles = null } = {}) {
   const { colosseumPkx } = require('./xd-disc');
   const michaelPkx = field.asPkx(michaelPeople);
-  const legScale = roles ? field.fieldInfo(null, michaelPeople, { heroPkx }).legScale : 1;
-  const own = ownFor(heroPkx, roles, 'xd', michaelPkx, legScale);
+  const own = ownFor(heroPkx, roles, 'xd', michaelPeople);
   const { model: fieldModel, folded } = modelFor(michaelPkx, heroPkx, remake, own);
   const replace = new Map([...own].map(([slot, prepared]) => [slot, { ...prepared, values: moves.heldAtRest(Float32Array.from(prepared.values), prepared.frames, field.restValues(hsd.parseModel(fieldModel)), folded) }]));
   const fieldDat = field.buildFieldModel(null, michaelPeople, { more, heroPkx: fieldModel, replace });
