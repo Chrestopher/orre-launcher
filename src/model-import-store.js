@@ -69,4 +69,16 @@ function paths(userData, id) {
   return { model: path.join(folder, 'model.pkx'), glb: path.join(folder, 'source.glb'), game: path.join(folder, 'game') };
 }
 
-module.exports = { PREFIX, directory, folderOf, list, save, remove, readModel, paths };
+// Sets which of a character's own animations it stands, walks and runs with in the story (imported-moves.js rolesOf:
+// each an animation's index, or null for the game's hero's moves); returns its entry as kept.
+function setRoles(userData, id, roles) {
+  const folder = folderOf(userData, id);
+  if (!folder) throw new Error('There\'s no such imported model.');
+  const file = path.join(folder, 'info.json'), info = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const kept = require('./imported-moves').cleanRoles(info, roles), temporary = `${file}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify({ ...info, roles: kept }, null, 2));
+  fs.renameSync(temporary, file);
+  return { ...info, roles: kept, id };
+}
+
+module.exports = { PREFIX, directory, folderOf, list, save, remove, readModel, paths, setRoles };

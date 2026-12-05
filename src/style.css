@@ -481,7 +481,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .pane-intro button { flex: none; }
 /* two lines of a setting's description, and More for the rest */
 .settings-pane small.clamp:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.more-toggle { grid-column: 1 / -1; justify-self: start; width: max-content; margin-top: -2px; padding: 0; border: 0; background: none; color: #9b2c80; font-size: 11px; font-weight: 700; cursor: pointer; }
+.more-toggle { display: block; grid-column: 1 / -1; justify-self: start; width: max-content; margin-top: -2px; padding: 0; border: 0; background: none; color: #9b2c80; font-size: 11px; font-weight: 700; cursor: pointer; }
 .more-toggle:hover { text-decoration: underline; }
 .more-toggle[hidden] { display: none; }
 :is(.tab-dot, .nav-dot)[hidden] { display: none; }
@@ -936,6 +936,9 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .customize-imported .helper { margin: 0; }
 .customize-imported-warnings { margin: 0; padding-left: 16px; }
 .customize-imported-warnings:empty { display: none; }
+.customize-imported-roles { display: grid; gap: 6px; }
+.customize-roles { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 10px; }
+.customize-roles select { min-width: 0; }
 #customize-hero-options, .customize-colour-sections { display: flex; flex-direction: column; gap: 8px; }
 #customize-hero-options[hidden], .customize-colour-sections[hidden], #customize-online-row[hidden] { display: none; }
 .customize-hero { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: inherit; text-align: left; }

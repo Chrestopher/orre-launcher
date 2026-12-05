@@ -13,6 +13,7 @@ const modelImport = require('../src/model-import');
 const rom = process.env.COLO_TEST_ROM || '';
 const glbFile = process.env.COLO_TEST_GLB || '';   // a rigged character .glb with PNG textures
 const ready = fs.existsSync(rom) && fs.existsSync(glbFile);
+const datOf = pkx => pkx.subarray(0x40, 0x40 + pkx.readUInt32BE(0));
 
 function wesModels() {
   const { Disc } = require('../src/disc'), fsys = require('../src/fsys'), disc = new Disc(rom);
@@ -41,6 +42,22 @@ test('a character plays Wes\'s field and battle clips, at his clip indices, with
     const joint = battle.readInt32BE(slots + i * 0xd0 + 0x4c + k * 4);
     assert.ok(joint === -1 || (joint >= 2 && joint < battleModel.joints.length), `slot ${i} joint ${joint}`);
   }
+});
+
+test('a character walks and runs with its own animations when they\'re picked, as fast as Wes', { skip: !ready }, () => {
+  const moves = require('../src/imported-moves'), { decodePng } = require('../src/pokemon-packs');
+  const decodeImage = bytes => { const i = decodePng(Buffer.from(bytes), { maxSide: 8192 }); return { width: i.width, height: i.height, rgba: i.rgba }; };
+  const glb = fs.readFileSync(glbFile), { pkx, info } = modelImport.convert(glb, { decodeImage });
+  const roles = moves.rolesOf(info);
+  if (!Number.isInteger(roles.walk)) return;   // (a model with no walking animation)
+  const remake = still => modelImport.convert(glb, { decodeImage, still, weights: importedHero.GAME_WEIGHTS }).pkx;
+  const { wesField } = wesModels(), wesPkx = field.asPkx(wesField);
+  const dat = field.asPkx(importedHero.buildFieldModel(pkx, wesField, { remake, roles })), model = hsd.parseModel(dat);
+  assert.ok(model.shapes.length <= 120, `${model.shapes.length} meshes`);
+  // the game moves a person by the lengths of its walk and run clips: as long as Wes's, it moves as fast as he does
+  const own = field.clipSlots(datOf(dat)), his = field.clipSlots(wesField);
+  for (const index of [2, 3]) assert.equal(own[index].end, his[index].end, `clip ${index} ends where Wes's does`);
+  assert.deepEqual(model.animations.slice(4), hsd.parseModel(wesPkx).animations.slice(4), 'the rest are Wes\'s');
 });
 
 const xdRom = process.env.COLO_TEST_XD_ROM || '';

@@ -694,7 +694,9 @@ function fieldInfo(heroBattlePkxXd, michaelPeople, { heroPkx = null } = {}) {
 // and jump off a crate (34), timed by their lengths. The hero's one model stands in for all of Michael's
 // (host/xd/player.c), so it carries every clip any of his has: each slot from the first model, in the order given, that
 // has that slot, fitted from that model's own skeleton.
-function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more = [], heroPkx = null } = {}) {
+// `replace`: clips of the hero's own to play at some slots instead (a Map of slot to { frames, values } on the hero's
+// skeleton: an imported character's own animations, imported-moves.js).
+function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more = [], heroPkx = null, replace = new Map() } = {}) {
   const { heroDat, hero, michael, slots, rig } = prepare(heroBattlePkxXd, michaelPeople, heroPkx);
   const rest = restValues(hero);
   const lists = [slots, ...more.map(people => {
@@ -712,6 +714,11 @@ function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more 
   const clips = from.map((k, index) => {
     if (k < 0) return null;
     const source = sources[k], slot = source.slots[index];
+    if (replace.has(index)) {
+      const own = replace.get(index), values = Float32Array.from(own.values);
+      steadyTurns(values, own.frames, rest);
+      return { samples: own.frames, values, end: own.frames === Math.ceil(slot.end) + 1 ? slot.end : own.frames - 1, flags: slot.flags };
+    }
     // the costumes without the Snag Machine (rinto_0100, rinto_1100, rinto_2100: the letter read in Phenac, the Snag
     // Machine put on) bend their arms and legs themselves, as his battle models do: their clips move targets the limbs
     // reach for, not the limbs, which as keyed stand in the T-pose; the limbs are put where the game draws them first

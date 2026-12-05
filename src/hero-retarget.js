@@ -6,9 +6,11 @@
 // The skeletons are matched limb by limb, as a person's: each model at its rest pose, made the same height, gives
 // its feet (the lowest joints moving vertices, one each side), its hips (where the legs meet), its head (the highest)
 // and its hands (the furthest out each side, off the legs). The chains between them pair up joint for joint, each with
-// the nearest of the same chain: hips to each foot, hips to head, and each shoulder to its hand. Matching by nearest
-// vertex doesn't work for Wes: his coat hangs where the others' legs are. A joint of the hero's on no chain (a hat, a
-// bag, fingers) keeps its rest pose on its parent; one of Wes's on no chain (his coat) isn't used.
+// the nearest of the same chain: hips to each foot, hips to the chest the arms hang from, the chest to the head, and
+// each shoulder to its hand. Matching by nearest vertex doesn't work for Wes: his coat hangs where the others' legs are.
+// A joint of the hero's on no chain (a hat, a bag, fingers) keeps its rest pose on its parent; one of Wes's on no chain
+// (his coat) isn't used. Where the hero has more joints than Wes (a Mixamo rig's collarbones, a longer spine), only one
+// of them turns as each joint of his, the one in its place, so a limb turns from where his does.
 //
 // Then, frame by frame, each chain joint of the hero turns in the world as its joint of Wes's turns from Wes's rest
 // pose. The rest poses aren't the same (arms out at other angles), so first each joint is turned to point along its
@@ -151,8 +153,9 @@ function commonAncestor(sk, a, b) {
   return 0;
 }
 
-// The chains of a skeleton: { hips, root (hips' ancestors, hips first), legs, arms, spine }, each limb a list of
-// joints from the body outwards.
+// The chains of a skeleton: { hips, root (hips' ancestors, hips first), legs, arms, spine, chest }, each limb a list of
+// joints from the body outwards. The chest is the joint of the spine the arms hang from (the higher, when they hang from
+// two), -1 when they hang from none above the hips.
 function limbs(sk) {
   const skinned = sk.middle.map((m, j) => (m ? j : -1)).filter(j => j >= 0);
   const pick = (list, score) => list.reduce((best, j) => (best < 0 || score(j) > score(best) ? j : best), -1);
@@ -163,39 +166,81 @@ function limbs(sk) {
   const onLegs = new Set(legs.flat());
   const head = pick(skinned.filter(j => !onLegs.has(j)), j => sk.middle[j][1]);
   const spine = pathDown(sk, hips, head), onSpine = new Set([hips, ...spine]);
+  let chest = -1;
   const arms = [-1, 1].map(sign => {
     const hand = pick(side(sign).filter(j => !onLegs.has(j) && !onSpine.has(j)), j => Math.abs(sk.middle[j][0]));
     if (hand < 0) return [];
     const shoulder = ancestry(sk, hand).find(k => onSpine.has(k));
-    return shoulder === undefined ? [hand] : pathDown(sk, shoulder, hand);
+    if (shoulder === undefined) return [hand];
+    if (spine.indexOf(shoulder) > spine.indexOf(chest)) chest = shoulder;
+    return pathDown(sk, shoulder, hand);
   });
-  return { hips, root: ancestry(sk, hips), legs, arms, spine };
+  return { hips, root: ancestry(sk, hips), legs, arms, spine, chest };
 }
 
 function matchJoints(source, target) {
   const ss = skeletonOf(source), ts = skeletonOf(target), sl = limbs(ss), tl = limbs(ts);
   const map = target.joints.map(() => -1), next = target.joints.map(() => -1), sourceNext = new Map();
+  const distance = (s, t) => Math.hypot(...sub(ss.at[s], ts.at[t]));
+  // The hips stay his hips (each leg's chain starts there, and would give them the leg's root), and no other joint of the
+  // hero's turns as his hips: Wes's hips joint sits on the ground between his feet, nearer a toe than his ankle is, and a
+  // toe on it turned the foot in.
+  const pinned = new Map([[tl.hips, sl.hips]]);
   // Each joint of a chain of the hero's goes to the nearest joint of Wes's chain (the skeletons are made the same
   // height): a chain that runs on past Wes's (a spine into a hat) leaves its last joints on his last.
   // Two of Wes's joints in one place (a leg's fixed root and the thigh the game bends under it) go to the deeper, the one
-  // that turns; and the hips stay his hips (each leg's chain starts there, and would give them the leg's root).
-  const pair = (tChain, sChain) => {
+  // that turns.
+  // Two or more of the hero's in a row on one of Wes's (a Mixamo arm's collarbone and shoulder, on Wes's shoulder, which
+  // has no collarbone before it): his joint turns the limb from where it is, so only the hero's joint nearest it turns
+  // as it does. Those before it in another place take the joints of Wes's chain before his that no joint of the hero's
+  // has, nearest first, and hold their rest pose on their parent when there are none: given Wes's shoulder's turn, a
+  // collarbone swings down with the arm and hangs it from the middle of the chest.
+  // `before`: Wes's joint for the joint before the chain (the chest, for the spine on from it)
+  const pair = (tChain, sChain, before = -1) => {
     if (!tChain.length || !sChain.length) return;
     tChain.forEach((j, i) => {
-      if (j === tl.hips) { map[j] = sl.hips; if (i + 1 < tChain.length) next[j] = tChain[i + 1]; return; }
-      let best = sChain[0];
-      for (const k of sChain) if (Math.hypot(...sub(ss.at[k], ts.at[j])) <= Math.hypot(...sub(ss.at[best], ts.at[j])) + 1e-6) best = k;
-      map[j] = best;
+      if (pinned.has(j)) map[j] = pinned.get(j);
+      else {
+        const open = sChain.filter(k => k !== sl.hips);
+        let best = open[0] ?? sChain[0];
+        for (const k of open) if (distance(k, j) <= distance(best, j) + 1e-6) best = k;
+        map[j] = best;
+      }
       if (i + 1 < tChain.length) next[j] = tChain[i + 1];
     });
+    let free = sChain.indexOf(before) + 1;   // Wes's joints from here on have none of the hero's before this run
+    for (let start = 0, end; start < tChain.length; start = end) {
+      const s = map[tChain[start]], previous = free;
+      for (end = start + 1; end < tChain.length && map[tChain[end]] === s; end++);
+      const run = tChain.slice(start, end);
+      free = sChain.indexOf(s) + 1;
+      // (on Wes's last joint, the hero's chain runs on past his, a foot's ankle into its toe: they all turn as his last)
+      if (free === sChain.length) continue;
+      let pivot = run.find(j => pinned.has(j));
+      if (pivot === undefined) pivot = run.reduce((best, j) => (distance(s, j) <= distance(s, best) + 1e-6 ? j : best));
+      const spare = sChain.slice(previous, free - 1);
+      for (const j of run.slice(0, run.indexOf(pivot)).reverse()) {
+        if (Math.hypot(...sub(ts.at[j], ts.at[pivot])) <= 1e-4) continue;
+        map[j] = spare.length ? spare.pop() : -1;
+      }
+    }
     sChain.forEach((j, i) => { if (i + 1 < sChain.length) sourceNext.set(j, sChain[i + 1]); });
   };
-  // The hips and what's above them, from the hips up; then the limbs
+  // The hips and what's above them, from the hips up; then the limbs. The spine is matched in two: up to the chest the
+  // arms hang from, on Wes's up to his, and on from it, on his from his chest, so a longer spine's chest (nearest Wes's
+  // neck or head) doesn't turn as his head, swinging the arms with it.
   tl.root.forEach((j, i) => { map[j] = sl.root[Math.min(i, sl.root.length - 1)]; });
-  pair([tl.hips, ...tl.spine], [sl.hips, ...sl.spine]);
+  if (tl.chest >= 0 && sl.chest >= 0) {
+    const t = tl.spine.indexOf(tl.chest) + 1, s = sl.spine.indexOf(sl.chest) + 1;
+    pair([tl.hips, ...tl.spine.slice(0, t)], [sl.hips, ...sl.spine.slice(0, s)]);
+    pair(tl.spine.slice(t), sl.spine.slice(s - 1), map[tl.chest]);
+    if (t < tl.spine.length) next[tl.chest] = tl.spine[t];
+  } else pair([tl.hips, ...tl.spine], [sl.hips, ...sl.spine]);
   tl.legs.forEach((chain, i) => pair([tl.hips, ...chain], [sl.hips, ...sl.legs[i]]));
   tl.arms.forEach((chain, i) => pair(chain, sl.arms[i]));
+  // the hips point up the spine, on both (each leg's chain started there too)
   next[tl.hips] = tl.spine[0] ?? -1;
+  if (sl.spine.length) sourceNext.set(sl.hips, sl.spine[0]);
   return { map, next, sourceNext, hips: tl.hips, scale: ts.height / ss.height, sourceRest: ss.world, targetRest: ts.world, sourceAt: ss.at, targetAt: ts.at };
 }
 
@@ -212,7 +257,7 @@ function retarget(source, clip, target, match = matchJoints(source, target)) {
   const restTurn = target.joints.map(() => IDENTITY3);
   for (let j = 0; j < target.joints.length; j++) {
     if (map[j] < 0) continue;
-    const s = map[j], n = onward(j, k => next[k], targetAt);
+    const s = map[j], n = onward(j, k => { let m = next[k]; while (m >= 0 && map[m] < 0) m = next[m]; return m; }, targetAt);
     let to = null;
     if (n !== undefined && n >= 0) {
       // Wes's joint for the hero's next one, or along Wes's own chain when both are on the same joint of his
