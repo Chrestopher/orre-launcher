@@ -33,3 +33,36 @@ print(json.dumps([at(32, 32), at(6, 32)]))
   assert.deepEqual(middle, [0, 0, 0, 255], 'the ball shows through the cloud');
   assert.deepEqual(edge, [200, 150, 220, 255], 'the cloud shows around the ball');
 });
+
+test('3DS models: a see-through shell drawn before the solid part inside it shows only its far side (Spiritomb)', { skip: !python }, () => {
+  const [spiritomb, after, solid, inside] = JSON.parse(run(`
+import ast, json
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_enclosing_cores')
+scope = {}
+exec(compile(ast.Module(body=[fn], type_ignores=[]), 'convert.py', 'exec'), scope)
+enclosing = scope['_enclosing_cores']
+
+def cube(half):
+    return [(x, y, z) for x in (-half, half) for y in (-half, half) for z in (-half, half)]
+
+def model(shell, face, face_half=1.0):
+    gf = {'meshes': [{'submeshes': [{'name': 'Swirl', 'positions': cube(3.0)}]},
+                     {'submeshes': [{'name': 'Face', 'positions': cube(face_half)}]}]}
+    return enclosing(gf, {'Swirl': shell, 'Face': face}, {})
+
+swirl = dict(shader='PDC_BodyGRE', blend_src=6, blend_dst=7, blend_enabled=True, depth_write=False,
+             render_layer=1, render_priority=1)
+face = dict(shader='PDC_pm_mikaruge_IncALW', blend_enabled=False, depth_write=True, render_layer=1, render_priority=2)
+print(json.dumps([
+    sorted(model(swirl, face)),
+    sorted(model(swirl, dict(face, render_priority=0))),          # drawn before the shell: the shell covers it
+    sorted(model(dict(swirl, depth_write=True), face)),           # a shell that writes depth hides it on the 3DS too
+    sorted(model(swirl, face, face_half=4.0)),                    # not inside it
+]))
+`));
+  assert.deepEqual(spiritomb, [[0, 0]], 'the swirl draws only its far side, so the face inside it shows');
+  assert.deepEqual(after, []);
+  assert.deepEqual(solid, []);
+  assert.deepEqual(inside, []);
+});
