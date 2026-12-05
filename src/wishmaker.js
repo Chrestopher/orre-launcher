@@ -103,14 +103,15 @@ function make(gift, seed) {
   return { personality, ivs, item, nature, moves, stats: values, data: mon };
 }
 
-// Which game the save is for: the Game Pak's code when the player chose one (as the disc read the cartridge's),
-// otherwise the save's own (gen3-save.js).
+// Which game the save is for: always the save's own (gen3-save.js), whose layout says where Jirachi goes. A Game Pak
+// the player chose is checked against it, as the disc read the cartridge's: it must be a North American game, and the
+// same game as the save (Ruby and Sapphire, which share a layout, count as one), or Jirachi isn't given.
 function gameFor(blocks, pakCode) {
   if (pakCode) {
     const game = PAK_GAMES[pakCode.slice(0, 3)];
     if (!game) throw new Error("The Game Pak chosen for this save isn't Ruby, Sapphire, Emerald, FireRed or LeafGreen.");
     if (pakCode[3] !== 'E') throw new Error('WISHMAKER Jirachi goes to North American (English) games only, as on the Bonus Disc.');
-    return game;
+    if (game !== blocks.gameId) throw new Error("The Game Pak chosen for this socket isn't the game this save is from.");
   }
   return blocks.gameId;
 }

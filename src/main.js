@@ -5414,6 +5414,9 @@ function registerHandlers() {
   // The Bonus Disc is the player's own, chosen once; the save is backed up to the GBA backups folder first.
   ipcMain.handle('receive-jirachi', async (_event, socket) => {
     if (operation || active) throw new Error('Finish the current task before changing game files.');
+    // A game left running from before the launcher closed may have this save open (its GBA link), and would write over Jirachi.
+    const held = heldGame();
+    if (held) throw new Error(`${shortGameName(held.game)} is still running from before (it was open when the launcher closed). Close it, then receive Jirachi.`);
     const entry = config.gba.sockets[String(socket)];
     if (!entry) throw new Error('Choose your save first.');
     const pakCode = entry.rom ? gbaLink.checkGamePak(entry.rom).code || '' : '';
@@ -5429,8 +5432,13 @@ function registerHandlers() {
     const backup = path.join(folder, `${path.parse(entry.save).name} before WISHMAKER Jirachi ${stamp}${path.extname(entry.save)}`);
     fs.writeFileSync(backup, before, { flag: 'wx' });
     const temporary = `${entry.save}.jirachi`;
-    fs.writeFileSync(temporary, result.buffer);
-    fs.renameSync(temporary, entry.save);
+    try {
+      fs.writeFileSync(temporary, result.buffer);
+      fs.renameSync(temporary, entry.save);
+    } catch (error) {
+      try { fs.rmSync(temporary, { force: true }); } catch (_) { /* nothing left to tidy */ }
+      throw error;
+    }
     log(`WISHMAKER Jirachi given to ${entry.save} (${result.game}), backed up to ${backup}.`);
     const item = result.item === gift.items[0] ? 'a Ganlon Berry' : 'a Salac Berry';
     return { ...state(), message: `JIRACHI joined your party, holding ${item}. Your save was backed up first.` };

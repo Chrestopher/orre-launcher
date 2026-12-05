@@ -130,6 +130,20 @@ test("Jirachi isn't given to a full party, another language's game or a damaged 
   assert.match(wishmaker.problem(damaged), /corrupted/);
 });
 
+test("a Game Pak that isn't the save's game is refused, and the save is left as it was", () => {
+  const fireRed = save({ game: 'frlg', money: 4321 }), untouched = Buffer.from(fireRed);
+  assert.match(wishmaker.problem(fireRed, { pakCode: 'BPEE' }), /isn't the game this save is from/);
+  assert.throws(() => wishmaker.give(fireRed, gift(), { pakCode: 'BPEE' }), /isn't the game this save is from/);
+  assert.deepEqual(fireRed, untouched, 'its money, PC and every other byte as they were');
+  assert.match(wishmaker.problem(save({ game: 'e' }), { pakCode: 'AXVE' }), /isn't the game this save is from/);
+  // Ruby and Sapphire share a layout: either Pak goes with a Ruby/Sapphire save, and Jirachi lands in its party
+  for (const pakCode of ['AXVE', 'AXPE']) {
+    const result = wishmaker.give(save(), gift(), { pakCode });
+    assert.equal(gen3.blocks(result.buffer).sb1[0x234], 3);
+  }
+  assert.equal(gen3.blocks(wishmaker.give(fireRed, gift(), { pakCode: 'BPRE' }).buffer).sb1[0x34], 3);
+});
+
 test('without the Bonus Disc, the built-in gift makes the Jirachi the gift above makes', () => {
   const built = bonusDisc.builtIn(), ours = { ...gift(), natures: built.natures };   // the test gift fills in one nature only
   for (const seed of [0, 0x180E, 0x3669, 0xFFFF]) assert.deepEqual(wishmaker.make(built, seed).data, wishmaker.make(ours, seed).data);
