@@ -119,7 +119,8 @@
       "Customize: Brendan, May, Red and Leaf walk and run with their own field models' moves in Pokémon Colosseum, as the game plays them; they were shown Wes's moves instead. Fixed feet turning inward in Wes's and Michael's moves on some heroes and imported characters (Leaf, May and Mixamo's X Bot among them), and legs that barely swung in Michael's moves on the heroes in XD.",
       "Customize: an imported character can stand, walk and run in the story with its own animations instead of Wes's or Michael's moves: pick them under In the story (animations named Idle, Walking or Running are picked for you). Walking and running are timed to the game's own, so it moves at the usual speed, and an animation that walks forward stays in place.",
       "The rides between places show the hero you play as: when you travel on the world map, Brendan, May, Red, Leaf or your imported character rides Wes's motorcycle in Colosseum, and Wes or a Game Boy Advance hero rides Michael's scooter in XD, with Rui, Umbreon and Espeon, or Jovi still along for the ride. The launcher makes them once for your disc.",
-      "When a game stops responding and Windows closes it, the launcher now says so (\"stopped responding and was closed\") instead of only showing the exit code 0xCFFFFFFF."
+      "When a game stops responding and Windows closes it, the launcher now says so (\"stopped responding and was closed\") instead of only showing the exit code 0xCFFFFFFF.",
+      "The Bigger teams hint (Settings → Battles) now says how its Pokémon are chosen with the randomizer."
     ],
     "game": [
       "Fixed XD crashing in battle with big Pokémon models, such as the 3DS models of Generation 7 legendaries like Dawn Wings Necrozma, most often as a Poké Ball or Snag Ball was thrown: XD now has 16 MB more memory for battle models and effects.",
@@ -258,7 +259,8 @@
       "Purify them all at once: in XD, when two or more Shadow Pokémon in the Purification Chamber are ready and the PC has room for them all, the hologram asks whether to purify them together, with one jingle and one message naming them and the box they went to. Lugia still gets its own ceremony, a Pokémon that already knows four moves still asks which to forget, and the Name Rater in Agate Village can nickname them afterwards.",
       "Fixed the descriptions of Generation 4, 5 and 6 moves and pack moves using a bigger font than the game's own on the summary's moves page, so they ran below the box (Close Combat) or past its edge (Poison Jab): they now match the game's own descriptions and fit inside the box, in both games.",
       "Fixed the world map's motorcycle (Colosseum) and scooter (XD) still showing Wes or Michael when you play as someone else.",
-      "When a game stops responding (the picture freezes while the sound plays on), it now writes where it stopped to the activity log after 10 seconds, so a bug report sent with Send logs shows what froze it."
+      "When a game stops responding (the picture freezes while the sound plays on), it now writes where it stopped to the activity log after 10 seconds, so a bug report sent with Send logs shows what froze it.",
+      "Fixed Bigger teams filling a randomized trainer's team with legendary Pokémon whenever the randomizer gave it one, so trainers such as Thug Zook came with a Shadow Palkia, a Giratina and a Regigigas back to back: the Pokémon it adds are now as random as the rest of the team, or close in strength to the team's own Pokémon with Similar strength on."
     ]
   },
   "releases": [
