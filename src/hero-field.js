@@ -748,4 +748,6 @@ module.exports = {
   fieldDat, compactDat, clipSlots, encodeTrack, keyFrames, movedChannels, softReach, placeGroups, legJoints, matchPlaces, asPkx,
   // for imported-hero.js, which moves Wes's field and battle clips onto an imported character
   longerClips,
+  // for hero-vehicle.js, which puts a hero on Colosseum's motorcycle and XD's scooter
+  rigEdits, objectsOf,
 };
