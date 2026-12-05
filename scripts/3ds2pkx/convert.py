@@ -686,29 +686,50 @@ def _stencil_fires(gf, gf_mats, tex_dict, shader_regs=None):
 
 
 def _enclosing_cores(gf, gf_mats, fire):
-    """The flame cores (_stencil_fires) that are a cloud around a body, as Gastly's gas is around its ball: they
-    write no depth, and their box holds a whole other part's. The 3DS draws such a core before the body, so the body
-    covers it and the cloud shows only around it; drawn solid here, the core hid the body. These draw only their far
-    side, which the body is in front of, so the cloud still shows all around it. (Weezing's smoke writes depth: a
-    flame, not a cloud.)"""
+    """The parts that are a cloud around a body, as Gastly's gas is around its ball, by (mesh index, submesh index):
+    they write no depth, and their box holds a whole other part's. The 3DS draws such a part before the body, so the
+    body covers it and the cloud shows only around it; drawn here in the see-through pass after the body, its near
+    side hid the body. These draw only their far side, which the body is in front of, so the cloud still shows all
+    around it.
+
+    - Flame cores (_stencil_fires, `fire`) around any other part but a flame. (Weezing's smoke writes depth: a
+      flame, not a cloud.)
+    - See-through shells (alpha blended, as Spiritomb's swirl, nearly solid) around a solid part the 3DS draws after
+      them (a later render layer or priority): Spiritomb's face, inside its swirl, didn't show."""
     def box(points):
         axes = list(zip(*points))
         return [min(a) for a in axes[:3]], [max(a) for a in axes[:3]]
 
-    out = set()
-    for mi, si in fire:
-        core = gf['meshes'][mi]['submeshes'][si]
-        if (gf_mats.get(core['name']) or {}).get('depth_write', True):
-            continue
-        lo, hi = box(core['positions'])
+    def order(m):
+        return m.get('render_layer', 0), m.get('render_priority', 0)
+
+    def encloses(mi, si, inside):
+        lo, hi = box(gf['meshes'][mi]['submeshes'][si]['positions'])
         for mj, mesh in enumerate(gf['meshes']):
             for sj, sm in enumerate(mesh['submeshes']):
-                shader = ((gf_mats.get(sm['name']) or {}).get('shader') or '').lower()
-                if (mj, sj) == (mi, si) or not sm['positions'] or 'fire' in shader:
+                if (mj, sj) == (mi, si) or not sm['positions'] or not inside(gf_mats.get(sm['name']) or {}):
                     continue
                 inner_lo, inner_hi = box(sm['positions'])
                 if all(lo[k] <= inner_lo[k] and inner_hi[k] <= hi[k] for k in range(3)):
-                    out.add((mi, si))
+                    return True
+        return False
+
+    out = set()
+    for mi, si in fire:
+        core = gf['meshes'][mi]['submeshes'][si]
+        if not (gf_mats.get(core['name']) or {}).get('depth_write', True) and \
+                encloses(mi, si, lambda m: 'fire' not in (m.get('shader') or '').lower()):
+            out.add((mi, si))
+    for mi, mesh in enumerate(gf['meshes']):
+        for si, sm in enumerate(mesh['submeshes']):
+            shell = gf_mats.get(sm['name']) or {}
+            if (mi, si) in out or not sm['positions'] or shell.get('depth_write', True) \
+                    or (shell.get('blend_src'), shell.get('blend_dst')) != (6, 7) \
+                    or 'fire' in (shell.get('shader') or '').lower():
+                continue
+            if encloses(mi, si, lambda m: m.get('depth_write', True) and not m.get('blend_enabled')
+                        and order(m) > order(shell)):
+                out.add((mi, si))
     return out
 
 
