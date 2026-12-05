@@ -123,6 +123,7 @@
     ],
     "game": [
       "Fixed XD crashing in battle with big Pokémon models, such as the 3DS models of Generation 7 legendaries like Dawn Wings Necrozma, most often as a Poké Ball or Snag Ball was thrown: XD now has 16 MB more memory for battle models and effects.",
+      "Fixed a likely cause of the game freezing on Windows with the Vulkan renderer, most often on NVIDIA graphics as another window such as the launcher comes in front, with Windows then saying the game isn't responding: the game now takes the messages the graphics driver sends its window while it waits for the driver. If it ever waits over 5 seconds, the activity log says which driver call it was waiting for.",
       "Making Pokémon models from your Battle Revolution disc is much faster (nearly 4× faster on a 4-core PC, and faster still on more cores) with the same models and icons.",
       "A later generation's Pokémon without a model of its own is Substitute's doll in XD as well as Colosseum, as Pokémon models in the launcher asks.",
       "Dancer: a Pokémon with it joins in each dance move another Pokémon uses, at once, in both games.",
