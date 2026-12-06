@@ -280,6 +280,7 @@ test('an Alola form\'s row evolves into the next Alola form, and the Pokédex sh
 
   // the 3DS games' evolutions into an Alola form that this game makes into the usual form: shown as not here
   assert.deepEqual(evolutionWays.regionalOnly(10776).map(each => [each.from, each.text, each.blocked]), [[25, 'Can\'t evolve here', true]]);
-  assert.deepEqual([10790, 10791, 10878].map(n => evolutionWays.regionalOnly(n)[0]?.from), [102, 104, 744]);
+  assert.deepEqual([10790, 10791].map(n => evolutionWays.regionalOnly(n)[0]?.from), [102, 104]);
+  assert.deepEqual(evolutionWays.regionalOnly(10878), [], 'Midnight Lycanroc: Rockruff evolves into it here, holding a Moon Stone');
   assert.deepEqual(evolutionWays.regionalOnly(10780), [], 'Alolan Ninetales: Alolan Vulpix evolves into it here');
 });

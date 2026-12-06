@@ -2531,7 +2531,11 @@ async function playGame(installation = null, battle = null, { restarted = false 
   if (!battle) storyPokemon = together.pokemonRules(withFairyType(settings));
   // XD's story played as another hero: their field models, made once for the disc (hero-field.js); Colosseum's: the
   // Game Boy Advance heroes' battle models with Wes's Snag Machine motions (hero-snag.js)
+  // the rides between places (Colosseum's motorcycle, XD's scooter) with each hero on them (hero-vehicle.js), made once
+  // for the disc alongside them
+  const heroVehiclesMade = supports('playAs') && !battle ? makeVehicles(rom, chosen.id) : null;
   const heroFields = supports('playAs') && !battle ? await makeFieldModels(rom, chosen.id) : null;
+  const heroVehicles = heroVehiclesMade ? await heroVehiclesMade : null;
   // the Customize page's hero for the story, played whatever hero the save was made with
   let storyHero = !battle && supports('playAs') ? chosenStoryHero(chosen.id) : null;
   // an imported character takes Wes's place: the story plays as Wes, with the character's models in place of his
@@ -2565,6 +2569,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(!battle && supports('ecard') && config.ecardFolder ? { COLO_ECARD: config.ecardFolder, COLO_ECARD_NEXT: ecardNextFile() } : {}),
     ...(supports('randomizer') ? { COLO_RANDOMIZER_LOG: spoilerFile() } : {}),
     ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
+    ...(heroVehicles ? { COLO_HERO_VEHICLES: heroVehicles } : {}),
     ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
@@ -4188,6 +4193,21 @@ function makeFieldModels(rom, game = 'xd') {
       done(folder || null);
     });
     worker.once('error', error => { log(`The heroes' ${what} couldn't be made: ${error.message}`); done(null); });
+  });
+}
+
+// The rides between places with each hero on them, made in a worker (hero-vehicle-worker.js): their folder, or null
+// (the rides then show Wes, or Michael, whoever the story plays as).
+function makeVehicles(rom, game = 'colosseum') {
+  const worker = new Worker(path.join(__dirname, 'hero-vehicle-worker.js'), { workerData: { rom, game, root: path.join(app.getPath('userData'), `hero-vehicles-${game}`) } });
+  return new Promise(resolve => {
+    const done = value => { resolve(value); worker.terminate(); };
+    worker.once('message', ({ folder, failed, error }) => {
+      if (error) log(`The heroes' rides between places couldn't be made: ${error}`);
+      for (const [hero, why] of Object.entries(failed || {})) log(`${hero}'s rides between places couldn't all be made: ${Object.entries(why).map(([what, reason]) => `${what}: ${reason}`).join('; ')}`);
+      done(folder || null);
+    });
+    worker.once('error', error => { log(`The heroes' rides between places couldn't be made: ${error.message}`); done(null); });
   });
 }
 
