@@ -74,6 +74,11 @@ const XT = { size: 0x38, darkFlags: 0x04, kind: 0x05, name: 0x06, pokemon: 0x1c 
 const XDD = { size: 0x18, level: 0x02, row: 0x06, moves: 0x0c };
 // Shadow ids whose species the game checks, so they keep it (host/randomizer.c): XD-001 Lugia, the Togepi a script gives
 const XD_FIXED_SHADOWS = { 73: 'XD-001 must stay a Lugia: the Purification Chamber only purifies it as one.', 81: 'This Togepi must stay a Togepi: a trade later in the story asks for it.' };
+// Each trainer's battle model: a number on its row (+0x10, a u32 in Colosseum, a u16 in XD) into main.dol's table of
+// {archive group, resource} rows, as the battle loads it (Colosseum sequence.c wazaSequenceTrainerCreate, 12-byte rows;
+// XD Sequence_LoadTrainer, trainer_pkx_data's 8-byte rows). A model's archive is the pkx_ one whose header names that group.
+const TRAINER_MODELS = { colosseum: { table: 0x80370840, count: 76, size: 12 }, xd: { table: 0x8040ce88, count: 68, size: 8 } };
+const TRAINER_MODEL_AT = 0x10;
 // What each XD shop is, from the floors whose scripts open it (script class 40, function 0x27)
 const XD_SHOPS = [
   'Realgam Tower shop', 'Phenac City Poké Mart', 'Phenac City Poké Mart (2F)', 'Pyrite Town Poké Mart', 'Pyrite Town vending machine',
@@ -183,7 +188,8 @@ function readColosseum(disc) {
     const team = Array.from({ length: TEAM }, (_, k) => colosseumMember(data, first + k));
     if (!team.some(Boolean)) continue;
     for (let k = 0; k < TEAM; k++) raw.set(first + k, data.subarray(COLO.rows.offset + (first + k) * COLO.rows.size, COLO.rows.offset + (first + k + 1) * COLO.rows.size));
-    trainers.push({ key: `t${index}`, deck: 0, index, first, className: classes[data[at + 3]] || '', name: clean(name), group: 'Story', team });
+    trainers.push({ key: `t${index}`, deck: 0, index, first, className: classes[data[at + 3]] || '', name: clean(name), group: 'Story', team,
+      model: data.readUInt32BE(at + TRAINER_MODEL_AT) });
   }
   // the Shadow Pokémon's rows (every row with its Shadow id), for a Shadow Pokémon met more than once
   const shadowRows = {};
@@ -296,7 +302,8 @@ function readXd(disc) {
         team.push(xdMember(rows, ref, count));
       }
       if (!team.some(Boolean) || !latin(name)) continue;
-      trainers.push({ key: `${kind}:${index}`, deck: kind, index, className: '', name: clean(name), group: label, team, classId: tr[at + XT.kind] });
+      trainers.push({ key: `${kind}:${index}`, deck: kind, index, className: '', name: clean(name), group: label, team, classId: tr[at + XT.kind],
+        model: tr.readUInt16BE(at + TRAINER_MODEL_AT) });
     }
     for (const trainer of trainers) if (trainer.deck === kind)
       for (const member of trainer.team) if (member && !member.shadow) member.shared = users.get(member.row) > 1;
@@ -520,14 +527,34 @@ function placeTrainers(trainers, battles, game) {
 function readStoryData(rom) {
   const disc = new Disc(rom);
   try {
-    if (xdDisc.isXd(disc)) return readXd(disc);
-    return readColosseum(disc);
+    const data = xdDisc.isXd(disc) ? readXd(disc) : readColosseum(disc);
+    // each trainer's model, where the disc has its archive (the page draws its portrait from it: storyTrainerModel)
+    data.trainerModels = trainerModels(disc, data.game);
+    for (const trainer of data.trainers) if (!data.trainerModels[trainer.model]) trainer.model = 0;
+    return data;
   } finally { disc.close(); }
 }
 
-// What the renderer shows: everything but the raw rows
+// The trainer models' archives, by model number: { file } or null (row 0 is no model)
+function trainerModels(disc, game) {
+  const { table, count, size } = TRAINER_MODELS[game], groups = new Map();
+  for (const [name, entry] of disc.files) {
+    if (!name.startsWith('pkx_') || !name.endsWith('.fsys') || entry.size < 0x60) continue;
+    const head = disc.read(entry.offset, 0x10);
+    if (head.toString('latin1', 0, 4) === 'FSYS') groups.set(head.readUInt32BE(8), name);
+  }
+  let dol, at;
+  try { dol = pokedex.readDol(disc); at = pokedex.dolOffset(dol, table); } catch { return []; }
+  if (at + count * size > dol.length) return [];
+  return Array.from({ length: count }, (_, model) => {
+    const file = model && groups.get(dol.readUInt32BE(at + model * size));
+    return file ? { file } : null;
+  });
+}
+
+// What the renderer shows: everything but the raw rows and where the models are
 function view(data) {
-  const { raw, ...rest } = data;
+  const { raw, trainerModels: _models, ...rest } = data;
   return rest;
 }
 

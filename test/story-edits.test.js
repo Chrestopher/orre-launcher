@@ -207,3 +207,19 @@ test('XD\'s disc: its story trainers by place, Mt. Battle\'s and the Orre Coloss
   const placed = data.trainers.filter(trainer => whereIs(data, trainer.key) && !data.places.find(area => area.other)?.rooms.some(room => room.cards.some(card => card.stages[0].keys.includes(trainer.key))));
   assert.ok(placed.length >= 380, `${placed.length} of XD's trainers are in a place`);
 });
+
+// Each trainer's battle model, for the portrait on its card: its archive, and the model held at its idle's first frame
+test('both discs: every trainer\'s battle model, read as its portrait draws it', { skip: withDisc(colosseumDisc).skip || withDisc(xdDisc).skip }, () => {
+  const heroLook = require('../src/hero-look');
+  for (const [rom, checks] of [[colosseumDisc, { t15: 'pkx_hunter_m_a2.fsys', t162: 'pkx_boss555_a1.fsys', t425: 'pkx_boss_s_a1.fsys' }],
+    [xdDisc, { '1:12': 'pkx_ojisan1_0101.fsys', '1:2': 'pkx_mirrabo_0101.fsys', '1:199': 'pkx_bigboss_1101.fsys', '1:200': 'pkx_bigboss_0101.fsys' }]]) {
+    const data = se.readStoryData(rom), byKey = new Map(data.trainers.map(trainer => [trainer.key, trainer]));
+    assert.deepEqual(data.trainers.filter(trainer => !data.trainerModels[trainer.model]).map(trainer => trainer.key), [], `${data.game}: a model for every trainer`);
+    for (const [key, file] of Object.entries(checks)) assert.equal(data.trainerModels[byKey.get(key).model].file, file, `${data.game} ${key}`);
+    assert.equal(se.view(data).trainerModels, undefined, 'the archives stay in the main process');
+    const { model, clip } = heroLook.readTrainer(rom, data.game, data.trainerModels[byKey.get(Object.keys(checks)[0]).model]);
+    assert.ok(model.joints.length && model.textures.length, `${data.game}: the model`);
+    assert.equal(clip.frames, 1);
+    assert.equal(clip.values.length, model.joints.length * 9, `${data.game}: its idle's first frame`);
+  }
+});

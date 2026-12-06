@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('colo', {
   storyEditorSave: entry => ipcRenderer.invoke('story-editor-save', entry),
   storyEditorExport: id => ipcRenderer.invoke('story-editor-export', id),
   storyEditorImport: paths => ipcRenderer.invoke('story-editor-import', paths),
+  storyTrainerModel: model => ipcRenderer.invoke('story-trainer-model', model),
   copyActivityLog: () => ipcRenderer.invoke('copy-activity-log'),
   saveActivityLog: () => ipcRenderer.invoke('save-activity-log'),
   checkTools: () => ipcRenderer.invoke('check-tools'),

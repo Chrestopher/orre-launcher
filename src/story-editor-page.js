@@ -7,6 +7,8 @@
 // and while the two teams match, a change to one goes to the other too. A Shadow Pokémon is one Pokémon wherever it's
 // met, so a change to it shows in every battle it's in. The version marked to play with is what the game's story uses.
 
+import { portraitHtml, fillPortraits } from './trainer-portraits.js';
+
 const $ = id => document.getElementById(id);
 const message = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const SAVE_DELAY = 400;
@@ -50,7 +52,7 @@ function baseStatus() {
   if (!version) return 'Change any trainer\'s Pokémon or any shop to start a version of your own. The game plays as the disc has it until then.';
   const { trainers, shadows, shops } = version.summary || { trainers: 0, shadows: 0, shops: 0 };
   const parts = [plural(trainers, 'trainer'), `${shadows} Shadow Pokémon`, plural(shops, 'shop')];
-  const playing = state.active === version.id ? 'You play with this version.' : state.active ? 'You play with another version.' : 'You play without edits: turn on Play with this version to use it.';
+  const playing = state.active === version.id ? 'You play with this version, except in online co-op, which plays the disc as it is.' : state.active ? 'You play with another version.' : 'You play without edits: turn on Play with this version to use it.';
   return `${parts.join(', ')} changed. ${playing}`;
 }
 
@@ -294,7 +296,7 @@ function searchHtml(q) {
   return results.map(({ card, place, area }) => {
     const trainer = lookup.trainers.get(card.stages[0].keys[0]);
     const team = trainer.team.map((_, k) => memberOf(trainer, k)).filter(Boolean).slice(0, 6).map(member => sprite(member.species, ' small')).join('');
-    return `<button class="se-result" type="button" data-room="${escape(place.key)}" data-card="${escape(card.key)}">
+    return `<button class="se-result" type="button" data-room="${escape(place.key)}" data-card="${escape(card.key)}">${portraitHtml(state.game, trainer.model, 'small')}
       <span class="se-result-name"><b>${escape(card.name)}</b>${cardEdited(card) ? '<i class="se-dot" title="Edited"></i>' : ''}<small>${escape(card.className)}</small></span>
       <small class="se-result-where">${escape(area.name)} › ${escape(place.name)}</small><span class="se-result-team">${team}</span></button>`;
   }).join('');
@@ -394,7 +396,7 @@ function cardHtml(card) {
   const firstEmpty = trainer.team.findIndex((_, k) => !memberOf(trainer, k));
   const editor = open && open.card === card.key && open.key === key ? `<div class="se-editor" data-key="${escape(key)}">${fillValues(memberHtml(trainer, open.k))}</div>` : '';
   return `<article class="se-card${edited ? ' edited' : ''}" data-card="${escape(card.key)}" data-key="${escape(key)}">
-    <header class="se-card-head"><div class="se-card-who"><h3>${escape(card.name)}</h3><small>${escape(card.className)}${stage.with?.length ? ` · with ${escape(stage.with.join(' and '))}` : ''}</small></div>
+    <header class="se-card-head"><div class="se-card-ident">${portraitHtml(state.game, trainer.model)}<div class="se-card-who"><h3>${escape(card.name)}</h3><small>${escape(card.className)}${stage.with?.length ? ` · with ${escape(stage.with.join(' and '))}` : ''}</small></div></div>
       <div class="se-card-tags">${shadowTags}${edited ? '<span class="badge se-edited-badge">Edited</span>' : ''}
       ${trainerEdited(trainer) ? '<button class="subtle se-small" type="button" data-action="reset-trainer" title="Put back the disc\'s team for this battle">Reset</button>' : ''}</div></header>
     ${card.stages.length > 1 ? `<div class="se-switch"><span class="se-switch-label">Battle</span><div class="se-seg" role="tablist">${card.stages.map((each, i) =>
@@ -876,6 +878,9 @@ function wire() {
 }
 
 wire();
+// Each card's trainer portrait is drawn once it's shown (trainer-portraits.js), however the card came to be drawn
+const portraitsDue = new MutationObserver(() => { if (visible && state) fillPortraits($('page-story'), state.game); });
+portraitsDue.observe($('page-story'), { childList: true, subtree: true });
 window.coloStoryEditor = {
   show() { visible = true; load(); },
   hide() { visible = false; flush(); }

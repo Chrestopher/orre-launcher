@@ -2318,6 +2318,17 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 @keyframes se-flash { 0%, 30% { border-color: var(--dex-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--dex-accent) 25%, transparent); } }
 .se-card-solo { border: 0; padding: 0; box-shadow: none; background: transparent; }
 .se-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.se-card-ident { display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* a trainer's portrait: their battle model's head and shoulders (trainer-portraits.js), on the Pokédex's stage */
+.se-portrait { flex: none; display: block; width: 52px; height: 52px; overflow: hidden; border: 1px solid var(--dex-line); border-radius: 12px; background: var(--dex-stage); }
+.se-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.se-portrait:not(.ready) { animation: se-portrait-wait 1.2s ease-in-out infinite alternate; }
+@keyframes se-portrait-wait { from { opacity: .55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .se-portrait:not(.ready) { animation: none; } }
+.se-portrait.small { width: 38px; height: 38px; border-radius: 9px; }
+.se-result:has(> .se-portrait) { grid-template-columns: auto minmax(0, 1fr); column-gap: 9px; }
+.se-result > .se-portrait { grid-row: 1 / span 3; align-self: center; }
+.se-result:has(> .se-portrait) > :not(.se-portrait) { grid-column: 2; }
 .se-card-who h3 { margin: 0; font-size: 15.5px; letter-spacing: -.02em; }
 .se-card-who small { color: var(--dex-muted); font-size: 11.5px; }
 .se-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

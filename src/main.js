@@ -2517,12 +2517,18 @@ function storyEditorState() {
   return { game, active: entry.active, takesEdits,
     versions: versions.map(version => ({ ...version, summary: storyEdits.summarize(data, version) })) };
 }
-// The version chosen for `game` as the game's file, or null with none chosen (or a game from before the editor)
-function prepareStoryEdits(rom, root, game, folder) {
+// The version chosen for `game` as the game's file, or null with none chosen (or a game from before the editor). Online
+// co-op (`coop`) plays the disc as it is: the other player's game can't be given the same version (the room carries only
+// the host's Pokémon settings), and two games with other trainers part their battles (the game's host/netcoop.c).
+function prepareStoryEdits(rom, root, game, folder, coop = false) {
   const file = path.join(folder, `story-edits-${game}.txt`);
   try {
     const entry = readStoryStore()[game], chosen = entry?.versions.find(version => version.id === entry.active);
     if (!chosen) { fs.rmSync(file, { force: true }); return null; }
+    if (coop) {
+      log(`Story editor: online co-op plays the disc's trainers and shops, without your edits ("${chosen.name}"), so both games have the same ones.`);
+      return null;
+    }
     if (!onlineFeatures(root, game).storyEdits) {
       log(`Story editor: this version of the game can't play your edits ("${chosen.name}"). Update the game to play with them.`);
       return null;
@@ -2603,7 +2609,9 @@ async function playGame(installation = null, battle = null, { restarted = false 
   const gameSettingsFile = path.join(cacheFolder, 'game-settings.json');
   keepGameSettings(gameSettingsFile);
   // the Story editor's chosen version: its trainers' Pokémon and shops, written for the game (story-edits.js)
-  const storyEditsFile = !battle && supports('storyEditor') ? prepareStoryEdits(rom, root, chosen.id, cacheFolder) : null;
+  const storyEditsFile = !battle && supports('storyEditor') ? prepareStoryEdits(rom, root, chosen.id, cacheFolder, Boolean(playingTogether)) : null;
+  // (a co-op room hosted from this story isn't opened while it plays with edits: getHello below)
+  if (!battle) storyEditsOn = Boolean(storyEditsFile);
   // The launcher link (src/game-link.js): the game shows its save to the Pokémon page over it and takes Shadowtrade's
   // commands (host/launcherlink.c, host/shadowtrade.c)
   if (!battle && trades().busy) throw new Error('Shadowtrade is changing your save. Play again in a moment.');
@@ -2722,6 +2730,7 @@ let storyGame = null;            // the game whose story is running ('colosseum'
 let storyLive = null;            // its live picture and commands (shadowtrade.LiveGame), while it runs
 let storyCoop = null;            // live co-op room controller (together.wireLiveHost) for the running story
 let storyPokemon = null;         // the running story's Pokémon (together.pokemonRules), for a co-op room hosted from it
+let storyEditsOn = false;        // the running story plays with the Story editor's edits, which online co-op can't share
 let playingTogetherRelay = null; // relay for a game launched via playTogether()
 let playingTogetherState = null; // active room snapshot while playTogether() is running
 let shadowtradeTrades = null;
@@ -2772,6 +2781,8 @@ function wireStoryLive(link, gameId) {
   storyCoop = together.wireLiveHost(link, {
     game: gameId,
     getHello: (overrideName, options = {}) => {
+      // (shown in the game's Co-op tab: 127 characters at most, plain letters)
+      if (storyEditsOn) throw new Error('This story plays with your Story editor edits, which co-op can\'t share. Turn off Play with this version, then play again.');
       const installed = game.installed(config.repo, gameId);
       const build = together.coopBuild(gameId, installed);
       return {
@@ -5250,6 +5261,12 @@ function registerHandlers() {
   ipcMain.handle('story-editor', () => {
     requireFeature('storyEditor', 'The Story editor');
     return { ...storyEditorState(), data: storyEdits.view(storyDiscData()) };
+  });
+  // A trainer's battle model by its number (story-edits.js trainerModels), for the portrait on its card; null for none
+  ipcMain.handle('story-trainer-model', (_event, model) => {
+    requireFeature('storyEditor', 'The Story editor');
+    const rom = port.validateRom(config.rom, config.game), data = storyDiscData(rom), file = data.trainerModels?.[Number(model)];
+    return file ? heroAsk({ rom, game: data.game, trainer: file }) : null;
   });
   // { active, versions }: the game's whole entry, as the page has it now
   ipcMain.handle('story-editor-save', (_event, entry) => {
