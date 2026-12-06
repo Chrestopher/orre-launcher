@@ -309,23 +309,57 @@ def main():
         }
     pokepic_index = None
 
+    # (the launcher sets USUM2PKX_JOBS by the memory free: each worker holds a model or two of its own)
     count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(16, os.cpu_count() or 1)
     count = max(1, min(count, len(numbers)))
     setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
-    if count == 1:
-        start(setup)
-        for i, n in enumerate(numbers, 1):
-            lines = make_one(n)
-            print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
-    else:
-        from concurrent.futures import ProcessPoolExecutor, as_completed
-        # Start heavy multi-form Pokémon first so workers stay balanced to the end.
-        work_order = sorted(numbers, key=lambda n: -weights.get(n, 1))
-        with ProcessPoolExecutor(count, initializer=start, initargs=(setup,)) as pool:
-            futures = [pool.submit(make_one, n) for n in work_order]
-            for i, fut in enumerate(as_completed(futures), 1):
-                lines = fut.result()
-                print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
+    # Heavy multi-form Pokémon first, so the workers stay balanced to the end
+    left = sorted(numbers, key=lambda n: -weights.get(n, 1))
+    done, errors = [0], {}
+
+    def finished(n, ok, lines):
+        if ok:
+            done[0] += 1
+            print('\n'.join(lines + ['Made %d of %d Pokémon' % (done[0], len(numbers))]), flush=True)   # the launcher's progress
+        else:
+            errors[n] = lines
+
+    # A Pokémon that fails is made again, with half the workers, then alone: a run of hundreds stopped at the first one,
+    # and a computer short of memory for so many workers failed one in a different way each time (a MemoryError, then
+    # Python's own "Executing a cache", "'cell' and 'float'", player report Dec 6)
+    while left:
+        errors = {}
+        if count == 1:
+            if not here:
+                start(setup)
+            for n in left:
+                finished(*make_or_say(n))
+        else:
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+            with ProcessPoolExecutor(count, initializer=start, initargs=(setup,)) as pool:
+                futures = {pool.submit(make_or_say, n): n for n in left}
+                for fut in as_completed(futures):
+                    try:
+                        finished(*fut.result())
+                    except Exception as error:   # noqa: BLE001 (a worker that died: BrokenProcessPool, and the rest after it)
+                        errors[futures[fut]] = ['#%d: %s: %s' % (futures[fut], type(error).__name__, error)]
+        failed = [n for n in left if n in errors]
+        if failed and count > 1:
+            print('%d Pokémon weren\'t made with %d at once; making them again with %d' % (len(failed), count, max(1, count // 2)), flush=True)
+        elif failed:
+            for n in failed:
+                print('\n'.join(errors[n]), flush=True)
+            raise SystemExit('%d Pokémon couldn\'t be made (%s); the others were. Please report it.'
+                             % (len(failed), ', '.join('#%d' % n for n in failed)))
+        left, count = failed, max(1, count // 2)
+
+
+def make_or_say(n):
+    """make_one, or where this Pokémon can't be made, a line that says why (n, made, its lines)."""
+    try:
+        return n, True, make_one(n)
+    except Exception as error:   # noqa: BLE001 (any converter error is one Pokémon's)
+        return n, False, ['#%d: couldn\'t be made: %s: %s' % (n, type(error).__name__, error)]
 
 
 if __name__ == '__main__':
