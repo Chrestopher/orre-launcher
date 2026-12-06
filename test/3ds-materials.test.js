@@ -169,3 +169,35 @@ print(json.dumps({'pancham': hole(iris('Iris2.tga')), 'no hole': hole(iris('Iris
   // the hole only where the second texture has one and reads the iris's own coordinates
   assert.deepEqual(out, { pancham: 'iris2.tga', 'no hole': null, dummy: null, 'own place': null });
 });
+
+test('3DS models: a smoke\'s geometry-shader points become puffs that step through their sheet (Weezing)', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json
+from types import SimpleNamespace as NS
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+want = {'_puffs', '_puff_tracks'}
+body = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in want)
+        or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('PUFF_SIZE', 'PUFF_STEP') for t in n.targets))]
+class K(NS): pass
+scope = {'IRKeyframe': lambda **k: K(**k), 'IRMaterialTrack': lambda **k: K(**k), 'IRTextureUVTrack': lambda **k: K(**k),
+         'Interpolation': NS(CONSTANT='C')}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+smoke = {'fsh': 'FireGeom_lizardonGRE', 'stencil': (1, 120, 2), 'tex_coords': [{'name': 'FireGeomA.tga'}]}
+sparkle = {'fsh': 'FireGeom_pm0872mayu_BillbordGRE', 'stencil': None, 'tex_coords': [{'name': 'FireGeomA.tga'}]}
+sm = lambda name: {'name': name, 'has_color': True, 'triangles': [(0, 1, 2)],
+                   'positions': [(1, 2, 3), (4, 5, 6), (7, 8, 9), (0, 0, 0)],
+                   'colors': [(0.4, 0.4, 0.4, 0.25), (0.3, 0.3, 0.3, 0.0), (0.3, 0.3, 0.3, 1.0), (1, 1, 1, 1)],
+                   'uv0': [(0, 0), (0, 0), (0.75, 0), (0, 0)], 'weights': [[(12, 255.0)]] * 4}
+gf = {'meshes': [{'name': 'Smoke', 'submeshes': [sm('A')]}, {'name': 'Sparkle', 'submeshes': [sm('S')]}]}
+puffs = scope['_puffs'](gf, {'A': smoke, 'S': sparkle}, {'firegeoma.tga': {}}, set())
+tracks = scope['_puff_tracks']([('Smoke_0_puff0', 2)], 40, True)
+keys = tracks[0].texture_uv_tracks[0].translation_u
+print(json.dumps({'puffs': [[p[1], p[3], p[4], round(p[5], 1), p[6]] for p in puffs],
+                  'keys': [[k.frame, round(k.value, 3)] for k in keys][:10], 'hidden': len(scope['_puffs'](gf, {'A': smoke}, {'firegeoma.tga': {}}, {'Smoke'}))}))
+`));
+  // one puff a point of its triangles (the fourth point is in none), sized by its grey, first picture by its alpha in
+  // eighths (or its U where its alpha is whole); Cosmog's sparkles (no stencil) make none; a hidden mesh's none
+  assert.deepEqual(out.puffs, [['Smoke', [1, 2, 3], 12, 20, 2], ['Smoke', [4, 5, 6], 12, 15, 0], ['Smoke', [7, 8, 9], 12, 15, 6]]);
+  assert.deepEqual(out.keys, [[0, -0], [4, -0.125], [8, -0.25], [12, -0.375], [16, -0.5], [20, -0.625], [24, -0.75], [28, -0.875], [32, -0], [36, -0.125]]);
+  assert.equal(out.hidden, 0);
+});

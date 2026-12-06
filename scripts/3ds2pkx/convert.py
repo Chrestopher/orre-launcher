@@ -19,6 +19,7 @@ import collections
 import copy
 import math
 import os
+import re
 import sys
 
 import colour
@@ -41,7 +42,7 @@ from shared.IR.enums import (SkinType, ScaleInheritance, Interpolation, CoordTyp
                              LightmapChannel, ColorSource, LightingModel, OutputBlendEffect, BlendFactor)
 from shared.IR.material import GXTextureFormat                                           # noqa: E402
 from shared.Constants.hsd import (RENDER_NO_ZUPDATE, JOBJ_XLU, JOBJ_TEXEDGE,               # noqa: E402
-                                  JOBJ_ROOT_XLU, JOBJ_ROOT_TEXEDGE)
+                                  JOBJ_ROOT_XLU, JOBJ_ROOT_TEXEDGE, JOBJ_BILLBOARD)
 from shared.helpers.pkx_header import PKXHeader, AnimMetadataEntry, SubAnim, BODY_MAP_KEYS  # noqa: E402
 from shared.helpers.logger import StubLogger                                              # noqa: E402
 from exporter.phases.plan.helpers.scene import refine_bone_flags                          # noqa: E402
@@ -1191,6 +1192,62 @@ def _goo_units(gf_mat, tex_dict):
     units = gf_mat.get('tex_coords') or []
     found = [(u, tex_dict.get(u['name'].lower())) for u in units[1:3]]
     return tuple(found) if len(found) == 2 and all(t for _, t in found) else None
+
+
+# A smoke or gas puff (_puffs): its size per unit of its point's grey, and the frames each of its sheet's 8 pictures
+# stays up for (a puff swells and fades in 8 pictures, so it lasts 8 times this).
+PUFF_SIZE = 0.5
+PUFF_STEP = 4
+
+
+def _puffs(gf, gf_mats, tex_dict, skip):
+    """The puffs a FireGeom shader makes of its points (Weezing's and Koffing's smoke, Torkoal's, Gastly's gas): the
+    3DS's geometry shader draws each point of its triangles as a picture facing the view, one of the 8 on its sheet
+    (FireGeomA: a puff swelling then fading), cut out by its red and coloured, through the stencil, by its smoke's
+    shell. The GameCube has no geometry shader, and drawn as triangles they were streaks, so they were left out and
+    Weezing's smoke stood still. [(mesh index, mesh name, material name, point (cm), its bone (the skeleton's index),
+    size (cm), first picture 0-7)]: the size by the point's grey, the first picture by its alpha (eighths), or by its
+    U where its alpha is whole (B puffs: U in eighths). Meshes in `skip` (hidden in every motion) are left out, and
+    FireGeom parts that mark no smoke's stencil (Cosmog's and Cosmoem's added sparkles, another sheet)."""
+    out = []
+    for mi, mesh in enumerate(gf['meshes']):
+        if mesh['name'] in skip:
+            continue
+        for sm in mesh['submeshes']:
+            m = gf_mats.get(sm['name'])
+            if not m or not (m.get('fsh') or '').lower().startswith('firegeom') or not sm.get('has_color'):
+                continue
+            if not m.get('stencil') or m['stencil'][0] != 1:
+                continue   # (a smoke's puffs mark its stencil for its shell; Cosmog's added sparkles mark none)
+            units = m.get('tex_coords') or []
+            if not units or units[0]['name'].lower() not in tex_dict:
+                continue
+            points = sorted({v for tri in sm['triangles'] for v in tri if v < len(sm['positions'])})
+            for v in points:
+                weights = sm['weights'][v] if v < len(sm.get('weights') or []) else []
+                if not weights:
+                    continue
+                bone = max(weights, key=lambda w: w[1])[0]
+                c = sm['colors'][v]
+                frame = int(round(c[3] * 8)) % 8 if c[3] < 0.99 else int(round(sm['uv0'][v][0] * 8)) % 8
+                out.append((mi, mesh['name'], sm['name'], tuple(sm['positions'][v]), bone,
+                            max(0.05, float(c[0])) * PUFF_SIZE * 100.0, frame))
+    return out
+
+
+def _puff_tracks(puff_ids, frames, loop):
+    """IRMaterialTracks that step each puff (mesh id, first picture) through its sheet's 8 pictures over a motion of
+    `frames` frames, PUFF_STEP frames each: the sheet's U moves an eighth a step (its coordinates read the first)."""
+    tracks = []
+    for mesh_id, first in puff_ids:
+        keys = []
+        for k, f in enumerate(range(0, max(frames, 2), PUFF_STEP)):
+            keys.append(IRKeyframe(frame=float(f), value=-((k % 8) / 8.0), interpolation=Interpolation.CONSTANT))
+        if len(keys) == 1:
+            keys.append(IRKeyframe(frame=float(frames), value=keys[0].value, interpolation=Interpolation.CONSTANT))
+        tracks.append(IRMaterialTrack(material_mesh_name=mesh_id, loop=loop,
+                                      texture_uv_tracks=[IRTextureUVTrack(texture_index=0, translation_u=keys)]))
+    return tracks
 
 
 def _draws_nothing(gf_mat):
@@ -2778,11 +2835,61 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 else:
                     geometry.append((mn, sm['name'], fields))
 
+        # The puffs (_puffs): each on a joint of its own at its point, turned to the camera (JOBJ_BILLBOARD), a square
+        # picture coloured as its smoke's cores are
+        core_colours = collections.defaultdict(list)
+        for (mi, si), cols in fire.items():
+            st = (gf_mats.get(gf['meshes'][mi]['submeshes'][si]['name']) or {}).get('stencil')
+            if st:
+                core_colours[st[1]] += cols
+        puff_ids = []
+        for k, (mi, mn, mat_name, point, bone, size, first) in enumerate(_puffs(gf, gf_mats, tex_dict, always_hidden)):
+            parent = orig_to_pos.get(bone)
+            if parent is None:
+                continue
+            world = mat4.translation([point[0] * UNIT, point[1] * UNIT, point[2] * UNIT])
+            local = mat4.mul(mat4.inv(bone_fields[parent]['world_matrix']), world)
+            t, r, sc = take_apart(local)
+            name_ = '%s_puff%d' % (mn, k)
+            while name_ in unique_names:
+                name_ += '_'
+            unique_names.append(name_)
+            bone_fields.append(dict(bone_fields[parent], name=name_, parent_index=parent,
+                                    position=tuple(float(x) for x in t), rotation=tuple(float(x) for x in r),
+                                    scale=tuple(float(x) for x in sc), inverse_bind_matrix=as_list(mat4.inv(world)),
+                                    flags=JOBJ_BILLBOARD, world_matrix=as_list(world), local_matrix=as_list(local),
+                                    normalized_world_matrix=as_list(world), normalized_local_matrix=as_list(local),
+                                    scale_correction=as_list(mat4.eye()), accumulated_scale=(1.0, 1.0, 1.0)))
+            st = (gf_mats.get(mat_name) or {}).get('stencil')
+            cols = core_colours.get(st[1] if st else None) or [(0.6, 0.6, 0.6, 1.0)]
+            colour = tuple(sum(c[i] for c in cols) / len(cols) for i in range(3)) + (1.0,)
+            h = size * UNIT / 2
+            x, y, z = (point[0] * UNIT, point[1] * UNIT, point[2] * UNIT)
+            u0, u1 = first / 8.0, (first + 1) / 8.0
+            corners = [(x - h, y - h, z), (x + h, y - h, z), (x + h, y + h, z), (x - h, y + h, z)]
+            uvc = [(u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0)]
+            faces = [[0, 1, 2], [0, 2, 3]]
+            mesh_id = '%s_%d_puff%d' % (mn, mi, k)
+            fields = dict(
+                name=mesh_id, id=mesh_id, vertices=corners, faces=faces,
+                uv_layers=[IRUVLayer(name='UVMap', uvs=[uvc[i] for f in faces for i in f])],
+                color_layers=[IRColorLayer(name='color_0', colors=[colour] * 6)],
+                normals=None, bone_weights=IRBoneWeights(type=SkinType.RIGID, bone_name=name_),
+                parent_bone_index=len(bone_fields) - 1, cull_back=False, cull_front=False,
+            )
+            geometry.append((mn, mat_name, fields))
+            puff_ids.append((mesh_id, first))
+        if puff_ids:
+            log('  puffs: %d, turned to the camera' % len(puff_ids))
+
         hit = slot_actions[8][1][0] if slot_actions[8][1] else None
         sampled, mat_tracks, lengths = _sample_animations(
             gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
             hit_motion=hit if hit == HIT_MOTION else None
         )
+        for mot_idx in used_indices:   # (the puffs swell and fade on through every motion)
+            mat_tracks[mot_idx] = list(mat_tracks.get(mot_idx, [])) + _puff_tracks(puff_ids, lengths[mot_idx],
+                                                                                    mot_idx in IDLE_SLOTS)
 
     bones = [IRBone(**bf) for bf in bone_fields]
     images = {}
@@ -2798,6 +2905,17 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                               baked=(kind[0], (shader_regs or smoke_regs)[gf_mats[mat_name]['fsh']], kind[1], kind[2])
                               if kind and kind[0] in ('unlit', 'lit') else None, glow=glows.get(mat_name),
                               strength=strengths.get(mat_name))
+        if re.search(r'_puff\d+$', fields['id']) and fields.get('color_layers'):
+            # (one colour on every point: the add-on writes none such as point colours, so the material carries it)
+            ir_mat.color_source = ColorSource.MATERIAL
+            ir_mat.diffuse_color = tuple(fields['color_layers'][0].colors[0])
+            # drawn see-through without updating the depth, in the XLU pass alone: the game's shadow pass draws every
+            # part of the others as its plain shape (HSD_ShadowRender), and each puff cast a square shadow
+            # (still cut out where its sheet's red is over nothing: Gastly's sheet is faint, and blended it was clear)
+            ir_mat.is_translucent = True
+            ir_mat.no_depth_update = True
+            if ir_mat.fragment_blending is not None:
+                ir_mat.fragment_blending.no_depth_update = True
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     if portraits is not None:
@@ -2812,6 +2930,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
     _xlu_flags(bones, meshes)
+    for bone in bones:   # (the puffs' joints, which the flags above are worked out without)
+        if re.search(r'_puff\d+_*$', bone.name):
+            bone.flags |= JOBJ_BILLBOARD
     if reuse and reuse.get('undeformed_normals') is not None:
         for m, norms in zip(meshes, reuse['undeformed_normals']):
             m.normals = norms
