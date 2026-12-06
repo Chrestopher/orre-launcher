@@ -28,8 +28,8 @@ const GAMES = {
     // being played, and its Rich Presence art assets are the image keys in presence.js
     discordAppId: '1568804288413835405',
     // every feature but XD's own: Colosseum has no Poké Spots. (muteAlarm is Colosseum's: XD has no alarm; so is
-    // mtBattleQuestion: XD's Mt. Battle asks nothing. Pokémon sizes are XD's only so far: which of Colosseum's Pokémon
-    // bytes are free to keep one in hasn't been worked out.)
+    // mtBattleQuestion: XD's Mt. Battle asks nothing. Pokémon sizes are XD's only so far: Colosseum's battle models
+    // aren't hooked yet.)
     features: FEATURES.filter(feature => feature !== 'pokeSpots' && feature !== 'pokemonSizes')
   },
   xd: {
