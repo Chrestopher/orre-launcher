@@ -123,6 +123,7 @@
       "The Bigger teams hint (Settings → Battles) now says how its Pokémon are chosen with the randomizer."
     ],
     "game": [
+      "Fixed the game crashing in split-screen co-op when entering Mt. Battle Area 1 or other crowded areas and a trainer spots you, in both Colosseum and XD.",
       "Fixed getting stuck at the top of Miror B.'s podium ramp in Pyrite Cave and other narrow passages at 120 fps or when walking slowly at 60 fps, in both Colosseum and XD.",
       "Fixed the game sometimes stopping as it starts on Linux, with \"low_alloc 70000000 failed ... File exists\": newer Linux kernels can put the game's other memory where it keeps its own, and the game now sets that place aside first.",
       "Fixed XD crashing in battle with big Pokémon models, such as the 3DS models of Generation 7 legendaries like Dawn Wings Necrozma, most often as a Poké Ball or Snag Ball was thrown: XD now has 16 MB more memory for battle models and effects.",
