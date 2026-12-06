@@ -147,3 +147,25 @@ print(json.dumps({'spot': [s[0][1]['name'], s[1][1]['name']], 'body': scope['_sp
 `));
   assert.deepEqual(out, { spot: ['patch.tga', 'pachiaa.tga'], body: null, wing: 'firecorea3.tga', head: null });
 });
+
+test('3DS models: an iris is also cut by its second texture\'s alpha, the pupil\'s hole (Pancham)', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_iris_hole']
+scope = {}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+xf = dict(mapping=0, scale=(4.0, 4.0), rotation=0.0, translation=(1.0, 0.0), wrap_u=2, wrap_v=2)
+def iris(second, **unit2):
+    return {'shader': 'PDC_Def_Iris_TraGRE', 'blend_enabled': True,
+            'tex_coords': [dict(xf, name='Iris1.tga'), dict(xf, name=second, **unit2), dict(xf, name='EyeNor.tga')]}
+holed = {'name': 'iris2.tga', 'rgba_flipped': bytes([240, 240, 240, 255] * 3 + [240, 240, 240, 0])}
+solid = {'name': 'iris3.tga', 'rgba_flipped': bytes([240, 240, 240, 255] * 4)}
+tex = {'iris2.tga': holed, 'iris3.tga': solid}
+hole = lambda m: (scope['_iris_hole'](m, tex) or (None, {'name': None}))[1]['name']
+print(json.dumps({'pancham': hole(iris('Iris2.tga')), 'no hole': hole(iris('Iris3.tga')),
+                  'dummy': hole(iris('DummyTex.tga')), 'own place': hole(iris('Iris2.tga', **{'translation': (0.5, 0.0)}))}))
+`));
+  // the hole only where the second texture has one and reads the iris's own coordinates
+  assert.deepEqual(out, { pancham: 'iris2.tga', 'no hole': null, dummy: null, 'own place': null });
+});

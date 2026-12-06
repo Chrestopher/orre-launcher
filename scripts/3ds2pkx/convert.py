@@ -495,6 +495,24 @@ def _iris_mask(gf_mat, tex_dict):
     return units[2], tex
 
 
+def _iris_hole(gf_mat, tex_dict):
+    """(texture coordinate, texture) of an iris's second texture, whose alpha the iris is also multiplied by, or None.
+    Its alpha is a hole where the pupil is (Pancham's: an oval), through which the dark eye under the iris shows: drawn
+    without it, the iris covered the pupil, and Pancham's eyes were blank white. Only where it reads the iris's own
+    coordinates (every 3DS iris that has one does), so the colour's coordinates serve both."""
+    if not gf_mat or 'iris' not in gf_mat.get('shader', '').lower() or not gf_mat.get('blend_enabled'):
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2 or units[1]['name'].lower().startswith('dummytex'):
+        return None
+    if any(units[0].get(k) != units[1].get(k) for k in ('scale', 'rotation', 'translation', 'wrap_u', 'wrap_v', 'mapping')):
+        return None
+    tex = tex_dict.get(units[1]['name'].lower())
+    if not tex or all(a >= 128 for a in tex['rgba_flipped'][3::4]):
+        return None
+    return units[1], tex
+
+
 def _chandela_fire_mask(gf_mat, tex_dict):
     """(texture coordinate, texture) of the flame mask on Litwick, Lampent and Chandelure (PDC_pm_chandela_FireGRE).
     Their blended flame meshes use a solid flame-colour texture on u0 and a grayscale flame-shape mask on u2
@@ -1715,6 +1733,24 @@ def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None, 
             is_bump=False, combiner=None,
         ))
 
+    hole = _iris_hole(gf_mat, tex_dict) if layers and not fire_mask else None
+    if hole:
+        htc, htex = hole
+        key = htex['name'].lower() + '#alpha'
+        if key not in images:
+            px = bytearray(htex['rgba_flipped'])
+            px[0::4] = px[1::4] = px[2::4] = b'\xff' * (len(px) // 4)
+            images[key] = _make_ir_image(dict(htex, name=htex['name'][:-4] + 'Alpha.tga', rgba_flipped=px),
+                                         0x7000 + len(images), max_size)
+        layers.append(IRTextureLayer(
+            image=images[key], coord_type=CoordType.UV, uv_index=0,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(htc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(htc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.PASS,
+            alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE,
+            is_bump=False, combiner=None,
+        ))
+
     # Translucent shaders with opaque textures whose opacity comes from stage 4's constant alpha
     # (e.g. Avalugg's BodyAIce01 visor over its eyes, Bergmite, Zekrom, Kyurem, Genesect, Diancie).
     if (gf_mat and not baked and gf_mat.get('blend_enabled') and (gf_mat.get('blend_src'), gf_mat.get('blend_dst')) == (6, 7)
@@ -2455,6 +2491,8 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
             units.append(detailed[1][0])
         if _iris_mask(gf_mat, tex_dict):
             units.append(gf_mat['tex_coords'][2])
+        if _iris_hole(gf_mat, tex_dict):   # (the pupil's hole: it moves with the iris's colour)
+            units.append(gf_mat['tex_coords'][1])
         layers = []
         for layer, unit in enumerate(units):
             channels = next((t[mat_name][unit['unit']] for t in tables
