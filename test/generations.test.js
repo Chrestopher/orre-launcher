@@ -239,7 +239,11 @@ test('Battle Revolution models are made by the game\'s own pbr2pkx, with the bui
   assert.equal(cmd.env.PBR2PKX_GAMECUBE_DISC, undefined);
   // the game's own disc, for the Pokémon's fire, gas and sparkles
   const withDisc = port.pbrModelsCommand('/game', '/discs/pbr.rvz', '/data/battle-revolution', [77], 'linux', { HOME: '/h' }, '/discs/colosseum.iso');
-  assert.deepEqual(withDisc.env, { HOME: '/h', PBR2PKX_GAMECUBE_DISC: '/discs/colosseum.iso' });
+  assert.equal(withDisc.env.HOME, '/h');
+  assert.equal(withDisc.env.PBR2PKX_GAMECUBE_DISC, '/discs/colosseum.iso');
+  // as many Pokémon at once as the memory free holds (a player's own count stands)
+  assert.match(withDisc.env.PBR2PKX_JOBS, /^\d+$/);
+  assert.equal(port.pbrModelsCommand('/game', '/d.rvz', '/w', [77], 'linux', { PBR2PKX_JOBS: '3' }).env.PBR2PKX_JOBS, '3');
 });
 
 test('Battle Revolution models a newer converter changed count as outdated until they are made again', () => {
