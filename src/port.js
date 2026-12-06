@@ -224,13 +224,15 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A won battle's prize money and the Poké Coupons the game gives, times this: 1, the original game's, unless chosen.
     prizeMoney: REWARD_MULTIPLIERS.includes(Number(input.prizeMoney)) ? Number(input.prizeMoney) : 1,
     pokeCoupons: REWARD_MULTIPLIERS.includes(Number(input.pokeCoupons)) ? Number(input.pokeCoupons) : 1,
-    // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams. All
-    // off unless chosen, so the game plays as it always has.
+    // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams, and
+    // for every trainer's Pokémon the moves Showdown's players use most (difficultySets). All off unless chosen, so the
+    // game plays as it always has.
     difficultyLevels: DIFFICULTY_LEVELS.includes(Number(input.difficultyLevels)) ? Number(input.difficultyLevels) : 0,
     difficultyLevelsFrom: DIFFICULTY_LEVELS_FROM.includes(input.difficultyLevelsFrom) ? input.difficultyLevelsFrom : 'game',
     difficultyEvolve: Boolean(input.difficultyEvolve),
     difficultyTeam: DIFFICULTY_TEAMS.includes(Number(input.difficultyTeam)) ? Number(input.difficultyTeam) : 0,
     difficultyShadows: DIFFICULTY_SHADOWS.includes(Number(input.difficultyShadows)) ? Number(input.difficultyShadows) : 0,
+    difficultySets: Boolean(input.difficultySets),
     // A New Game asks whether to begin with Espeon and Umbreon, or two Pokémon the player picks. On unless turned off.
     chooseStarters: input.chooseStarters !== false,
     // The bag and shops list a TM by its move (Thunderbolt), its number in a tab over the description. On unless turned off.
@@ -567,9 +569,10 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Unset is x1 in the game, as on the disc.
   if (settings.prizeMoney && settings.prizeMoney !== 1) env.COLO_PRIZE_MONEY = String(settings.prizeMoney);
   if (settings.pokeCoupons && settings.pokeCoupons !== 1) env.COLO_POKE_COUPONS = String(settings.pokeCoupons);
-  // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY, unset when all are off (the game as on the disc)
-  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows)
-    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}`;
+  // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS, unset when all are off (the game as on the disc). A game from before SETS reads
+  // the first five.
+  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)
+    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
