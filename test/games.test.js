@@ -33,7 +33,7 @@ test('the registry has Colosseum, the default, with every feature, and XD with o
   assert.equal(games.get().id, 'colosseum');
   assert.equal(games.get('nonsense').id, 'colosseum');
   assert.equal(games.get('colosseum').release, game.release, 'Colosseum builds the pin it always has');
-  assert.deepEqual(games.FEATURES.filter(feature => games.supports('colosseum', feature)), games.FEATURES.filter(feature => feature !== 'pokeSpots' && feature !== 'pokemonSizes'), 'all but Pokémon sizes and XD\'s Poké Spots');
+  assert.deepEqual(games.FEATURES.filter(feature => games.supports('colosseum', feature)), games.FEATURES.filter(feature => feature !== 'pokeSpots'), 'all but XD\'s Poké Spots');
   assert.deepEqual(games.FEATURES.filter(feature => games.supports('xd', feature)), ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdTextures', 'languagePacks', 'discordPresence', 'storyParty', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters', 'shiny', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize', 'partnerPass', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'pokemonSizes', 'premierBalls', 'rewards']);
   const { name, discId, executable, decompFolder, buildEnv, needsMainDol } = games.get('xd');
   assert.deepEqual({ name, discId, executable, decompFolder, buildEnv, needsMainDol },
