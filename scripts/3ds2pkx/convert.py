@@ -651,8 +651,10 @@ def _stencil_fires(gf, gf_mats, tex_dict, shader_regs=None):
         mask = _sample(tex_dict[units[2]['name'].lower()], units[2], u, v)
         strength = min(1.0, min(1.0, noise * (1.0 - mask[3])) + mask[0])
         faint, strong = (m['constants'][m['constant_of'][k]] for k in (0, 1))
-        faint = [min(1.0, faint[k] + FIRE_GLOW * faint[3]) for k in range(3)]
-        strong = [min(1.0, strong[k] + FIRE_GLOW * strong[3]) for k in range(3)]
+        # (the shader also adds its colour's alpha times the vertex shader's alpha, which changes with the view: taken at
+        # its middle, FIRE_GLOW, every flame came out salmon pink, Monferno's tail and Infernape's head, where the 3DS
+        # games show them deep red-orange; their colours alone match)
+        faint, strong = list(faint[:3]), list(strong[:3])
         return tuple(strong[k] * strength + faint[k] * (1.0 - strength) for k in range(3)) + (1.0,)
 
     colours = {}
