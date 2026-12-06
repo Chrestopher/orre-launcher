@@ -202,8 +202,8 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
     assert.equal(off.difficultyLevelsFrom, 'game');
     assert.equal(env({ difficultyLevels: 20, difficultyLevelsFrom: 'party' }).COLO_DIFFICULTY, '20:0:0:0:1:0', 'levels over your strongest Pokémon');
     assert.equal(port.normalizeSettings({ difficultyLevelsFrom: 'average' }).difficultyLevelsFrom, 'game');
-    assert.equal(off.difficultySets, false, 'Showdown movesets are off unless chosen');
-    assert.equal(env({ difficultySets: true }).COLO_DIFFICULTY, '0:0:0:0:0:1', 'Showdown movesets alone');
+    assert.equal(off.difficultySets, false, 'Competitive movesets are off unless chosen');
+    assert.equal(env({ difficultySets: true }).COLO_DIFFICULTY, '0:0:0:0:0:1', 'Competitive movesets alone');
     assert.equal(env({ difficultyLevels: 10, difficultySets: true }, { game: 'xd' }).COLO_DIFFICULTY, '10:0:0:0:0:1');
     assert.equal(port.normalizeSettings({ difficultyLevels: 25, difficultyTeam: 7 }).difficultyLevels, 0, 'only the listed choices');
     assert.equal(port.normalizeSettings({ difficultyTeam: 7 }).difficultyTeam, 0);

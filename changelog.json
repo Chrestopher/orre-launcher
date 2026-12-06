@@ -270,7 +270,7 @@
       "Illusion copies the cry too: a disguised Zorua or Zoroark comes out with the cry of the Pokémon it looks like, in both games.",
       "An evolution by a held item can also wait for a level, as Cosmoem's into Solgaleo and Lunala waits for 53, in both games.",
       "Fixed More Shadow Pokémon giving Willie, Folly or Trudly's first battle an extra Shadow Pokémon in Colosseum, when you may not have any Poké Balls yet and a missed one never comes back. Extras now start after Trudly's Makuhita, and a run already under way moves the extras you haven't met yet once.",
-      "Showdown movesets: every trainer's Pokémon knows the moves Pokémon Showdown players use most on it, picked from Smogon's usage stats (in Colosseum, double-battle sets come first) and limited to moves it could know at its level: TM, tutor and egg moves at any level, and level-up moves once it reaches them. Shadow Pokémon keep their own moves. Turn it on under Settings → Battles, in both games."
+      "Competitive movesets: every trainer's Pokémon knows the moves Pokémon Showdown players use most on it, picked from Smogon's usage stats (in Colosseum, double-battle sets come first) and limited to moves it could know at its level: TM, tutor and egg moves at any level, and level-up moves once it reaches them. Shadow Pokémon keep their own moves. Turn it on under Settings → Battles, in both games."
     ]
   },
   "releases": [
