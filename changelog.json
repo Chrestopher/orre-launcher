@@ -265,7 +265,8 @@
       "When a game stops responding (the picture freezes while the sound plays on), it now writes where it stopped to the activity log after 10 seconds, so a bug report sent with Send logs shows what froze it.",
       "Fixed Bigger teams filling a randomized trainer's team with legendary Pokémon whenever the randomizer gave it one, so trainers such as Thug Zook came with a Shadow Palkia, a Giratina and a Regigigas back to back: the Pokémon it adds are now as random as the rest of the team, or close in strength to the team's own Pokémon with Similar strength on.",
       "Fixed the heart gauge of an extra Shadow Pokémon from More Shadow Pokémon running past the end of its box and off the screen in XD's Shadow Monitor and summary after a setting or the randomizer seed moved it to another trainer: it shows its real share again, in saves already affected too.",
-      "Fixed a foe's Pokémon with Wimp Out, Emergency Exit or an Eject Button saying it went back to you: it now names its own trainer in full, such as MIROR B. PEON FOLLY, and so does U-turn."
+      "Fixed a foe's Pokémon with Wimp Out, Emergency Exit or an Eject Button saying it went back to you: it now names its own trainer in full, such as MIROR B. PEON FOLLY, and so does U-turn.",
+      "Illusion copies the cry too: a disguised Zorua or Zoroark comes out with the cry of the Pokémon it looks like, in both games."
     ]
   },
   "releases": [
