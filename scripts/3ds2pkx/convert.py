@@ -1087,6 +1087,47 @@ def _draws_nothing(gf_mat):
     return special is not None and special.fragment_blending.effect == OutputBlendEffect.INVISIBLE
 
 
+
+# The alpha test's functions (PICA200 GPUREG_FRAGOP_ALPHA_TEST): whether a fragment of this alpha (0-255) passes.
+ALPHA_PASSES = {0: lambda a, ref: False, 1: lambda a, ref: True, 2: lambda a, ref: a == ref, 3: lambda a, ref: a != ref,
+                4: lambda a, ref: a < ref, 5: lambda a, ref: a <= ref, 6: lambda a, ref: a > ref, 7: lambda a, ref: a >= ref}
+
+
+def _tested_away(gf_mat, shader_regs, motions=()):
+    """Whether the material's alpha test turns away every fragment its combiner makes, whatever its textures, vertex
+    colour and light, at rest and on every frame of `motions` (parsed GFMotions, which animate its constants): a part
+    the 3DS draws nothing of, not even its depth. Haunter's and Gengar's lids over their mouths, whose alpha is their
+    constant's, 0, against "greater than 0": drawn from their texture, they hid the mouths. (Bronzor's irises, also
+    0 at rest, light up in its attacks: those are drawn.)"""
+    regs = shader_regs.get(gf_mat.get('fsh')) if gf_mat and gf_mat.get('alpha_test') else None
+    passes = ALPHA_PASSES.get(gf_mat.get('alpha_func')) if regs else None
+    if passes is None:
+        return False
+
+    def drawn(mat):
+        prog = tev.program(regs, mat)
+        for t in (0.0, 0.5, 1.0):
+            for va in (0.0, 0.5, 1.0):
+                for light in (0.0, 1.0):
+                    rgba = tev.run(prog, [(t, t, t, t)] * 3, prim=(1.0, 1.0, 1.0, va), fprim=(light,) * 4, fsec=(light,) * 4)
+                    if passes(round(max(0.0, min(1.0, rgba[3])) * 255), gf_mat.get('alpha_ref', 0)):
+                        return True
+        return False
+    if drawn(gf_mat):
+        return False
+    for motion in motions:
+        channels_of = (motion.get('constants') or {}).get(gf_mat['name'])
+        if not channels_of or not gf_mat.get('constants'):
+            continue
+        for frame in range(int(motion.get('frames') or 0) + 1):
+            ks = list(gf_mat['constants'])
+            for index, channels in channels_of.items():
+                if 0 <= index < len(ks):
+                    ks[index] = tuple(gfmotion.evaluate_track(channels[k], frame, ks[index][k]) for k in range(4))
+            if drawn(dict(gf_mat, constants=ks)):
+                return False
+    return True
+
 # How far a lit material's colour, after the 3DS's combiner, may drift from its texture's before the bake is used:
 # the distance between their average colours' shares of red, green and blue (Dusk Mane Necrozma's armour, cream
 # texture tinted gold, is 0.2; plain bodies, only darkened, stay under 0.03).
@@ -2445,7 +2486,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 # (a part that draws nothing is left out: the game's shadow would still have its shape, as Mega
                 # Gengar's mask's square)
                 if (not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name']))
-                        or (plan.get(sm['name']) or ('',))[0] == 'nothing'):
+                        or (plan.get(sm['name']) or ('',))[0] == 'nothing'
+                        or _tested_away(gf_mats.get(sm['name']), smoke_regs or shader_regs or {},
+                                        [parsed_motions[i] for i in used_indices])):
                     continue
                 gf_mat = gf_mats.get(sm['name'])
                 tc, _ = _pick_diffuse_texcoord(gf_mat, tex_dict)

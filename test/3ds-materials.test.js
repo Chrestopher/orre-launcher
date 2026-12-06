@@ -74,3 +74,24 @@ print(json.dumps({k: [scope['_material_of'](k, {}, {}, 256, hideable).is_translu
   // a solid one ignored the alpha that hides it, and stood round Marshadow at rest; a cut-out one's alpha test hides it
   assert.deepEqual(made, { solid: [false, true], cut: [false, false], blended: [true, true] });
 });
+
+test('3DS models: a part whose alpha test turns away all it draws is left out, unless a motion lets it show (Haunter\'s mouth)', { skip: !python }, () => {
+  const away = JSON.parse(run(`${SETUP}
+import gfmotion
+body = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name == '_tested_away')
+        or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'ALPHA_PASSES' for t in n.targets))]
+scope.update(gfmotion=gfmotion)
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+greater = dict(alpha_test=True, alpha_func=6, alpha_ref=0)   # drawn where its alpha is over 0
+lid = material(name='Body_Mask', constants=[(0.4, 0.4, 0.6, 0.0)], **greater)    # Haunter's lid: alpha 0
+glow = material(name='LIris', constants=[(1.0, 0.5, 0.2, 0.0)], **greater)       # Bronzor's eyes, lit in its attacks
+lights_up = {'frames': 30, 'constants': {'LIris': {0: [[], [], [], [(0, 0.0, 0.0), (20, 1.0, 0.0)]]}}}
+print(json.dumps({
+    'lid': scope['_tested_away'](lid, REGS, [lights_up]),
+    'eyes': scope['_tested_away'](glow, REGS, [lights_up]),
+    'eyes, never lit': scope['_tested_away'](glow, REGS, []),
+    'seen': scope['_tested_away'](material(name='Body', **greater), REGS),
+    'untested': scope['_tested_away'](material(name='Gone', constants=[(1.0, 1.0, 1.0, 0.0)]), REGS)}))
+`));
+  assert.deepEqual(away, { lid: true, eyes: false, 'eyes, never lit': true, seen: false, untested: false });
+});
