@@ -145,3 +145,26 @@ test('wireLiveHost reports errors back to the game over coop-error', async () =>
   await new Promise(r => setImmediate(r));
   assert.deepStrictEqual(sent[0], { verb: 'coop-error', fields: {}, data: 'Couldn\'t reach the room server.' });
 });
+
+test('wireLiveHost: a room the story can\'t host (Story editor edits on) says why in the game, and can be asked for again', async () => {
+  const link = new EventEmitter();
+  const sent = [];
+  link.send = (verb, fields, data) => sent.push({ verb, fields, data: data ? data.toString('utf8') : '' });
+  let edits = true, hosted = 0;
+  const ctrl = together.wireLiveHost(link, {
+    game: 'xd',
+    getHello: () => {
+      if (edits) throw new Error('This story plays with your Story editor edits, which co-op can\'t share.');
+      return { name: 'Michael', game: 'xd', build: 'xd-abc' };
+    },
+    createRelay: () => Object.assign(new EventEmitter(), { host: async () => { hosted++; return { code: 'KQ7M2D', gamePort: 52000 }; }, close: () => {} }),
+    onState: () => {}, onListed: () => {}, log: () => {}
+  });
+  link.emit('message:coop-host', { verb: 'coop-host', fields: {} });
+  await new Promise(r => setImmediate(r));
+  assert.deepStrictEqual(sent[0], { verb: 'coop-error', fields: {}, data: 'This story plays with your Story editor edits, which co-op can\'t share.' });
+  assert.equal(hosted, 0);
+  edits = false;
+  assert.deepStrictEqual(await ctrl.host(), { code: 'KQ7-M2D', gamePort: 52000 });
+  assert.equal(hosted, 1);
+});

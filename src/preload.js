@@ -3,6 +3,11 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('colo', {
   state: () => ipcRenderer.invoke('state'),
+  storyEditor: () => ipcRenderer.invoke('story-editor'),
+  storyEditorSave: entry => ipcRenderer.invoke('story-editor-save', entry),
+  storyEditorExport: id => ipcRenderer.invoke('story-editor-export', id),
+  storyEditorImport: paths => ipcRenderer.invoke('story-editor-import', paths),
+  storyTrainerModel: model => ipcRenderer.invoke('story-trainer-model', model),
   copyActivityLog: () => ipcRenderer.invoke('copy-activity-log'),
   saveActivityLog: () => ipcRenderer.invoke('save-activity-log'),
   checkTools: () => ipcRenderer.invoke('check-tools'),
@@ -136,6 +141,10 @@ contextBridge.exposeInMainWorld('colo', {
   jukeboxClose: () => ipcRenderer.invoke('jukebox-close'),
   jukeboxPlaylists: () => ipcRenderer.invoke('jukebox-playlists'),
   jukeboxSavePlaylists: list => ipcRenderer.invoke('jukebox-playlists-save', list),
+  soundtrackState: () => ipcRenderer.invoke('soundtrack-state'),
+  soundtrackReplace: id => ipcRenderer.invoke('soundtrack-replace', id),
+  soundtrackRestore: id => ipcRenderer.invoke('soundtrack-restore', id),
+  soundtrackOpen: () => ipcRenderer.invoke('soundtrack-open'),
   onJukeboxStop: callback => ipcRenderer.on('jukebox-stop', () => callback()),
   jukeboxWindowOpen: snapshot => ipcRenderer.invoke('jukebox-window-open', snapshot),
   jukeboxWindowTake: () => ipcRenderer.invoke('jukebox-window-take'),

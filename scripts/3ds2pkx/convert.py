@@ -15,9 +15,11 @@ Coordinate & unit conventions:
     rotations and per-mesh visibility bitmasks.
 """
 import bisect
+import collections
 import copy
 import math
 import os
+import re
 import sys
 
 import colour
@@ -40,7 +42,7 @@ from shared.IR.enums import (SkinType, ScaleInheritance, Interpolation, CoordTyp
                              LightmapChannel, ColorSource, LightingModel, OutputBlendEffect, BlendFactor)
 from shared.IR.material import GXTextureFormat                                           # noqa: E402
 from shared.Constants.hsd import (RENDER_NO_ZUPDATE, JOBJ_XLU, JOBJ_TEXEDGE,               # noqa: E402
-                                  JOBJ_ROOT_XLU, JOBJ_ROOT_TEXEDGE)
+                                  JOBJ_ROOT_XLU, JOBJ_ROOT_TEXEDGE, JOBJ_BILLBOARD)
 from shared.helpers.pkx_header import PKXHeader, AnimMetadataEntry, SubAnim, BODY_MAP_KEYS  # noqa: E402
 from shared.helpers.logger import StubLogger                                              # noqa: E402
 from exporter.phases.plan.helpers.scene import refine_bone_flags                          # noqa: E402
@@ -494,6 +496,24 @@ def _iris_mask(gf_mat, tex_dict):
     return units[2], tex
 
 
+def _iris_hole(gf_mat, tex_dict):
+    """(texture coordinate, texture) of an iris's second texture, whose alpha the iris is also multiplied by, or None.
+    Its alpha is a hole where the pupil is (Pancham's: an oval), through which the dark eye under the iris shows: drawn
+    without it, the iris covered the pupil, and Pancham's eyes were blank white. Only where it reads the iris's own
+    coordinates (every 3DS iris that has one does), so the colour's coordinates serve both."""
+    if not gf_mat or 'iris' not in gf_mat.get('shader', '').lower() or not gf_mat.get('blend_enabled'):
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2 or units[1]['name'].lower().startswith('dummytex'):
+        return None
+    if any(units[0].get(k) != units[1].get(k) for k in ('scale', 'rotation', 'translation', 'wrap_u', 'wrap_v', 'mapping')):
+        return None
+    tex = tex_dict.get(units[1]['name'].lower())
+    if not tex or all(a >= 128 for a in tex['rgba_flipped'][3::4]):
+        return None
+    return units[1], tex
+
+
 def _chandela_fire_mask(gf_mat, tex_dict):
     """(texture coordinate, texture) of the flame mask on Litwick, Lampent and Chandelure (PDC_pm_chandela_FireGRE).
     Their blended flame meshes use a solid flame-colour texture on u0 and a grayscale flame-shape mask on u2
@@ -650,8 +670,10 @@ def _stencil_fires(gf, gf_mats, tex_dict, shader_regs=None):
         mask = _sample(tex_dict[units[2]['name'].lower()], units[2], u, v)
         strength = min(1.0, min(1.0, noise * (1.0 - mask[3])) + mask[0])
         faint, strong = (m['constants'][m['constant_of'][k]] for k in (0, 1))
-        faint = [min(1.0, faint[k] + FIRE_GLOW * faint[3]) for k in range(3)]
-        strong = [min(1.0, strong[k] + FIRE_GLOW * strong[3]) for k in range(3)]
+        # (the shader also adds its colour's alpha times the vertex shader's alpha, which changes with the view: taken at
+        # its middle, FIRE_GLOW, every flame came out salmon pink, Monferno's tail and Infernape's head, where the 3DS
+        # games show them deep red-orange; their colours alone match)
+        faint, strong = list(faint[:3]), list(strong[:3])
         return tuple(strong[k] * strength + faint[k] * (1.0 - strength) for k in range(3)) + (1.0,)
 
     colours = {}
@@ -745,6 +767,47 @@ def _alpha_image(tex, images, max_size):
     return images[key]
 
 
+def _off_seams(triangles, uvs, texel):
+    """A flame core's coordinates with each edge of it that runs along a texture seam (a whole number, where the
+    texture repeats) moved half a texel (`texel`: (u, v)) inside the part. The filter there mixed the seam's other
+    side in, which its cut (over nothing) let through: a faint line along the core's edge, round Moltres's wings.
+    A seam inside a core, or one that only crosses its edge, stays as it is."""
+    edges = collections.Counter()
+    for a, b, c in triangles:
+        for e in ((a, b), (b, c), (c, a)):
+            edges[(min(e), max(e))] += 1
+    on_seam = collections.defaultdict(set)   # point -> the coordinates (0 u, 1 v) along whose seam an edge of it runs
+    for (a, b), n in edges.items():
+        if n != 1 or max(a, b) >= len(uvs):
+            continue
+        for k in (0, 1):
+            x, y = uvs[a][k], uvs[b][k]
+            if abs(x - y) < 1e-4 and abs(x - round(x)) < 1e-4:
+                on_seam[a].add(k)
+                on_seam[b].add(k)
+    out = [tuple(uv) for uv in uvs]
+    for vi, ks in on_seam.items():
+        uv = list(uvs[vi])
+        inside = [t for tri in triangles if vi in tri for t in tri if t != vi and t < len(uvs)]
+        for k in ks:
+            towards = sum(uvs[t][k] for t in inside) / len(inside) - uv[k] if inside else 0.0
+            if abs(towards) > 1e-6:
+                uv[k] += math.copysign(texel[k] * 0.5, towards)
+        out[vi] = tuple(uv)
+    return out
+
+
+def _core_mask(gf_mat, tex_dict):
+    """A flame core's third texture, which its alpha is multiplied by ((first + second) x third): Moltres's wings
+    and tail, whose cores are cut to their flames' spiky edges by it. Without it each core showed to its mesh's edge,
+    faint lines round the flames. (unit, texture), or None for the blank DummyTex."""
+    units = (gf_mat or {}).get('tex_coords') or []
+    if len(units) < 3 or units[2]['name'].lower().startswith('dummytex'):
+        return None
+    tex = tex_dict.get(units[2]['name'].lower())
+    return (units[2], tex) if tex else None
+
+
 def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None):
     """A flame's core (_stencil_fires): unlit, coloured by its points, cut out where its first texture's red plus
     its second's is more than nothing. `only` (0 or 1): one of the two copies of a flame that motions hide, cut out
@@ -764,6 +827,17 @@ def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None)
             color_blend=LayerBlendMode.MULTIPLY if not layers else LayerBlendMode.PASS,
             alpha_blend=LayerBlendMode.MULTIPLY if not layers else LayerBlendMode.ADD,
             blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        ))
+    mask = _core_mask(gf_mat, tex_dict) if layers else None
+    if mask:
+        unit, tex = mask
+        layers.append(IRTextureLayer(
+            image=_alpha_image(tex, images, max_size), coord_type=CoordType.UV, uv_index=2,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(unit['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(unit['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.PASS,
+            alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE,
+            is_bump=False, combiner=None,
         ))
     translucent = bool(hideable) and only is None
     cut = None if translucent else FragmentBlending(
@@ -1001,6 +1075,49 @@ def _detailed_material(detailed, images, max_size):
     )
 
 
+def _spots(gf_mat, tex_dict):
+    """Spinda's spots (pm_patcheel ABCDPatch shaders): four copies of its body, each coloured by Patch.tga and seen
+    only through a spot's shape, the red of its second texture, at that texture's coordinates (scaled 8 times and
+    clamped, one spot each). ((colour unit, texture), (shape unit, texture)), or None. Drawn from the colour alone,
+    every copy covered the cream body in red."""
+    if not gf_mat or 'patcheel' not in gf_mat['shader'].lower() or 'patch' not in gf_mat['name'].lower():
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2:
+        return None
+    colour, shape = (tex_dict.get(units[k]['name'].lower()) for k in (0, 1))
+    return ((units[0], colour), (units[1], shape)) if colour and shape else None
+
+
+def _spots_material(spots, images, max_size):
+    """_spots' material: the colour, see-through but for the spot's shape (second coordinates)."""
+    (ctc, ctex), (stc, stex) = spots
+    key = ctex['name'].lower()
+    if key not in images:
+        images[key] = _make_ir_image(ctex, 0x7000 + len(images), max_size)
+    layers = [IRTextureLayer(
+        image=images[key], coord_type=CoordType.UV, uv_index=0,
+        rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+        wrap_s=PICA_WRAP.get(ctc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(ctc['wrap_v'], WrapMode.REPEAT),
+        repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.MIX, alpha_blend=LayerBlendMode.NONE,
+        blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+    ), IRTextureLayer(
+        image=_alpha_image(stex, images, max_size), coord_type=CoordType.UV, uv_index=1,
+        rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+        wrap_s=WrapMode.CLAMP, wrap_t=WrapMode.CLAMP, repeat_s=1, repeat_t=1, interpolation=None,
+        color_blend=LayerBlendMode.PASS, alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0,
+        lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+    )]
+    mat = IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(0.5, 0.5, 0.5, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.LIT, enable_specular=False, is_translucent=True, texture_layers=layers,
+        fragment_blending=None,
+    )
+    mat.no_depth_update = True
+    return mat
+
+
 def _multiplied(gf_mat):
     """The 3DS draws the material multiplied onto what is behind it (blended DST_COLOR, ZERO): Alolan Grimer's
     goo, a pale sheet with darker streaks over its body. Drawn solid, it hid the green body under a white one."""
@@ -1077,6 +1194,62 @@ def _goo_units(gf_mat, tex_dict):
     return tuple(found) if len(found) == 2 and all(t for _, t in found) else None
 
 
+# A smoke or gas puff (_puffs): its size per unit of its point's grey, and the frames each of its sheet's 8 pictures
+# stays up for (a puff swells and fades in 8 pictures, so it lasts 8 times this).
+PUFF_SIZE = 0.5
+PUFF_STEP = 4
+
+
+def _puffs(gf, gf_mats, tex_dict, skip):
+    """The puffs a FireGeom shader makes of its points (Weezing's and Koffing's smoke, Torkoal's, Gastly's gas): the
+    3DS's geometry shader draws each point of its triangles as a picture facing the view, one of the 8 on its sheet
+    (FireGeomA: a puff swelling then fading), cut out by its red and coloured, through the stencil, by its smoke's
+    shell. The GameCube has no geometry shader, and drawn as triangles they were streaks, so they were left out and
+    Weezing's smoke stood still. [(mesh index, mesh name, material name, point (cm), its bone (the skeleton's index),
+    size (cm), first picture 0-7)]: the size by the point's grey, the first picture by its alpha (eighths), or by its
+    U where its alpha is whole (B puffs: U in eighths). Meshes in `skip` (hidden in every motion) are left out, and
+    FireGeom parts that mark no smoke's stencil (Cosmog's and Cosmoem's added sparkles, another sheet)."""
+    out = []
+    for mi, mesh in enumerate(gf['meshes']):
+        if mesh['name'] in skip:
+            continue
+        for sm in mesh['submeshes']:
+            m = gf_mats.get(sm['name'])
+            if not m or not (m.get('fsh') or '').lower().startswith('firegeom') or not sm.get('has_color'):
+                continue
+            if not m.get('stencil') or m['stencil'][0] != 1:
+                continue   # (a smoke's puffs mark its stencil for its shell; Cosmog's added sparkles mark none)
+            units = m.get('tex_coords') or []
+            if not units or units[0]['name'].lower() not in tex_dict:
+                continue
+            points = sorted({v for tri in sm['triangles'] for v in tri if v < len(sm['positions'])})
+            for v in points:
+                weights = sm['weights'][v] if v < len(sm.get('weights') or []) else []
+                if not weights:
+                    continue
+                bone = max(weights, key=lambda w: w[1])[0]
+                c = sm['colors'][v]
+                frame = int(round(c[3] * 8)) % 8 if c[3] < 0.99 else int(round(sm['uv0'][v][0] * 8)) % 8
+                out.append((mi, mesh['name'], sm['name'], tuple(sm['positions'][v]), bone,
+                            max(0.05, float(c[0])) * PUFF_SIZE * 100.0, frame))
+    return out
+
+
+def _puff_tracks(puff_ids, frames, loop):
+    """IRMaterialTracks that step each puff (mesh id, first picture) through its sheet's 8 pictures over a motion of
+    `frames` frames, PUFF_STEP frames each: the sheet's U moves an eighth a step (its coordinates read the first)."""
+    tracks = []
+    for mesh_id, first in puff_ids:
+        keys = []
+        for k, f in enumerate(range(0, max(frames, 2), PUFF_STEP)):
+            keys.append(IRKeyframe(frame=float(f), value=-((k % 8) / 8.0), interpolation=Interpolation.CONSTANT))
+        if len(keys) == 1:
+            keys.append(IRKeyframe(frame=float(frames), value=keys[0].value, interpolation=Interpolation.CONSTANT))
+        tracks.append(IRMaterialTrack(material_mesh_name=mesh_id, loop=loop,
+                                      texture_uv_tracks=[IRTextureUVTrack(texture_index=0, translation_u=keys)]))
+    return tracks
+
+
 def _draws_nothing(gf_mat):
     """The material is one _special_material draws as nothing, or points a geometry shader makes puffs or twinkles
     of as it draws them, facing the view (Gastly's gas, Koffing's and Weezing's smoke, Cosmog's sparkles): the
@@ -1086,6 +1259,47 @@ def _draws_nothing(gf_mat):
     special = _special_material(gf_mat)
     return special is not None and special.fragment_blending.effect == OutputBlendEffect.INVISIBLE
 
+
+
+# The alpha test's functions (PICA200 GPUREG_FRAGOP_ALPHA_TEST): whether a fragment of this alpha (0-255) passes.
+ALPHA_PASSES = {0: lambda a, ref: False, 1: lambda a, ref: True, 2: lambda a, ref: a == ref, 3: lambda a, ref: a != ref,
+                4: lambda a, ref: a < ref, 5: lambda a, ref: a <= ref, 6: lambda a, ref: a > ref, 7: lambda a, ref: a >= ref}
+
+
+def _tested_away(gf_mat, shader_regs, motions=()):
+    """Whether the material's alpha test turns away every fragment its combiner makes, whatever its textures, vertex
+    colour and light, at rest and on every frame of `motions` (parsed GFMotions, which animate its constants): a part
+    the 3DS draws nothing of, not even its depth. Haunter's and Gengar's lids over their mouths, whose alpha is their
+    constant's, 0, against "greater than 0": drawn from their texture, they hid the mouths. (Bronzor's irises, also
+    0 at rest, light up in its attacks: those are drawn.)"""
+    regs = shader_regs.get(gf_mat.get('fsh')) if gf_mat and gf_mat.get('alpha_test') else None
+    passes = ALPHA_PASSES.get(gf_mat.get('alpha_func')) if regs else None
+    if passes is None:
+        return False
+
+    def drawn(mat):
+        prog = tev.program(regs, mat)
+        for t in (0.0, 0.5, 1.0):
+            for va in (0.0, 0.5, 1.0):
+                for light in (0.0, 1.0):
+                    rgba = tev.run(prog, [(t, t, t, t)] * 3, prim=(1.0, 1.0, 1.0, va), fprim=(light,) * 4, fsec=(light,) * 4)
+                    if passes(round(max(0.0, min(1.0, rgba[3])) * 255), gf_mat.get('alpha_ref', 0)):
+                        return True
+        return False
+    if drawn(gf_mat):
+        return False
+    for motion in motions:
+        channels_of = (motion.get('constants') or {}).get(gf_mat['name'])
+        if not channels_of or not gf_mat.get('constants'):
+            continue
+        for frame in range(int(motion.get('frames') or 0) + 1):
+            ks = list(gf_mat['constants'])
+            for index, channels in channels_of.items():
+                if 0 <= index < len(ks):
+                    ks[index] = tuple(gfmotion.evaluate_track(channels[k], frame, ks[index][k]) for k in range(4))
+            if drawn(dict(gf_mat, constants=ks)):
+                return False
+    return True
 
 # How far a lit material's colour, after the 3DS's combiner, may drift from its texture's before the bake is used:
 # the distance between their average colours' shares of red, green and blue (Dusk Mane Necrozma's armour, cream
@@ -1110,10 +1324,18 @@ def _bake_plan(gf, gf_mats, tex_dict, shader_regs):
     bake can't say how see-through it is), nor it has only sphere maps."""
     plan = {}
     uv_sets = {}   # the texture coordinate sets each material's meshes have (1, 2: uv1, uv2 besides uv0)
+    corners = {}   # each material's triangles' corners and middles, by coordinate set (where it is seen)
     for mesh in gf['meshes']:
         for sm in mesh['submeshes']:
             if sm['positions'] and sm['triangles']:
                 uv_sets.setdefault(sm['name'], {k for k in (1, 2) if sm.get('uv%d' % k)})
+                for k in (0, 1, 2):
+                    uv = sm.get('uv%d' % k) or []
+                    points = corners.setdefault((sm['name'], k), [])
+                    for tri in sm['triangles'][:256]:
+                        if max(tri) < len(uv):
+                            points.extend(uv[i] for i in tri)
+                            points.append(tuple(sum(uv[i][j] for i in tri) / 3.0 for j in (0, 1)))
     for name, m in gf_mats.items():
         regs = shader_regs.get(m.get('fsh'))
         units = m.get('tex_coords') or []
@@ -1155,6 +1377,16 @@ def _bake_plan(gf, gf_mats, tex_dict, shader_regs):
                     for k in range(3):
                         plain[k] += t[k]
                     alpha_gap += abs(c[3] - t[3]) / BAKE_GRID ** 2
+        if m.get('blend_enabled') and tex:
+            # how see-through it is where its triangles are, not over the whole texture: Dhelmise's glass lens is a
+            # corner of its body texture, clear only where the lens is (a third opaque)
+            seen = corners.get((name, base)) or []
+            if seen:
+                gap = 0.0
+                for u, v in seen:
+                    c = tev.run(prog, _unit_colours(m, tex_dict, u, v, base, sets, averages))
+                    gap += abs(c[3] - _sample(tex, tc, u, v)[3])
+                alpha_gap = max(alpha_gap, gap / len(seen))
         if m.get('blend_enabled') and clear:
             plan[name] = ('nothing', base, sets)
         elif not lit:
@@ -1180,6 +1412,75 @@ def _unit_set(unit, sets):
     if unit['mapping'] == 2:
         return None
     return unit['unit'] if unit['unit'] in sets else 0
+
+
+def _glows(gf_mats, tex_dict, shader_regs, names):
+    """{name: strength 0..1} of the added glows (blended onto what is behind, ONE) whose colour is a sphere map: a
+    soft spot the 3DS reads from the view, so the glow shows where its plates face the camera and fades at their
+    rims. Pasted on as a picture, every plate showed the whole spot, a solid blue hexagon (Xurkitree's electric
+    field). Their strength is their combiner's at rest, colour times alpha (Xurkitree's: 0.56 x 0.5)."""
+    out = {}
+    for name in names:
+        m = gf_mats.get(name)
+        regs = shader_regs.get(m.get('fsh')) if m else None
+        if not regs or not m.get('blend_enabled') or m.get('blend_dst') != 1:
+            continue
+        tc, tex = _pick_diffuse_texcoord(m, tex_dict)
+        if not tc or not tex or tc['mapping'] != 2:
+            continue
+        c = tev.run(tev.program(regs, m), [(1.0, 1.0, 1.0, 1.0)] * 3)
+        out[name] = max(0.0, min(1.0, c[3] * max(c[0], c[1], c[2])))
+    return out
+
+
+def _added_strengths(gf_mats, tex_dict, shader_regs, names, idle=None):
+    """{name: strength 0..1} of the added parts (blended onto what is behind, ONE) read at their own coordinates: how
+    bright the 3DS adds them, their combiner's colour times alpha with white textures, averaged over the idle motion
+    (`idle`, parsed: some flicker). Added at full strength, Duskull's faint eye glow (0.05) was a bright pink swirl
+    over its eye, and Pumpkaboo's and Dusknoir's glows likewise."""
+    out = {}
+    for name in names:
+        m = gf_mats.get(name)
+        regs = shader_regs.get(m.get('fsh')) if m else None
+        if not regs or not m.get('blend_enabled') or m.get('blend_dst') != 1 or _special_material(m) is not None:
+            continue
+        tc, tex = _pick_diffuse_texcoord(m, tex_dict)
+        if not tc or not tex or tc['mapping'] == 2:
+            continue
+        channels_of = ((idle or {}).get('constants') or {}).get(name) if m.get('constants') else None
+        frames = range(int((idle or {}).get('frames') or 0) + 1) if channels_of else [None]
+        total = 0.0
+        for frame in frames:
+            mat = m
+            if frame is not None:
+                ks = list(m['constants'])
+                for index, channels in channels_of.items():
+                    if 0 <= index < len(ks):
+                        ks[index] = tuple(gfmotion.evaluate_track(channels[k], frame, ks[index][k]) for k in range(4))
+                mat = dict(m, constants=ks)
+            c = tev.run(tev.program(regs, mat), [(1.0, 1.0, 1.0, 1.0)] * 3)
+            total += max(0.0, min(1.0, c[3] * max(c[0], c[1], c[2])))
+        out[name] = total / len(frames)
+    return out
+
+
+def _flat_plan(gf, gf_mats, tex_dict, shader_regs):
+    """The unblended materials with no texture of their own (every unit the blank DummyTex), whose colour is all their
+    combiner's constants: baked as _bake_plan's are, whatever the generation, by name: (kind, 0, set()). Drawn as they
+    were, they showed the blank texture, white: Golett's and Golurk's glowing eyes, cracks and hand spirals, yellow on
+    the 3DS. Unlit unless the colour reads the diffuse light or the vertex colour (a rim light alone doesn't count)."""
+    plan = {}
+    used = {sm['name'] for mesh in gf['meshes'] for sm in mesh['submeshes'] if sm['positions'] and sm['triangles']}
+    for name, m in gf_mats.items():
+        regs = shader_regs.get(m.get('fsh'))
+        units = m.get('tex_coords') or []
+        if (name not in used or not regs or m.get('blend_enabled')
+                or any(u['name'].lower() in tex_dict and not u['name'].lower().startswith('dummytex') for u in units)):
+            continue
+        rgb, _a = tev.depends(tev.program(regs, m))
+        light = any(s == 1 or (s == 0 and part == 'rgb') for s, part in rgb)
+        plan[name] = ('lit' if light else 'unlit', 0, set())
+    return plan
 
 
 def _bake_base(gf_mat, tex_dict, sets):
@@ -1372,7 +1673,17 @@ def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
     return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
 
 
-def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False, baked=None):
+def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False, baked=None, glow=None, strength=None):
+    mat = _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, glow, strength)
+    if hideable and not mat.is_translucent and mat.fragment_blending is None:
+        # A part shown only in some motions is hidden by its material's alpha (_sample_animations), which a solid
+        # material ignores: Marshadow's Zenith flames, line art times colours (_detailed_material), stood round it at
+        # rest, the background showing through them in the Pokédex (pink there).
+        mat.is_translucent = True
+    return mat
+
+
+def _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, glow, strength=None):
     if fire is not False:
         return _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None if fire is True else fire)
     if baked is None:
@@ -1381,6 +1692,9 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False,
             return special
     else:
         return _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked)
+    spots = _spots(gf_mat, tex_dict)
+    if spots:
+        return _spots_material(spots, images, max_size)
     outlined = _outlined(gf_mat, tex_dict)
     if outlined:
         return _outlined_material(outlined, images, max_size)
@@ -1389,12 +1703,13 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False,
         return _detailed_material(detailed, images, max_size)
     if _multiplied(gf_mat):
         return _multiplied_material(gf_mat, tex_dict, images, max_size)
-    return _generic_material(gf_mat, tex_dict, images, max_size, hideable)
+    return _generic_material(gf_mat, tex_dict, images, max_size, hideable, glow=glow, strength=strength)
 
 
-def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None):
+def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None, glow=None, strength=None):
     """A material drawn from its first texture, or (baked: (kind, its shader's registers, the coordinate set it is
-    laid out over, the sets its meshes have)) from its combiner's result baked into one (_bake_plan)."""
+    laid out over, the sets its meshes have)) from its combiner's result baked into one (_bake_plan). `glow`: how
+    strongly an added glow read through a sphere map is added (_glows); the map is read from the view (reflection)."""
     if baked:
         name = gf_mat['name'] + 'Baked.tga'
         tex = {'name': name} if name.lower() in images else _baked_texture(gf_mat, baked[1], tex_dict, max_size, *baked[2:])
@@ -1435,8 +1750,13 @@ def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None):
             alpha = 'opaque'
         elif alpha == 'opaque' and gf_mat and gf_mat.get('alpha_test'):
             alpha = 'cut'
+        if glow is not None:
+            mat_alpha = glow
+            wrap_s = wrap_t = WrapMode.CLAMP
+        elif strength is not None:   # an added part, as bright as its combiner adds it (_added_strengths)
+            mat_alpha = strength
         layers.append(IRTextureLayer(
-            image=ir_img, coord_type=CoordType.UV, uv_index=0,
+            image=ir_img, coord_type=CoordType.REFLECTION if glow is not None else CoordType.UV, uv_index=0,
             rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
             wrap_s=wrap_s, wrap_t=wrap_t, repeat_s=1, repeat_t=1, interpolation=None,
             color_blend=LayerBlendMode.MIX,
@@ -1465,6 +1785,24 @@ def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None):
             image=mimg, coord_type=CoordType.UV, uv_index=1,
             rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
             wrap_s=PICA_WRAP.get(mtc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(mtc['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.PASS,
+            alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE,
+            is_bump=False, combiner=None,
+        ))
+
+    hole = _iris_hole(gf_mat, tex_dict) if layers and not fire_mask else None
+    if hole:
+        htc, htex = hole
+        key = htex['name'].lower() + '#alpha'
+        if key not in images:
+            px = bytearray(htex['rgba_flipped'])
+            px[0::4] = px[1::4] = px[2::4] = b'\xff' * (len(px) // 4)
+            images[key] = _make_ir_image(dict(htex, name=htex['name'][:-4] + 'Alpha.tga', rgba_flipped=px),
+                                         0x7000 + len(images), max_size)
+        layers.append(IRTextureLayer(
+            image=images[key], coord_type=CoordType.UV, uv_index=0,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(htc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(htc['wrap_v'], WrapMode.REPEAT),
             repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.PASS,
             alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE,
             is_bump=False, combiner=None,
@@ -2210,6 +2548,8 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
             units.append(detailed[1][0])
         if _iris_mask(gf_mat, tex_dict):
             units.append(gf_mat['tex_coords'][2])
+        if _iris_hole(gf_mat, tex_dict):   # (the pupil's hole: it moves with the iris's colour)
+            units.append(gf_mat['tex_coords'][1])
         layers = []
         for layer, unit in enumerate(units):
             channels = next((t[mat_name][unit['unit']] for t in tables
@@ -2305,7 +2645,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     the matching shiny variant (3DS shiny Pokémon share 100% of geometry, skeleton, and motions).
     `portraits`, a dict, gets the model's menu pictures drawn from it (portrait.py): 'body' and 'face' PNGs.
     `shader_regs`: its shaders' registers (tev.shaders), for the materials drawn from their combiner (_bake_plan).
-    `smoke_regs`: the same, for its smoke's colour (_stencil_fires), whatever its generation.
+    `smoke_regs`: the same, for its smoke's colour (_stencil_fires) and its untextured materials (_flat_plan), whatever
+    its generation.
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
@@ -2364,7 +2705,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         fire_layers = {}
         shells, fire = _stencil_fires(gf, gf_mats, tex_dict, smoke_regs)
         clouds = _enclosing_cores(gf, gf_mats, fire)
-        plan = _bake_plan(gf, gf_mats, tex_dict, shader_regs or {})
+        plan = _flat_plan(gf, gf_mats, tex_dict, smoke_regs or shader_regs or {})
+        plan.update(_bake_plan(gf, gf_mats, tex_dict, shader_regs or {}))
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']
             if mn in always_hidden:
@@ -2373,7 +2715,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 # (a part that draws nothing is left out: the game's shadow would still have its shape, as Mega
                 # Gengar's mask's square)
                 if (not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name']))
-                        or (plan.get(sm['name']) or ('',))[0] == 'nothing'):
+                        or (plan.get(sm['name']) or ('',))[0] == 'nothing'
+                        or _tested_away(gf_mats.get(sm['name']), smoke_regs or shader_regs or {},
+                                        [parsed_motions[i] for i in used_indices])):
                     continue
                 gf_mat = gf_mats.get(sm['name'])
                 tc, _ = _pick_diffuse_texcoord(gf_mat, tex_dict)
@@ -2391,6 +2735,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 detailed = _detailed(gf_mat, tex_dict)
                 if detailed:   # the colours at the second coordinates where there are some, the lines at the first
                     tc, mask = detailed[0][0], detailed[1]
+                spots = _spots(gf_mat, tex_dict)
+                if spots:   # each spot where its material puts it (the idle motion moves them all to the corner)
+                    raw_units = {m['name']: m for m in gf['materials']}[sm['name']]['tex_coords']
+                    tc, mask = spots[0][0], (raw_units[1], spots[1][1])
                 if plan.get(sm['name']):   # baked over its base set's coordinates, untransformed
                     tc, mask = None, None
                 colours = []
@@ -2408,6 +2756,14 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 faces = []
                 normals = []
                 uvs = []
+                core_mask = _core_mask(gf_mat, tex_dict) if glow else None   # its third texture's (uv 0, as the others)
+                core_mask_uvs = []
+                if glow:
+                    sizes = [tex_dict.get(u['name'].lower()) for u in gf_mat['tex_coords'][:3]]
+                    sizes = [t for t in sizes if t]
+                    if sizes:
+                        raw_uv0 = raw_mask_uv = _off_seams(sm['triangles'], raw_uv0, (
+                            1.0 / min(t['width'] for t in sizes), 1.0 / min(t['height'] for t in sizes)))
                 for a, b, c in sm['triangles']:
                     if a == b or b == c or a == c or max(a, b, c) >= n_verts:
                         continue
@@ -2423,6 +2779,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                             mask_uvs.append(_apply_uv_transform(mu, mv, mask[0]))
                         if glow:
                             colours.append(glow[vi])
+                        if core_mask:
+                            core_mask_uvs.append(_apply_uv_transform(u, v, core_mask[0]))
                 if not faces:
                     continue
 
@@ -2458,7 +2816,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     id=mesh_id,
                     vertices=vertices,
                     faces=faces,
-                    uv_layers=[IRUVLayer(name='UVMap', uvs=uvs)] + ([IRUVLayer(name='UVMap.1', uvs=mask_uvs)] if mask else []),
+                    uv_layers=[IRUVLayer(name='UVMap', uvs=uvs)] + ([IRUVLayer(name='UVMap.1', uvs=mask_uvs)] if mask else [])
+                    + ([IRUVLayer(name='UVMap.2', uvs=core_mask_uvs)] if core_mask and mask else []),
                     color_layers=[IRColorLayer(name='color_0', colors=colours)] if glow else [],
                     normals=None if glow else normals,
                     bone_weights=weights,
@@ -2476,21 +2835,87 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 else:
                     geometry.append((mn, sm['name'], fields))
 
+        # The puffs (_puffs): each on a joint of its own at its point, turned to the camera (JOBJ_BILLBOARD), a square
+        # picture coloured as its smoke's cores are
+        core_colours = collections.defaultdict(list)
+        for (mi, si), cols in fire.items():
+            st = (gf_mats.get(gf['meshes'][mi]['submeshes'][si]['name']) or {}).get('stencil')
+            if st:
+                core_colours[st[1]] += cols
+        puff_ids = []
+        for k, (mi, mn, mat_name, point, bone, size, first) in enumerate(_puffs(gf, gf_mats, tex_dict, always_hidden)):
+            parent = orig_to_pos.get(bone)
+            if parent is None:
+                continue
+            world = mat4.translation([point[0] * UNIT, point[1] * UNIT, point[2] * UNIT])
+            local = mat4.mul(mat4.inv(bone_fields[parent]['world_matrix']), world)
+            t, r, sc = take_apart(local)
+            name_ = '%s_puff%d' % (mn, k)
+            while name_ in unique_names:
+                name_ += '_'
+            unique_names.append(name_)
+            bone_fields.append(dict(bone_fields[parent], name=name_, parent_index=parent,
+                                    position=tuple(float(x) for x in t), rotation=tuple(float(x) for x in r),
+                                    scale=tuple(float(x) for x in sc), inverse_bind_matrix=as_list(mat4.inv(world)),
+                                    flags=JOBJ_BILLBOARD, world_matrix=as_list(world), local_matrix=as_list(local),
+                                    normalized_world_matrix=as_list(world), normalized_local_matrix=as_list(local),
+                                    scale_correction=as_list(mat4.eye()), accumulated_scale=(1.0, 1.0, 1.0)))
+            st = (gf_mats.get(mat_name) or {}).get('stencil')
+            cols = core_colours.get(st[1] if st else None) or [(0.6, 0.6, 0.6, 1.0)]
+            colour = tuple(sum(c[i] for c in cols) / len(cols) for i in range(3)) + (1.0,)
+            h = size * UNIT / 2
+            x, y, z = (point[0] * UNIT, point[1] * UNIT, point[2] * UNIT)
+            u0, u1 = first / 8.0, (first + 1) / 8.0
+            corners = [(x - h, y - h, z), (x + h, y - h, z), (x + h, y + h, z), (x - h, y + h, z)]
+            uvc = [(u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0)]
+            faces = [[0, 1, 2], [0, 2, 3]]
+            mesh_id = '%s_%d_puff%d' % (mn, mi, k)
+            fields = dict(
+                name=mesh_id, id=mesh_id, vertices=corners, faces=faces,
+                uv_layers=[IRUVLayer(name='UVMap', uvs=[uvc[i] for f in faces for i in f])],
+                color_layers=[IRColorLayer(name='color_0', colors=[colour] * 6)],
+                normals=None, bone_weights=IRBoneWeights(type=SkinType.RIGID, bone_name=name_),
+                parent_bone_index=len(bone_fields) - 1, cull_back=False, cull_front=False,
+            )
+            geometry.append((mn, mat_name, fields))
+            puff_ids.append((mesh_id, first))
+        if puff_ids:
+            log('  puffs: %d, turned to the camera' % len(puff_ids))
+
         hit = slot_actions[8][1][0] if slot_actions[8][1] else None
         sampled, mat_tracks, lengths = _sample_animations(
             gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
             hit_motion=hit if hit == HIT_MOTION else None
         )
+        for mot_idx in used_indices:   # (the puffs swell and fade on through every motion)
+            mat_tracks[mot_idx] = list(mat_tracks.get(mot_idx, [])) + _puff_tracks(puff_ids, lengths[mot_idx],
+                                                                                    mot_idx in IDLE_SLOTS)
 
     bones = [IRBone(**bf) for bf in bone_fields]
     images = {}
     meshes = []
+    glows = _glows(gf_mats, tex_dict, smoke_regs or shader_regs or {}, {g[1] for g in geometry} - set(plan))
+    idle_slot = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
+    strengths = _added_strengths(gf_mats, tex_dict, smoke_regs or shader_regs or {},
+                                 {g[1] for g in geometry} - set(plan) - set(glows), parsed_motions.get(idle_slot))
     for mn, mat_name, fields in geometry:
         kind = plan.get(mat_name)
         ir_mat = _material_of(gf_mats.get(mat_name), tex_dict, images, max_texture, mn in hideable,
                               fire=fire_layers.get(fields['id'], True) if fields.get('color_layers') else False,
-                              baked=(kind[0], shader_regs[gf_mats[mat_name]['fsh']], kind[1], kind[2])
-                              if kind and kind[0] in ('unlit', 'lit') else None)
+                              baked=(kind[0], (shader_regs or smoke_regs)[gf_mats[mat_name]['fsh']], kind[1], kind[2])
+                              if kind and kind[0] in ('unlit', 'lit') else None, glow=glows.get(mat_name),
+                              strength=strengths.get(mat_name))
+        if re.search(r'_puff\d+$', fields['id']) and fields.get('color_layers'):
+            # (one colour on every point: the add-on writes none such as point colours, so the material carries it)
+            ir_mat.color_source = ColorSource.MATERIAL
+            ir_mat.diffuse_color = tuple(fields['color_layers'][0].colors[0])
+            # drawn see-through without updating the depth, in the XLU pass alone: the game's shadow pass draws every
+            # part of the others as its plain shape (HSD_ShadowRender), and each puff cast a square shadow
+            # (still cut out where its sheet's red is over nothing: Gastly's sheet is faint, and blended it was clear)
+            ir_mat.is_translucent = True
+            ir_mat.no_depth_update = True
+            if ir_mat.fragment_blending is not None:
+                ir_mat.fragment_blending.no_depth_update = True
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     if portraits is not None:
@@ -2505,6 +2930,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
     _xlu_flags(bones, meshes)
+    for bone in bones:   # (the puffs' joints, which the flags above are worked out without)
+        if re.search(r'_puff\d+_*$', bone.name):
+            bone.flags |= JOBJ_BILLBOARD
     if reuse and reuse.get('undeformed_normals') is not None:
         for m, norms in zip(meshes, reuse['undeformed_normals']):
             m.normals = norms

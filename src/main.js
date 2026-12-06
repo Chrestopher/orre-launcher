@@ -65,6 +65,7 @@ const pokemonCries = require('./pokemon-cries');
 const pokedexCries = pokemonCries.create();
 const jukeboxSongs = require('./jukebox-songs');
 const jukeboxPlaylists = require('./jukebox-playlists');
+const soundtrack = require('./soundtrack');
 const { Disc } = require('./disc');
 const fsysFile = require('./fsys');
 const xdDiscModule = require('./xd-disc');
@@ -83,6 +84,7 @@ const forms = require('./forms');
 const hsdModel = require('./hsd-model');
 const modelFile = require('./model-file');
 const randomizer = require('./randomizer');
+const storyEdits = require('./story-edits');
 const languagePacks = require('./language-packs');
 const titleLogo = require('./title-logo');
 const { retrying, httpError } = require('./retry');
@@ -764,7 +766,7 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
         PYTHONUNBUFFERED: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
       windowsHide: !windowsGame, stdio: ['ignore', 'pipe', 'pipe'] });
     active = { label, child, detail: label.includes('build tools') ? 'Downloading and preparing tools…' : 'Starting…',
-      percent: null, startedAt: Date.now() };
+      percent: null, startedAt: Date.now(), game: isGame };
     broadcast('activity', activityState());
     const recent = [], readActivity = createActivityReader();
     // The crash report's FATAL line can be more than 80 lines back by the time the game has closed
@@ -1266,6 +1268,8 @@ function customTextureDirectory() { return port.customTextureDirectory(app.getPa
 
 // --- Pokémon packs (src/pokemon-packs.js): read from their folder for each play and for the Pokédex.
 function pokemonPacksDirectory() { return pokemonPacks.packsDirectory(app.getPath('userData')); }
+// The chosen game's custom soundtrack (soundtrack.js): <userData>/mods/music/<game>.
+function soundtrackDirectory(game = config.game) { return soundtrack.directory(app.getPath('userData'), games.normalizeId(game)); }
 
 let packTables = null;   // { rom, tables }: what the disc has, read once for each disc
 
@@ -2331,6 +2335,35 @@ function readJukeboxPlaylists() {
   return jukeboxPlaylists.normalizeAll(saved, games.ids());
 }
 // The chosen game's playlists, as the page has changed them; saved, and returned as kept.
+// The custom soundtrack, from the Jukebox: which of the chosen game's songs play a file of the player's ({ file: song's file name -> the
+// file's name }), and a song's file chosen, or taken away (to the trash) so that the game's own plays again. A song is named by its track's
+// id; its file name is the track's own, as the disc names the song.
+function soundtrackState() {
+  requireFeature('soundtrack', 'The custom soundtrack');
+  // playing: the game is running, and reads the folder only as it starts (the port's host/music.c)
+  return { folder: soundtrackDirectory(), files: Object.fromEntries(soundtrack.list(soundtrackDirectory())), playing: Boolean(active?.child && active.game) };
+}
+function soundtrackSong(id) {
+  const track = jukeboxTracks().find(each => each.id === String(id));
+  if (!track?.file || track.kind === 'sfx') throw new Error('That song cannot be replaced.');
+  return track;
+}
+const toTrash = file => shell.trashItem(file).catch(() => fs.promises.rm(file, { force: true }));
+async function replaceSong(id, owner) {
+  const track = soundtrackSong(id);
+  const chosen = await dialog.showOpenDialog(owner || window, { title: `Your music for ${track.name}`, properties: ['openFile'],
+    filters: [{ name: 'Music (Ogg Vorbis, MP3, FLAC, WAV)', extensions: soundtrack.EXTENSIONS.map(each => each.slice(1)) }] });
+  if (chosen.canceled || !chosen.filePaths[0]) return soundtrackState();
+  const name = await soundtrack.install(soundtrackDirectory(), track.file, chosen.filePaths[0], toTrash);
+  log(`Custom soundtrack: ${name} plays for ${track.name}.`);
+  return soundtrackState();
+}
+async function restoreSong(id) {
+  const track = soundtrackSong(id);
+  if (await soundtrack.remove(soundtrackDirectory(), track.file, toTrash)) log(`Custom soundtrack: the game's own ${track.name} plays again.`);
+  return soundtrackState();
+}
+
 function saveJukeboxPlaylists(list) {
   requireFeature('jukebox', 'The Jukebox');
   const all = { ...readJukeboxPlaylists(), [config.game]: jukeboxPlaylists.normalize(list) };
@@ -2452,6 +2485,65 @@ function jukeboxRender(id, lane = 'now', most = 0) {
   });
 }
 
+// --- The Story editor (story-edits.js): the trainers' Pokémon and the shops of the player's disc, the player's versions
+// of them (story-edits.json in the launcher's folder, each game's own), and the one they play with.
+let storyDisc = null;   // { rom, size, mtimeMs, data }: the disc read once
+function storyEditsPath() { return path.join(app.getPath('userData'), 'story-edits.json'); }
+function readStoryStore() {
+  try { return storyEdits.normalizeStore(JSON.parse(fs.readFileSync(storyEditsPath(), 'utf8'))); }
+  catch (error) {
+    if (error.code !== 'ENOENT') log(`Story editor: couldn't read your edits (${error.message}).`);
+    return storyEdits.normalizeStore({});
+  }
+}
+function writeStoryStore(store) {
+  const file = storyEditsPath(), temporary = `${file}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(store));
+  fs.renameSync(temporary, file);
+}
+function storyDiscData(rom = port.validateRom(config.rom, config.game)) {
+  const { size, mtimeMs } = fs.statSync(rom);
+  if (!storyDisc || storyDisc.rom !== rom || storyDisc.size !== size || storyDisc.mtimeMs !== mtimeMs)
+    storyDisc = { rom, size, mtimeMs, data: storyEdits.readStoryData(rom) };
+  return storyDisc.data;
+}
+// The game's entry of the store, with each version checked against the disc and summed up
+function storyEditorState() {
+  requireFeature('storyEditor', 'The Story editor');
+  const data = storyDiscData(), game = data.game, entry = readStoryStore()[game];
+  const versions = entry.versions.map(version => storyEdits.normalizeVersion(version, data));
+  let takesEdits = true;
+  try { takesEdits = !binaryReady() || onlineFeatures(config.repo).storyEdits; } catch (_) { /* not set up yet */ }
+  return { game, active: entry.active, takesEdits,
+    versions: versions.map(version => ({ ...version, summary: storyEdits.summarize(data, version) })) };
+}
+// The version chosen for `game` as the game's file, or null with none chosen (or a game from before the editor). Online
+// co-op (`coop`) plays the disc as it is: the other player's game can't be given the same version (the room carries only
+// the host's Pokémon settings), and two games with other trainers part their battles (the game's host/netcoop.c).
+function prepareStoryEdits(rom, root, game, folder, coop = false) {
+  const file = path.join(folder, `story-edits-${game}.txt`);
+  try {
+    const entry = readStoryStore()[game], chosen = entry?.versions.find(version => version.id === entry.active);
+    if (!chosen) { fs.rmSync(file, { force: true }); return null; }
+    if (coop) {
+      log(`Story editor: online co-op plays the disc's trainers and shops, without your edits ("${chosen.name}"), so both games have the same ones.`);
+      return null;
+    }
+    if (!onlineFeatures(root, game).storyEdits) {
+      log(`Story editor: this version of the game can't play your edits ("${chosen.name}"). Update the game to play with them.`);
+      return null;
+    }
+    const data = storyDiscData(rom), version = storyEdits.normalizeVersion(chosen, data), { text, changes } = storyEdits.compileEdits(data, version);
+    fs.writeFileSync(file, text);
+    const { trainers, shadows, shops } = storyEdits.summarize(data, version);
+    log(`Story editor: playing with "${version.name}" (${trainers} trainers, ${shadows} Shadow Pokémon and ${shops} shops changed; ${changes} lines for the game).`);
+    return file;
+  } catch (error) {
+    log(`Story editor: couldn't use your edits (${error.message}). The game plays as the disc has it.`);
+    return null;
+  }
+}
+
 // A story's Play: no game left running is adopted while it starts and runs (the link file names this run's link), and
 // the launcher listens for one again once it ends, however it ends
 let storyStarting = 0;
@@ -2516,6 +2608,10 @@ async function playGame(installation = null, battle = null, { restarted = false 
   // they come, while the game runs, and one left by a game that crashed is kept now
   const gameSettingsFile = path.join(cacheFolder, 'game-settings.json');
   keepGameSettings(gameSettingsFile);
+  // the Story editor's chosen version: its trainers' Pokémon and shops, written for the game (story-edits.js)
+  const storyEditsFile = !battle && supports('storyEditor') ? prepareStoryEdits(rom, root, chosen.id, cacheFolder, Boolean(playingTogether)) : null;
+  // (a co-op room hosted from this story isn't opened while it plays with edits: getHello below)
+  if (!battle) storyEditsOn = Boolean(storyEditsFile);
   // The launcher link (src/game-link.js): the game shows its save to the Pokémon page over it and takes Shadowtrade's
   // commands (host/launcherlink.c, host/shadowtrade.c)
   if (!battle && trades().busy) throw new Error('Shadowtrade is changing your save. Play again in a moment.');
@@ -2539,6 +2635,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
     ...(heroVehicles ? { COLO_HERO_VEHICLES: heroVehicles } : {}),
     ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
+    ...(storyEditsFile ? { COLO_STORY_EDITS: storyEditsFile } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
     SMS_GX_SHADER_CACHE: path.join(cacheFolder, chosen.id === games.DEFAULT ? 'gx-programs.bin' : `gx-programs-${chosen.id}.bin`),
@@ -2555,7 +2652,10 @@ async function playGame(installation = null, battle = null, { restarted = false 
     // the 3DS games' Mega Evolution effect, made with the 3DS models (without it a Pokémon Mega Evolves as Castform changes)
     ...(supports('pbrAssets') && port.megaEffectFile(usumModels()) ? { COLO_MEGA_EFFECT: port.megaEffectFile(usumModels()) } : {}),
     // the bag's item pictures (ensureItemIcons); none made: none looked for
-    COLO_ITEM_SPRITES: supports('pbrAssets') && port.itemIconsReady(itemIconsFolder()) ? itemIconsFolder() : '0' };
+    COLO_ITEM_SPRITES: supports('pbrAssets') && port.itemIconsReady(itemIconsFolder()) ? itemIconsFolder() : '0',
+    // the player's own music in place of the game's songs (soundtrack.js), online battles too: each game plays it only on its own
+    // speakers, and the battle's sync (its random draws and its state's digest, the port's host/onlinedigest.c) has no sound in it
+    ...(games.supports(chosen.id, 'soundtrack') ? soundtrack.environment(soundtrackDirectory(chosen.id)) : {}) };
   // the HD sprites, read after every HD pack, so a pack's own image of one (the Battle Revolution pack's faces) wins
   if (spriteFolder && playEnv.SMS_TEXTURE_PACKS !== undefined)
     playEnv.SMS_TEXTURE_PACKS = [...(playEnv.SMS_TEXTURE_PACKS && playEnv.SMS_TEXTURE_PACKS !== '0' ? [playEnv.SMS_TEXTURE_PACKS] : []), spriteFolder].join(';');
@@ -2630,6 +2730,7 @@ let storyGame = null;            // the game whose story is running ('colosseum'
 let storyLive = null;            // its live picture and commands (shadowtrade.LiveGame), while it runs
 let storyCoop = null;            // live co-op room controller (together.wireLiveHost) for the running story
 let storyPokemon = null;         // the running story's Pokémon (together.pokemonRules), for a co-op room hosted from it
+let storyEditsOn = false;        // the running story plays with the Story editor's edits, which online co-op can't share
 let playingTogetherRelay = null; // relay for a game launched via playTogether()
 let playingTogetherState = null; // active room snapshot while playTogether() is running
 let shadowtradeTrades = null;
@@ -2680,6 +2781,8 @@ function wireStoryLive(link, gameId) {
   storyCoop = together.wireLiveHost(link, {
     game: gameId,
     getHello: (overrideName, options = {}) => {
+      // (shown in the game's Co-op tab: 127 characters at most, plain letters)
+      if (storyEditsOn) throw new Error('This story plays with your Story editor edits, which co-op can\'t share. Turn off Play with this version, then play again.');
       const installed = game.installed(config.repo, gameId);
       const build = together.coopBuild(gameId, installed);
       return {
@@ -3829,12 +3932,14 @@ function onlineFeatures(root, id = config.game) {
         // and the mechanics a player or a room turns on or off
         mechanics: bytes.includes('Pokemon have later base stats, %u a hidden ability'),
         // which games this one battles alike (host/battleversion.h, both games): rooms pair games by it (online.buildId)
-        battle: battleVersion(bytes) };
+        battle: battleVersion(bytes),
+        // the Story editor's trainers and shops (host/storyedits.c)
+        storyEdits: bytes.includes('story edits: ') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, storyEdits: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }
@@ -5152,6 +5257,61 @@ function registerHandlers() {
     if (fs.statSync(file).size > heroColors.PRESET_LIMIT) throw new Error('That file is too big to be a hero colour preset.');
     return fs.readFileSync(file, 'utf8');
   });
+  // The Story editor: the disc's trainers and shops, and the player's versions of them for the chosen game
+  ipcMain.handle('story-editor', () => {
+    requireFeature('storyEditor', 'The Story editor');
+    return { ...storyEditorState(), data: storyEdits.view(storyDiscData()) };
+  });
+  // A trainer's battle model by its number (story-edits.js trainerModels), for the portrait on its card; null for none
+  ipcMain.handle('story-trainer-model', (_event, model) => {
+    requireFeature('storyEditor', 'The Story editor');
+    const rom = port.validateRom(config.rom, config.game), data = storyDiscData(rom), file = data.trainerModels?.[Number(model)];
+    return file ? heroAsk({ rom, game: data.game, trainer: file }) : null;
+  });
+  // { active, versions }: the game's whole entry, as the page has it now
+  ipcMain.handle('story-editor-save', (_event, entry) => {
+    requireFeature('storyEditor', 'The Story editor');
+    const data = storyDiscData(), store = readStoryStore();
+    const versions = (Array.isArray(entry?.versions) ? entry.versions : []).slice(0, storyEdits.MAX_VERSIONS)
+      .map(version => storyEdits.normalizeVersion(version, data));
+    store[data.game] = storyEdits.normalizeStore({ [data.game]: { active: entry?.active ?? null, versions } })[data.game];
+    writeStoryStore(store);
+    return storyEditorState();
+  });
+  ipcMain.handle('story-editor-export', async (_event, id) => {
+    const data = storyDiscData(), entry = readStoryStore()[data.game], version = entry.versions.find(each => each.id === id);
+    if (!version) throw new Error('Choose a version to export.');
+    const safe = version.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'story-edits';
+    const chosen = await dialog.showSaveDialog(window, { title: 'Export story edits',
+      defaultPath: path.join(app.getPath('downloads'), `${safe}.${data.game}-edits.json`),
+      filters: [{ name: 'Story edits', extensions: ['json'] }] });
+    if (chosen.canceled || !chosen.filePath) return { cancelled: true };
+    fs.writeFileSync(chosen.filePath, JSON.stringify(storyEdits.exportVersion(storyEdits.normalizeVersion(version, data), data.game), null, 1));
+    log(`Story editor: exported "${version.name}" to ${chosen.filePath}.`);
+    return { file: path.basename(chosen.filePath) };
+  });
+  // a shared file (chosen, or dropped on the page: `paths`), as a new version
+  ipcMain.handle('story-editor-import', async (_event, paths) => {
+    const data = storyDiscData();
+    let files = Array.isArray(paths) ? paths.map(String) : null;
+    if (!files) {
+      const chosen = await dialog.showOpenDialog(window, { title: 'Import story edits', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Story edits', extensions: ['json'] }] });
+      if (chosen.canceled || !chosen.filePaths.length) return { cancelled: true };
+      files = chosen.filePaths;
+    }
+    const store = readStoryStore(), entry = store[data.game], imported = [];
+    for (const file of files) {
+      if (entry.versions.length >= storyEdits.MAX_VERSIONS) throw new Error(`You can keep up to ${storyEdits.MAX_VERSIONS} versions. Delete one to import another.`);
+      if (fs.statSync(file).size > 8 << 20) throw new Error(`${path.basename(file)} is too big to be a set of story edits.`);
+      const version = storyEdits.importVersion(fs.readFileSync(file, 'utf8'), data, entry.versions.map(each => each.name));
+      entry.versions.push(version);
+      imported.push(version);
+      log(`Story editor: imported "${version.name}" from ${file}.`);
+    }
+    writeStoryStore(store);
+    return { ...storyEditorState(), imported: imported.map(version => version.id) };
+  });
   ipcMain.handle('pokedex-cry', (_event, key) => {
     const own = String(key).startsWith('pack:') ? pokedexPacks.get(String(key).slice('pack:'.length))?.ownCry : null;
     if (Buffer.isBuffer(own)) return own;
@@ -5172,6 +5332,14 @@ function registerHandlers() {
   ipcMain.handle('jukebox-window-state', () => jukeboxWindowOpen());
   ipcMain.handle('jukebox-playlists', () => { requireFeature('jukebox', 'The Jukebox'); return readJukeboxPlaylists()[config.game] ?? []; });
   ipcMain.handle('jukebox-playlists-save', (_event, list) => saveJukeboxPlaylists(list));
+  ipcMain.handle('soundtrack-state', () => soundtrackState());
+  ipcMain.handle('soundtrack-replace', (event, id) => replaceSong(id, BrowserWindow.fromWebContents(event.sender)));
+  ipcMain.handle('soundtrack-restore', (_event, id) => restoreSong(id));
+  ipcMain.handle('soundtrack-open', () => {
+    requireFeature('soundtrack', 'The custom soundtrack');
+    fs.mkdirSync(soundtrackDirectory(), { recursive: true });
+    return shell.openPath(soundtrackDirectory());
+  });
   ipcMain.handle('pokedex-clip', (_event, key, form, index) => {
     const look = pokedexLook(key, String(form)), rom = port.validateRom(config.rom, config.game);
     if (look.doll) return pokedexData.dollClip(rom, Number(index));
