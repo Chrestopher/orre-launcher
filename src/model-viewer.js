@@ -161,6 +161,11 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       geometry.setIndex(new THREE.BufferAttribute(shape.index, 1));
       const mesh = new THREE.Mesh(geometry, materialFor(shape));
       mesh.frustumCulled = false;
+      // The game's passes in its order (HSD_JObjDispAll): solid parts, then cut-out and see-through ones that write
+      // the depth, then those that don't (RENDER_XLU | RENDER_NO_ZUPDATE). Sorted only by distance, Gastly's gas was
+      // drawn over the puffs around it.
+      const source = data.materials[shape.material];
+      mesh.renderOrder = !source.xlu ? 0 : source.zUpdate ? 1 : 2;
       turntable.add(mesh);
       return { shape, mesh, geometry };
     };
