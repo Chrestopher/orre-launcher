@@ -120,7 +120,8 @@
       "Customize: an imported character can stand, walk and run in the story with its own animations instead of Wes's or Michael's moves: pick them under In the story (animations named Idle, Walking or Running are picked for you). Walking and running are timed to the game's own, so it moves at the usual speed, and an animation that walks forward stays in place.",
       "The rides between places show the hero you play as: when you travel on the world map, Brendan, May, Red, Leaf or your imported character rides Wes's motorcycle in Colosseum, and Wes or a Game Boy Advance hero rides Michael's scooter in XD, with Rui, Umbreon and Espeon, or Jovi still along for the ride. The launcher makes them once for your disc.",
       "When a game stops responding and Windows closes it, the launcher now says so (\"stopped responding and was closed\") instead of only showing the exit code 0xCFFFFFFF.",
-      "The Bigger teams hint (Settings → Battles) now says how its Pokémon are chosen with the randomizer."
+      "The Bigger teams hint (Settings → Battles) now says how its Pokémon are chosen with the randomizer.",
+      "Fixed Cosmoem never evolving: from level 53 it evolves into Solgaleo holding a Sun Stone, or Lunala holding a Moon Stone, in Colosseum and XD. Rockruff now becomes Midnight Lycanroc from level 25 holding a Moon Stone too, and the Pokédex shows both."
     ],
     "game": [
       "Fixed the game crashing in split-screen co-op when entering Mt. Battle Area 1 or other crowded areas and a trainer spots you, in both Colosseum and XD.",
@@ -266,7 +267,8 @@
       "Fixed Bigger teams filling a randomized trainer's team with legendary Pokémon whenever the randomizer gave it one, so trainers such as Thug Zook came with a Shadow Palkia, a Giratina and a Regigigas back to back: the Pokémon it adds are now as random as the rest of the team, or close in strength to the team's own Pokémon with Similar strength on.",
       "Fixed the heart gauge of an extra Shadow Pokémon from More Shadow Pokémon running past the end of its box and off the screen in XD's Shadow Monitor and summary after a setting or the randomizer seed moved it to another trainer: it shows its real share again, in saves already affected too.",
       "Fixed a foe's Pokémon with Wimp Out, Emergency Exit or an Eject Button saying it went back to you: it now names its own trainer in full, such as MIROR B. PEON FOLLY, and so does U-turn.",
-      "Illusion copies the cry too: a disguised Zorua or Zoroark comes out with the cry of the Pokémon it looks like, in both games."
+      "Illusion copies the cry too: a disguised Zorua or Zoroark comes out with the cry of the Pokémon it looks like, in both games.",
+      "An evolution by a held item can also wait for a level, as Cosmoem's into Solgaleo and Lunala waits for 53, in both games."
     ]
   },
   "releases": [

@@ -520,8 +520,9 @@ function packAbility(tables, value) {
 // "defense" for Attack above, equal to or below Defense as Tyrogue's, "personality": 1 or 2 for one half of
 // personalities as Wurmple's, or "alongside": true for one that appears beside its other evolution, as Shedinja does
 // beside Ninjask), "item", "friendship" (true, "day" or "night"), "trade" (true, or the item it holds), "knowsMove" (a
-// move it knows as it levels up, by name or number), "withPokemon" (one in the party as it levels up) or "beauty"
-// (Feebas's).
+// move it knows as it levels up, by name or number), "withPokemon" (one in the party as it levels up), "beauty"
+// (Feebas's) or "heldItem" (an item it holds as it levels up, with a "level" to do it from where there is one: Cosmoem's
+// Sun Stone from 53).
 const LEVEL_WITH = {
   gender: [['male', EVOLVE.levelMale], ['female', EVOLVE.levelFemale]],
   stats: [['attack', EVOLVE.attackAbove], ['equal', EVOLVE.attackEqual], ['defense', EVOLVE.defenseAbove]],
@@ -532,12 +533,15 @@ const LEVEL_WITH = {
 };
 function evolutionBytes(evolution, tables, target) {
   if (!isObject(evolution) || evolution.into === undefined) throw new Error('each evolution needs "into": what it evolves into');
-  const methods = ['level', 'item', 'friendship', 'trade', 'knowsMove', 'withPokemon', 'beauty', 'heldItem'].filter(method => evolution[method] !== undefined);
+  // (a held item's level, which goes with it: the row's second byte, host/evolutions.c)
+  const heldLevel = evolution.heldItem !== undefined && evolution.level !== undefined;
+  const methods = ['level', 'item', 'friendship', 'trade', 'knowsMove', 'withPokemon', 'beauty', 'heldItem']
+    .filter(method => evolution[method] !== undefined && !(heldLevel && method === 'level'));
   if (methods.length !== 1) throw new Error('each evolution needs one of "level", "item", "friendship", "trade", "knowsMove", "withPokemon", "beauty" or "heldItem"');
   const withLevel = Object.keys(LEVEL_WITH).filter(field => evolution[field] !== undefined);
   if (withLevel.length > 1) throw new Error(`an evolution can have only one of ${Object.keys(LEVEL_WITH).map(field => `"${field}"`).join(', ')}`);
   if (withLevel.length && methods[0] !== 'level') throw new Error(`"${withLevel[0]}" goes with "level"`);
-  let method, condition = 0;
+  let method, condition = 0, from = 0;
   if (methods[0] === 'level') {
     const field = withLevel[0], ways = LEVEL_WITH[field];
     method = field ? ways.find(([value]) => value === evolution[field])?.[1] : EVOLVE.level;
@@ -551,7 +555,7 @@ function evolutionBytes(evolution, tables, target) {
     condition = laterItemLevel(tables, evolution.item);
   } else if (methods[0] === 'heldItem' && !EVOLUTION_ITEMS[key(evolution.heldItem)] && laterItemLevel(tables, evolution.heldItem)) {
     method = EVOLVE.level;
-    condition = laterItemLevel(tables, evolution.heldItem);
+    condition = Math.max(laterItemLevel(tables, evolution.heldItem), heldLevel ? integer(evolution.level, 1, 100, 'an evolution\'s level') : 0);
   } else if (methods[0] === 'trade' && evolution.trade !== true && !EVOLUTION_ITEMS[key(evolution.trade)] && laterItemLevel(tables, evolution.trade)) {
     method = EVOLVE.level;
     condition = laterItemLevel(tables, evolution.trade);
@@ -564,6 +568,7 @@ function evolutionBytes(evolution, tables, target) {
     method = EVOLVE.heldItem;
     condition = EVOLUTION_ITEMS[key(evolution.heldItem)];
     if (!condition) throw new Error(`"heldItem": "${evolution.heldItem}" isn't an item the game has for it`);
+    if (heldLevel) from = integer(evolution.level, 1, 100, 'an evolution\'s level');
   } else if (methods[0] === 'friendship') {
     if (![true, 'day', 'night'].includes(evolution.friendship)) throw new Error('"friendship" must be true, "day" or "night"');
     method = { true: EVOLVE.friendship, day: EVOLVE.friendshipDay, night: EVOLVE.friendshipNight }[evolution.friendship];
@@ -595,6 +600,7 @@ function evolutionBytes(evolution, tables, target) {
   }
   const out = Buffer.alloc(6);
   out[0] = method;
+  out[1] = from;
   out.writeUInt16BE(condition, 2);
   out.writeUInt16BE(target(evolution.into), 4);
   return out;
@@ -1613,7 +1619,8 @@ function shortest(value, again) {
 // A row's evolution (6 bytes at `at`) as a pokemon.json's, or null for one a pokemon.json can't say
 function evolutionSpec(row, at, tables) {
   const kind = row[at], condition = row.readUInt16BE(at + 2), into = speciesRef(tables, row.readUInt16BE(at + 4));
-  if (into === null || row[at + 1]) return null;
+  // (the second byte is only kind 20's level, Cosmoem's 53)
+  if (into === null || (row[at + 1] && (kind !== EVOLVE.heldItem || row[at + 1] > 100))) return null;
   const itemName = id => {
     const name = require('./evolution-ways').ITEMS[id];
     return name && EVOLUTION_ITEMS[key(name)] === id ? name : null;
@@ -1631,6 +1638,7 @@ function evolutionSpec(row, at, tables) {
     case EVOLVE.beauty: return condition <= 255 ? { into, beauty: condition } : null;
     case EVOLVE.knowsMove: { const move = condition && byMoveName(tables, condition); return move ? { into, knowsMove: move } : null; }
     case EVOLVE.withPokemon: { const other = speciesRef(tables, condition); return other === null ? null : { into, withPokemon: other }; }
+    case EVOLVE.heldItem: return itemName(condition) ? { into, heldItem: itemName(condition), ...(row[at + 1] ? { level: row[at + 1] } : {}) } : null;
   }
   for (const [field, ways] of Object.entries(LEVEL_WITH)) {
     const found = ways.find(([, value]) => value === kind);

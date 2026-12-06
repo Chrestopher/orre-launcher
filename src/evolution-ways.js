@@ -28,8 +28,8 @@ function moveName(id) {
 }
 
 // `game`: 'xd' for a row of XD's own disc, else Colosseum's numbers. `speciesName(id)`: a species row's name, for the
-// port's kind 17.
-function describe(kind, condition, { game = 'colosseum', speciesName = () => null } = {}) {
+// port's kind 17. `from`: the row's second byte, the level the port's kind 20 evolves from (0 for any).
+function describe(kind, condition, { game = 'colosseum', speciesName = () => null, from = 0 } = {}) {
   switch (kind) {
     case 1: return { text: 'High friendship' };
     case 2: return { text: 'High friendship in the day', note: NO_CLOCK, blocked: true };
@@ -56,7 +56,7 @@ function describe(kind, condition, { game = 'colosseum', speciesName = () => nul
     case 17: return { text: `Level up with ${speciesName(condition) || 'another Pokémon'} in the party` };
     case 18: return { text: `Level ${condition}, male`, level: condition, gender: 'male' };
     case 19: return { text: `Level ${condition}, female`, level: condition, gender: 'female' };
-    case 20: return { text: `Level up holding ${itemName(condition)}` };
+    case 20: return from ? { text: `Level ${from} holding ${article(itemName(condition))}`, level: from } : { text: `Level up holding ${itemName(condition)}` };
     case 21: return { text: `High friendship, knowing ${article(TYPE_NAMES[condition] || 'a')}-type move` };
     case 22: return { text: `Level ${condition}, a Dark type in the party`, level: condition };
   }
@@ -84,8 +84,8 @@ function overlappingLevels(ways, names) {
 }
 const capital = text => text[0].toUpperCase() + text.slice(1);
 
-// A 6-byte evolution (kind, 0, condition, into) at `at` of a row
-const describeBytes = (row, at, options) => describe(row[at], row.readUInt16BE(at + 2), options);
+// A 6-byte evolution (kind, the level kind 20 evolves from, condition, into) at `at` of a row
+const describeBytes = (row, at, options) => describe(row[at], row.readUInt16BE(at + 2), { ...options, from: row[at + 1] });
 
 // How the 3DS and DS games have a generation 5 or 6 Pokémon evolve, where this game does it another way: what the
 // game has no way for (time of day, rain, the console upside down, a trade for one species, affection, the Dusk and
@@ -102,10 +102,13 @@ const CANON_WAYS = {
   699: 'In X and Y, it evolves at level 39 at night. This game keeps no time of day, so level 39 alone does.',
   700: 'In X and Y, it evolves as it levels up knowing a Fairy-type move with two hearts of Affection in Pokémon-Amie. This game has no Affection, so high friendship stands in, as from Sword and Shield on.',
   706: 'In X and Y, it evolves at level 50 while it rains. This game has no rain out of battle, so level 50 alone does.',
+  791: 'In Sun and Ultra Sun, it evolves at level 53. This game has no versions, so Cosmoem becomes Solgaleo from level 53 holding a Sun Stone.',
+  792: 'In Moon and Ultra Moon, it evolves at level 53. This game has no versions, so Cosmoem becomes Lunala from level 53 holding a Moon Stone.',
   // (the forms with rows of their own, by their number: generations.js FIRST_FORM on)
   10775: 'In Sun and Moon, it evolves at level 20 at night. This game keeps no time of day, so level 20 alone does.',
   10778: 'In Sun and Moon, it evolves with an Ice Stone. This game has none, so it evolves at level 35.',
   10780: 'In Sun and Moon, it evolves with an Ice Stone. This game has none, so it evolves at level 35.',
+  10878: 'In Sun and Moon, it evolves at level 25 at night. This game keeps no time of day, so Rockruff becomes it from level 25 holding a Moon Stone, and the Midday Form otherwise.',
   10879: 'In Ultra Sun and Ultra Moon, a Rockruff with Own Tempo evolves into it at level 25 in the evening. This game keeps no time of day, so level 25 alone does.'
 };
 // The forms with rows of their own that the 3DS games evolve a Pokémon into and this game doesn't, by the form's number
@@ -113,8 +116,7 @@ const CANON_WAYS = {
 const REGIONAL_ONLY = {
   10776: [25, 'In Sun and Moon, Pikachu evolves into it with a Thunder Stone in Alola. In this game, a Thunder Stone gives the usual Raichu.'],
   10790: [102, 'In Sun and Moon, Exeggcute evolves into it with a Leaf Stone in Alola. In this game, a Leaf Stone gives the usual Exeggutor.'],
-  10791: [104, 'In Sun and Moon, Cubone evolves into it at level 28 at night in Alola. In this game, level 28 gives the usual Marowak.'],
-  10878: [744, 'In Sun and Moon, Rockruff evolves into it at level 25 at night. This game keeps no time of day, so Rockruff becomes the Midday Form.']
+  10791: [104, 'In Sun and Moon, Cubone evolves into it at level 28 at night in Alola. In this game, level 28 gives the usual Marowak.']
 };
 // Those evolutions into the form `into` (its number), shown as ones that can't happen here: [{ from, text, note }]
 function regionalOnly(into) {

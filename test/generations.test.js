@@ -203,6 +203,14 @@ test('a later generation\'s evolutions as Colosseum can make them', () => {
   assert.deepEqual(of(112), [{ into: 'generation:464', level: 45 }], 'Rhydon: traded holding a Protector');
 });
 
+test('Cosmoem becomes Solgaleo or Lunala from level 53 holding a Sun or Moon Stone, Rockruff Midnight Lycanroc holding a Moon Stone', () => {
+  if (!generations.available().some(each => each.generation === 7)) return;
+  const data = generations.load(7), usable = n => n;
+  const of = number => data.species[number].evolutions.map(evolution => generations.evolutionOf(data, evolution, usable, number));
+  assert.deepEqual(of(790), [{ into: 'generation:791', heldItem: 'Sun Stone', level: 53 }, { into: 'generation:792', heldItem: 'Moon Stone', level: 53 }]);
+  assert.deepEqual(of(744), [{ into: 'generation:745', level: 25 }, { into: 'generation:10878', heldItem: 'Moon Stone', level: 25 }]);
+});
+
 test('the game\'s own Pokémon learn and evolve as generation 4 has them when its Pokémon are added', () => {
   const game = tables(), data = generations.load(4);
   game.species = [{ id: 193, national: 193, name: 'Yanma', row: Buffer.alloc(0x11c) }, { id: 412, national: 412, name: 'Egg', row: Buffer.alloc(0x11c) }];
