@@ -130,6 +130,7 @@
       "Fixed Cosmoem never evolving: from level 53 it evolves into Solgaleo holding a Sun Stone, or Lunala holding a Moon Stone, in Colosseum and XD. Rockruff now becomes Midnight Lycanroc from level 25 holding a Moon Stone too, and the Pokédex shows both."
     ],
     "game": [
+      "With Gen 6 types on, the Matchup page of XD's Strategy Memo (in the P★DA) has a FAIRY row under DARK, showing how well Fairy-type moves hit the Pokémon, as the summary's moves page already did.",
       "Fixed the game crashing in split-screen co-op when entering Mt. Battle Area 1 or other crowded areas and a trainer spots you, in both Colosseum and XD.",
       "Fixed getting stuck at the top of Miror B.'s podium ramp in Pyrite Cave and other narrow passages at 120 fps or when walking slowly at 60 fps, in both Colosseum and XD.",
       "Fixed the game sometimes stopping as it starts on Linux, with \"low_alloc 70000000 failed ... File exists\": newer Linux kernels can put the game's other memory where it keeps its own, and the game now sets that place aside first.",
