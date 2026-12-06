@@ -410,6 +410,20 @@ test('Split-screen co-op is on unless turned off, with player 2\'s hero, layout 
   }
 });
 
+test('Pokemon sizes are off unless turned on, and only XD is told', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_POKEMON_SIZES;
+  delete process.env.COLO_POKEMON_SIZES;
+  try {
+    assert.equal(port.normalizeSettings({}).pokemonSizes, false);
+    assert.equal(env({}, { game: 'xd' }).COLO_POKEMON_SIZES, undefined, 'unset is off in the game');
+    assert.equal(env({ pokemonSizes: true }, { game: 'xd' }).COLO_POKEMON_SIZES, '1');
+    assert.equal(env({ pokemonSizes: true }).COLO_POKEMON_SIZES, undefined, 'Colosseum has no sizes yet');
+  } finally {
+    if (saved !== undefined) process.env.COLO_POKEMON_SIZES = saved;
+  }
+});
+
 test('Shadow aura is off unless turned on, in Colosseum and XD, and the game is told either way', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_SHADOW_AURA;

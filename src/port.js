@@ -273,6 +273,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A Shadow Pokémon's black aura stays on it all battle once you know it's one (host/shadowaura.c), in both games. Off
     // unless turned on.
     shadowAura: Boolean(input.shadowAura),
+    // XD: each Pokémon the game makes gets a random size, Microscopic to Gigantic, and its battle model is drawn at it
+    // (host/pokemonsize.c). Off unless turned on.
+    pokemonSizes: Boolean(input.pokemonSizes),
     // XD: a Poké Spot draws from every Pokémon a player could find in the wild, not only its own three. Off unless chosen.
     pokeSpotPool: input.pokeSpotPool !== false,
     // A New Game asks who to play as (Wes, or a Game Boy Advance hero Mt. Battle shows) before the name, and the save
@@ -497,6 +500,7 @@ const FEATURE_ENVIRONMENT = {
   partnerPass: ['COLO_PARTNER_PASS'],
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
+  pokemonSizes: ['COLO_POKEMON_SIZES'],
   muteAlarm: ['COLO_MUTE_ALARM'],
   mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
@@ -589,6 +593,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.battleLighting === false) env.COLO_BATTLE_LIGHT = '0';
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
+  if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
   if (settings.pokeSpotPool === false) env.COLO_POKESPOT_POOL = '0';
   if (settings.chooseHero === false) env.COLO_CHOOSE_HERO = '0';
   env.COLO_COOP = settings.coop === false ? '0' : '1';

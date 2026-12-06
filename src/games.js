@@ -10,7 +10,7 @@ const path = require('node:path');
 const FEATURES = ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdModels', 'hdTextures', 'languagePacks',
   'discordPresence', 'storyParty', 'pcBoxes', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters',
   'shiny', 'shinyStarters', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize',
-'partnerPass', 'moveRelearner', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'ecard', 'mtBattleQuestion', 'premierBalls', 'rewards', 'muteAlarm'];
+'partnerPass', 'moveRelearner', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'pokemonSizes', 'ecard', 'mtBattleQuestion', 'premierBalls', 'rewards', 'muteAlarm'];
 
 const GAMES = {
   colosseum: {
@@ -28,8 +28,9 @@ const GAMES = {
     // being played, and its Rich Presence art assets are the image keys in presence.js
     discordAppId: '1568804288413835405',
     // every feature but XD's own: Colosseum has no Poké Spots. (muteAlarm is Colosseum's: XD has no alarm; so is
-    // mtBattleQuestion: XD's Mt. Battle asks nothing.)
-    features: FEATURES.filter(feature => feature !== 'pokeSpots')
+    // mtBattleQuestion: XD's Mt. Battle asks nothing. Pokémon sizes are XD's only so far: which of Colosseum's Pokémon
+    // bytes are free to keep one in hasn't been worked out.)
+    features: FEATURES.filter(feature => feature !== 'pokeSpots' && feature !== 'pokemonSizes')
   },
   xd: {
     id: 'xd', name: 'Pokémon XD: Gale of Darkness', shortName: 'XD', title: 'POKÉMON XD: GALE OF DARKNESS',
@@ -67,9 +68,10 @@ const GAMES = {
     // Split-screen co-op is host/xd/coop.c. Shiny odds are host/shiny.c's, for Eevee, the Poké Spots and Shadow Pokémon
     // Difficulty is host/randomizer.c's, on the story deck's trainers (series-xd/460 gives the deck room for more).
     // Walking through the follower is host/partner.c's, for Jovi and anyone else the story has follow Michael.
+    // Pokémon sizes are host/pokemonsize.c's (series-xd/701), XD's only so far.
     features: ['online', 'teamBuilder', 'generations', 'widescreen', 'hdText', 'hdTextures', 'fastForward', 'skipMovies', 'gciSaves', 'discordPresence', 'battleLighting',
       'battleSpeed', 'quickMoves', 'shiny', 'starters', 'pokemonPacks', 'pbrAssets', 'gbaLink', 'randomizer', 'storyParty', 'pokedex', 'jukebox', 'tmNames', 'playAs', 'customize',
-'languagePacks', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'shadowAura', 'partnerPass', 'premierBalls', 'rewards']
+'languagePacks', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'shadowAura', 'partnerPass', 'premierBalls', 'rewards', 'pokemonSizes']
   }
 };
 
