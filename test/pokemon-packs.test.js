@@ -298,6 +298,11 @@ test('the game\'s other ways: Tyrogue\'s stats, Wurmple\'s personality, Shedinja
   assert.throws(() => bytes({ into: 'Raichu', level: 20, gender: 'male', stats: 'attack' }), /only one of/);
   assert.throws(() => bytes({ into: 'Raichu', item: 'Moon Stone', alongside: true }), /"alongside" goes with "level"/);
   assert.throws(() => bytes({ into: 'Raichu', beauty: 300 }), /"beauty" must be a whole number from 0 to 255/);
+  // levelling up holding an item, from a level in the second byte (Cosmoem's Sun Stone from 53), and any level without
+  const held = packs.evolutionBytes({ into: 'Raichu', heldItem: 'Sun Stone', level: 53 }, game, target);
+  assert.deepEqual([...held], [20, 53, 0, 93, 0, 26]);
+  assert.deepEqual([...packs.evolutionBytes({ into: 'Raichu', heldItem: 'Moon Stone' }, game, target)], [20, 0, 0, 94, 0, 26]);
+  assert.throws(() => bytes({ into: 'Raichu', heldItem: 'Sun Stone', level: 101 }), /level/);
 });
 
 test('"evolvesFrom" adds an evolution into a pack Pokémon to the game\'s own Pokémon', () => {

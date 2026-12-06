@@ -392,9 +392,17 @@ function fallbackLevel(data, fromNumber, level) {
   return pre && level <= pre ? Math.ceil((pre + 6) / 5) * 5 : level;
 }
 
+// Whether an item is one of the game's that a Pokémon can evolve holding (evolution-ways.js ITEMS)
+const gameHoldsItem = name => Object.values(require('./evolution-ways').ITEMS).includes(name);
+
 function evolutionOf(data, evolution, usable, fromNumber = 0) {
   const into = intoOf(evolution.into), gender = evolution.gender ? { gender: evolution.gender } : {};
   if (evolution.other) return null;   // the third generation's, which the game's own Pokémon have as it has them
+  // levelling up holding an item the game has, from a level where there is one (the port's kind 20: Cosmoem into Solgaleo
+  // holding a Sun Stone and Lunala holding a Moon Stone from 53, Rockruff into the Midnight Form holding a Moon Stone
+  // from 25); a later generation's item is a level instead, below
+  if (evolution.heldItem && data.colosseum.evolutionItems[evolution.heldItem] === undefined && gameHoldsItem(evolution.heldItem))
+    return { into, heldItem: evolution.heldItem, ...(evolution.level ? { level: evolution.level } : {}) };
   if (evolution.level) return { into, level: evolution.level, ...gender, ...(evolution.partyType ? { partyType: evolution.partyType } : {}) };
   // (Sylveon: high friendship knowing a Fairy move, as generation 8 has it for generation 6's affection)
   if (evolution.friendship && evolution.knowsType) return { into, friendship: true, knowsType: evolution.knowsType };
