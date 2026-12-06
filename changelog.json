@@ -268,7 +268,8 @@
       "Fixed the heart gauge of an extra Shadow Pokémon from More Shadow Pokémon running past the end of its box and off the screen in XD's Shadow Monitor and summary after a setting or the randomizer seed moved it to another trainer: it shows its real share again, in saves already affected too.",
       "Fixed a foe's Pokémon with Wimp Out, Emergency Exit or an Eject Button saying it went back to you: it now names its own trainer in full, such as MIROR B. PEON FOLLY, and so does U-turn.",
       "Illusion copies the cry too: a disguised Zorua or Zoroark comes out with the cry of the Pokémon it looks like, in both games.",
-      "An evolution by a held item can also wait for a level, as Cosmoem's into Solgaleo and Lunala waits for 53, in both games."
+      "An evolution by a held item can also wait for a level, as Cosmoem's into Solgaleo and Lunala waits for 53, in both games.",
+      "Fixed More Shadow Pokémon giving Willie, Folly or Trudly's first battle an extra Shadow Pokémon in Colosseum, when you may not have any Poké Balls yet and a missed one never comes back. Extras now start after Trudly's Makuhita, and a run already under way moves the extras you haven't met yet once."
     ]
   },
   "releases": [
