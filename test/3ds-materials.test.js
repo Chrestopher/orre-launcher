@@ -95,3 +95,55 @@ print(json.dumps({
 `));
   assert.deepEqual(away, { lid: true, eyes: false, 'eyes, never lit': true, seen: false, untested: false });
 });
+
+test('3DS models: a flame core\'s edge on a texture seam moves half a texel inside, so the seam\'s far side isn\'t mixed in (Moltres)', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json, math, collections
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_off_seams']
+scope = {'math': math, 'collections': collections}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+# two squares stacked: v from 0 (bottom edge) through 1 (a seam inside) to 2 (top edge), u from 0.25 to 0.75
+uvs = [(0.25, 0.0), (0.75, 0.0), (0.25, 1.0), (0.75, 1.0), (0.25, 2.0), (0.75, 2.0)]
+tris = [(0, 1, 3), (0, 3, 2), (2, 3, 5), (2, 5, 4)]
+print(json.dumps([[round(x, 4) for x in uv] for uv in scope['_off_seams'](tris, uvs, (1 / 64, 1 / 32))]))
+`));
+  // the bottom edge moves up and the top edge down by half a texel (1/64); the seam inside (v 1) stays
+  assert.deepEqual(out, [[0.25, 0.0156], [0.75, 0.0156], [0.25, 1], [0.75, 1], [0.25, 1.9844], [0.75, 1.9844]]);
+});
+
+test('3DS models: an added part is as bright as its combiner adds it, averaged over the idle (Duskull\'s eye glow)', { skip: !python }, () => {
+  const out = JSON.parse(run(`${SETUP}
+import gfmotion
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_added_strengths']
+scope.update(gfmotion=gfmotion, _special_material=lambda m: None)
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+added = dict(blend_enabled=True, blend_dst=1, tex_coords=[{'name': 'Glow.tga', 'mapping': 0}])
+mats = {'Faint': material(constants=[(0.05, 0.05, 0.05, 1.0)], **added),     # Duskull's: 0.05
+        'Flicker': material(constants=[(0.0, 0.0, 0.0, 1.0)], **added),      # 0 to 1 over the idle
+        'Mixed': material(blend_enabled=True, blend_dst=7, tex_coords=added['tex_coords'])}   # not added
+idle = {'frames': 10, 'constants': {'Flicker': {0: [[(0, 0.0, 0.0), (10, 1.0, 0.0)], [(0, 0.0, 0.0), (10, 1.0, 0.0)], [(0, 0.0, 0.0), (10, 1.0, 0.0)], []]}}}
+print(json.dumps({k: round(v, 3) for k, v in scope['_added_strengths'](mats, {'glow.tga': {'width': 64}}, REGS, set(mats), idle).items()}))
+`));
+  assert.deepEqual(out, { Faint: 0.05, Flicker: 0.5 });
+});
+
+test('3DS models: Spinda\'s spots are its spot materials\' colour and shape, and a flame core keeps its third texture', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in ('_spots', '_core_mask')]
+scope = {}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+tex = {n: {'name': n} for n in ('patch.tga', 'pachiaa.tga', 'body1.tga', 'firecorea3.tga', 'dummytex.tga')}
+units = lambda *names: [{'name': n} for n in names]
+spot = {'name': 'APatch', 'shader': 'PDC_pm_patcheel_ABCDPatchGRE', 'tex_coords': units('Patch.tga', 'PachiAA.tga')}
+body = {'name': 'Body00', 'shader': 'PDC_Body_ShadowALW', 'tex_coords': units('Body1.tga', 'DummyTex.tga')}
+wing = {'tex_coords': units('FireCoreA1.tga', 'DummyTex_Black.tga', 'FireCoreA3.tga')}
+head = {'tex_coords': units('FireCoreA1.tga', 'FireCoreA2.tga', 'DummyTex.tga')}
+s = scope['_spots'](spot, tex)
+print(json.dumps({'spot': [s[0][1]['name'], s[1][1]['name']], 'body': scope['_spots'](body, tex),
+                  'wing': scope['_core_mask'](wing, tex)[1]['name'], 'head': scope['_core_mask'](head, tex)}))
+`));
+  assert.deepEqual(out, { spot: ['patch.tga', 'pachiaa.tga'], body: null, wing: 'firecorea3.tga', head: null });
+});

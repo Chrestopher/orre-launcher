@@ -15,6 +15,7 @@ Coordinate & unit conventions:
     rotations and per-mesh visibility bitmasks.
 """
 import bisect
+import collections
 import copy
 import math
 import os
@@ -745,6 +746,47 @@ def _alpha_image(tex, images, max_size):
     return images[key]
 
 
+def _off_seams(triangles, uvs, texel):
+    """A flame core's coordinates with each edge of it that runs along a texture seam (a whole number, where the
+    texture repeats) moved half a texel (`texel`: (u, v)) inside the part. The filter there mixed the seam's other
+    side in, which its cut (over nothing) let through: a faint line along the core's edge, round Moltres's wings.
+    A seam inside a core, or one that only crosses its edge, stays as it is."""
+    edges = collections.Counter()
+    for a, b, c in triangles:
+        for e in ((a, b), (b, c), (c, a)):
+            edges[(min(e), max(e))] += 1
+    on_seam = collections.defaultdict(set)   # point -> the coordinates (0 u, 1 v) along whose seam an edge of it runs
+    for (a, b), n in edges.items():
+        if n != 1 or max(a, b) >= len(uvs):
+            continue
+        for k in (0, 1):
+            x, y = uvs[a][k], uvs[b][k]
+            if abs(x - y) < 1e-4 and abs(x - round(x)) < 1e-4:
+                on_seam[a].add(k)
+                on_seam[b].add(k)
+    out = [tuple(uv) for uv in uvs]
+    for vi, ks in on_seam.items():
+        uv = list(uvs[vi])
+        inside = [t for tri in triangles if vi in tri for t in tri if t != vi and t < len(uvs)]
+        for k in ks:
+            towards = sum(uvs[t][k] for t in inside) / len(inside) - uv[k] if inside else 0.0
+            if abs(towards) > 1e-6:
+                uv[k] += math.copysign(texel[k] * 0.5, towards)
+        out[vi] = tuple(uv)
+    return out
+
+
+def _core_mask(gf_mat, tex_dict):
+    """A flame core's third texture, which its alpha is multiplied by ((first + second) x third): Moltres's wings
+    and tail, whose cores are cut to their flames' spiky edges by it. Without it each core showed to its mesh's edge,
+    faint lines round the flames. (unit, texture), or None for the blank DummyTex."""
+    units = (gf_mat or {}).get('tex_coords') or []
+    if len(units) < 3 or units[2]['name'].lower().startswith('dummytex'):
+        return None
+    tex = tex_dict.get(units[2]['name'].lower())
+    return (units[2], tex) if tex else None
+
+
 def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None):
     """A flame's core (_stencil_fires): unlit, coloured by its points, cut out where its first texture's red plus
     its second's is more than nothing. `only` (0 or 1): one of the two copies of a flame that motions hide, cut out
@@ -764,6 +806,17 @@ def _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None)
             color_blend=LayerBlendMode.MULTIPLY if not layers else LayerBlendMode.PASS,
             alpha_blend=LayerBlendMode.MULTIPLY if not layers else LayerBlendMode.ADD,
             blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+        ))
+    mask = _core_mask(gf_mat, tex_dict) if layers else None
+    if mask:
+        unit, tex = mask
+        layers.append(IRTextureLayer(
+            image=_alpha_image(tex, images, max_size), coord_type=CoordType.UV, uv_index=2,
+            rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+            wrap_s=PICA_WRAP.get(unit['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(unit['wrap_v'], WrapMode.REPEAT),
+            repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.PASS,
+            alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE,
+            is_bump=False, combiner=None,
         ))
     translucent = bool(hideable) and only is None
     cut = None if translucent else FragmentBlending(
@@ -999,6 +1052,49 @@ def _detailed_material(detailed, images, max_size):
         lighting=LightingModel.LIT, enable_specular=False, is_translucent=False, texture_layers=layers,
         fragment_blending=None,
     )
+
+
+def _spots(gf_mat, tex_dict):
+    """Spinda's spots (pm_patcheel ABCDPatch shaders): four copies of its body, each coloured by Patch.tga and seen
+    only through a spot's shape, the red of its second texture, at that texture's coordinates (scaled 8 times and
+    clamped, one spot each). ((colour unit, texture), (shape unit, texture)), or None. Drawn from the colour alone,
+    every copy covered the cream body in red."""
+    if not gf_mat or 'patcheel' not in gf_mat['shader'].lower() or 'patch' not in gf_mat['name'].lower():
+        return None
+    units = gf_mat.get('tex_coords') or []
+    if len(units) < 2:
+        return None
+    colour, shape = (tex_dict.get(units[k]['name'].lower()) for k in (0, 1))
+    return ((units[0], colour), (units[1], shape)) if colour and shape else None
+
+
+def _spots_material(spots, images, max_size):
+    """_spots' material: the colour, see-through but for the spot's shape (second coordinates)."""
+    (ctc, ctex), (stc, stex) = spots
+    key = ctex['name'].lower()
+    if key not in images:
+        images[key] = _make_ir_image(ctex, 0x7000 + len(images), max_size)
+    layers = [IRTextureLayer(
+        image=images[key], coord_type=CoordType.UV, uv_index=0,
+        rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+        wrap_s=PICA_WRAP.get(ctc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(ctc['wrap_v'], WrapMode.REPEAT),
+        repeat_s=1, repeat_t=1, interpolation=None, color_blend=LayerBlendMode.MIX, alpha_blend=LayerBlendMode.NONE,
+        blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+    ), IRTextureLayer(
+        image=_alpha_image(stex, images, max_size), coord_type=CoordType.UV, uv_index=1,
+        rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+        wrap_s=WrapMode.CLAMP, wrap_t=WrapMode.CLAMP, repeat_s=1, repeat_t=1, interpolation=None,
+        color_blend=LayerBlendMode.PASS, alpha_blend=LayerBlendMode.MULTIPLY, blend_factor=1.0,
+        lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None,
+    )]
+    mat = IRMaterial(
+        diffuse_color=(1.0, 1.0, 1.0, 1.0), ambient_color=(0.5, 0.5, 0.5, 1.0), specular_color=(1.0, 1.0, 1.0, 1.0),
+        alpha=1.0, shininess=50.0, color_source=ColorSource.MATERIAL, alpha_source=ColorSource.MATERIAL,
+        lighting=LightingModel.LIT, enable_specular=False, is_translucent=True, texture_layers=layers,
+        fragment_blending=None,
+    )
+    mat.no_depth_update = True
+    return mat
 
 
 def _multiplied(gf_mat):
@@ -1260,6 +1356,37 @@ def _glows(gf_mats, tex_dict, shader_regs, names):
     return out
 
 
+def _added_strengths(gf_mats, tex_dict, shader_regs, names, idle=None):
+    """{name: strength 0..1} of the added parts (blended onto what is behind, ONE) read at their own coordinates: how
+    bright the 3DS adds them, their combiner's colour times alpha with white textures, averaged over the idle motion
+    (`idle`, parsed: some flicker). Added at full strength, Duskull's faint eye glow (0.05) was a bright pink swirl
+    over its eye, and Pumpkaboo's and Dusknoir's glows likewise."""
+    out = {}
+    for name in names:
+        m = gf_mats.get(name)
+        regs = shader_regs.get(m.get('fsh')) if m else None
+        if not regs or not m.get('blend_enabled') or m.get('blend_dst') != 1 or _special_material(m) is not None:
+            continue
+        tc, tex = _pick_diffuse_texcoord(m, tex_dict)
+        if not tc or not tex or tc['mapping'] == 2:
+            continue
+        channels_of = ((idle or {}).get('constants') or {}).get(name) if m.get('constants') else None
+        frames = range(int((idle or {}).get('frames') or 0) + 1) if channels_of else [None]
+        total = 0.0
+        for frame in frames:
+            mat = m
+            if frame is not None:
+                ks = list(m['constants'])
+                for index, channels in channels_of.items():
+                    if 0 <= index < len(ks):
+                        ks[index] = tuple(gfmotion.evaluate_track(channels[k], frame, ks[index][k]) for k in range(4))
+                mat = dict(m, constants=ks)
+            c = tev.run(tev.program(regs, mat), [(1.0, 1.0, 1.0, 1.0)] * 3)
+            total += max(0.0, min(1.0, c[3] * max(c[0], c[1], c[2])))
+        out[name] = total / len(frames)
+    return out
+
+
 def _flat_plan(gf, gf_mats, tex_dict, shader_regs):
     """The unblended materials with no texture of their own (every unit the blank DummyTex), whose colour is all their
     combiner's constants: baked as _bake_plan's are, whatever the generation, by name: (kind, 0, set()). Drawn as they
@@ -1469,8 +1596,8 @@ def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
     return {'name': gf_mat['name'] + 'Baked.tga', 'width': size, 'height': size, 'rgba_flipped': px}
 
 
-def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False, baked=None, glow=None):
-    mat = _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, glow)
+def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False, baked=None, glow=None, strength=None):
+    mat = _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, glow, strength)
     if hideable and not mat.is_translucent and mat.fragment_blending is None:
         # A part shown only in some motions is hidden by its material's alpha (_sample_animations), which a solid
         # material ignores: Marshadow's Zenith flames, line art times colours (_detailed_material), stood round it at
@@ -1479,7 +1606,7 @@ def _material_of(gf_mat, tex_dict, images, max_size, hideable=False, fire=False,
     return mat
 
 
-def _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, glow):
+def _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, glow, strength=None):
     if fire is not False:
         return _fire_core_material(gf_mat, tex_dict, images, max_size, hideable, only=None if fire is True else fire)
     if baked is None:
@@ -1488,6 +1615,9 @@ def _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, g
             return special
     else:
         return _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked)
+    spots = _spots(gf_mat, tex_dict)
+    if spots:
+        return _spots_material(spots, images, max_size)
     outlined = _outlined(gf_mat, tex_dict)
     if outlined:
         return _outlined_material(outlined, images, max_size)
@@ -1496,10 +1626,10 @@ def _drawn_material(gf_mat, tex_dict, images, max_size, hideable, fire, baked, g
         return _detailed_material(detailed, images, max_size)
     if _multiplied(gf_mat):
         return _multiplied_material(gf_mat, tex_dict, images, max_size)
-    return _generic_material(gf_mat, tex_dict, images, max_size, hideable, glow=glow)
+    return _generic_material(gf_mat, tex_dict, images, max_size, hideable, glow=glow, strength=strength)
 
 
-def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None, glow=None):
+def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None, glow=None, strength=None):
     """A material drawn from its first texture, or (baked: (kind, its shader's registers, the coordinate set it is
     laid out over, the sets its meshes have)) from its combiner's result baked into one (_bake_plan). `glow`: how
     strongly an added glow read through a sphere map is added (_glows); the map is read from the view (reflection)."""
@@ -1546,6 +1676,8 @@ def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None, 
         if glow is not None:
             mat_alpha = glow
             wrap_s = wrap_t = WrapMode.CLAMP
+        elif strength is not None:   # an added part, as bright as its combiner adds it (_added_strengths)
+            mat_alpha = strength
         layers.append(IRTextureLayer(
             image=ir_img, coord_type=CoordType.REFLECTION if glow is not None else CoordType.UV, uv_index=0,
             rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
@@ -2506,6 +2638,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 detailed = _detailed(gf_mat, tex_dict)
                 if detailed:   # the colours at the second coordinates where there are some, the lines at the first
                     tc, mask = detailed[0][0], detailed[1]
+                spots = _spots(gf_mat, tex_dict)
+                if spots:   # each spot where its material puts it (the idle motion moves them all to the corner)
+                    raw_units = {m['name']: m for m in gf['materials']}[sm['name']]['tex_coords']
+                    tc, mask = spots[0][0], (raw_units[1], spots[1][1])
                 if plan.get(sm['name']):   # baked over its base set's coordinates, untransformed
                     tc, mask = None, None
                 colours = []
@@ -2523,6 +2659,14 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 faces = []
                 normals = []
                 uvs = []
+                core_mask = _core_mask(gf_mat, tex_dict) if glow else None   # its third texture's (uv 0, as the others)
+                core_mask_uvs = []
+                if glow:
+                    sizes = [tex_dict.get(u['name'].lower()) for u in gf_mat['tex_coords'][:3]]
+                    sizes = [t for t in sizes if t]
+                    if sizes:
+                        raw_uv0 = raw_mask_uv = _off_seams(sm['triangles'], raw_uv0, (
+                            1.0 / min(t['width'] for t in sizes), 1.0 / min(t['height'] for t in sizes)))
                 for a, b, c in sm['triangles']:
                     if a == b or b == c or a == c or max(a, b, c) >= n_verts:
                         continue
@@ -2538,6 +2682,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                             mask_uvs.append(_apply_uv_transform(mu, mv, mask[0]))
                         if glow:
                             colours.append(glow[vi])
+                        if core_mask:
+                            core_mask_uvs.append(_apply_uv_transform(u, v, core_mask[0]))
                 if not faces:
                     continue
 
@@ -2573,7 +2719,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     id=mesh_id,
                     vertices=vertices,
                     faces=faces,
-                    uv_layers=[IRUVLayer(name='UVMap', uvs=uvs)] + ([IRUVLayer(name='UVMap.1', uvs=mask_uvs)] if mask else []),
+                    uv_layers=[IRUVLayer(name='UVMap', uvs=uvs)] + ([IRUVLayer(name='UVMap.1', uvs=mask_uvs)] if mask else [])
+                    + ([IRUVLayer(name='UVMap.2', uvs=core_mask_uvs)] if core_mask and mask else []),
                     color_layers=[IRColorLayer(name='color_0', colors=colours)] if glow else [],
                     normals=None if glow else normals,
                     bone_weights=weights,
@@ -2601,12 +2748,16 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     images = {}
     meshes = []
     glows = _glows(gf_mats, tex_dict, smoke_regs or shader_regs or {}, {g[1] for g in geometry} - set(plan))
+    idle_slot = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
+    strengths = _added_strengths(gf_mats, tex_dict, smoke_regs or shader_regs or {},
+                                 {g[1] for g in geometry} - set(plan) - set(glows), parsed_motions.get(idle_slot))
     for mn, mat_name, fields in geometry:
         kind = plan.get(mat_name)
         ir_mat = _material_of(gf_mats.get(mat_name), tex_dict, images, max_texture, mn in hideable,
                               fire=fire_layers.get(fields['id'], True) if fields.get('color_layers') else False,
                               baked=(kind[0], (shader_regs or smoke_regs)[gf_mats[mat_name]['fsh']], kind[1], kind[2])
-                              if kind and kind[0] in ('unlit', 'lit') else None, glow=glows.get(mat_name))
+                              if kind and kind[0] in ('unlit', 'lit') else None, glow=glows.get(mat_name),
+                              strength=strengths.get(mat_name))
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     if portraits is not None:
