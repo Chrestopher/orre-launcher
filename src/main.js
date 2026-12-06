@@ -84,6 +84,7 @@ const forms = require('./forms');
 const hsdModel = require('./hsd-model');
 const modelFile = require('./model-file');
 const randomizer = require('./randomizer');
+const storyEdits = require('./story-edits');
 const languagePacks = require('./language-packs');
 const titleLogo = require('./title-logo');
 const { retrying, httpError } = require('./retry');
@@ -2484,6 +2485,65 @@ function jukeboxRender(id, lane = 'now', most = 0) {
   });
 }
 
+// --- The Story editor (story-edits.js): the trainers' Pokémon and the shops of the player's disc, the player's versions
+// of them (story-edits.json in the launcher's folder, each game's own), and the one they play with.
+let storyDisc = null;   // { rom, size, mtimeMs, data }: the disc read once
+function storyEditsPath() { return path.join(app.getPath('userData'), 'story-edits.json'); }
+function readStoryStore() {
+  try { return storyEdits.normalizeStore(JSON.parse(fs.readFileSync(storyEditsPath(), 'utf8'))); }
+  catch (error) {
+    if (error.code !== 'ENOENT') log(`Story editor: couldn't read your edits (${error.message}).`);
+    return storyEdits.normalizeStore({});
+  }
+}
+function writeStoryStore(store) {
+  const file = storyEditsPath(), temporary = `${file}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(store));
+  fs.renameSync(temporary, file);
+}
+function storyDiscData(rom = port.validateRom(config.rom, config.game)) {
+  const { size, mtimeMs } = fs.statSync(rom);
+  if (!storyDisc || storyDisc.rom !== rom || storyDisc.size !== size || storyDisc.mtimeMs !== mtimeMs)
+    storyDisc = { rom, size, mtimeMs, data: storyEdits.readStoryData(rom) };
+  return storyDisc.data;
+}
+// The game's entry of the store, with each version checked against the disc and summed up
+function storyEditorState() {
+  requireFeature('storyEditor', 'The Story editor');
+  const data = storyDiscData(), game = data.game, entry = readStoryStore()[game];
+  const versions = entry.versions.map(version => storyEdits.normalizeVersion(version, data));
+  let takesEdits = true;
+  try { takesEdits = !binaryReady() || onlineFeatures(config.repo).storyEdits; } catch (_) { /* not set up yet */ }
+  return { game, active: entry.active, takesEdits,
+    versions: versions.map(version => ({ ...version, summary: storyEdits.summarize(data, version) })) };
+}
+// The version chosen for `game` as the game's file, or null with none chosen (or a game from before the editor). Online
+// co-op (`coop`) plays the disc as it is: the other player's game can't be given the same version (the room carries only
+// the host's Pokémon settings), and two games with other trainers part their battles (the game's host/netcoop.c).
+function prepareStoryEdits(rom, root, game, folder, coop = false) {
+  const file = path.join(folder, `story-edits-${game}.txt`);
+  try {
+    const entry = readStoryStore()[game], chosen = entry?.versions.find(version => version.id === entry.active);
+    if (!chosen) { fs.rmSync(file, { force: true }); return null; }
+    if (coop) {
+      log(`Story editor: online co-op plays the disc's trainers and shops, without your edits ("${chosen.name}"), so both games have the same ones.`);
+      return null;
+    }
+    if (!onlineFeatures(root, game).storyEdits) {
+      log(`Story editor: this version of the game can't play your edits ("${chosen.name}"). Update the game to play with them.`);
+      return null;
+    }
+    const data = storyDiscData(rom), version = storyEdits.normalizeVersion(chosen, data), { text, changes } = storyEdits.compileEdits(data, version);
+    fs.writeFileSync(file, text);
+    const { trainers, shadows, shops } = storyEdits.summarize(data, version);
+    log(`Story editor: playing with "${version.name}" (${trainers} trainers, ${shadows} Shadow Pokémon and ${shops} shops changed; ${changes} lines for the game).`);
+    return file;
+  } catch (error) {
+    log(`Story editor: couldn't use your edits (${error.message}). The game plays as the disc has it.`);
+    return null;
+  }
+}
+
 // A story's Play: no game left running is adopted while it starts and runs (the link file names this run's link), and
 // the launcher listens for one again once it ends, however it ends
 let storyStarting = 0;
@@ -2548,6 +2608,10 @@ async function playGame(installation = null, battle = null, { restarted = false 
   // they come, while the game runs, and one left by a game that crashed is kept now
   const gameSettingsFile = path.join(cacheFolder, 'game-settings.json');
   keepGameSettings(gameSettingsFile);
+  // the Story editor's chosen version: its trainers' Pokémon and shops, written for the game (story-edits.js)
+  const storyEditsFile = !battle && supports('storyEditor') ? prepareStoryEdits(rom, root, chosen.id, cacheFolder, Boolean(playingTogether)) : null;
+  // (a co-op room hosted from this story isn't opened while it plays with edits: getHello below)
+  if (!battle) storyEditsOn = Boolean(storyEditsFile);
   // The launcher link (src/game-link.js): the game shows its save to the Pokémon page over it and takes Shadowtrade's
   // commands (host/launcherlink.c, host/shadowtrade.c)
   if (!battle && trades().busy) throw new Error('Shadowtrade is changing your save. Play again in a moment.');
@@ -2571,6 +2635,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
     ...(heroVehicles ? { COLO_HERO_VEHICLES: heroVehicles } : {}),
     ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
+    ...(storyEditsFile ? { COLO_STORY_EDITS: storyEditsFile } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
     SMS_GX_SHADER_CACHE: path.join(cacheFolder, chosen.id === games.DEFAULT ? 'gx-programs.bin' : `gx-programs-${chosen.id}.bin`),
@@ -2665,6 +2730,7 @@ let storyGame = null;            // the game whose story is running ('colosseum'
 let storyLive = null;            // its live picture and commands (shadowtrade.LiveGame), while it runs
 let storyCoop = null;            // live co-op room controller (together.wireLiveHost) for the running story
 let storyPokemon = null;         // the running story's Pokémon (together.pokemonRules), for a co-op room hosted from it
+let storyEditsOn = false;        // the running story plays with the Story editor's edits, which online co-op can't share
 let playingTogetherRelay = null; // relay for a game launched via playTogether()
 let playingTogetherState = null; // active room snapshot while playTogether() is running
 let shadowtradeTrades = null;
@@ -2715,6 +2781,8 @@ function wireStoryLive(link, gameId) {
   storyCoop = together.wireLiveHost(link, {
     game: gameId,
     getHello: (overrideName, options = {}) => {
+      // (shown in the game's Co-op tab: 127 characters at most, plain letters)
+      if (storyEditsOn) throw new Error('This story plays with your Story editor edits, which co-op can\'t share. Turn off Play with this version, then play again.');
       const installed = game.installed(config.repo, gameId);
       const build = together.coopBuild(gameId, installed);
       return {
@@ -3864,12 +3932,14 @@ function onlineFeatures(root, id = config.game) {
         // and the mechanics a player or a room turns on or off
         mechanics: bytes.includes('Pokemon have later base stats, %u a hidden ability'),
         // which games this one battles alike (host/battleversion.h, both games): rooms pair games by it (online.buildId)
-        battle: battleVersion(bytes) };
+        battle: battleVersion(bytes),
+        // the Story editor's trainers and shops (host/storyedits.c)
+        storyEdits: bytes.includes('story edits: ') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, storyEdits: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }
@@ -5186,6 +5256,61 @@ function registerHandlers() {
     if (!file) return null;
     if (fs.statSync(file).size > heroColors.PRESET_LIMIT) throw new Error('That file is too big to be a hero colour preset.');
     return fs.readFileSync(file, 'utf8');
+  });
+  // The Story editor: the disc's trainers and shops, and the player's versions of them for the chosen game
+  ipcMain.handle('story-editor', () => {
+    requireFeature('storyEditor', 'The Story editor');
+    return { ...storyEditorState(), data: storyEdits.view(storyDiscData()) };
+  });
+  // A trainer's battle model by its number (story-edits.js trainerModels), for the portrait on its card; null for none
+  ipcMain.handle('story-trainer-model', (_event, model) => {
+    requireFeature('storyEditor', 'The Story editor');
+    const rom = port.validateRom(config.rom, config.game), data = storyDiscData(rom), file = data.trainerModels?.[Number(model)];
+    return file ? heroAsk({ rom, game: data.game, trainer: file }) : null;
+  });
+  // { active, versions }: the game's whole entry, as the page has it now
+  ipcMain.handle('story-editor-save', (_event, entry) => {
+    requireFeature('storyEditor', 'The Story editor');
+    const data = storyDiscData(), store = readStoryStore();
+    const versions = (Array.isArray(entry?.versions) ? entry.versions : []).slice(0, storyEdits.MAX_VERSIONS)
+      .map(version => storyEdits.normalizeVersion(version, data));
+    store[data.game] = storyEdits.normalizeStore({ [data.game]: { active: entry?.active ?? null, versions } })[data.game];
+    writeStoryStore(store);
+    return storyEditorState();
+  });
+  ipcMain.handle('story-editor-export', async (_event, id) => {
+    const data = storyDiscData(), entry = readStoryStore()[data.game], version = entry.versions.find(each => each.id === id);
+    if (!version) throw new Error('Choose a version to export.');
+    const safe = version.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'story-edits';
+    const chosen = await dialog.showSaveDialog(window, { title: 'Export story edits',
+      defaultPath: path.join(app.getPath('downloads'), `${safe}.${data.game}-edits.json`),
+      filters: [{ name: 'Story edits', extensions: ['json'] }] });
+    if (chosen.canceled || !chosen.filePath) return { cancelled: true };
+    fs.writeFileSync(chosen.filePath, JSON.stringify(storyEdits.exportVersion(storyEdits.normalizeVersion(version, data), data.game), null, 1));
+    log(`Story editor: exported "${version.name}" to ${chosen.filePath}.`);
+    return { file: path.basename(chosen.filePath) };
+  });
+  // a shared file (chosen, or dropped on the page: `paths`), as a new version
+  ipcMain.handle('story-editor-import', async (_event, paths) => {
+    const data = storyDiscData();
+    let files = Array.isArray(paths) ? paths.map(String) : null;
+    if (!files) {
+      const chosen = await dialog.showOpenDialog(window, { title: 'Import story edits', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Story edits', extensions: ['json'] }] });
+      if (chosen.canceled || !chosen.filePaths.length) return { cancelled: true };
+      files = chosen.filePaths;
+    }
+    const store = readStoryStore(), entry = store[data.game], imported = [];
+    for (const file of files) {
+      if (entry.versions.length >= storyEdits.MAX_VERSIONS) throw new Error(`You can keep up to ${storyEdits.MAX_VERSIONS} versions. Delete one to import another.`);
+      if (fs.statSync(file).size > 8 << 20) throw new Error(`${path.basename(file)} is too big to be a set of story edits.`);
+      const version = storyEdits.importVersion(fs.readFileSync(file, 'utf8'), data, entry.versions.map(each => each.name));
+      entry.versions.push(version);
+      imported.push(version);
+      log(`Story editor: imported "${version.name}" from ${file}.`);
+    }
+    writeStoryStore(store);
+    return { ...storyEditorState(), imported: imported.map(version => version.id) };
   });
   ipcMain.handle('pokedex-cry', (_event, key) => {
     const own = String(key).startsWith('pack:') ? pokedexPacks.get(String(key).slice('pack:'.length))?.ownCry : null;
