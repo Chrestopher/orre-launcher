@@ -132,7 +132,7 @@
       "Fixed Cosmoem never evolving: from level 53 it evolves into Solgaleo holding a Sun Stone, or Lunala holding a Moon Stone, in Colosseum and XD. Rockruff now becomes Midnight Lycanroc from level 25 holding a Moon Stone too, and the Pokédex shows both.",
       "Fixed Make 3DS Pokémon assets stopping with a different odd error each try (such as a MemoryError, or \"unsupported operand type(s)\") on computers short of memory: it makes as many Pokémon at once as the free memory holds, and a Pokémon that fails is made again instead of stopping the whole run. Battle Revolution assets take as many at once in the same way.",
       "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in. A change made while the game is running is heard from its next start.",
-      "Pokémon sizes: a new switch under Settings → Gameplay, next to Shadow aura, in Colosseum and XD. Off by default."
+      "Pokémon sizes: a new switch under Settings → Randomizer, in Colosseum and XD. Off by default."
     ],
     "game": [
       "Story editor: trainers can battle with Pokémon from the later generations and Pokémon packs you've turned on, and Shadow Pokémon you add in the Story editor can be snagged and purified like the story's own, in both games (once you've met one, Colosseum's Ho-Oh waits for it to be purified too).",
