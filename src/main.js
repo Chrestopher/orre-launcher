@@ -5334,7 +5334,7 @@ function registerHandlers() {
     if (!hero) throw new Error('There\'s no such hero.');
     const disc = new Disc(port.validateRom(config.rom, config.game));
     let files;
-    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || (kind === 'field' && hero.field) || hero.battle); }
+    try { files = modelFile.discModelFiles(disc, hero.label, heroColors.drawnModel(hero, kind === 'stand' || kind === 'field' ? kind : 'battle')); }
     finally { disc.close(); }
     return saveModel(files);
   });
