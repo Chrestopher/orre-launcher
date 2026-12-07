@@ -2094,8 +2094,16 @@ function pokedexList(rom) {
         for (let i = 0; i < evolutionBytes.length / 6; i++) {
           const into = all.find(each => each.id === evolutionBytes.readUInt16BE(i * 6 + 4));
           const target = into && packs.find(entry => entry.key === `pack:${into.key}`);
-          if (!evolutionBytes[i * 6] || !target || from.evolutions.includes(target.key)) continue;
+          if (!evolutionBytes[i * 6] || !target) continue;
           const way = evolutionWays.describeBytes(evolutionBytes, i * 6), platinum = into.generation ? evolutionWays.platinumWay(from.national, into.national) : null;
+          // a second way into the same Pokémon, in the first's note (Rhydon at level 45, and with Gen 4 battle rules traded
+          // holding a Protector too; Feebas by Beauty, and traded holding a Prism Scale)
+          const had = from.evolutions.indexOf(target.key);
+          if (had >= 0) {
+            const first = from.evolutionWays[had];
+            if (first && first.text !== way.text) from.evolutionWays[had] = { ...first, note: [first.note, `Also: ${way.text}.`].filter(Boolean).join(' ') };
+            continue;
+          }
           from.evolutions = [...from.evolutions, target.key];
           from.evolutionWays = [...from.evolutionWays, platinum ? { ...way, note: [way.note, platinum].filter(Boolean).join(' ') } : way];
           if (['shadow', 'gift', 'evolve'].includes(from.status?.kind)) target.status = { ...target.status, note: `${target.status.note} Evolve ${from.name} to get it.` };
