@@ -300,7 +300,11 @@ async function show(id, motionId) {
     setStatus(played.clip || hero.vehicle || still ? '' : `${hero.label} has no such motion.`);
     if (!sameModel) requestAnimationFrame(() => requestAnimationFrame(() => $('customize-stage').classList.add('ready')));
   } catch (error) {
-    if (mine === request) setStatus(message(error), { retry: true });
+    if (mine !== request) return;
+    // An imported character that can't be shown says how to get rid of it (trying again can't help one that doesn't
+    // stand on two feet: the model itself has to change)
+    const text = message(error), fixed = hero.imported && /two feet/.test(text);
+    setStatus(hero.imported ? `${text} Remove this one with Remove… below.` : text, { retry: !fixed });
   }
 }
 
@@ -425,7 +429,9 @@ $('customize-import-model').addEventListener('click', async () => {
   finally { button.disabled = false; }
 });
 $('customize-remove-model').addEventListener('click', async () => {
-  const hero = shown && colors.hero(shown.id);
+  // The character picked, not the model last drawn: one whose model couldn't be shown (it doesn't stand on two feet) has
+  // none drawn, and must still be removable.
+  const hero = looks && colors.hero(looks.shown);
   if (!hero?.imported || !window.confirm(`Remove ${hero.label}? Its converted model is deleted; your .glb file stays where it is.`)) return;
   try {
     stopViewer();

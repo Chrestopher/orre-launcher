@@ -207,3 +207,70 @@ test('joints the game\'s moves leave still weigh their vertices on the joint abo
   const coarse = hsd.parseModel(modelImport.convert(makeGlb(), { decodeImage, weights: { steps: 5, joints: 2 } }).pkx);
   assert.ok(coarse.draw.every(({ parts }) => parts.length <= 2 && parts.every(({ weight }) => Math.abs(weight * 5 - Math.round(weight * 5)) < 1e-6)));
 });
+
+// A figure 1.8 m tall standing on two legs: hips at 0.9 m with a chest above and a leg each side (0.15 m out), each part a
+// box of the mesh weighted to its own joint. No texture, no animation.
+function makeLeggedGlb() {
+  const parts = [], views = [], accessors = [];
+  let length = 0;
+  const add = (array, componentType, type, count, extra = {}) => {
+    const bytes = Buffer.from(array.buffer, array.byteOffset, array.byteLength), pad = (4 - (length % 4)) % 4;
+    if (pad) { parts.push(Buffer.alloc(pad)); length += pad; }
+    views.push({ buffer: 0, byteOffset: length, byteLength: bytes.length });
+    parts.push(bytes); length += bytes.length;
+    accessors.push({ bufferView: views.length - 1, componentType, type, count, ...extra });
+    return accessors.length - 1;
+  };
+  // joints (skin order): hips, chest, left leg, right leg, at these world places
+  const places = [[0, 0.9, 0], [0, 1.35, 0], [0.15, 0.9, 0], [-0.15, 0.9, 0]];
+  const positions = [], joints = [], weights = [], index = [];
+  const box = (x, y0, y1, half, joint) => {
+    const first = positions.length / 3;
+    for (const y of [y0, y1]) for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { positions.push(x + dx * half, y, dz * half); joints.push(joint, 0, 0, 0); weights.push(1, 0, 0, 0); }
+    for (let k = 0; k < 4; k++) { const a = first + k, b = first + (k + 1) % 4; index.push(a, b, b + 4, a, b + 4, a + 4); }
+  };
+  box(0, 0.9, 1.3, 0.2, 0); box(0, 1.3, 1.8, 0.2, 1); box(0.15, 0, 0.9, 0.06, 2); box(-0.15, 0, 0.9, 0.06, 3);
+  const attributes = { POSITION: add(new Float32Array(positions), 5126, 'VEC3', positions.length / 3, { min: [-0.21, 0, -0.2], max: [0.21, 1.8, 0.2] }),
+    JOINTS_0: add(new Uint8Array(joints), 5121, 'VEC4', joints.length / 4), WEIGHTS_0: add(new Float32Array(weights), 5126, 'VEC4', weights.length / 4) };
+  const indices = add(new Uint16Array(index), 5123, 'SCALAR', index.length);
+  const inverse = new Float32Array(places.flatMap(([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]));
+  const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Armature', children: [1, 5] }, { name: 'Hips', translation: [0, 0.9, 0], children: [2, 3, 4] }, { name: 'Chest', translation: [0, 0.45, 0] },
+      { name: 'LeftLeg', translation: [0.15, 0, 0] }, { name: 'RightLeg', translation: [-0.15, 0, 0] }, { name: 'Body', mesh: 0, skin: 0 }],
+    meshes: [{ primitives: [{ attributes, indices }] }], skins: [{ joints: [1, 2, 3, 4], inverseBindMatrices: add(inverse, 5126, 'MAT4', 4) }],
+    accessors, bufferViews: views, buffers: [{ byteLength: length }] };
+  const bin = Buffer.concat(parts), jsonBytes = Buffer.from(JSON.stringify(json));
+  const jsonChunk = Buffer.concat([jsonBytes, Buffer.alloc((4 - (jsonBytes.length % 4)) % 4, 0x20)]), binChunk = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4)]);
+  const header = Buffer.alloc(12), jh = Buffer.alloc(8), bh = Buffer.alloc(8);
+  header.writeUInt32LE(0x46546c67, 0); header.writeUInt32LE(2, 4); header.writeUInt32LE(12 + 8 + jsonChunk.length + 8 + binChunk.length, 8);
+  jh.writeUInt32LE(jsonChunk.length, 0); jh.writeUInt32LE(0x4e4f534a, 4); bh.writeUInt32LE(binChunk.length, 0); bh.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([header, jh, jsonChunk, bh, binChunk]);
+}
+
+test('a rigged model with no legs the game\'s moves can be put on is refused, saying what to fix; one on two legs, or with no skeleton, is kept', () => {
+  // the column: rigged, its mesh all down its middle, so no leg either side
+  const column = modelImport.convert(makeGlb(), { decodeImage });
+  assert.throws(() => modelImport.checkStands(column.pkx, column.info),
+    /^Error: This model doesn't stand on two feet: .*each leg is weighted to its own bones .*then import it again\.$/);
+  const legged = modelImport.convert(makeLeggedGlb(), { decodeImage });
+  assert.deepEqual(legged.info.jointNames, ['Hips', 'Chest', 'LeftLeg', 'RightLeg']);
+  assert.doesNotThrow(() => modelImport.checkStands(legged.pkx, legged.info));
+  const statue = modelImport.convert(makeGlb({ skinned: false }), { decodeImage });
+  assert.doesNotThrow(() => modelImport.checkStands(statue.pkx, statue.info));
+});
+
+test('the import worker refuses a model with no legs, and converts one on two', async () => {
+  const { Worker } = require('node:worker_threads'), path = require('node:path');
+  const ask = glb => new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, '..', 'src', 'model-import-worker.js'));
+    worker.once('message', message => { worker.terminate(); resolve(message); });
+    worker.once('error', reject);
+    worker.postMessage({ glb, images: {} });
+  });
+  const refused = await ask(makeGlb());
+  assert.match(refused.error, /doesn't stand on two feet/);
+  assert.equal(refused.pkx, undefined);
+  const kept = await ask(makeLeggedGlb());
+  assert.equal(kept.error, undefined);
+  assert.equal(kept.info.joints, 4);
+});
