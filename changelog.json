@@ -141,7 +141,8 @@
       "Fixed Make 3DS Pokémon assets stopping with a different odd error each try (such as a MemoryError, or \"unsupported operand type(s)\") on computers short of memory: it makes as many Pokémon at once as the free memory holds, and a Pokémon that fails is made again instead of stopping the whole run. Battle Revolution assets take as many at once in the same way.",
       "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in. A change made while the game is running is heard from its next start.",
       "3DS models now change their faces in battle as they do in the 3DS games: a determined look when they attack, eyes squeezed shut and mouth open when hit, and dazed, then closed, eyes when they faint, in Colosseum, XD and the Pokédex. The launcher remakes them by itself.",
-      "Fixed 3DS Pokémon models not being made from a Pokémon Sun or Moon ROM: those games stop at Marshadow, so Poipole to Zeraora keep their stand-ins instead of stopping the whole run."
+      "Fixed 3DS Pokémon models not being made from a Pokémon Sun or Moon ROM: those games stop at Marshadow, so Poipole to Zeraora keep their stand-ins instead of stopping the whole run.",
+      "The randomizer's spoilers mark the Shadow Pokémon you've already snagged, so after a new seed the one you have isn't mistaken for a second one still to come."
     ],
     "game": [
       "Fixed XD sometimes stopping as it starts on Windows with \"cannot map MEM1 at 0x80000000\" when many Pokémon packs or later generations' models are turned on: the game now sets its memory's place aside before anything else can take it. Colosseum gets the same fix.",
@@ -302,7 +303,9 @@
       "Fixed Make Battle Revolution assets failing every Generation 4 Pokémon with \"KeyError\" on a modded Battle Revolution disc, such as a European one patched for Rotom's forms. A Pokémon whose menu icons the disc doesn't have is still made, and shows its base's icons.",
       "When the game keeps running but its window stops answering (Windows calls it Not Responding, and closing it from there used to leave nothing in the log), the game now notes why after 5 seconds, in both Colosseum and XD. The note goes in the activity log and in a crash report, so Send logs includes it.",
       "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), at the file's ReplayGain level when it has one, and its original song wherever you haven't chosen one.",
-      "Fixed the screen turning all white for about a second while a Pokémon Mega Evolves in Colosseum: the camera stands back so the ball of light stays in view."
+      "Fixed the screen turning all white for about a second while a Pokémon Mega Evolves in Colosseum: the camera stands back so the ball of light stays in view.",
+      "Fixed the randomizer's No repeats giving you two Shadow Pokémon of one Pokémon in different forms, such as two Shadow Wormadam (one in its Sandy Cloak) or two Rotom, in Colosseum and XD: a form now counts as part of its Pokémon's family. A run already under way may change the Shadow Pokémon you haven't met yet once.",
+      "Randomizer: when a run has too few Pokémon for No repeats to keep every family apart, such as one generation with More Shadow Pokémon, a family now comes again as another of its Pokémon (Budew after Roserade) before the same Pokémon comes twice."
     ]
   },
   "releases": [
