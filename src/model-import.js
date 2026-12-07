@@ -20,7 +20,7 @@
 // convert(glb, { decodeImage }) returns { pkx, info }; decodeImage(bytes, mimeType, index) gives { width, height, rgba } for
 // the base colour images (the caller decodes: PNG in plain JavaScript, JPEG through Electron).
 
-const { eulerOf } = require('./hero-retarget');
+const { eulerOf, limbs, skeletonOf } = require('./hero-retarget');
 const { encodeTrack } = require('./hero-field');
 
 const VERSION = 1;
@@ -753,6 +753,13 @@ function convert(file, { decodeImage, still = null, weights = undefined }) {
     clips: clips.map(({ name, frames }) => ({ name, frames })), jointNames: skeleton.joints.map(joint => joint.name), warnings: [...new Set(warnings)], bytes: pkx.length } };
 }
 
+// Throws, saying why, when the game's moves can't be put on a converted model (`pkx`, `info` as convert gives them): they're
+// moved onto it by its legs, arms and spine (hero-retarget.js limbs), which the Customize page's motions and the story
+// both need, so a model they can't find legs on is refused before it's kept. (One with no skeleton only stands still.)
+function checkStands(pkx, info) {
+  if (info.joints) limbs(skeletonOf(require('./hsd-model').parseModel(pkx)));
+}
+
 // The .glb's base colour images that need decoding, by index: { index: mimeType }
 function baseColorImages(file) {
   const { json } = readGlb(Buffer.from(file)), out = {};
@@ -763,4 +770,4 @@ function baseColorImages(file) {
   return out;
 }
 
-module.exports = { VERSION, convert, baseColorImages, readGlb, ImportError, encodeCmpr, encodeRgb5a3, nearestEuler, quantize };
+module.exports = { VERSION, convert, checkStands, baseColorImages, readGlb, ImportError, encodeCmpr, encodeRgb5a3, nearestEuler, quantize };

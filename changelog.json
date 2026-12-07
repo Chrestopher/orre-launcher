@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed Customize → Remove… doing nothing for an imported character that couldn't be shown, such as one that \"doesn't stand on two feet\": it removes it now, the message says what to fix in the model, and Import model… turns down such a model straight away, saying why, instead of adding a character that can't move.",
       "Fixed Primal Kyogre's 3DS model looking pale and glassy, with a white blob on its back: it is deep blue with glowing lines, and its yellow cores show through the windows in its head and fins, as in the 3DS games. The shiny one is black with yellow lines. The launcher remakes it by itself.",
       "Importing a save that isn't a .gci export now says what the file is, and a save editor's raw save without the .gci header is named as such, instead of only asking for a .gci export.",
       "Fixed later-generation Pokémon not evolving when traded, online or between your own Colosseum and XD saves: Boldore, Gurdurr, Phantump, Pumpkaboo (every size) and Alolan Graveler now evolve on any trade, Karrablast and Shelmet when traded for each other, and with Gen 4 battle rules Rhydon, Electabuzz, Magmar, Porygon2 and Dusclops when traded holding a Protector, Electirizer, Magmarizer, Dubious Disc or Reaper Cloth (the level each evolves at without the item still works too). The trade window shows each evolution, and the game plays its evolution scene.",
