@@ -160,6 +160,7 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "Fixed Colosseum's PC with many boxes full: the POKéMON Data panel stayed empty and a Pokémon's summary opened from the box was drawn without its windows or the Pokémon. The PC now loads the pictures of the box you're looking at as you turn to it, so the Pokémon in the panel also shows up sooner.",
       "Fixed Colosseum and XD slowing right down while Exp All's EXP panel showed after a knockout, most of all on big and 4K screens: the panel no longer draws itself again from scratch every frame.",
       "Fixed boxes 4 to 10 in Colosseum's PC not opening the naming screen when you chose Name: you can name them now, and the name is kept when you save.",
       "Fixed your own music for Agate Village and Realgam Tower in XD never playing: the game now finds those two songs.",
