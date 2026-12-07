@@ -514,6 +514,65 @@ def _iris_hole(gf_mat, tex_dict):
     return units[1], tex
 
 
+IRIS_OVER = '#iris'   # an eye's iris, drawn over it as a part of its own (_iris_eyes)
+
+
+def _iris_eyes(gf_mats, tex_dict, regs):
+    """gf_mats with each eye that draws its iris itself split in two. Such an eye (Watchog's, Bronzor's and Unown's,
+    PDC_Iris_OpaALW and pm_unknown_IrisALW) is one solid part whose combiner starts with lerp(t0, t1, t2's alpha): its
+    iris (Iris1, its own small repeat of the eye's coordinates) where the eye is open (EyeNor's alpha), its eye sheet
+    (Eye1, the lids) elsewhere; the face tables move the sheet and the mask, not the iris. Drawn from its first texture
+    alone, the eye was the iris all over: it never closed, and its blinks only took away what was over it (Watchog's
+    glowing pupils), which showed the bare iris's rings. Now the eye is its sheet, and its iris is NAME + IRIS_OVER, an
+    iris as the other Pokémon have them (_iris_mask): see-through, seen through the mask, which moves with the sheet
+    (`faces_of` names the eye, whose tracks those are)."""
+    out = dict(gf_mats)
+    for name, m in gf_mats.items():
+        units = m.get('tex_coords') or []
+        r = (regs or {}).get(m.get('fsh'))
+        if (not r or m.get('blend_enabled') or 'iris' not in (m.get('shader') or '').lower() or len(units) < 3
+                or any(u['mapping'] != 0 or u['name'].lower() not in tex_dict for u in units[:3])):
+            continue
+        src, op, cmb = tev.program(r, m)[0][0][:3]
+        if (cmb & 15) != 4 or (src & 0xFFF) != 0x543 or (op >> 8 & 15) != 2:   # stage 0: lerp(t0, t1, t2 alpha)
+            continue
+        iris, eye, mask = units[:3]
+        out[name] = dict(m, tex_coords=[eye])
+        out[name + IRIS_OVER] = dict(m, name=name + IRIS_OVER, faces_of=name, blend_enabled=True, blend_src=6,
+                                     blend_dst=7, alpha_test=True, alpha_func=6, alpha_ref=0, depth_write=False,
+                                     tex_coords=[iris, dict(iris, name='DummyTex.tga', unit=1), mask])
+    return out
+
+
+def _draw_order(geometry, gf_mats):
+    """The see-through parts that write no depth (the game's XLU pass, which draws a joint's parts in their order) put
+    in the order the 3DS draws them, by their material's render layer and then priority, each where one of them was;
+    the rest stay as they are. In the file's order Venomoth's eyes were drawn over their pupils (its eye shell,
+    priority 1, is on the eyeball and its pupils, priority 2, in front of it, and nothing of them writes depth): its
+    eyes were blank pale blue balls."""
+    def see_through(m):
+        return bool(m) and m.get('blend_enabled') and not m.get('depth_write', True)
+    def key(g):
+        return gf_mats[g[1]].get('render_layer', 0), gf_mats[g[1]].get('render_priority', 0)
+    slots = [i for i, (_mn, mat_name, _f) in enumerate(geometry) if see_through(gf_mats.get(mat_name))]
+    parts = sorted((geometry[i] for i in slots), key=key)
+    out = list(geometry)
+    for i, part in zip(slots, parts):
+        out[i] = part
+    # The game draws a joint's parts, then its children's (parts on many joints, weighted, are the root's): where that
+    # still puts them out of order, those on a joint of their own go on the root too (weighted wholly to their joint),
+    # so that their order here is the order they are drawn in (Venomoth's eye shells are its head's, its pupils the root's).
+    drawn = sorted(slots, key=lambda i: (out[i][2]['parent_bone_index'], i))
+    if [key(out[i]) for i in drawn] != sorted(key(out[i]) for i in drawn):
+        for i in slots:
+            mn, mat_name, fields = out[i]
+            if fields['bone_weights'].type == SkinType.RIGID and fields['parent_bone_index'] != 0:
+                bone = fields['bone_weights'].bone_name
+                out[i] = (mn, mat_name, dict(fields, parent_bone_index=0, bone_weights=IRBoneWeights(
+                    type=SkinType.WEIGHTED, assignments=[(vi, [(bone, 1.0)]) for vi in range(len(fields['vertices']))])))
+    return out
+
+
 def _chandela_fire_mask(gf_mat, tex_dict):
     """(texture coordinate, texture) of the flame mask on Litwick, Lampent and Chandelure (PDC_pm_chandela_FireGRE).
     Their blended flame meshes use a solid flame-colour texture on u0 and a grayscale flame-shape mask on u2
@@ -2680,9 +2739,10 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
         if _iris_hole(gf_mat, tex_dict):   # (the pupil's hole: it moves with the iris's colour)
             units.append(gf_mat['tex_coords'][1])
         layers = []
+        key = gf_mat.get('faces_of', mat_name)   # (an eye's own iris moves by the eye's tracks: _iris_eyes)
         for layer, unit in enumerate(units):
-            channels = next((t[mat_name][unit['unit']] for t in tables
-                             if unit['unit'] in t.get(mat_name, {})), None)
+            channels = next((t[key][unit['unit']] for t in tables
+                             if unit['unit'] in t.get(key, {})), None)
             if not channels:
                 continue
 
@@ -2790,7 +2850,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         bone_fields = _clone_bone_fields(reuse['bone_fields'])
         parsed_motions = reuse['parsed_motions']
         slot_actions = reuse['slot_actions']
-        gf_mats = _idle_materials(gf_mats, parsed_motions, slot_actions)
+        gf_mats = _iris_eyes(_idle_materials(gf_mats, parsed_motions, slot_actions), tex_dict, smoke_regs)
         used_indices = reuse['used_indices']
         hideable = reuse['hideable']
         geometry = reuse['geometry']
@@ -2804,7 +2864,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         portrait_cache = {} if portraits is not None else None
         order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs)
-        gf_mats = _idle_materials(gf_mats, parsed_motions, slot_actions)
+        gf_mats = _iris_eyes(_idle_materials(gf_mats, parsed_motions, slot_actions), tex_dict, smoke_regs)
         if not used_indices:
             # Create a minimal 2-frame static idle animation if a model has no motions
             parsed_motions = {0: {'frames': 1, 'loop': True, 'bones': {}, 'visibility': {}}}
@@ -2966,6 +3026,17 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                         geometry.append((mn, sm['name'], part))
                 else:
                     geometry.append((mn, sm['name'], fields))
+                over = gf_mats.get(sm['name'] + IRIS_OVER)
+                if over:   # the eye's iris, over it (_iris_eyes): the iris's coordinates, and the mask's
+                    corners = [vi for f in faces for vi in f]
+                    at = [raw_uv0[vi] if vi < len(raw_uv0) else (0.0, 0.0) for vi in corners]
+                    geometry.append((mn, sm['name'] + IRIS_OVER, dict(
+                        fields, name=mesh_id + '_iris', id=mesh_id + '_iris', faces=[list(f) for f in faces],
+                        uv_layers=[IRUVLayer(name='UVMap', uvs=[_apply_uv_transform(u, v, over['tex_coords'][0])
+                                                                for u, v in at]),
+                                   IRUVLayer(name='UVMap.1', uvs=[_apply_uv_transform(u, v, over['tex_coords'][2])
+                                                                  for u, v in at])])))
+        geometry = _draw_order(geometry, gf_mats)
 
         # The puffs (_puffs): each on a joint of its own at its point, turned to the camera (JOBJ_BILLBOARD), a square
         # picture coloured as its smoke's cores are

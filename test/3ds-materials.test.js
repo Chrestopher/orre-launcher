@@ -235,3 +235,62 @@ print(json.dumps({n: [[[round(c, 3) for c in subs[n]['positions'][i]] for i in t
   assert.deepEqual(out.light, [[1, 1, 1, 0], [1, 0, 0, 0]]);
   assert.deepEqual(out.other, [[1, 1, 1, 0.5], [0, 0, 0, 0]]);
 });
+
+test('3DS models: an eye that draws its iris itself becomes its lid sheet with the iris over it (Watchog\'s blink)', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json, tev
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name == '_iris_eyes')
+        or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'IRIS_OVER' for t in n.targets))]
+scope = {'tev': tev}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+# stage 0: lerp(t0, t1, t2's alpha) (sources 3, 4, 5; the third operand its alpha), the others pass it on
+LERP = {0xC0: 0x00000543, 0xC1: 0x00000200, 0xC2: 0x00000004, **{b: 0x000F000F for b in tev.STAGES[1:]}}
+PLAIN = {0xC0: 0x000E0003, **{b: 0x000F000F for b in tev.STAGES[1:]}}
+unit = lambda name, k, scale=(1.0, 1.0): {'name': name, 'unit': k, 'mapping': 0, 'scale': scale, 'rotation': 0.0, 'translation': (1.0, 0.0), 'wrap_u': 2, 'wrap_v': 2}
+units = [unit('Iris1.tga', 0, (-4.0, 4.0)), unit('Eye1.tga', 1), unit('EyeNor.tga', 2)]
+mats = {'LEye': {'name': 'LEye', 'shader': 'PDC_Iris_OpaALW', 'fsh': 'L', 'tex_coords': units, 'constants': [], 'constant_of': []},
+        'Body': {'name': 'Body', 'shader': 'PTS_Def_BodyALW', 'fsh': 'P', 'tex_coords': units, 'constants': [], 'constant_of': []},
+        'Plain': {'name': 'Plain', 'shader': 'PDC_Iris_OpaALW', 'fsh': 'P', 'tex_coords': units, 'constants': [], 'constant_of': []}}
+tex = {'iris1.tga': {}, 'eye1.tga': {}, 'eyenor.tga': {}}
+got = scope['_iris_eyes'](mats, tex, {'L': LERP, 'P': PLAIN})
+over = got.get('LEye#iris')
+print(json.dumps({'names': sorted(got), 'eye': [u['name'] for u in got['LEye']['tex_coords']],
+                  'iris': [u['name'] for u in over['tex_coords']], 'faces_of': over['faces_of'],
+                  'drawn': [over['blend_enabled'], over['depth_write']], 'plain': [u['name'] for u in got['Plain']['tex_coords']]}))
+`));
+  // the eye is its sheet alone (the face tables move it); its iris another part, an iris seen through the eye's mask
+  // that moves by the eye's tracks; a body, or an iris shader whose first stage isn't that blend, stays as it was
+  assert.deepEqual(out, { names: ['Body', 'LEye', 'LEye#iris', 'Plain'], eye: ['Eye1.tga'], iris: ['Iris1.tga', 'DummyTex.tga', 'EyeNor.tga'],
+    faces_of: 'LEye', drawn: [true, false], plain: ['Iris1.tga', 'Eye1.tga', 'EyeNor.tga'] });
+});
+
+test('3DS models: see-through parts are drawn in the 3DS\'s order, on one joint where needed (Venomoth\'s pupils)', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json
+from types import SimpleNamespace as NS
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_draw_order']
+scope = {'SkinType': NS(RIGID='rigid', WEIGHTED='weighted'), 'IRBoneWeights': lambda **k: NS(**k)}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+see = lambda p: {'blend_enabled': True, 'depth_write': False, 'render_layer': 1, 'render_priority': p}
+mats = {'Body': {'depth_write': True}, 'Pupil': see(2), 'Shell': see(1), 'Glint': see(3)}
+part = lambda bone, rigid: {'parent_bone_index': bone, 'vertices': [(0, 0, 0)] * 2,
+                            'bone_weights': NS(type='rigid' if rigid else 'weighted', bone_name='Head' if rigid else None)}
+def order(geometry):
+    out = scope['_draw_order'](geometry, mats)
+    return [[g[1], g[2]['parent_bone_index'], g[2]['bone_weights'].type] for g in out]
+venomoth = [('A', 'Body', part(0, False)), ('B', 'Pupil', part(0, False)), ('C', 'Shell', part(4, True)), ('D', 'Glint', part(4, True))]
+same_joint = [('A', 'Body', part(0, False)), ('B', 'Pupil', part(4, True)), ('C', 'Shell', part(4, True))]
+in_order = [('C', 'Shell', part(0, False)), ('B', 'Pupil', part(4, True))]
+shell = scope['_draw_order'](venomoth, mats)[1][2]['bone_weights']
+print(json.dumps({'venomoth': order(venomoth), 'same joint': order(same_joint), 'in order': order(in_order),
+                  'weights': shell.assignments}))
+`));
+  // the shell (priority 1) before the pupils (2) and the glints (3), all on the root so the game draws them in that order
+  assert.deepEqual(out.venomoth, [['Body', 0, 'weighted'], ['Shell', 0, 'weighted'], ['Pupil', 0, 'weighted'], ['Glint', 0, 'weighted']]);
+  assert.deepEqual(out.weights, [[0, [['Head', 1.0]]], [1, [['Head', 1.0]]]]);
+  // on one joint already: only the order changes; already drawn in order: nothing does
+  assert.deepEqual(out['same joint'], [['Body', 0, 'weighted'], ['Shell', 4, 'rigid'], ['Pupil', 4, 'rigid']]);
+  assert.deepEqual(out['in order'], [['Shell', 0, 'weighted'], ['Pupil', 4, 'rigid']]);
+});
