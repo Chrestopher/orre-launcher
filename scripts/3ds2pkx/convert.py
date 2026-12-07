@@ -221,6 +221,7 @@ FAINT_END = (FAINT_EFFECT + 99) / 60.0
 # sheet's eight expressions, ten frames each, with no joints. The games sample them to set a face, and blink with them
 # from code, so no idle animation has a blink in it. HALF_SHUT and SHUT are the frames of the half-closed and closed eyes.
 FACE_TABLES = (19, 20, 21)
+MOUTH_TABLE = 22   # (the mouth's, the same way)
 HALF_SHUT, SHUT = 15, 25
 # Colosseum's three eye animations (pkx header 0x18 falling asleep, 0x1C waking, 0x20 a blink when idle), which XD plays
 # as its part animations too: (frame, face table frame, or None for the eyes as they rest). Falling asleep ends shut, as
@@ -2703,23 +2704,22 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
             tracks.append(IRMaterialTrack(material_mesh_name=fields['id'], alpha=alpha, loop=loop))
         mat_tracks[mot_idx] = tracks
 
-    return sampled, mat_tracks, lengths
+    return sampled, mat_tracks, lengths, timelines
 
 
 def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
-    """The texture layers the face tables (FACE_TABLES) move, by mesh: [(mesh id, [(layer, offset at a table frame)])].
-    A layer is the eye's or mouth's texture (layer 0) or an iris's mask (layer 1: the eye's open part, which moves with
-    the eye, so the pupil shows where the eye is open), as _material_of makes them. The model's UVs already read each
-    texture where the idle puts it (_idle_materials), so a table frame's place is an offset from there: the HSD texture
-    translation T, read at UV - T, is scale * (translation at that frame - translation at rest), as u' = scale * (u - t)."""
+    """The texture layers of the face, by mesh: [(mesh id, [(layer, unit, key, mirrored)])], those the face tables
+    (FACE_TABLES, MOUTH_TABLE) walk. A layer is the eye's or mouth's texture (layer 0) or an iris's mask (layer 1: the
+    eye's open part, which moves with the eye, so the pupil shows where the eye is open), as _material_of makes them;
+    `unit` its 3DS texture coordinate and `key` the material whose tracks move it (an eye's own iris moves by the eye's:
+    _iris_eyes). Returns the face tables' tracks too, as {material: {unit: channels}} each, for the blinks."""
     tables = []
-    for index in FACE_TABLES:
+    for index in FACE_TABLES + (MOUTH_TABLE,):
         blob = battle_blobs[index] if index < len(battle_blobs) else None
         motion = gfmotion.read_gfmotion(blob) if blob else None
-        if motion and motion['uv']:
-            tables.append(motion['uv'])
-    if not tables:
-        return []
+        tables.append(motion['uv'] if motion and motion['uv'] else {})
+    if not any(tables):
+        return [], []
     out = []
     for mesh_name, mat_name, fields in geometry:
         gf_mat = gf_mats.get(mat_name)
@@ -2739,31 +2739,77 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
         if _iris_hole(gf_mat, tex_dict):   # (the pupil's hole: it moves with the iris's colour)
             units.append(gf_mat['tex_coords'][1])
         layers = []
-        key = gf_mat.get('faces_of', mat_name)   # (an eye's own iris moves by the eye's tracks: _iris_eyes)
+        key = gf_mat.get('faces_of', mat_name)
         for layer, unit in enumerate(units):
-            channels = next((t[key][unit['unit']] for t in tables
-                             if unit['unit'] in t.get(key, {})), None)
-            if not channels:
+            if not any(unit['unit'] in t.get(key, {}) for t in tables):
                 continue
-
             # A layer mirrored up and down (Morelull's eyes): HSD adds its V scale over its repeat (1 here) to a
             # mirrored layer's V translation (MakeTextureMtx), and the exporter takes that into the layer's own
             # translation but not into an animation's keys, so whenever an animation held the face the sheet moved its
             # whole height, which the mirrored wrap shows upside down: Morelull's eyes rested squeezed shut (the
             # sheet's bottom row for its top one), and its blinks opened them. The keys carry it here instead.
             mirrored = 1.0 if PICA_WRAP.get(unit['wrap_v']) == WrapMode.MIRROR else 0.0
-
-            def offset(frame, unit=unit, channels=channels, mirrored=mirrored):
-                if frame is None:
-                    return (0.0, mirrored)
-                d = [gfmotion.evaluate_track(channels[3 + k], frame, unit['translation'][k]) - unit['translation'][k]
-                     for k in range(2)]
-                u, v = (0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
-                return (u, v + mirrored)
-            layers.append((layer, offset))
+            layers.append((layer, unit, key, mirrored))
         if layers:
             out.append((fields['id'], layers))
+    return out, tables[:len(FACE_TABLES)]
+
+
+def _cell_value(kfs, frame, rest):
+    """A face track's value at `frame`: its last key's at or before it. The sheets' cells are keyed a frame or two
+    apart, and what lies between two keys is no cell (the curve between them drifts off it), so a cell holds until
+    the next key."""
+    if not kfs:
+        return rest
+    value = kfs[0][1]
+    for f, v, _ in kfs:
+        if f > frame + 1e-6:
+            break
+        value = v
+    return value
+
+
+def _face_offset(unit, channels, frame, mirrored):
+    """Where a face layer reads its sheet at `frame` of the tracks `channels` (None: where it rests), as the HSD
+    texture translation T: the model's UVs already read each texture where the idle puts it (_idle_materials), and T,
+    read at UV - T, is scale * (translation at that frame - translation at rest), as u' = scale * (u - t)."""
+    if channels is None or frame is None:
+        return (0.0, mirrored)
+    d = [_cell_value(channels[3 + k], frame, unit['translation'][k]) - unit['translation'][k] for k in range(2)]
+    u, v = (0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
+    return (u, v + mirrored)
+
+
+def _faces_moved(faces, channels_of, hold=False):
+    """The face layers channels_of(key, unit index) gives tracks for, as (mesh id, [(layer, offset(frame))]); `hold`
+    keeps the others too, where they rest."""
+    out = []
+    for mesh_id, layers in faces:
+        moved = []
+        for layer, unit, key, mirrored in layers:
+            channels = channels_of(key, unit['unit'])
+            if channels is None and not hold:
+                continue
+            moved.append((layer, lambda frame, unit=unit, channels=channels, mirrored=mirrored:
+                          _face_offset(unit, channels, frame, mirrored)))
+        if moved:
+            out.append((mesh_id, moved))
     return out
+
+
+def _expression_keys(timeline):
+    """keys_of for _face_tracks over a body motion: the layer's place at each frame sampled (`timeline`, the motion's
+    frame for each), where it changes, and at the end."""
+    def keys_of(offset):
+        keys = []
+        for i, f in enumerate(timeline):
+            at = offset(f)
+            if not keys or keys[-1][1] != at:
+                keys.append((i, at))
+        if keys[-1][0] != len(timeline) - 1:
+            keys.append((len(timeline) - 1, keys[-1][1]))
+        return keys
+    return keys_of
 
 
 def _uv_keys(values):
@@ -2857,6 +2903,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         sampled = _clone_sampled(reuse['sampled'])
         mat_tracks = reuse['mat_tracks']
         lengths = reuse['lengths']
+        timelines = reuse['timelines']
         plan = reuse['plan']
         fire_layers = reuse['fire_layers']
         portrait_cache = reuse.get('portrait_cache')
@@ -3086,7 +3133,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             log('  puffs: %d, turned to the camera' % len(puff_ids))
 
         hit = slot_actions[8][1][0] if slot_actions[8][1] else None
-        sampled, mat_tracks, lengths = _sample_animations(
+        sampled, mat_tracks, lengths, timelines = _sample_animations(
             gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
             hit_motion=hit if hit == HIT_MOTION else None
         )
@@ -3143,27 +3190,31 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         for m in meshes:
             _undeform_normals(m, bones)
 
-    # Blinking: the game keeps a texture animation on until another names that texture, so every body animation holds
-    # the face where it rests, and the eye animations (EYE_ACTIONS) move it, from the face tables.
-    faces = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
+    # Faces: the game keeps a texture animation on until another names that texture, so every body animation names the
+    # face's layers, holding them where they rest or making its own faces with them (the 3DS battle motions key the eye
+    # and mouth sheets: a determined look to attack, eyes squeezed shut and the mouth open when hit, dazed and then shut
+    # eyes to faint), and the eye animations (EYE_ACTIONS) blink with the face tables.
+    faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
     animation_sets = []
     for mot_idx in used_indices:
         tracks = sampled.get(mot_idx, [])
         loop = mot_idx in IDLE_SLOTS
-        last = lengths[mot_idx] - 1
-        held = _face_tracks(faces, lambda offset: [(0, offset(None)), (last, offset(None))], loop)
+        uv = parsed_motions[mot_idx].get('uv') or {}
+        moved = _faces_moved(faces, lambda key, unit: uv.get(key, {}).get(unit), hold=True)
+        expressions = _face_tracks(moved, _expression_keys(timelines[mot_idx]), loop)
         animation_sets.append(IRBoneAnimationSet(
             name='%s_m%02d' % (name, mot_idx),
             tracks=tracks,
             loop=loop,
-            material_tracks=_merged(mat_tracks.get(mot_idx, []) + held),
+            material_tracks=_merged(mat_tracks.get(mot_idx, []) + expressions),
         ))
         log('  m%02d        %3d frames, %d bones animated, %d keys' % (
             mot_idx, lengths[mot_idx], len(tracks),
             sum(len(k) for tr in tracks for ch in (tr.rotation, tr.location, tr.scale) for k in ch),
         ))
+    eyes = _faces_moved(faces, lambda key, unit: next((t[key][unit] for t in tables if unit in t.get(key, {})), None))
     eye_sets = []
-    for k, action in enumerate(EYE_ACTIONS if faces else ()):
+    for k, action in enumerate(EYE_ACTIONS if eyes else ()):
         last = action[-1][0]
         # Its joints hold still: the root at its rest, keyed over it, as retail eye animations' joints are (the game plays
         # only its texture animation; the launcher's Pokédex takes an animation's length from its joints). No alpha
@@ -3178,9 +3229,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         eye_sets.append(len(animation_sets))
         animation_sets.append(IRBoneAnimationSet(
             name='%s_%s' % (name, ('sleep', 'wake', 'blink')[k]), tracks=[still], loop=False,
-            material_tracks=_face_tracks(faces, lambda offset: [(f, offset(at)) for f, at in action], False)))
+            material_tracks=_face_tracks(eyes, lambda offset: [(f, offset(at)) for f, at in action], False)))
     if faces:
-        log('  eyes: blink, sleep and wake on %d meshes' % len(faces))
+        log('  faces: expressions on %d meshes, blink, sleep and wake on %d' % (len(faces), len(eyes)))
 
     ir_model = IRModel(name=name, bones=bones, meshes=meshes, bone_animations=animation_sets)
     scene = IRScene(models=[ir_model], lights=[], cameras=[], fogs=[])
@@ -3241,6 +3292,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'plan': plan,
             'fire_layers': fire_layers,
             'lengths': lengths,
+            'timelines': timelines,
             'portrait_cache': portrait_cache,
             'undeformed_normals': [m.normals for m in meshes],
         }
