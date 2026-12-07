@@ -96,6 +96,22 @@ const clean = text => pokedex.displayName(String(text || '').replace(/\s+/g, ' '
   .replace(/\b(Tm|Hm)(\d+)/g, (_, kind, n) => kind.toUpperCase() + n).replace(/\b(Hp|Pp)\b/g, word => word.toUpperCase());
 const latin = text => /^[\x20-\x7eÀ-ſ]+$/.test(text || '');
 
+// A trainer whose name is the player's own (a message of only control code 0x2B, which the game fills in): Colosseum's
+// Fein, who poses as the player at Outskirt Stand after the story ("My name is FEIN! I am the master of disguise!").
+// The editor names him as he names himself; without it he had no name and was left out.
+const PLAYER_NAMED = 'Fein';
+function playerNamed(data, key) {
+  for (const table of pokedex.MESSAGES) {
+    const count = data.readUInt16BE(table + 4);
+    for (let i = 0; i < count; i++) {
+      if (data.readUInt32BE(table + 0x10 + i * 8) !== key) continue;
+      const at = table + data.readUInt32BE(table + 0x14 + i * 8);
+      return data.readUInt16BE(at) === 0xffff && data[at + 2] === 0x2b && !data.readUInt16BE(at + 3);
+    }
+  }
+  return false;
+}
+
 // A species' level-up moves (20 rows of level, 0, move), as [level, move] pairs: what a Pokémon added to a team knows
 function learnset(data, at) {
   const moves = [];
@@ -191,7 +207,7 @@ function readColosseum(disc) {
   const trainers = [], raw = new Map();
   for (let index = 0; index < COLO.trainers.count; index++) {
     const at = COLO.trainers.offset + index * COLO.trainers.size, first = data.readUInt16BE(at + 4);
-    const name = messages.get(data.readUInt32BE(at + 8));
+    const nameId = data.readUInt32BE(at + 8), name = playerNamed(data, nameId) ? PLAYER_NAMED : messages.get(nameId);
     if (!latin(name) || first + TEAM > COLO.rows.count) continue;
     const team = Array.from({ length: TEAM }, (_, k) => colosseumMember(data, first + k));
     if (!team.some(Boolean)) continue;

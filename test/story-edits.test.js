@@ -219,6 +219,15 @@ test('Colosseum\'s disc: its trainers, Shadow Pokémon and shops', withDisc(colo
   assert.equal(data.shops[3].name, 'Phenac City Poké Mart');
 });
 
+test('Colosseum\'s disc: Fein, who battles under the player\'s name at Outskirt Stand, is in the editor', withDisc(colosseumDisc), () => {
+  const data = se.readStoryData(colosseumDisc);
+  const fein = data.trainers.find(trainer => trainer.key === 't472');
+  assert.equal(`${fein.className} ${fein.name}`, 'Shady Guy Fein');
+  assert.deepEqual(fein.team.filter(Boolean).map(m => [m.species, m.level]).slice(0, 2), [[176, 20], [391, 68]]);
+  const place = data.places.find(area => area.rooms.some(room => room.cards.some(card => card.stages.some(stage => stage.keys.includes('t472')))));
+  assert.equal(place?.name, 'Outskirt Stand');
+});
+
 test('XD\'s disc: its decks\' trainers, Shadow Pokémon and shops', withDisc(xdDisc), () => {
   const data = se.readStoryData(xdDisc);
   assert.equal(data.game, 'xd');
