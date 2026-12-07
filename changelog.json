@@ -1,6 +1,10 @@
 {
   "beta": {
     "launcher": [
+      "XD's Jukebox now lists Agate Village and Realgam Tower, so you can play them and choose your own music for them too.",
+      "The Pokédex's counts now say what you can have with your settings: a later generation's Pokémon counts as obtainable only when the story gives it by evolution or your settings do (Choose starters, the randomizer), forms aren't counted twice, and each Pokémon says how to get it.",
+      "Sky Forme Shaymin, the Therian Formes of Tornadus, Thundurus and Landorus, Black and White Kyurem, Midnight and Dusk Lycanroc, Oricorio's styles and Necrozma's Dusk Mane and Dawn Wings now cry with their own cries from your 3DS ROM, not their usual form's. They're made again with your next update.",
+      "Fixed the launcher not remaking the 3DS models of the game's own Pokémon's forms (such as Primal Kyogre's) after a fix to them when nothing else needed making: it now remakes them by itself with your next update.",
       "Fixed Primal Kyogre's 3DS model looking pale and glassy, with a white blob on its back: it is deep blue with glowing lines, and its yellow cores show through the windows in its head and fins, as in the 3DS games. The shiny one is black with yellow lines. The launcher remakes it by itself.",
       "Importing a save that isn't a .gci export now says what the file is, and a save editor's raw save without the .gci header is named as such, instead of only asking for a .gci export.",
       "Fixed later-generation Pokémon not evolving when traded, online or between your own Colosseum and XD saves: Boldore, Gurdurr, Phantump, Pumpkaboo (every size) and Alolan Graveler now evolve on any trade, Karrablast and Shelmet when traded for each other, and with Gen 4 battle rules Rhydon, Electabuzz, Magmar, Porygon2 and Dusclops when traded holding a Protector, Electirizer, Magmarizer, Dubious Disc or Reaper Cloth (the level each evolves at without the item still works too). The trade window shows each evolution, and the game plays its evolution scene.",
@@ -145,6 +149,7 @@
       "The randomizer's spoilers mark the Shadow Pokémon you've already snagged, so after a new seed the one you have isn't mistaken for a second one still to come."
     ],
     "game": [
+      "Fixed your own music for Agate Village and Realgam Tower in XD never playing: the game now finds those two songs.",
       "Fixed XD sometimes stopping as it starts on Windows with \"cannot map MEM1 at 0x80000000\" when many Pokémon packs or later generations' models are turned on: the game now sets its memory's place aside before anything else can take it. Colosseum gets the same fix.",
       "Fixed Colosseum crashing when Thunder struck a Pokémon using a 3DS model.",
       "Fixed XD crashing just after you switched Pokémon in a battle: a damaged move effect is now skipped instead of crashing, and the activity log says which one it was.",

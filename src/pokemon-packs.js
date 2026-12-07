@@ -1426,8 +1426,10 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
           if (!folder || !fs.existsSync(path.join(folder, FILES.model))) continue;
           const looks = ownLooks(folder, tables, { faceReader: formDir === forms3ds ? threeDsFace : readerFor(baseSource), listing });
           // (and its form's box icon, made from the form's body.png as its body sprites are: XD's PC box and party list
-          // show it, where without it they show its base's, an orange Vulpix for an Alolan one)
-          own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images }, icon: looks.icon || own.icon || null };
+          // show it, where without it they show its base's, an orange Vulpix for an Alolan one; and its form's own cry,
+          // where the 3DS games have one: Shaymin's Sky Forme, the Therian Formes, Kyurem's, Lycanroc's)
+          own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images }, icon: looks.icon || own.icon || null,
+            cry: looks.cry || own.cry };
           if (formDir === forms3ds) assetSource = '3ds';
           break;
         }

@@ -105,7 +105,7 @@ def write(path, blob):
 def make_forms(n, folder, lines):
     """Every other model of the Pokémon (rom3ds.variations) into forms/, each in a folder named after it."""
     rom, game, base = here['rom'], here['game'], here['folders'][n]
-    stale, listing, used = outdated(folder, n), [], {slug(game.species(n)['name']), FORMS}
+    stale, listing, used, voice = outdated(folder, n), [], {slug(game.species(n)['name']), FORMS}, {}
     for form, female, _asset in rom.variations(n):
         own = FORM_NAMES.get(n, [])
         name = 'Female' if female else own[form - 1] if form <= len(own) else game.form_name(n, form) or 'Form %d' % form
@@ -124,6 +124,18 @@ def make_forms(n, folder, lines):
         listing.append(entry)
         sub = os.path.join(folder, FORMS, key)
         battle = not female and BATTLE_FORMS.get(n) == form
+        # its own cry, where the ROM has one for the form (Shaymin's Sky Forme): else it cries as its species does
+        if not female and (stale or not here['keep'] or not os.path.exists(os.path.join(sub, 'cry.wav'))):
+            if 'label' not in voice:
+                voice['label'] = cries.cry_label(rom, here['cry_map'], n)
+            # (the ROM labels a form's voice with its form number after its species': PV492_F01, PVNJ_829_F02; each sits
+            # right after its species' in the wave archives)
+            entry_id = here['cry_map'].get('%s_F%02d' % (voice['label'], form)) if voice['label'] else None
+            if entry_id is not None:
+                wav_bytes, seconds = cries.cry_wav(rom.garc('/a/0/7/3').get_entry(entry_id, decomp=False))
+                os.makedirs(sub, exist_ok=True)
+                write(os.path.join(sub, 'cry.wav'), wav_bytes)
+                lines.append('  %s/%s/cry.wav: %.2f s' % (FORMS, key, seconds))
         tops = [os.path.join(folder, 'model-form1.pkx'), os.path.join(folder, 'model-form1-shiny.pkx')] if battle else []
         if here['keep'] and not stale and all(os.path.exists(p) for p in [os.path.join(sub, f) for f in FORM_FILES] + tops):
             continue

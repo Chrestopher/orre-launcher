@@ -1508,9 +1508,15 @@ function usumState() {
   const wanted = usumWanted(), present = wanted.filter(n => fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.model)));
   const outdated = port.usumOutdated(usumModels(), present);
   const noCry = present.filter(n => !outdated.has(n) && !fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.cry))).length;
+  // the game's own Pokémon's forms (their folders hold only forms/: Alolan Exeggutor's, Primal Kyogre's) that a newer
+  // converter changed: made again with the rest (make_models.py makes every form below 494), which a change to only
+  // those never started before
+  const formsOnly = Array.from({ length: modelSourcesLib.GEN4_LAST }, (_, i) => i + 1).filter(n => !present.includes(n)
+    && fs.existsSync(path.join(usumModels(), String(n), 'forms', 'forms.json')));
+  const outdatedForms = port.usumOutdated(usumModels(), formsOnly).size;
   return { rom: config.usumRom || null, romFound: Boolean(config.usumRom && fs.existsSync(config.usumRom)),
     romProblem: usumRomProblem(), choice: usumRomChoice,
-    wanted: wanted.length, made: present.length - outdated.size - noCry, outdated: outdated.size, noCry, cries: true,
+    wanted: wanted.length, made: present.length - outdated.size - noCry, outdated: outdated.size, noCry, outdatedForms, cries: true,
     megaEffect: Boolean(port.megaEffectFile(usumModels())),
     textures: { installed: usumTexturesInstalled(), size: port.USUM_TEXTURE_PACK.size, wanted: usumTexturesWanted() },
     supported: fs.existsSync(port.usumModelsScript()) };
@@ -1601,9 +1607,10 @@ async function ensureModelAssets() {
     try { await makePbrModels(); }
     catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
   }
-  const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}`;
-  // (and once for the Mega Evolution effect, which models made before it came don't have yet)
-  if (usum.supported && (usum.wanted > usum.made || (usum.wanted && !usum.megaEffect)) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
+  const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}\0${usum.outdatedForms}`;
+  // (and once for the Mega Evolution effect, which models made before it came don't have yet, and for forms a newer
+  // converter changed)
+  if (usum.supported && (usum.wanted > usum.made || (usum.wanted && (!usum.megaEffect || usum.outdatedForms))) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
     modelAssetsTried.usum = usumKey;
     try { await makeUsumModels(); }
     catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
@@ -2136,12 +2143,26 @@ function pokedexList(rom) {
     try { return pokedexCries.has(rom, pokedexCry(rom, key)); } catch (_) { return false; }
   };
   species = species.map(entry => withUsumForms(entry));
+  // what the player's settings give past the story's ways: Choose starters, a randomized run (pokedex.js availability)
+  ({ species, packs } = pokedexNames.availability(species, packs, pokedexWays()));
   // canMakePacks: Make a pack is offered for the game's own Pokémon. A pack's speciesId is its number in the chosen game's
   // saves (XD's Generation 4 Pokémon are numbered 2 past Colosseum's), for the Pokémon tab to find it by.
   return { species: species.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny), hasCry: hasCry(entry.national) })),
     packs: packs.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny),
       speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
     canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()) };
+}
+
+// The Pokédex's ways to have a Pokémon that the settings give (pokedex.js availability): Choose starters, unless the
+// randomizer chooses the starters (host/starters.c then asks nothing), and a randomized run that chooses the starters,
+// Shadow Pokémon or gifts, from its generations.
+function pokedexWays() {
+  const settings = config.settings || {}, { OPTIONS } = randomizer;
+  let run = null;
+  try { if (supports('randomizer')) run = randomizer.plannedRun(settings, randomizerCapabilities(config.repo, port.isPort(config.repo, config.game))); } catch (_) { run = null; }
+  const gives = run && (run.options & (OPTIONS.randomizerStarters | OPTIONS.randomizerShadow | OPTIONS.randomizerGifts));
+  return { starters: supports('starters') && settings.chooseStarters !== false && !(run && (run.options & OPTIONS.randomizerStarters)),
+    randomizer: gives ? { generations: run.generations, packs: Boolean(run.options & randomizer.PACKS), noLegendaries: Boolean(run.options & OPTIONS.randomizerNoLegendaries) } : null };
 }
 
 // A pack Pokémon's own cry.wav (or its Battle Revolution one), where the game plays it (host/packcries.c), else null: an

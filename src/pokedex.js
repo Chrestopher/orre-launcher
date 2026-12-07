@@ -157,6 +157,64 @@ function classify(species, { seen, shadow }) {
   }
 }
 
+// The story's ways to have a Pokémon (classify, and xd-disc.js's): it can be had in the story, its status says.
+const STORY = new Set(['shadow', 'gift', 'wild', 'evolve']);
+// The National Pokédex's generations, by their last number, as the randomizer's generations switches have them
+const GENERATION_ENDS = [151, 251, 386, 493, 649, 721, 809];
+const generationOf = national => GENERATION_ENDS.findIndex(end => national <= end) + 1;
+
+// How the player can have each of the Pokédex's Pokémon with their settings, past what the disc says (classify), for the
+// list's counts and each one's note. `species`: the disc's (each evolution a National Pokédex number, or "pack:<key>" for a
+// later generation's or a pack's); `packs`: the later generations' and the packs' (pokemon-packs.js pokedexEntries: each
+// evolution a number, or the key of another of them). Each gets `status.story`, true when the story gives it: a later
+// generation's or a pack's Pokémon that one the story gives evolves into (Yanma into Yanmega) counts as an evolution, and
+// no other does, where before each was counted as had. Then the settings' ways:
+//   - starters: Choose starters asks for the new game's starters (host/starters.c), and any Pokémon can be one;
+//   - randomizer: { generations, packs, noLegendaries } of a run whose starters, Shadow Pokémon or gifts it chooses
+//     (randomizer.js plannedRun): any Pokémon of those generations (and the packs' with `packs`) can be one.
+// A Pokémon that none of these gives is locked. Returns new lists; the given ones are left as they were.
+function availability(species, packs, { starters = false, randomizer = null } = {}) {
+  const disc = species.map(entry => ({ entry: { ...entry, status: { ...entry.status } }, key: String(entry.national), evolutions: (entry.evolutions || []).map(String) }));
+  const added = packs.map(entry => ({ entry: { ...entry, status: { ...entry.status } }, key: `pack:${entry.pack?.key}`,
+    evolutions: (entry.evolutions || []).map(into => (typeof into === 'number' ? String(into) : `pack:${into}`)) }));
+  const all = [...disc, ...added], byKey = new Map(all.map(each => [each.key, each]));
+  for (const { entry } of disc) entry.status.story = STORY.has(entry.status.kind);
+  for (const { entry } of added) entry.status.story = false;
+  // what the story gives evolves into the later generations' and the packs' (each once, from the first that reaches it)
+  const reached = all.filter(each => each.entry.status.story);
+  for (let i = 0; i < reached.length; i++) {
+    for (const into of reached[i].evolutions) {
+      const target = byKey.get(into);
+      if (!target || target.entry.status.story) continue;
+      target.entry.status.story = true;
+      target.entry.status.locked = false;
+      // (main.js names the Pokémon it evolves from in the note already, for one of the disc's)
+      const from = `Evolve ${reached[i].entry.name} to get it.`;
+      if (!String(target.entry.status.note || '').includes(from)) target.entry.status.note = `${target.entry.status.note || ''} ${from}`.trim();
+      reached.push(target);
+    }
+  }
+  const ways = entry => {
+    const out = [];
+    if (randomizer) {
+      const own = !entry.pack || entry.status.kind === 'generation';
+      const generation = generationOf(own ? entry.national : 0);
+      if (own ? generation > 0 && (randomizer.generations & (1 << (generation - 1))) : randomizer.packs)
+        out.push(`Your randomizer can give it as a starter, a Shadow Pokémon or a gift${randomizer.noLegendaries ? ', unless it\'s a legendary one (No legendaries is on)' : ''}.`);
+    }
+    if (starters) out.push('With Choose starters on, it can be one of your starters when you begin a new game.');
+    return out;
+  };
+  for (const { entry } of all) {
+    if (entry.status.story) continue;
+    const more = ways(entry);
+    entry.status.locked = !more.length;
+    if (more.length) entry.status.note = [entry.status.note, ...more].filter(Boolean).join(' ');
+    else if (entry.pack) entry.status.note = [entry.status.note, 'Nothing in the story gives it with your settings.'].filter(Boolean).join(' ');
+  }
+  return { species: disc.map(each => each.entry), packs: added.map(each => each.entry) };
+}
+
 // Each species' evolutions by the National Pokédex numbers of what they evolve into, as the page names them, and how
 // (evolutionWays, one for each).
 function nationalEvolutions(species) {
@@ -368,5 +426,5 @@ function create() {
 // Substitute's doll's model, in both games' discs
 const DOLL_ARCHIVE = 'pkx_migawari.fsys';
 
-module.exports = { DOLL_ARCHIVE, create, readPokedex, discLooks, classify, displayName, messageText, png, relData, readMessages, readDol, dolOffset, spritesOf, withShinySprite,
+module.exports = { DOLL_ARCHIVE, create, readPokedex, discLooks, classify, availability, displayName, messageText, png, relData, readMessages, readDol, dolOffset, spritesOf, withShinySprite,
   SPECIES, TYPES, TYPE_NAMES, MESSAGES, ABILITY_MESSAGES, GIFTS, BONUS_DISC_GIFTS };

@@ -90,7 +90,8 @@ function renderFilters() {
     button.dataset.filter = item.id;
     button.setAttribute('aria-pressed', String(item.id === filter));
     const count = document.createElement('span');
-    count.textContent = species.filter(item.matches).length;
+    // (a form with a row of its own is counted under its base, as it's listed)
+    count.textContent = species.filter(entry => !isFormRow(entry) && item.matches(entry)).length;
     button.append(`${item.label} `, count);
     button.addEventListener('click', () => {
       filter = item.id;
@@ -135,18 +136,26 @@ function renderEntry(entry) {
 
 const isFormRow = entry => entry.status?.kind === 'generation' && entry.national >= 10000;
 function renderList() {
-  const disc = species.filter(entry => !entry.pack), available = disc.filter(entry => !entry.status.locked).length;
   // (a form with stats of its own, 10000 on, is its base's: shown under its base's Look, not as an entry of its own)
-  const listed = species.filter(entry => !isFormRow(entry));
-  const packs = species.filter(entry => entry.status.kind === 'pack').length, later = listed.filter(entry => entry.status.kind === 'generation').length;
-  $('pokedex-summary').textContent = `${disc.length} Pokémon on your disc. ${available} can be obtained in the game; the rest are locked away.` +
-    (later ? ` ${later} more from later generations.` : '') +
-    (packs ? ` ${packs} from your Pokémon packs.` : '');
+  const listed = species.filter(entry => !isFormRow(entry)), disc = listed.filter(entry => !entry.pack);
+  const packs = listed.filter(entry => entry.status.kind === 'pack').length, later = listed.filter(entry => entry.status.kind === 'generation').length;
+  $('pokedex-summary').textContent = summary(listed, disc.length, later, packs);
   $('pokedex-pack-problems').hidden = !packProblems.length;
   $('pokedex-pack-problem-list').replaceChildren(...packProblems.map(text => Object.assign(document.createElement('li'), { textContent: text })));
   renderFilters();
   $('pokedex-list').replaceChildren(...listed.map(renderEntry));
   applyFilter();
+}
+
+// What the list holds, and how many of them the player can have: in the story (status.story: snagged, given, caught or
+// evolved), and with the settings' ways (pokedex.js availability: Choose starters, the randomizer).
+function summary(listed, disc, later, packs) {
+  const story = listed.filter(entry => entry.status.story).length, had = listed.filter(entry => !entry.status.locked).length;
+  const from = [`${disc} on your disc`, later && `${later} from later generations`, packs && `${packs} from your Pokémon packs`].filter(Boolean);
+  const head = `${listed.length} Pokémon: ${from.length > 1 ? `${from.slice(0, -1).join(', ')} and ${from.at(-1)}` : from[0]}.`;
+  const rest = had === listed.length ? (had > story ? ' Your settings give you every other one.' : '')
+    : had > story ? ` Your settings give you ${had - story} more; the rest are locked away.` : ' The rest are locked away.';
+  return `${head} ${story} can be had in the story.${rest}`;
 }
 
 // --- The chosen Pokémon --------------------------------------------------------------

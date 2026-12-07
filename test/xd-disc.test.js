@@ -167,3 +167,39 @@ test('XD\'s Jukebox: its own sound test\'s songs, streamed', withDisc, () => {
     assert.ok(smooth / energy > 0.9, 'music, not noise');
   } finally { disc.close(); }
 });
+
+test('a stream archive is found by the number gsfsys.toc gives it too: Agate Village\'s song is 0 in its own header', () => {
+  // two archives' FSYS headers (their number at +8), and a toc naming them with its own numbers
+  const fsysHead = number => { const head = Buffer.alloc(0x60); head.write('FSYS'); head.writeUInt32BE(number, 8); return head; };
+  const names = ['stm_bgm_windycity', 'stm_bgm_saint'], strings = Buffer.from(`${names.join('\0')}\0`, 'latin1');
+  const rows = Buffer.alloc(names.length * 16);
+  rows.writeUInt32BE(0x925, 0); rows.writeUInt32BE(0x20, 4);
+  rows.writeUInt32BE(0x926, 16); rows.writeUInt32BE(0x20 + names[0].length + 1, 20);
+  const head = Buffer.alloc(0x20);
+  head.write('GLLA'); head.writeUInt32BE(names.length, 8); head.writeUInt32BE(0x20 + strings.length, 0x10); head.writeUInt32BE(0x20, 0x14);
+  const files = { 'stm_bgm_windycity.fsys': fsysHead(0), 'stm_bgm_saint.fsys': fsysHead(0x926), 'gsfsys.toc': Buffer.concat([head, strings, rows]) };
+  const blob = Buffer.concat(Object.values(files)), places = new Map();
+  let at = 0;
+  for (const [name, data] of Object.entries(files)) { places.set(name, { offset: at, size: data.length }); at += data.length; }
+  const disc = { files: places, read: (offset, size) => blob.subarray(offset, offset + size), file: name => files[name] };
+  const found = xdDisc.archiveNames(disc, 'stm_');
+  assert.equal(found.get(0x925), 'stm_bgm_windycity.fsys', 'by the toc\'s number, which the sound table\'s file row names');
+  assert.equal(found.get(0x926), 'stm_bgm_saint.fsys');
+  assert.equal(xdDisc.songTitle('stm_bgm_windycity.fsys'), 'Agate Village');
+  assert.equal(xdDisc.songTitle('stm_bgm_country.fsys'), 'Realgam Tower');
+  // a disc without a toc reads by the headers alone, as before
+  const bare = { ...disc, files: new Map([...places].filter(([name]) => name !== 'gsfsys.toc')) };
+  assert.deepEqual([...xdDisc.archiveNames(bare, 'stm_').keys()].sort(), [0, 0x926]);
+});
+
+test('XD\'s songs include Agate Village and Realgam Tower, whose archives only the toc numbers', { skip: process.env.COLO_TEST_XD_DISC && fs.existsSync(process.env.COLO_TEST_XD_DISC) ? false : 'set COLO_TEST_XD_DISC to your XD disc to run this' }, () => {
+  const { Disc } = require('../src/disc');
+  const disc = new Disc(process.env.COLO_TEST_XD_DISC);
+  try {
+    const songs = xdDisc.readSongs(disc);
+    assert.deepEqual(songs.filter(song => ['windycity', 'country'].includes(song.file)).map(song => [song.sound, song.name]).sort(),
+      [[1069, 'Agate Village'], [1073, 'Realgam Tower']]);
+    const song = xdDisc.songRenderer(disc).render(1069, { most: 2 });
+    assert.ok(song.left.some(value => Math.abs(value) > 0.01), 'Agate Village\'s song renders, not silence');
+  } finally { disc.close?.(); }
+});
