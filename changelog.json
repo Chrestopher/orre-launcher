@@ -310,7 +310,10 @@
       "Custom soundtrack: the game plays your own music files in place of its songs, with its own fades, pauses and volume, looping without a gap (where the file's loop points say, or the whole file), at the file's ReplayGain level when it has one, and its original song wherever you haven't chosen one.",
       "Fixed the screen turning all white for about a second while a Pokémon Mega Evolves in Colosseum: the camera stands back so the ball of light stays in view.",
       "Fixed the randomizer's No repeats giving you two Shadow Pokémon of one Pokémon in different forms, such as two Shadow Wormadam (one in its Sandy Cloak) or two Rotom, in Colosseum and XD: a form now counts as part of its Pokémon's family. A run already under way may change the Shadow Pokémon you haven't met yet once.",
-      "Randomizer: when a run has too few Pokémon for No repeats to keep every family apart, such as one generation with More Shadow Pokémon, a family now comes again as another of its Pokémon (Budew after Roserade) before the same Pokémon comes twice."
+      "Randomizer: when a run has too few Pokémon for No repeats to keep every family apart, such as one generation with More Shadow Pokémon, a family now comes again as another of its Pokémon (Budew after Roserade) before the same Pokémon comes twice.",
+      "Fixed U-turn and Volt Switch sending their user back when the move didn't affect the target, such as Volt Switch on a Ground type or U-turn on Shedinja: the user now stays in, as in the main series. Under Sun and Moon rules, Parting Shot also keeps its user in when neither of the target's stats falls.",
+      "Fixed XD freezing when an Ability raised a stat in battle, such as a foe's Beast Boost after it knocked out your Pokémon. Abilities like Beast Boost and Moxie now play the animation of the stat they raise, in both games.",
+      "A Mega Evolved Pokémon's summary in battle shows its Mega form: its model, stats, Ability and types, as in the main series, even after it switches out. In both games."
     ]
   },
   "releases": [
