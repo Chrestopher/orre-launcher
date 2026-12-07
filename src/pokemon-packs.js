@@ -628,7 +628,13 @@ function buildRow(spec, tables, target) {
   // In capitals, as the game's own names are.
   const name = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
   if (!name) throw new Error('"name" is missing (only a form can go without, and keep its base\'s)');
-  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
+  // (A Pokémon not given a nickname keeps its species' name as its nickname, in the save too, which holds 10 letters:
+  // the decomp's PokemonBios nickname, 0x16 bytes. The game's own longer later names are cut to fit, Fletchinder FLETCHINDR.)
+  if (name.length > NAME_LENGTH) {
+    throw new Error(`"name" is ${name.length} letters, and the game has room for ${NAME_LENGTH}: a Pokémon's name is kept as its nickname, `
+      + `which holds ${NAME_LENGTH} letters in the game and its saves. Shorten it to ${NAME_LENGTH} or fewer (the game's own longer names are cut to fit, such as FLETCHINDR).`);
+  }
+  if (!NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
 
   if (spec.types !== undefined) {
     if (!Array.isArray(spec.types) || !spec.types.length || spec.types.length > 2) throw new Error('"types" must list one or two types');

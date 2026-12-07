@@ -109,7 +109,8 @@ test('what a pokemon.json gets wrong is said plainly', () => {
   wrong({ name: 'X' }, /"base" is missing/);
   wrong({ base: 'Mewthree', name: 'X' }, /base "Mewthree" isn't a Pokémon/);
   wrong({ base: 'Umbreon' }, /"name" is missing/);
-  wrong({ base: 'Umbreon', name: 'Elevenletter' }, /1 to 10 letters/);
+  wrong({ base: 'Umbreon', name: 'Elevenletter' }, /^Error: "name" is 12 letters, and the game has room for 10: a Pokémon's name is kept as its nickname, which holds 10 letters in the game and its saves\. Shorten it to 10 or fewer/);
+  assert.equal(packs.buildRow({ base: 'Umbreon', name: 'Tenletters' }, game, noTarget).name, 'TENLETTERS');
   wrong({ base: 'Umbreon', name: 'Moon<b>' }, /letters, numbers/);
   wrong({ base: 'Umbreon', name: 'X', types: ['Sound'] }, /type "Sound"/);
   wrong({ base: 'Umbreon', name: 'X', types: ['???'] }, /type "\?\?\?"/);
