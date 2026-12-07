@@ -335,7 +335,8 @@
       "Randomizer: when a run has too few Pokémon for No repeats to keep every family apart, such as one generation with More Shadow Pokémon, a family now comes again as another of its Pokémon (Budew after Roserade) before the same Pokémon comes twice.",
       "Fixed U-turn and Volt Switch sending their user back when the move didn't affect the target, such as Volt Switch on a Ground type or U-turn on Shedinja: the user now stays in, as in the main series. Under Sun and Moon rules, Parting Shot also keeps its user in when neither of the target's stats falls.",
       "Fixed XD freezing when an Ability raised a stat in battle, such as a foe's Beast Boost after it knocked out your Pokémon. Abilities like Beast Boost and Moxie now play the animation of the stat they raise, in both games.",
-      "A Mega Evolved Pokémon's summary in battle shows its Mega form: its model, stats, Ability and types, as in the main series, even after it switches out. In both games."
+      "A Mega Evolved Pokémon's summary in battle shows its Mega form: its model, stats, Ability and types, as in the main series, even after it switches out. In both games.",
+      "Fixed being stuck on the UFO dock outside VENUS's studio in THE UNDER after saving there with Save anywhere: the UFO had gone back to its main dock when you continued. The UFO now waits at the dock you saved on, in Colosseum."
     ]
   },
   "releases": [
