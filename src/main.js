@@ -2571,7 +2571,10 @@ function storyLaterLists(discData, disc, chosen, takes) {
     for (const item of require(`./generations/gen${generation}-items.json`).items) {
       const id = tradeConvert.itemFromColosseum(game, item.id);
       if (ownItems.has(id) || items.some(each => each.id === id) || item.id < 0x224) continue;
-      items.push({ id, name: item.name, price: 0, available: takes && holds(item.id) });
+      // (`group`: the list's heading and the setting that turns it on, story-editor-page.js ITEM_GROUPS)
+      const group = item.id >= 0x2a5 && item.id <= 0x2d5 ? 'mega' : item.id >= 0x2d6 && item.id <= 0x2f7 ? 'z'
+        : item.id >= 0x2ec ? 'gen7' : item.id >= 0x28a ? 'gen6' : 'gen4';
+      items.push({ id, name: item.name, price: 0, group, available: takes && holds(item.id) });
     }
   }
   return { species, moves, items, partial: false };
