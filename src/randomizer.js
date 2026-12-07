@@ -209,12 +209,15 @@ function spoilerText(raw, species, packs = [], gameId = 'colosseum') {
     if (items.length) out.push(title, ...items.map(describe), '');
   };
   const swap = ([, was, now]) => `  ${nameOf(Number(was))} is now ${nameOf(Number(now))}`;
+  // a Shadow Pokémon the save has snagged already: the game ends its line with "snagged" (it keeps that species
+  // whatever the seed, so a reroll's spoilers list the one you have, not a second one to come)
+  const snagged = mark => (mark === 'snagged' ? ' (snagged)' : '');
   section(words.starters, 'starter', swap);
   section(words.gifts, 'gift', swap);
-  section('Shadow Pokémon', 'shadow', ([, , was, now]) => `  ${nameOf(Number(was))} is now ${nameOf(Number(now))}`);
-  section('Extra Shadow Pokémon', 'extra', ([, , was, now]) => was === now
+  section('Shadow Pokémon', 'shadow', ([, , was, now, mark]) => `  ${nameOf(Number(was))} is now ${nameOf(Number(now))}${snagged(mark)}`);
+  section('Extra Shadow Pokémon', 'extra', ([, , was, now, mark]) => (was === now
     ? `  ${nameOf(Number(now))}`
-    : `  ${nameOf(Number(was))} is now ${nameOf(Number(now))}`);
+    : `  ${nameOf(Number(was))} is now ${nameOf(Number(now))}`) + snagged(mark));
   return out.join('\n');
 }
 

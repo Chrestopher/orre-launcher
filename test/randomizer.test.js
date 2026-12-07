@@ -268,6 +268,16 @@ test('spoilers list extra Shadow Pokémon when the game logs them', () => {
   assert.match(text, /Shadow Pokémon\n  Teddiursa is now Groudon\n\nExtra Shadow Pokémon\n  Linoone is now Scizor\n  Sentret\n/);
 });
 
+test('spoilers say which Shadow Pokémon the save has snagged already', () => {
+  const raw = 'seed C0FFEE11 options 147 generations 15\nshadow 1 296 443 snagged\nshadow 2 216 28\nextra 127 264 212 snagged\nextra 126 161 161\n';
+  const species = [{ national: 296, name: 'Makuhita' }, { national: 443, name: 'Gible' }, { national: 216, name: 'Teddiursa' },
+    { national: 28, name: 'Sandslash' }, { national: 264, name: 'Linoone' }, { national: 212, name: 'Scizor' }, { national: 161, name: 'Sentret' }];
+  const text = randomizer.spoilerText(raw, species);
+  assert.match(text, /Shadow Pokémon\n  Makuhita is now Gible \(snagged\)\n  Teddiursa is now Sandslash\n\nExtra Shadow Pokémon\n  Linoone is now Scizor \(snagged\)\n  Sentret\n/);
+  // what a reroll freezes reads the species as before
+  assert.deepEqual([...randomizer.parseSpoilerShadows(raw)], [[1, 443], [2, 28]]);
+});
+
 test('runsEqual ignores internal spread bit while catching seed, option and generation changes', () => {
   assert.equal(randomizer.runsEqual(null, null), true);
   assert.equal(randomizer.runsEqual(null, { seed: 'C0FFEE11', options: 19, generations: 7 }), false);
