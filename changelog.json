@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed game discs and ROMs disappearing after an update: the launcher never deletes one now. On Windows, updating or uninstalling the launcher leaves any disc or ROM in the folder it's installed in, and clearing out old game versions, replaced builds or Free up space leaves every disc and ROM where it is, your Battle Revolution disc, 3DS ROM, Bonus Disc and Game Boy Advance Game Paks, BIOS and saves included.",
       "Pokémon packs: a name over 10 letters now says how long it is and why the game holds 10 (a Pokémon's name is kept as its nickname, which has room for 10), instead of only that it must be 1 to 10 letters.",
       "Controls: with Controller chosen, the move and C-stick rows show the left and right stick, which always work in the game, and light up as you move them, so you can see the launcher reads your sticks, instead of saying None.",
       "Fixed Customize → Remove… doing nothing for an imported character that couldn't be shown, such as one that \"doesn't stand on two feet\": it removes it now, the message says what to fix in the model, and Import model… turns down such a model straight away, saying why, instead of adding a character that can't move.",

@@ -18,6 +18,7 @@ const buildTools = require('./build-tools');
 const compilerCache = require('./compiler-cache');
 const windowsDlls = require('./windows-dlls');
 const game = require('./game-version');
+const keepRoms = require('./keep-roms');
 const updateChannel = require('./update-channel');
 const gameSource = require('./game-source');
 const gcAdapter = require('./gc-adapter');
@@ -1186,13 +1187,30 @@ async function removeOldBuildTools() {
     'that no game version uses any more, to free up disk space.');
 }
 
+// Every disc, ROM and other file of their own the player chose (the Battle Revolution disc, the 3DS ROM, the Bonus
+// Disc, the GBA BIOS, Game Paks and saves, the e-Reader cards' folder): a game version holding one isn't removed, and
+// Free up space leaves them. A disc or ROM in an old version is kept even when it isn't one of these (keep-roms.js).
+function playerFiles(every = games.allFields(config)) {
+  const gba = gbaLink.normalize(config.gba);
+  return [...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom]), config.pbrDisc, config.usumRom,
+    config.bonusDisc, config.ecardFolder, gba.bios, ...Object.values(gba.sockets).flatMap(entry => [entry.rom, entry.save])].filter(Boolean);
+}
+
+// The discs, ROMs and other files of the player's that cleanup left where they were, said once a run.
+const keptRomsLogged = new Set();
+function logKeptRom(file) {
+  if (keptRomsLogged.has(file)) return;
+  keptRomsLogged.add(file);
+  log(`Left ${file} where it is: the launcher never deletes your game discs, ROMs or the files you chose.`);
+}
+
 // Keep the current and previous game versions; older ones, the first install
 // once two updates replaced it, and the builds a rebuild replaced or left
 // unfinished only take up space.
 async function removeOldVersions(shouldStop) {
   const every = games.allFields(config);
   // Each game's discs and folders are safe from the other's cleanup.
-  const protect = [...games.ids().flatMap(id => saves.listSlots(process.env, process.platform, id).map(item => item.directory)), ...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom, fields.repo])];
+  const protect = [...games.ids().flatMap(id => saves.listSlots(process.env, process.platform, id).map(item => item.directory)), ...playerFiles(every), ...Object.values(every).map(fields => fields.repo)];
   for (const [id, fields] of Object.entries(every)) {
     if (shouldStop?.()) break;
     await removeOldGameVersions(id, fields, protect, shouldStop);
@@ -1208,12 +1226,12 @@ async function removeOldGameVersions(id, fields, protect, shouldStop) {
       `${path.basename(error.path)} open. The launcher tries again the next time it starts.`
     : `Could not remove ${what} ${folder}: ${error.message}`);
   const removed = await game.pruneSnapshots(fields.installRoot, kept,
-    guarded, failed('old game version'), shouldStop);
+    guarded, failed('old game version'), shouldStop, logKeptRom);
   if (removed.length) log(`Removed ${removed.length} old game version${removed.length === 1 ? '' : 's'} to free up disk space.`);
   let builds = 0;
   for (const root of kept.filter(Boolean)) {
     if (shouldStop?.()) break;
-    builds += (await game.pruneBuildLeftovers(root, guarded, failed('old game build'), shouldStop)).length;
+    builds += (await game.pruneBuildLeftovers(root, guarded, failed('old game build'), shouldStop, logKeptRom)).length;
   }
   if (builds) log(`Removed ${builds} replaced or unfinished game build${builds === 1 ? '' : 's'} to free up disk space.`);
 }
@@ -3888,13 +3906,14 @@ async function playDirectly() {
 async function clean(dryRun) {
   const root = requireRepo();
   const build = path.join(root, 'build');
+  const keep = playerFiles(), kept = new Set(keep.map(item => path.resolve(item)));
   const size = folder => {
     let total = 0;
     const walk = item => {
       for (const entry of fs.readdirSync(item, { withFileTypes: true })) {
         const file = path.join(item, entry.name);
         if (entry.isDirectory()) walk(file);
-        else if (entry.isFile()) total += fs.statSync(file).size;
+        else if (entry.isFile() && !keepRoms.isRom(file) && !kept.has(file)) total += fs.statSync(file).size;   // they stay
       }
     };
     try { walk(folder); } catch (_) { /* gone */ }
@@ -3908,7 +3927,9 @@ async function clean(dryRun) {
   if (saves.listSlots(process.env, process.platform, config.game).some(item => saves.cleanupWouldRemoveSaves(root, item.directory)))
     throw new Error('Your memory card is inside a build folder. Move it outside the build folders before cleanup.');
   makeSaveBackup('before-cleanup');
-  await fs.promises.rm(build, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // A disc, ROM or other file of the player's in it stays where it is.
+  const { kept: left } = await keepRoms.removeKeepingRoms(build, { keep });
+  for (const file of left) logKeptRom(file);
   log('Removed the game\'s build. It builds again the next time you play.');
   try {
     await compilerCache.clear(app.getPath('userData'));
