@@ -1425,7 +1425,9 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
           const folder = form.folder && path.join(formDir, String(form.formOf), 'forms', form.folder);
           if (!folder || !fs.existsSync(path.join(folder, FILES.model))) continue;
           const looks = ownLooks(folder, tables, { faceReader: formDir === forms3ds ? threeDsFace : readerFor(baseSource), listing });
-          own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images } };
+          // (and its form's box icon, made from the form's body.png as its body sprites are: XD's PC box and party list
+          // show it, where without it they show its base's, an orange Vulpix for an Alolan one)
+          own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images }, icon: looks.icon || own.icon || null };
           if (formDir === forms3ds) assetSource = '3ds';
           break;
         }
