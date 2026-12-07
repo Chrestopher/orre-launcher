@@ -542,7 +542,7 @@ function memberHtml(trainer, k, { closable = true } = {}) {
     ${offMoves.length ? '<p class="helper se-note">Moves marked "off" belong to battle rules turned off under Settings → Later generations: the game leaves them out until they\'re on.</p>' : ''}
     ${itemNeed ? `<p class="helper se-note">${escape(lookup.items.get(member.item).name)} is held in battle with ${escape(itemNeed)}${shadowsTaken() ? ' (Settings → Later generations)' : ''}. Until then this Pokémon holds no item; the version keeps it.</p>` : ''}
     ${shadow?.fixed ? `<p class="helper se-note">${escape(shadow.fixed)}</p>` : ''}
-    <div class="se-moves"><span class="se-label">Moves <button class="se-link" type="button" data-action="learnset" data-k="${k}" title="The moves it knows at this level from leveling up">Use level-up moves</button></span>
+    <div class="se-moves"><span class="se-label">Moves <button class="se-link" type="button" data-action="learnset" data-k="${k}" title="The moves it knows at this level from leveling up">Use level-up moves</button>${state.data.later?.sets?.species[member.species] ? ` <button class="se-link" type="button" data-action="competitive" data-k="${k}" title="The moves Pokémon Showdown's players use most on it, of those it can know at this level, as Difficulty's Competitive movesets give trainers">Use competitive moves</button>` : ''}</span>
       ${member.moves.map((move, i) => selectHtml('moves', movesFor(move), move, { label: `Move ${i + 1}`, k, i })).join('')}</div>
     ${xd && (shadow || added) ? `<div class="se-moves"><span class="se-label">Shadow moves</span>${member.shadowMoves.map((move, i) => selectHtml('shadowMoves', options.shadowMoves, move, { label: `Shadow move ${i + 1}`, k, i })).join('')}</div>` : ''}
     <details class="se-more"><summary>Ability, nature and stats</summary>
@@ -647,6 +647,17 @@ function levelUpMoves(speciesId, level) {
   const moves = [...new Set(learned.reverse())].slice(0, 4).reverse();
   while (moves.length < 4) moves.push(0);
   return moves;
+}
+
+// The moves Showdown's players give it most (main.js storySets), as the game's Competitive movesets pick them
+// (competitive-moves.js). In Colosseum, a team with a Shadow Pokémon goes without moves that hit its own partner.
+// null: none it can know.
+function competitiveMoves(trainer, member) {
+  const sets = state.data.later?.sets, list = sets?.species[member.species];
+  if (!list) return null;
+  return window.coloCompetitiveMoves.pick({ list, level: member.level, own: levelUpMoves(member.species, member.level),
+    known: move => lookup.moves.has(move) && isAvailable(lookup.moves, move), attack: new Set(sets.attack), partner: new Set(sets.partner),
+    careful: state.data.game !== 'xd' && trainer.team.some((each, k) => each?.shadow || memberOf(trainer, k)?.addShadow) });
 }
 
 function newMember(trainer) {
@@ -783,6 +794,12 @@ function onTrainerAction(button, holder) {
   } else if (action === 'learnset') {
     const partner = linkedPartner(trainer, k), member = memberToChange(trainer, k);
     member.moves = levelUpMoves(member.species, member.level);
+    mirror(trainer, partner, k);
+  } else if (action === 'competitive') {
+    const moves = competitiveMoves(trainer, memberOf(trainer, k));
+    if (!moves) { setStatus(`${speciesName(memberOf(trainer, k).species)} has no competitive moves it can know at this level.`, 'error'); return; }
+    const partner = linkedPartner(trainer, k), member = memberToChange(trainer, k);
+    member.moves = moves;
     mirror(trainer, partner, k);
   } else return;
   refresh(holder);

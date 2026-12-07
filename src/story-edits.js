@@ -170,14 +170,15 @@ function readColosseum(disc) {
     const at = COLO.species.offset + id * COLO.species.size, name = messages.get(data.readUInt32BE(at + 0x18));
     if (!data.readUInt16BE(at + 0x12) || !name) continue;
     const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability)) : '');
-    species.push({ id, name: clean(name), nameId: data.readUInt32BE(at + 0x18), abilities, learnset: learnset(data, at + 0xba),
+    species.push({ id, name: clean(name), nameId: data.readUInt32BE(at + 0x18), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xba),
       types: typesAt(data, at + 0x30), sprite: sprite(data.readUInt32BE(at + 0x110)) });
   }
   if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
   const moves = [];
   for (let id = 1; id <= COLO.moves.last; id++) {
     const at = COLO.moves.offset + id * COLO.moves.size, name = messages.get(data.readUInt32BE(at + 0x20));
-    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354 });
+    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354,
+      power: data.readInt16BE(at + 0x16), target: data[at + 3] });
   }
   const rows = pokedex.dolOffset(dol, COLO.items.rows), slots = pokedex.dolOffset(dol, COLO.items.slots), items = [];
   for (let id = 1; id < COLO.items.count; id++) {
@@ -269,13 +270,14 @@ function readXd(disc) {
     if (!data.readUInt16BE(at + 0x12) || !name) continue;
     const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability) || '') : '');
     const stem = `body${String(id).padStart(3, '0')}`;
-    species.push({ id, name: clean(name), abilities, learnset: learnset(data, at + 0xc4), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
+    species.push({ id, name: clean(name), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xc4), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
   }
   if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
   const moves = [];
   for (let id = 1; id <= XD.moves.last; id++) {
     const at = XD.moves.offset + id * XD.moves.size, name = messages.get(data.readUInt32BE(at + 0x20));
-    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354 });
+    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354,
+      power: data.readInt16BE(at + 0x18), target: data[at + 3] });
   }
   const items = [];
   for (let id = 1; id < XD.items.count; id++) {
@@ -873,6 +875,47 @@ function summarize(data, version) {
   return { trainers, shadows, shops };
 }
 
+// The Story editor's "Use competitive moves" (story-editor-page.js, competitive-moves.js): the moves Showdown's players
+// give each species most, as Difficulty → Competitive movesets has the game play them (its host/randomizer.c set_moves,
+// from its host/trainer_sets.h: src/generations/trainer-sets.json). `species`: each one's moves (the game's numbers) and
+// the level each is learned at, most used first, from the table of the battle rules' era (set_table: the games' own
+// without the physical/special split, else the rules' generation's); a pack's own Pokémon has none. `attack`: the moves
+// that do damage (set_attack: more than 1 power, or a set amount). `partner`: in Colosseum, the moves that can make the
+// user's own partner faint (set_hits_partner: Self-Destruct, Explosion, Perish Song, and those that hit everyone around
+// under these rules), left out for a team with a Shadow Pokémon. `later`: main.js storyLater's (its species' setKey, its
+// moves); `chosen`: the settings, generations.normalize's.
+const SET_AMOUNT_MOVES = [49, 69, 82, 101, 149, 162, 283];   // (SonicBoom, Seismic Toss, Dragon Rage, Night Shade, Psywave, Super Fang, Endeavor)
+const PARTNER_MOVES = [120, 153, 195];   // (Self-Destruct, Explosion, Perish Song)
+// a species' key in trainer-sets.json by Colosseum's number: a form with stats of its own by its row (src/form-rows.js),
+// else its National Pokédex number
+const setKey = (id, national) => (id >= 748 && id <= 791) || (id >= 878 && id <= 887) ? 1000 + id : national || 0;
+function competitiveSets(data, later = {}, chosen = {}) {
+  const generations = require('./generations');
+  const game = data.game, rules = Number(chosen.battleRules) || 3;
+  const era = !(chosen.mechanics || []).includes('physicalSpecialSplit') ? 3 : rules >= 7 ? 7 : rules >= 5 ? 6 : 4;
+  const table = require('./generations/trainer-sets.json')[game]?.[era] || {};
+  const shift = game === 'xd' ? 20 : 3, gameMove = number => number >= 355 ? number + shift : number;
+  const species = {};
+  const add = (id, key) => { const list = key && table[key]; if (list && !species[id]) species[id] = list.map((value, i) => i % 2 ? value : gameMove(value)); };
+  for (const each of data.species) add(each.id, each.national);
+  for (const each of later.species || []) add(each.id, each.setKey);
+  // a later move's power and range as the rules have it (the newest generation's under the games' own)
+  const newest = generations.load(7).moves, ruled = rules >= 4 ? generations.load(rules >= 7 ? 7 : rules >= 6 ? 6 : 4).moves : null;
+  const attack = [], partner = [];
+  for (const move of data.moves) {
+    if (move.shadow) continue;
+    if (move.power > 1 || SET_AMOUNT_MOVES.includes(move.id)) attack.push(move.id);
+    const range = ruled?.[move.id]?.range;
+    if (PARTNER_MOVES.includes(move.id) || (range ? range === 'RANGE_ALL_ADJACENT' : move.target === 6)) partner.push(move.id);
+  }
+  for (const move of later.moves || []) {
+    const row = ruled?.[move.id - shift] || newest[move.id - shift];
+    if (row?.power > 1) attack.push(move.id);
+    if (row?.range === 'RANGE_ALL_ADJACENT') partner.push(move.id);
+  }
+  return { era, species, attack, partner: game === 'xd' ? [] : partner };
+}
+
 module.exports = { placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
-  addedShadowLimit, takesAddedShadow, learnset,
+  addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
   normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow };
