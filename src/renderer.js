@@ -378,7 +378,8 @@ $('gba-backups-open').addEventListener('click', () => gbaAction(() => window.col
 
 function bindingNote() {
   return bindingMode === 'controller'
-    ? 'Choose Change, then press a button on your controller, or hold two together, or pick the button from the list. Esc cancels. The sticks always move the sticks.'
+    ? 'Choose Change, then press a button on your controller, or hold two together, or pick the button from the list. Esc cancels. '
+      + 'In the game the left stick always moves and the right stick is the C-Stick: they light up below as you move them (press a button first if they don\'t, so the launcher sees the controller), and buttons can be added to them too.'
     : 'Choose Change, then press a key. Esc cancels.';
 }
 
@@ -420,7 +421,7 @@ function watchPad(baseline, chord = [], rest = stickAxes()) {
   if (!capture) return;
   const held = heldPadButtons();
   if (!chord.length && [...stickAxes()].some(([axis, value]) => Math.abs(value) > 0.7 && Math.abs(value - (rest.get(axis) ?? 0)) > 0.5))
-    $('binding-note').textContent = 'The sticks always move the sticks, and can\'t be bound. Press a button, or Esc to cancel.';
+    $('binding-note').textContent = 'The sticks can\'t be changed: in the game the left stick always moves and the right stick is the C-Stick. Press a button, or Esc to cancel.';
   for (const entry of held) {
     if (baseline.has(entry) || chord.some(item => item.entry === entry)) continue;
     const pad = ColoBindings.padFromIndex(Number(entry.split(':')[1]));
@@ -527,6 +528,21 @@ function renderPrompts() {
   window.colo.savePrompts(images).catch(error => { sentPrompts = ''; showError(error); });
 }
 
+// The stick rows' "Left stick" and "Right stick" in controller mode, lit while that stick is pushed their way on a
+// controller the launcher sees, so moving a stick shows it's read (the game reads it, whatever is bound). Polled only
+// while one is seen: Chromium shows a controller once a button is pressed on it, which starts it again.
+let stickLabels = [], stickPoll = 0;
+function watchSticks() {
+  cancelAnimationFrame(stickPoll);
+  if ($('pane-controls').hidden || bindingMode !== 'controller' || !stickLabels.length || !padsSeen()) {
+    for (const label of stickLabels) label.classList.toggle('pushed', false);
+    return;
+  }
+  const pushed = ColoBindings.sticksPushed(navigator.getGamepads ? navigator.getGamepads() : []);
+  for (const label of stickLabels) label.classList.toggle('pushed', pushed.has(label.dataset.stick));
+  stickPoll = requestAnimationFrame(watchSticks);
+}
+
 function renderBindings() {
   renderPrompts();
   if (!globalThis.ColoBindings || $('pane-controls').hidden) return;
@@ -534,6 +550,7 @@ function renderBindings() {
   for (const button of document.querySelectorAll('[data-binding-mode]'))
     button.setAttribute('aria-pressed', String(button.dataset.bindingMode === bindingMode));
   const changed = controller ? padBindings : keyBindings;
+  stickLabels = [];
   $('binding-list').replaceChildren(...ColoBindings.CONTROLS.map(({ id, label }) => {
     const row = document.createElement('div');
     row.className = `binding-row${changed[id] ? ' changed' : ''}${capture?.id === id ? ' capturing' : ''}`;
@@ -547,10 +564,17 @@ function renderBindings() {
       keys.textContent = controller && !padsSeen() ? 'No controller seen yet: press a button on it…'
         : capture.add ? `Press ${press} to add…` : controller ? 'Press a button, or two together…' : `Press ${press}…`;
       if (controller) keys.append(padChoice());
-    } else if (!items.length) { keys.textContent = 'None'; keys.classList.add('binding-none'); }
-    else keys.replaceChildren(...items.map(text => {
-      const item = document.createElement('kbd'); item.textContent = text; return item;
-    }));
+    } else {
+      // (a stick's direction: the stick, which can't be changed, then any buttons added)
+      const stick = controller && ColoBindings.stickFor(id);
+      const fixed = stick ? [Object.assign(document.createElement('kbd'), { className: 'binding-fixed', textContent: stick.stick,
+        title: `The ${stick.stick.toLowerCase()} always does this in the game, and can't be changed. Buttons added here do it too.` })] : [];
+      for (const item of fixed) { item.dataset.stick = id; stickLabels.push(item); }
+      if (!items.length && !fixed.length) { keys.textContent = 'None'; keys.classList.add('binding-none'); }
+      else keys.replaceChildren(...fixed, ...items.map(text => {
+        const item = document.createElement('kbd'); item.textContent = text; return item;
+      }));
+    }
     const actions = document.createElement('span'); actions.className = 'binding-actions';
     const button = (text, onClick, title) => {
       const item = document.createElement('button'); item.className = 'subtle'; item.textContent = text; item.title = title;
@@ -568,7 +592,9 @@ function renderBindings() {
   }));
   // The button list takes focus, so the keyboard can pick from it too.
   if (capture && controller) $('binding-list').querySelector('.pad-choice')?.focus();
+  watchSticks();
 }
+window.addEventListener('gamepadconnected', () => watchSticks());
 
 // GameCube adapter in Wii U mode (src/gc-adapter.js): shown while one is
 // plugged in. The game reads it directly, so the controller bindings above and

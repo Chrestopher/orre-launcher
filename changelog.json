@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Controls: with Controller chosen, the move and C-stick rows show the left and right stick, which always work in the game, and light up as you move them, so you can see the launcher reads your sticks, instead of saying None.",
       "Fixed Customize → Remove… doing nothing for an imported character that couldn't be shown, such as one that \"doesn't stand on two feet\": it removes it now, the message says what to fix in the model, and Import model… turns down such a model straight away, saying why, instead of adding a character that can't move.",
       "XD's Jukebox now lists Agate Village and Realgam Tower, so you can play them and choose your own music for them too.",
       "The Pokédex's counts now say what you can have with your settings: a later generation's Pokémon counts as obtainable only when the story gives it by evolution or your settings do (Choose starters, the randomizer), forms aren't counted twice, and each Pokémon says how to get it.",

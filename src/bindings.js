@@ -63,6 +63,26 @@
     DPAD_RIGHT: ['PAD_DPRIGHT'], FAST_FORWARD: ['PAD_LB+PAD_RB'], GBA: ['PAD_BACK']
   };
 
+  // The controls a controller's sticks always move in the game (host/pad.cpp reads the left stick as the Control Stick
+  // and the right stick as the C-Stick, whatever is bound): which stick, and the Gamepad API standard mapping's axis and
+  // sign for the direction (axes 0-3: left X, left Y, right X, right Y; up is negative). Buttons can be added to them.
+  const STICKS = {
+    STICK_UP: { stick: 'Left stick', axis: 1, sign: -1 }, STICK_DOWN: { stick: 'Left stick', axis: 1, sign: 1 },
+    STICK_LEFT: { stick: 'Left stick', axis: 0, sign: -1 }, STICK_RIGHT: { stick: 'Left stick', axis: 0, sign: 1 },
+    CSTICK_UP: { stick: 'Right stick', axis: 3, sign: -1 }, CSTICK_DOWN: { stick: 'Right stick', axis: 3, sign: 1 },
+    CSTICK_LEFT: { stick: 'Right stick', axis: 2, sign: -1 }, CSTICK_RIGHT: { stick: 'Right stick', axis: 2, sign: 1 }
+  };
+  function stickFor(id) { return STICKS[id] || null; }
+  // The stick controls pushed on standard-mapping controllers (navigator.getGamepads()), each past half way: a Set of ids.
+  function sticksPushed(pads, threshold = 0.5) {
+    const pushed = new Set();
+    for (const pad of pads || []) {
+      if (!pad || pad.mapping !== 'standard') continue;
+      for (const [id, { axis, sign }] of Object.entries(STICKS)) if ((pad.axes[axis] || 0) * sign > threshold) pushed.add(id);
+    }
+    return pushed;
+  }
+
   // The controller button for a standard-mapping Gamepad API button index, or null.
   function padFromIndex(index) { return PAD_BUTTONS[index]?.id || null; }
   // One button ("LB"), or two held together ("LB + LT").
@@ -121,5 +141,5 @@
   }
 
   return { CONTROLS, DEFAULTS, PAD_BUTTONS, PAD_DEFAULTS, keyFromCode, keyLabel, normalize, keysFor, fileText,
-    padFromIndex, padLabel, padCombo, normalizePads, padsFor };
+    padFromIndex, padLabel, padCombo, normalizePads, padsFor, stickFor, sticksPushed };
 });

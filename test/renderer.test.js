@@ -1093,6 +1093,42 @@ test('a controller the launcher cannot see still gets its buttons changed, from 
   assert.deepEqual([...ui.calls.at(-1)[1].padBindings.A], ['PAD_B', 'PAD_LB']);
 });
 
+test('the stick rows show the sticks in controller mode, lit while a stick is pushed their way', async () => {
+  const ui = await renderer();
+  await ui.click('settings-cog');
+  await ui.click('tab-controls');
+  ui.run(`globalThis.testPad = { index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [] }; navigator.getGamepads = () => [testPad];`);
+  const frames = async () => { for (let i = 0; i < 4; i++) await new Promise(setImmediate); };
+  const keysOf = id => ui.elements.get('binding-list').replaced[ui.run(`ColoBindings.CONTROLS.findIndex(control => control.id === ${JSON.stringify(id)})`)].children[1];
+  const chip = id => keysOf(id).replaced?.find(item => item.className === 'binding-fixed');
+  // the keyboard's rows: keys, no sticks
+  ui.run('renderBindings()');
+  assert.equal(chip('STICK_UP'), undefined);
+  ui.run(`bindingMode = 'controller'; $('binding-note').textContent = bindingNote(); renderBindings()`);
+  assert.match(ui.elements.get('binding-note').textContent, /left stick always moves and the right stick is the C-Stick: they light up below as you move them/);
+  assert.equal(chip('STICK_UP').textContent, 'Left stick');
+  assert.equal(chip('CSTICK_LEFT').textContent, 'Right stick');
+  assert.match(chip('STICK_UP').title, /can't be changed/);
+  assert.equal(chip('A'), undefined);
+  assert.notEqual(keysOf('STICK_UP').textContent, 'None');
+  const lit = () => ['STICK_UP', 'STICK_DOWN', 'STICK_LEFT', 'STICK_RIGHT', 'CSTICK_UP', 'CSTICK_DOWN', 'CSTICK_LEFT', 'CSTICK_RIGHT'].filter(id => chip(id).classList.contains('pushed'));
+  await frames();
+  assert.deepEqual(lit(), []);
+  ui.run('testPad.axes = [0, -0.9, 0.8, 0]');
+  await frames();
+  assert.deepEqual(lit(), ['STICK_UP', 'CSTICK_RIGHT']);
+  ui.run('testPad.axes = [0, 0, 0, 0]');
+  await frames();
+  assert.deepEqual(lit(), []);
+  // a button added to a stick's direction shows after the stick
+  ui.run(`padBindings = { STICK_UP: ['PAD_DPUP'] }; renderBindings()`);
+  assert.deepEqual(keysOf('STICK_UP').replaced.map(item => item.textContent), ['Left stick', 'D-pad up']);
+  // no controller seen: nothing polled or lit
+  ui.run('navigator.getGamepads = () => []; testPad.axes = [0, -1, 0, 0]');
+  await frames();
+  assert.deepEqual(lit(), []);
+});
+
 test('the tabs show one page at a time and mark it', async () => {
   const ui = await renderer();
   const sections = ['page-home', 'page-saves', 'changelog', 'page-settings'];
