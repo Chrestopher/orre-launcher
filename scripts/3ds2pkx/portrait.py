@@ -21,6 +21,8 @@ AMBIENT, DIFFUSE = 0.45, 0.75
 MARGIN = 0.05                  # of the body picture, on each side
 EYES_SPAN = 2.0                # the face picture is this many times as wide as its eyes span
 FACE_FILL = 1.1                # the face picture is this many times the head's width or height
+SPREAD_EYES = 0.5              # a Pokémon with no head whose eyes span more of the body picture than this (Stakataka's
+SPREAD_FACE = 0.7              # stones, Claydol's ring): its face is its top, this much of the body picture
 
 
 def _norm(v):
@@ -699,8 +701,11 @@ def render(parts, has_head=True, layout_cache=None):
         eyes = [vp for p in framed if p.get('eye') for k, vp in enumerate(p['_vpts'])
                 if not p.get('limb') or p['limb'][k] < 0.5]
         head = [vp for p in framed for vp, w in zip(p['_vpts'], p['head']) if w >= 0.5] if has_head else []
-        if len(eyes) >= 4:
-            ex0, ey0, ex1, ey1 = _box(eyes)
+        ex0, ey0, ex1, ey1 = _box(eyes) if len(eyes) >= 4 else (0, 0, 0, 0)
+        if len(head) < 8 and max(ex1 - ex0, ey1 - ey0) > side * SPREAD_EYES:   # eyes all over it aren't a face
+            fside = side * SPREAD_FACE
+            face_window = ((x0 + x1 - fside) / 2, y1 - fside * (1 - MARGIN), fside)   # (a window's y is its bottom)
+        elif len(eyes) >= 4:
             fside = max((ex1 - ex0) * EYES_SPAN, (ey1 - ey0) * 3.0, side * 0.12)
             if len(head) >= 8:
                 hx0, hy0, hx1, hy1 = _box(head)

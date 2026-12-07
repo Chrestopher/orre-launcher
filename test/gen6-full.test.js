@@ -280,6 +280,113 @@ test('an Alola form\'s row evolves into the next Alola form, and the Pokédex sh
 
   // the 3DS games' evolutions into an Alola form that this game makes into the usual form: shown as not here
   assert.deepEqual(evolutionWays.regionalOnly(10776).map(each => [each.from, each.text, each.blocked]), [[25, 'Can\'t evolve here', true]]);
-  assert.deepEqual([10790, 10791, 10878].map(n => evolutionWays.regionalOnly(n)[0]?.from), [102, 104, 744]);
+  assert.deepEqual([10790, 10791].map(n => evolutionWays.regionalOnly(n)[0]?.from), [102, 104]);
+  assert.deepEqual(evolutionWays.regionalOnly(10878), [], 'Midnight Lycanroc: Rockruff evolves into it here, holding a Moon Stone');
   assert.deepEqual(evolutionWays.regionalOnly(10780), [], 'Alolan Ninetales: Alolan Vulpix evolves into it here');
+});
+
+test('a form\'s row has its form\'s own box icon (XD\'s PC box), not its base\'s: Alolan Vulpix isn\'t orange', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const pokemonPacks = require('../src/pokemon-packs');
+  const pokedex = require('../src/pokedex');
+  const key = text => String(text).toLowerCase().replace(/[\s_]+/g, ' ').replace(/é/g, 'e').trim();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'form-icons-'));
+  try {
+    const colour = rgba => pokedex.png(4, 4, Buffer.concat(Array.from({ length: 16 }, () => Buffer.from(rgba))));
+    const orange = colour([0xf0, 0x80, 0x20, 0xff]), white = colour([0xf0, 0xf8, 0xff, 0xff]), red = colour([0xf0, 0x20, 0x20, 0xff]);
+    const put = (folder, body) => {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, pokemonPacks.FILES.model), Buffer.alloc(0x200, 0x11));
+      fs.writeFileSync(path.join(folder, pokemonPacks.FILES.body), body);
+      fs.writeFileSync(path.join(folder, pokemonPacks.FILES.face), body);
+    };
+    const usum = path.join(dir, 'usum'), pbr = path.join(dir, 'pbr');
+    put(path.join(usum, '37'), orange);                              // Vulpix's own 3DS model (Replace all models)
+    put(path.join(usum, '37', 'forms', 'alola-form'), white);        // its Alola form's
+    put(path.join(pbr, '479'), orange);                              // Rotom's (Battle Revolution's)
+    put(path.join(usum, '479', 'forms', 'heat-rotom'), red);         // Heat Rotom's (the 3DS converter's forms)
+    const baseRow = Buffer.alloc(0x11c);
+    const tables = {
+      species: [['Vulpix', 37], ['Ninetales', 38], ['Electrike', 309]].map(([name, national]) => { const row = Buffer.from(baseRow); row.writeUInt16BE(national, 0x12); return { id: national, national, name, row }; }),
+      moves: new Map(Array.from({ length: 354 }, (_, i) => [`move-${i + 1}`, i + 1])), tmMoves: new Map(),
+      moveRows: Array.from({ length: 358 }, () => Buffer.alloc(0x38)),
+      abilities: new Map([['flash fire', 18], ['snow cloak', 85], ['levitate', 26]]),
+      types: [...pokedex.TYPES.map(key), 'fairy'], headers: { body: Buffer.alloc(0x80), face: Buffer.alloc(0x80) }
+    };
+    const data = generations.load(6);
+    const built = { species: [10779, 10753].map(number => ({ id: generations.speciesId(number), number, generation: 6, spec: generations.speciesSpec(tables, data, number, [], true) })),
+      moves: [], abilities: [], typeNames: tables.types };
+    const palette = icon => icon && [...icon.images[0].palette];
+    for (const ownSource of ['original', '3ds']) {
+      const { pokemon, problems } = pokemonPacks.generationPokemon(tables, built, { modelsDirectories: { 4: pbr, 5: usum, 6: usum }, sources: { 4: 'pbr' },
+        formsDirectory: usum, ownDirectory: usum, ownSource });
+      assert.deepEqual(problems, []);
+      const vulpix = pokemon.find(each => each.national === 10779), rotom = pokemon.find(each => each.national === 10753);
+      assert.deepEqual(palette(vulpix.icon), palette(pokemonPacks.boxIcon(white)), `Alolan Vulpix's icon is white (its base's looks: ${ownSource})`);
+      assert.deepEqual(palette(rotom.icon), palette(pokemonPacks.boxIcon(red)), 'Heat Rotom\'s is red, not Rotom\'s');
+      // and it goes to the game in ICON, under the form's row
+      const bin = pokemonPacks.compile({ pokemon });
+      const at = bin.indexOf('ICON');
+      assert.ok(at > 0, 'an ICON chunk');
+      assert.deepEqual([bin.readUInt32BE(at + 8), bin.readUInt16BE(at + 12)], [2, 779]);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a form\'s row cries with its form\'s own cry where the 3DS games have one (Sky Forme Shaymin), else its base\'s', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const pokemonPacks = require('../src/pokemon-packs');
+  const pokedex = require('../src/pokedex');
+  const key = text => String(text).toLowerCase().replace(/[\s_]+/g, ' ').replace(/é/g, 'e').trim();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'form-cries-'));
+  try {
+    // a mono 16-bit cry of `frames` samples of `value`
+    const wav = (frames, value) => {
+      const data = Buffer.alloc(frames * 2);
+      for (let i = 0; i < frames; i++) data.writeInt16LE(value, i * 2);
+      const fmt = Buffer.alloc(16);
+      fmt.writeUInt16LE(1, 0); fmt.writeUInt16LE(1, 2); fmt.writeUInt32LE(22050, 4); fmt.writeUInt32LE(44100, 8); fmt.writeUInt16LE(2, 12); fmt.writeUInt16LE(16, 14);
+      const body = Buffer.concat([Buffer.from('WAVEfmt '), Buffer.from(Uint32Array.of(16).buffer), fmt, Buffer.from('data'), Buffer.from(Uint32Array.of(data.length).buffer), data]);
+      return Buffer.concat([Buffer.from('RIFF'), Buffer.from(Uint32Array.of(body.length).buffer), body]);
+    };
+    const put = (folder, cry) => {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, pokemonPacks.FILES.model), Buffer.alloc(0x200, 0x11));
+      if (cry) fs.writeFileSync(path.join(folder, pokemonPacks.FILES.cry), cry);
+    };
+    const usum = path.join(dir, 'usum'), pbr = path.join(dir, 'pbr');
+    put(path.join(pbr, '492'), wav(300, 1000));                       // Shaymin's (Battle Revolution's): Land Forme's cry
+    put(path.join(usum, '492', 'forms', 'sky-forme'), wav(200, -2000)); // Sky Forme's, with its own cry (the 3DS converter's)
+    put(path.join(pbr, '479'), wav(100, 500));                        // Rotom's
+    put(path.join(usum, '479', 'forms', 'heat-rotom'));               // Heat Rotom's, which has no cry of its own
+    const tables = {
+      species: [['Treecko', 252], ['Electrike', 309]].map(([name, national]) => { const row = Buffer.alloc(0x11c); row.writeUInt16BE(national, 0x12); return { id: national, national, name, row }; }),
+      moves: new Map(Array.from({ length: 354 }, (_, i) => [`move-${i + 1}`, i + 1])), tmMoves: new Map(),
+      moveRows: Array.from({ length: 358 }, () => Buffer.alloc(0x38)),
+      abilities: new Map([['natural cure', 30], ['serene grace', 32], ['levitate', 26]]),
+      types: [...pokedex.TYPES.map(key), 'fairy'], headers: { body: Buffer.alloc(0x80), face: Buffer.alloc(0x80) }
+    };
+    const data = generations.load(6);
+    const built = { species: [10759, 10753].map(number => ({ id: generations.speciesId(number), number, generation: 6, spec: generations.speciesSpec(tables, data, number, [], true) })),
+      moves: [], abilities: [], typeNames: tables.types };
+    const { pokemon, problems } = pokemonPacks.generationPokemon(tables, built, { modelsDirectories: { 4: pbr, 5: usum, 6: usum }, sources: { 4: 'pbr' },
+      formsDirectory: usum, ownSource: 'original' });
+    assert.deepEqual(problems, []);
+    const sky = pokemon.find(each => each.national === 10759), heat = pokemon.find(each => each.national === 10753);
+    assert.deepEqual([sky.cry.samples.length, sky.cry.samples[0]], [200, -2000], 'Sky Forme cries with its own cry, not Land Forme\'s');
+    assert.deepEqual([heat.cry.samples.length, heat.cry.samples[0]], [100, 500], 'Heat Rotom keeps Rotom\'s');
+    // and it goes to the game in CRYS, under the form's row
+    const bin = pokemonPacks.compile({ pokemon }), at = bin.indexOf('CRYS');
+    assert.ok(at > 0, 'a CRYS chunk');
+    assert.equal(bin.readUInt32BE(at + 8), 2);
+    assert.deepEqual([bin.readUInt16BE(at + 12), bin.readUInt32BE(at + 20)], [sky.id, 200]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

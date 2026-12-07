@@ -79,16 +79,16 @@ test('played slower, an animation keeps its first and last frames, and an angle 
   assert.ok(Math.abs(Math.abs(angle(1)) - Math.PI) < 1e-3, `through pi, not ${angle(1)}`);
 });
 
-test('walking plays at the pace the game moves the character: its planted foot slides as fast as the game\'s hero\'s', () => {
-  // the left foot on the ground sliding back 0.2 a frame, the right one lifted
-  const walking = clip(11, (values, f) => { set(values, f, 'Lankle', 8, -0.2 * f); set(values, f, 'Rankle', 7, -2.7); });
-  assert.ok(Math.abs(moves.groundPace(BODY, walking.values, walking.frames) - 0.2) < 1e-5);
-  const ready = moves.prepare(BODY, walking, 'walk', 0.1);
-  assert.ok(Math.abs(ready.pace - 0.5) < 1e-6, `pace ${ready.pace}`);
-  assert.equal(ready.frames, 21);
-  assert.ok(Math.abs(moves.groundPace(BODY, ready.values, ready.frames) - 0.1) < 1e-5);
-  assert.equal(moves.prepare(BODY, walking, 'idle', 0.1).frames, 11, 'standing is never paced');
-  assert.equal(moves.prepare(BODY, walking, 'walk', 0.001).pace, 0.25, 'nor slowed past a quarter');
+test('walking and running last as long as the game\'s hero\'s clips, which set how fast the game moves the character', () => {
+  const walking = clip(11, (values, f) => set(values, f, 'Lankle', 8, -0.2 * f));
+  const ready = moves.prepare(BODY, walking, 'walk', 31);
+  assert.equal(ready.frames, 31);
+  assert.ok(Math.abs(ready.pace - 1 / 3) < 1e-6, `pace ${ready.pace}`);
+  const ankle = f => ready.values[(f * count + joint('Lankle')) * 9 + 8];
+  assert.ok(Math.abs(ankle(0)) < 1e-6 && Math.abs(ankle(30) + 2) < 1e-5 && Math.abs(ankle(15) + 1) < 1e-5, 'the same steps, spread over the frames');
+  assert.equal(moves.prepare(BODY, walking, 'run', 6).frames, 6, 'or squeezed into fewer');
+  assert.equal(moves.prepare(BODY, walking, 'idle', 31).frames, 11, 'standing keeps its own length');
+  assert.equal(moves.prepare(BODY, walking, 'walk', null).frames, 11);
 });
 
 test('of the joints its own animations turn, those between joints the game\'s moves turn keep turning; fingers stay folded', () => {

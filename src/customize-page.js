@@ -289,8 +289,9 @@ async function show(id, motionId) {
     const mover = played.from && colors.hero(played.from)?.label;
     // (an imported character's own animation, picked for the story: as the story plays it)
     const own = Number.isInteger(played.own) ? hero.clips?.[played.own] : null, pacer = colors.hero(colors.fieldHero(looks.game))?.label;
-    const pace = !own || !played.pace || played.pace === 1 ? '' : played.pace < 1 ? `, slowed to ${Math.round(played.pace * 100)}% to keep pace with ${pacer}`
-      : `, sped up to ${Math.round(played.pace * 100)}% to keep pace with ${pacer}`;
+    // (walking and running timed as the game's hero's, whose length sets how fast the game moves the character)
+    const pace = !own || !played.pace || Math.abs(played.pace - 1) < 0.005 ? ''
+      : `, played at ${Math.round(played.pace * 100)}% to last as long as ${pacer}'s, so it moves at the usual speed`;
     $('customize-motion-note').hidden = !mover && !own;
     $('customize-motion-note').textContent = own ? `Its own animation "${own.name || `Animation ${played.own + 1}`}", as the story plays it${pace}.`
       : !mover ? '' : wesMoves || hero.imported ? `${mover}'s moves, on ${hero.label}.`
@@ -299,7 +300,11 @@ async function show(id, motionId) {
     setStatus(played.clip || hero.vehicle || still ? '' : `${hero.label} has no such motion.`);
     if (!sameModel) requestAnimationFrame(() => requestAnimationFrame(() => $('customize-stage').classList.add('ready')));
   } catch (error) {
-    if (mine === request) setStatus(message(error), { retry: true });
+    if (mine !== request) return;
+    // An imported character that can't be shown says how to get rid of it (trying again can't help one that doesn't
+    // stand on two feet: the model itself has to change)
+    const text = message(error), fixed = hero.imported && /two feet/.test(text);
+    setStatus(hero.imported ? `${text} Remove this one with Remove… below.` : text, { retry: !fixed });
   }
 }
 
@@ -424,7 +429,9 @@ $('customize-import-model').addEventListener('click', async () => {
   finally { button.disabled = false; }
 });
 $('customize-remove-model').addEventListener('click', async () => {
-  const hero = shown && colors.hero(shown.id);
+  // The character picked, not the model last drawn: one whose model couldn't be shown (it doesn't stand on two feet) has
+  // none drawn, and must still be removable.
+  const hero = looks && colors.hero(looks.shown);
   if (!hero?.imported || !window.confirm(`Remove ${hero.label}? Its converted model is deleted; your .glb file stays where it is.`)) return;
   try {
     stopViewer();

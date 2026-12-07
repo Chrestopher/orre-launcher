@@ -194,14 +194,17 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
     assert.equal(env({}).COLO_DIFFICULTY, undefined, 'Difficulty is off unless chosen');
     const off = port.normalizeSettings({});
     assert.deepEqual([off.difficultyLevels, off.difficultyEvolve, off.difficultyTeam, off.difficultyShadows], [0, false, 0, 0]);
-    assert.equal(env({ difficultyLevels: '20' }).COLO_DIFFICULTY, '20:0:0:0:0', 'the list saves a string');
-    assert.equal(env({ difficultyEvolve: true, difficultyTeam: 4 }).COLO_DIFFICULTY, '0:35:4:0:0');
-    assert.equal(env({ difficultyShadows: '24' }).COLO_DIFFICULTY, '0:0:0:24:0');
-    assert.equal(env({ difficultyLevels: 30, difficultyEvolve: true, difficultyTeam: 6, difficultyShadows: 48 }, { game: 'xd' }).COLO_DIFFICULTY, '30:35:6:48:0');
+    assert.equal(env({ difficultyLevels: '20' }).COLO_DIFFICULTY, '20:0:0:0:0:0', 'the list saves a string');
+    assert.equal(env({ difficultyEvolve: true, difficultyTeam: 4 }).COLO_DIFFICULTY, '0:35:4:0:0:0');
+    assert.equal(env({ difficultyShadows: '24' }).COLO_DIFFICULTY, '0:0:0:24:0:0');
+    assert.equal(env({ difficultyLevels: 30, difficultyEvolve: true, difficultyTeam: 6, difficultyShadows: 48 }, { game: 'xd' }).COLO_DIFFICULTY, '30:35:6:48:0:0');
     assert.equal(port.normalizeSettings({ difficultyShadows: 30 }).difficultyShadows, 0);
     assert.equal(off.difficultyLevelsFrom, 'game');
-    assert.equal(env({ difficultyLevels: 20, difficultyLevelsFrom: 'party' }).COLO_DIFFICULTY, '20:0:0:0:1', 'levels over your strongest Pokémon');
+    assert.equal(env({ difficultyLevels: 20, difficultyLevelsFrom: 'party' }).COLO_DIFFICULTY, '20:0:0:0:1:0', 'levels over your strongest Pokémon');
     assert.equal(port.normalizeSettings({ difficultyLevelsFrom: 'average' }).difficultyLevelsFrom, 'game');
+    assert.equal(off.difficultySets, false, 'Competitive movesets are off unless chosen');
+    assert.equal(env({ difficultySets: true }).COLO_DIFFICULTY, '0:0:0:0:0:1', 'Competitive movesets alone');
+    assert.equal(env({ difficultyLevels: 10, difficultySets: true }, { game: 'xd' }).COLO_DIFFICULTY, '10:0:0:0:0:1');
     assert.equal(port.normalizeSettings({ difficultyLevels: 25, difficultyTeam: 7 }).difficultyLevels, 0, 'only the listed choices');
     assert.equal(port.normalizeSettings({ difficultyTeam: 7 }).difficultyTeam, 0);
     assert.equal(port.normalizeSettings({}).gbaTradeAnytime, true, 'GBA trades from the start unless turned off');
@@ -864,6 +867,13 @@ test('the build runs a job a core, but no more than about 1.5 GB of memory each,
   assert.equal(port.buildJobs(8, 32 * GB), 8);
   assert.equal(port.buildJobs(16, 8 * GB), 5);
   assert.equal(port.buildJobs(4, 2 * GB), 2);
+  // the model converters: one a core to 16, as the free memory holds at 600 MB each, never none
+  assert.equal(port.converterJobs(8, 32 * GB), 8);
+  assert.equal(port.converterJobs(32, 64 * GB), 16);
+  assert.equal(port.converterJobs(16, 3 * GB), 4);
+  assert.equal(port.converterJobs(16, 0.2 * GB), 1);
+  assert.equal(port.usumModelsCommand('/r.3ds', '/w', [494], 'linux', { USUM2PKX_JOBS: '2' }).env.USUM2PKX_JOBS, '2');
+  assert.match(port.usumModelsCommand('/r.3ds', '/w', [494], 'linux', {}).env.USUM2PKX_JOBS, /^\d+$/);
   assert.equal(port.buildJobs(1, 16 * GB), 2);
   assert.equal(port.buildJobs(0, 0), 2);
 });

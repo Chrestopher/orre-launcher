@@ -17,7 +17,9 @@ const WINDOWS_STATUSES = new Map([
   [0xC0000142, 'DLL initialization failed'],
   [0xC0000374, 'heap corruption'],
   [0xC0000409, 'fast-fail'],
-  [0xC0000602, 'fail-fast exception']
+  [0xC0000602, 'fail-fast exception'],
+  // the status Windows ends a program with when it stopped responding and the player chose to close it
+  [0xCFFFFFFF, 'stopped responding and was closed']
 ]);
 
 // Windows programs print in UTF-8 (MSYS2's tools, addr2line) or in the

@@ -237,15 +237,37 @@ function colosseumPkx(x) {
 
 // --- Sound: the sound table, its files, and streams -----------------------------------------------------------------
 
-// Every archive's number (an FSYS header's word at +8, the number GSfsys.toc and the file table use) -> its disc file.
+// Every archive's number (an FSYS header's word at +8, the number the file table uses) -> its disc file; and the number
+// gsfsys.toc gives it where that differs, which is the one the game opens it by (GSfsys): Agate Village's song
+// (stm_bgm_windycity, 0 in its header, 0x925 in the toc) and Realgam Tower's (stm_bgm_country, 0x90C and 0x924).
 function archiveNames(disc, prefix = 'stm_') {
-  const names = new Map();
+  const names = new Map(), listed = tocNumbers(disc);
   for (const [name, { offset, size }] of disc.files) {
     if (!name.startsWith(prefix) || !name.endsWith('.fsys') || size < 0x60) continue;
     const head = disc.read(offset, 0x10);
-    if (head.toString('latin1', 0, 4) === 'FSYS') names.set(head.readUInt32BE(8), name);
+    if (head.toString('latin1', 0, 4) !== 'FSYS') continue;
+    names.set(head.readUInt32BE(8), name);
+    const number = listed.get(name.slice(0, -'.fsys'.length));
+    if (number && !names.has(number)) names.set(number, name);
   }
   return names;
+}
+
+// gsfsys.toc: each archive's name (without .fsys) -> its number. The file: "GLLA", then at +8 the count of 16-byte rows
+// and at +0x10 where they start; each row: the number, then where its name is.
+function tocNumbers(disc) {
+  const out = new Map();
+  if (!disc.files.has('gsfsys.toc')) return out;
+  try {
+    const toc = Buffer.from(disc.file('gsfsys.toc'));
+    if (toc.toString('latin1', 0, 4) !== 'GLLA') return out;
+    const count = toc.readUInt32BE(8), rows = toc.readUInt32BE(0x10);
+    for (let i = 0; i < count && rows + i * 16 + 8 <= toc.length; i++) {
+      const number = toc.readUInt32BE(rows + i * 16), at = toc.readUInt32BE(rows + i * 16 + 4), end = toc.indexOf(0, at);
+      if (at < toc.length && end > at) out.set(toc.toString('latin1', at, end), number);
+    }
+  } catch (_) { /* a disc without one reads as before */ }
+  return out;
 }
 
 function soundTables(data) {
@@ -386,6 +408,9 @@ const SONG_NAMES = {
   tool_minnade: 'VS Battle Mode (Version 1)', tool_imasugu: 'VS Battle Mode (Version 3)', tool_imasugu2: 'VS Battle Mode (Version 2)',
   tool_music: 'VS Mode Menu', tool_battle: 'VS Selection Screen', clubtea: 'Krabby Klub',
   darkside: 'Pyrite Town', ev_ore: 'ONBS',
+  // (named as Colosseum's are, jukebox-names.js: the game plays them in Agate Village and Relic Cave, and in Realgam
+  // Tower, by the floors' table of songs in common_rel)
+  windycity: 'Agate Village', country: 'Realgam Tower',
   // copies of other songs' audio
   b_paira: 'Colosseum - 1st Round (Pyrite)', b_raruga: 'Colosseum - 2nd Round (Realgam)', b_nikeldark: 'Rider Willie Battle (Citadark)',
   xd_battle8: 'Rider Willie Battle (copy)', xd_battle0: 'Battle Sim (copy)', musicsoft: 'VS Mode Menu (copy)',
@@ -395,6 +420,13 @@ const SONG_NAMES = {
   me_snatchmachine: 'Snag Machine',
   ...Object.fromEntries([0, 1, 2, 3].map(i => [`me_fanfare0${i}`, `VS Battle Fanfare ${i + 1}`]))
 };
+// A song's name for a file of the player's that replaces it in the game (soundtrack.js; the port's host/music.c names it so too):
+// the stream without stm_bgm_, or stm_ and a jingle's doubled me_. stm_bgm_pokecen.fsys is pokecen, stm_me_me_win.fsys me_win.
+function songFile(file) {
+  const stem = String(file).replace(/\.fsys$/, '');
+  const rest = stem.startsWith('stm_bgm_') ? stem.slice(8) : stem.replace(/^stm_/, '');
+  return rest.replace(/^me_me_/, 'me_').toLowerCase();
+}
 function songTitle(file) {
   const stem = String(file).replace(/^stm_bgm_/, '').replace(/^stm_/, '').replace(/^me_me_/, 'me_').replace(/\.fsys$/, '');
   if (Object.hasOwn(SONG_NAMES, stem)) return SONG_NAMES[stem];
@@ -418,7 +450,7 @@ function readSongs(disc) {
     if (!head) continue;
     const header = Buffer.from(head.data());
     if (header.toString('latin1', 0, 4) !== 'I_SF' || header.readUInt32BE(0x0c) < SHORTEST_SONG * header.readUInt32BE(8)) continue;
-    tracks.push({ id: String(sound), sound, name: songTitle(name), seconds: header.readUInt32BE(0x0c) / header.readUInt32BE(8) });
+    tracks.push({ id: String(sound), sound, name: songTitle(name), file: songFile(name), seconds: header.readUInt32BE(0x0c) / header.readUInt32BE(8) });
   }
   return tracks;
 }
@@ -440,4 +472,4 @@ function songRenderer(disc) {
 }
 
 module.exports = { TABLES, MODEL_TABLE, GIFTS, isXd, relOf, readDecks, readSpots, readSpecies, classify, readPokedex, colosseumPkx, archiveNames,
-  streamOf, decodeChannel, decodeStream, readCryTables, locateCry, decodeCry, songTitle, readSongs, songRenderer, soundRows, sampleAt };
+  streamOf, decodeChannel, decodeStream, readCryTables, locateCry, decodeCry, songTitle, songFile, readSongs, songRenderer, soundRows, sampleAt };

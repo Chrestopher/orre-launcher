@@ -33,3 +33,62 @@ print(json.dumps([at(32, 32), at(6, 32)]))
   assert.deepEqual(middle, [0, 0, 0, 255], 'the ball shows through the cloud');
   assert.deepEqual(edge, [200, 150, 220, 255], 'the cloud shows around the ball');
 });
+
+test('3DS models: a see-through shell drawn before the solid part inside it shows only its far side (Spiritomb)', { skip: !python }, () => {
+  const [spiritomb, after, solid, inside] = JSON.parse(run(`
+import ast, json
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_enclosing_cores')
+scope = {}
+exec(compile(ast.Module(body=[fn], type_ignores=[]), 'convert.py', 'exec'), scope)
+enclosing = scope['_enclosing_cores']
+
+def cube(half):
+    return [(x, y, z) for x in (-half, half) for y in (-half, half) for z in (-half, half)]
+
+def model(shell, face, face_half=1.0):
+    gf = {'meshes': [{'submeshes': [{'name': 'Swirl', 'positions': cube(3.0)}]},
+                     {'submeshes': [{'name': 'Face', 'positions': cube(face_half)}]}]}
+    return enclosing(gf, {'Swirl': shell, 'Face': face}, {})
+
+swirl = dict(shader='PDC_BodyGRE', blend_src=6, blend_dst=7, blend_enabled=True, depth_write=False,
+             render_layer=1, render_priority=1)
+face = dict(shader='PDC_pm_mikaruge_IncALW', blend_enabled=False, depth_write=True, render_layer=1, render_priority=2)
+print(json.dumps([
+    sorted(model(swirl, face)),
+    sorted(model(swirl, dict(face, render_priority=0))),          # drawn before the shell: the shell covers it
+    sorted(model(dict(swirl, depth_write=True), face)),           # a shell that writes depth hides it on the 3DS too
+    sorted(model(swirl, face, face_half=4.0)),                    # not inside it
+]))
+`));
+  assert.deepEqual(spiritomb, [[0, 0]], 'the swirl draws only its far side, so the face inside it shows');
+  assert.deepEqual(after, []);
+  assert.deepEqual(solid, []);
+  assert.deepEqual(inside, []);
+});
+
+test('3DS pictures: a face is framed on eyes close together, and on the top of a Pokémon whose eyes are all over it (Stakataka)', { skip: !python }, () => {
+  const [close, spread] = JSON.parse(run(`
+import json, portrait
+portrait._draw = lambda parts, size, window: bytearray(size * size * 4)   # only the framing is wanted here
+def quad(x, y, half, **extra):
+    v = [(x - half, y - half, 0.0), (x + half, y - half, 0.0), (x + half, y + half, 0.0), (x - half, y + half, 0.0)]
+    return dict(vertices=v, faces=[[0, 1, 2], [0, 2, 3]], normals=[(0.0, 0.0, 1.0)] * 6, uvs=[(0.0, 0.0)] * 6, image=None,
+                wrap=('REPEAT', 'REPEAT'), kind='opaque', lit=False, head=[0.0] * 4, flat=(90, 90, 90, 255), cull=False, **extra)
+def window(eyes):
+    layout = {}
+    portrait.render([quad(0.0, 0.0, 5.0)] + [quad(x, y, 0.2, eye=True) for x, y in eyes], has_head=False, layout_cache=layout)
+    view = [portrait._view(p) for e in eyes for p in quad(e[0], e[1], 0.2)['vertices']]
+    body = [portrait._view(p) for p in quad(0.0, 0.0, 5.0)['vertices']]
+    return [layout['face_window'], layout['body_window'], portrait._box(view), portrait._box(body)]
+print(json.dumps([window([(-1.0, 2.0), (1.0, 2.0)]), window([(-4.0, 4.0), (4.0, 4.0), (-4.0, -4.0), (4.0, -4.0)])]))
+`));
+  const [face, body, eyes] = close;
+  const side = Math.max((eyes[2] - eyes[0]) * 2, (eyes[3] - eyes[1]) * 3, body[2] * 0.12);
+  assert.ok(Math.abs(face[2] - side) < 1e-9, 'eyes close together: twice as wide as they span, as before');
+  assert.ok(Math.abs(face[0] - (eyes[0] + eyes[2] - side) / 2) < 1e-9);
+  const [wide, wideBody, , box] = spread;
+  assert.ok(Math.abs(wide[2] - wideBody[2] * 0.7) < 1e-9, 'eyes all over it: the face is 0.7 of the body picture');
+  assert.ok(Math.abs(wide[0] + wide[2] / 2 - (box[0] + box[2]) / 2) < 1e-9, 'across its middle');
+  assert.ok(Math.abs(wide[1] + wide[2] * 0.95 - box[3]) < 1e-9, 'with its top at the top of the picture');
+});

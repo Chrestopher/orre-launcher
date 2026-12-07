@@ -77,6 +77,15 @@ function mixLayer(layer, i, repeat) {
   return lines.join('\n  ');
 }
 
+// Whether a material leaves what it draws opaque: no blending, or a blend that takes the material alone
+// (source ONE, destination ZERO: a flame's core, cut out by its alpha test).
+function solid(material) {
+  const pe = material.pe;
+  if (!pe) return !material.xlu;
+  if (pe.blendType === 3) return false;
+  return pe.blendType !== 1 || (pe.srcFactor === 1 && pe.dstFactor === 0);
+}
+
 // The alpha test a material draws with, as GLSL, or ''.
 function alphaTest(material) {
   const pe = material.pe;
@@ -108,7 +117,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-function fragmentShader(material, layers, { vertexColors, shiny }) {
+function fragmentShader(material, layers, { vertexColors, shiny, solid }) {
   const swap = shiny ? shiny.route.map(channel => CHANNEL[channel]).join('') : 'rgba';
   const swapped = value => (swap === 'rgba' ? value : `(${value}).${swap}`);
   const vtx = vertexColors ? 'vColor' : 'vec4(1.0)';
@@ -168,6 +177,10 @@ function fragmentShader(material, layers, { vertexColors, shiny }) {
   }
   lines.push('gl_FragColor = vec4(clamp(c, 0.0, 1.0), clamp(a, 0.0, 1.0));');
   lines.push(alphaTest(material));
+  // A solid material (no blending) leaves the screen opaque where it draws, as the game's does: its alpha only
+  // decides the alpha test. Written to the canvas, which is see-through over the page, the page showed through
+  // what it drew: pale lines round Moltres's and Infernape's flames, where the test passes at partial alpha.
+  if (solid) lines.push('gl_FragColor.a = 1.0;');
 
   const uniforms = ['uniform vec3 diffuse;', 'uniform vec3 ambient;', 'uniform vec3 specular;', 'uniform float alpha;', 'uniform float shininess;',
     'uniform vec3 ambientLight;', `uniform vec3 lightDir[${LIGHTS}];`, `uniform vec3 lightColor[${LIGHTS}];`, 'uniform vec3 shinyScale;'];
@@ -237,7 +250,8 @@ export function createMaterial(source, textures, lighting, { shape, shiny = null
     }
   });
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX({ sources, vertexColors, bump }),
-    fragmentShader: fragmentShader({ ...source, layers: undefined }, bump ? layers : layers.map(layer => ({ ...layer, bump: false })), { vertexColors, shiny }),
+    fragmentShader: fragmentShader({ ...source, layers: undefined }, bump ? layers : layers.map(layer => ({ ...layer, bump: false })),
+      { vertexColors, shiny, solid: solid(source) }),
     side: shape.doubleSided ? THREE.DoubleSide : shape.farSide ? THREE.BackSide : THREE.FrontSide });
   // How it lands on the screen: the material's own pixel-engine settings, or the game's defaults for see-through
   // (blended, on top of the depth it doesn't write when it says) and solid materials

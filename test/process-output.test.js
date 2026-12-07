@@ -119,7 +119,7 @@ test('signal termination and spawn failure retain their actual cause', { timeout
 
 test('Windows native statuses use hexadecimal and signed or unsigned codes mean the same exception', () => {
   for (const [code, name] of [[0xC0000374, 'heap corruption'], [0xC0000409, 'fast-fail'],
-    [0xC00000FD, 'stack overflow'], [0xC0000005, 'access violation']]) {
+    [0xC00000FD, 'stack overflow'], [0xC0000005, 'access violation'], [0xCFFFFFFF, 'stopped responding and was closed']]) {
     const hex = code.toString(16).toUpperCase();
     for (const value of [code, code | 0])
       assert.ok(exitDescription('Game', value, null, 'win32').includes(`(0x${hex}: ${name})`));

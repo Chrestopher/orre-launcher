@@ -203,6 +203,38 @@ test('a later generation\'s evolutions as Colosseum can make them', () => {
   assert.deepEqual(of(112), [{ into: 'generation:464', level: 45 }], 'Rhydon: traded holding a Protector');
 });
 
+test('Karrablast and Shelmet evolve traded for each other; Rhydon traded holding a Protector with the fourth generation\'s items', () => {
+  if (!generations.available().some(each => each.generation === 6)) return;
+  const data = generations.load(6), usable = n => n;
+  const of = number => data.species[number].evolutions.map(evolution => generations.evolutionOf(data, evolution, usable, number));
+  assert.deepEqual(of(588), [{ into: 'generation:589', trade: true, tradeFor: 'generation:616' }]);
+  assert.deepEqual(of(616), [{ into: 'generation:617', trade: true, tradeFor: 'generation:588' }]);
+  assert.deepEqual(of(525), [{ into: 'generation:526', trade: true }], 'Boldore: any trade');
+  assert.deepEqual(of(10786), [{ into: 'generation:10787', trade: true }], 'the Alolan Graveler\'s row into the Alolan Golem\'s');
+  const game = tables();
+  game.species = [{ id: 112, national: 112, name: 'Rhydon', row: Buffer.alloc(0x11c) }];
+  const gen4 = generations.load(4);
+  // each move a new one plays as, made up as one of the game's
+  Object.values(gen4.colosseum.moves).filter(Boolean).forEach((how, i) => {
+    if (!game.moves.has(key(how.as))) game.moves.set(key(how.as), 1 + i % 300);
+    if (how.effectAs && !game.moves.has(key(how.effectAs))) game.moves.set(key(how.effectAs), 1 + i % 300);
+  });
+  const moves = generations.newMoves(game, gen4);
+  assert.deepEqual(generations.ownSpecies(game, gen4, moves, gen4)[0].evolutions, [{ into: 'generation:464', level: 45 }]);
+  assert.deepEqual(generations.ownSpecies(game, gen4, moves, gen4, true)[0].evolutions,
+    [{ into: 'generation:464', level: 45 }, { into: 'generation:464', trade: 'Protector' }], 'and traded holding one, with the items');
+  assert.equal(generations.build(game, { generationPokemon: [4] }).laterItems, false);
+  assert.equal(generations.build(game, { generationPokemon: [4], battleRules: 4 }).laterItems, true);
+});
+
+test('Cosmoem becomes Solgaleo or Lunala from level 53 holding a Sun or Moon Stone, Rockruff Midnight Lycanroc holding a Moon Stone', () => {
+  if (!generations.available().some(each => each.generation === 7)) return;
+  const data = generations.load(7), usable = n => n;
+  const of = number => data.species[number].evolutions.map(evolution => generations.evolutionOf(data, evolution, usable, number));
+  assert.deepEqual(of(790), [{ into: 'generation:791', heldItem: 'Sun Stone', level: 53 }, { into: 'generation:792', heldItem: 'Moon Stone', level: 53 }]);
+  assert.deepEqual(of(744), [{ into: 'generation:745', level: 25 }, { into: 'generation:10878', heldItem: 'Moon Stone', level: 25 }]);
+});
+
 test('the game\'s own Pokémon learn and evolve as generation 4 has them when its Pokémon are added', () => {
   const game = tables(), data = generations.load(4);
   game.species = [{ id: 193, national: 193, name: 'Yanma', row: Buffer.alloc(0x11c) }, { id: 412, national: 412, name: 'Egg', row: Buffer.alloc(0x11c) }];
@@ -231,7 +263,11 @@ test('Battle Revolution models are made by the game\'s own pbr2pkx, with the bui
   assert.equal(cmd.env.PBR2PKX_GAMECUBE_DISC, undefined);
   // the game's own disc, for the Pokémon's fire, gas and sparkles
   const withDisc = port.pbrModelsCommand('/game', '/discs/pbr.rvz', '/data/battle-revolution', [77], 'linux', { HOME: '/h' }, '/discs/colosseum.iso');
-  assert.deepEqual(withDisc.env, { HOME: '/h', PBR2PKX_GAMECUBE_DISC: '/discs/colosseum.iso' });
+  assert.equal(withDisc.env.HOME, '/h');
+  assert.equal(withDisc.env.PBR2PKX_GAMECUBE_DISC, '/discs/colosseum.iso');
+  // as many Pokémon at once as the memory free holds (a player's own count stands)
+  assert.match(withDisc.env.PBR2PKX_JOBS, /^\d+$/);
+  assert.equal(port.pbrModelsCommand('/game', '/d.rvz', '/w', [77], 'linux', { PBR2PKX_JOBS: '3' }).env.PBR2PKX_JOBS, '3');
 });
 
 test('Battle Revolution models a newer converter changed count as outdated until they are made again', () => {

@@ -54,15 +54,18 @@ const STATS = ['hp', 'attack', 'defense', 'spAttack', 'spDefense', 'speed'];
 const GROWTH = ['mediumFast', 'erratic', 'fluctuating', 'mediumSlow', 'fast', 'slow'];
 // How a Pokémon evolves: the game's own ways (2 and 3 are by friendship in the day or at night, which the game never
 // makes, as it keeps no time of day; 8 to 15 Tyrogue's, Wurmple's, Nincada's and Feebas's), then the port's (host/evolutions.c): knowing a move (its number), another Pokémon
-// in the party (its species), and a level for one gender.
+// in the party (its species), a level for one gender, and a trade for one species (Karrablast for a Shelmet).
 const EVOLVE = { friendship: 1, friendshipDay: 2, friendshipNight: 3, level: 4, trade: 5, tradeItem: 6, item: 7,
   attackAbove: 8, attackEqual: 9, defenseAbove: 10, personalityFirst: 11, personalitySecond: 12, alongside: 14, beauty: 15,
-  knowsMove: 16, withPokemon: 17, levelMale: 18, levelFemale: 19, heldItem: 20, friendshipTypeMove: 21, levelPartyType: 22 };
+  knowsMove: 16, withPokemon: 17, levelMale: 18, levelFemale: 19, heldItem: 20, friendshipTypeMove: 21, levelPartyType: 22, tradeFor: 23 };
 // Items that make a Pokémon evolve, by the game's numbers for them.
 const EVOLUTION_ITEMS = { 'sun stone': 93, 'moon stone': 94, 'fire stone': 95, 'thunder stone': 96, 'thunderstone': 96, 'water stone': 97,
   'leaf stone': 98, "king's rock": 187, 'deep sea tooth': 192, 'deepseatooth': 192, 'deep sea scale': 193, 'deepseascale': 193,
   'metal coat': 199, 'dragon scale': 201, 'up-grade': 218,
   'prism scale': 0x2a2, 'whipped dream': 0x2a3, 'sachet': 0x2a4, 'nevermeltice': 212, 'never-melt ice': 212 };
+// The fourth generation's items a Pokémon evolves traded holding, by the game's numbers: it has them with Gen 4 battle
+// rules (generations/gen4-items.json), and a Pokémon evolves at a level for them otherwise (laterItemLevel)
+const GEN4_TRADE_ITEMS = { protector: 617, electirizer: 570, magmarizer: 597, 'dubious disc': 567, 'reaper cloth': 623 };
 // The letters the game's font has for a name.
 const NAME_CHARACTERS = /^[A-Za-z0-9 .:'\-♂♀éÉ]+$/u;   // (: for Type: Null)
 
@@ -519,9 +522,11 @@ function packAbility(tables, value) {
 // (`target` finds it). "level" (with one of "gender": "male" or "female" for one gender, "stats": "attack", "equal" or
 // "defense" for Attack above, equal to or below Defense as Tyrogue's, "personality": 1 or 2 for one half of
 // personalities as Wurmple's, or "alongside": true for one that appears beside its other evolution, as Shedinja does
-// beside Ninjask), "item", "friendship" (true, "day" or "night"), "trade" (true, or the item it holds), "knowsMove" (a
-// move it knows as it levels up, by name or number), "withPokemon" (one in the party as it levels up) or "beauty"
-// (Feebas's).
+// beside Ninjask), "item", "friendship" (true, "day" or "night"), "trade" (true, or the item it holds; true with
+// "tradeFor", the Pokémon it must be traded for, as Karrablast for a Shelmet), "knowsMove" (a
+// move it knows as it levels up, by name or number), "withPokemon" (one in the party as it levels up), "beauty"
+// (Feebas's) or "heldItem" (an item it holds as it levels up, with a "level" to do it from where there is one: Cosmoem's
+// Sun Stone from 53).
 const LEVEL_WITH = {
   gender: [['male', EVOLVE.levelMale], ['female', EVOLVE.levelFemale]],
   stats: [['attack', EVOLVE.attackAbove], ['equal', EVOLVE.attackEqual], ['defense', EVOLVE.defenseAbove]],
@@ -532,12 +537,15 @@ const LEVEL_WITH = {
 };
 function evolutionBytes(evolution, tables, target) {
   if (!isObject(evolution) || evolution.into === undefined) throw new Error('each evolution needs "into": what it evolves into');
-  const methods = ['level', 'item', 'friendship', 'trade', 'knowsMove', 'withPokemon', 'beauty', 'heldItem'].filter(method => evolution[method] !== undefined);
+  // (a held item's level, which goes with it: the row's second byte, host/evolutions.c)
+  const heldLevel = evolution.heldItem !== undefined && evolution.level !== undefined;
+  const methods = ['level', 'item', 'friendship', 'trade', 'knowsMove', 'withPokemon', 'beauty', 'heldItem']
+    .filter(method => evolution[method] !== undefined && !(heldLevel && method === 'level'));
   if (methods.length !== 1) throw new Error('each evolution needs one of "level", "item", "friendship", "trade", "knowsMove", "withPokemon", "beauty" or "heldItem"');
   const withLevel = Object.keys(LEVEL_WITH).filter(field => evolution[field] !== undefined);
   if (withLevel.length > 1) throw new Error(`an evolution can have only one of ${Object.keys(LEVEL_WITH).map(field => `"${field}"`).join(', ')}`);
   if (withLevel.length && methods[0] !== 'level') throw new Error(`"${withLevel[0]}" goes with "level"`);
-  let method, condition = 0;
+  let method, condition = 0, from = 0;
   if (methods[0] === 'level') {
     const field = withLevel[0], ways = LEVEL_WITH[field];
     method = field ? ways.find(([value]) => value === evolution[field])?.[1] : EVOLVE.level;
@@ -551,8 +559,9 @@ function evolutionBytes(evolution, tables, target) {
     condition = laterItemLevel(tables, evolution.item);
   } else if (methods[0] === 'heldItem' && !EVOLUTION_ITEMS[key(evolution.heldItem)] && laterItemLevel(tables, evolution.heldItem)) {
     method = EVOLVE.level;
-    condition = laterItemLevel(tables, evolution.heldItem);
-  } else if (methods[0] === 'trade' && evolution.trade !== true && !EVOLUTION_ITEMS[key(evolution.trade)] && laterItemLevel(tables, evolution.trade)) {
+    condition = Math.max(laterItemLevel(tables, evolution.heldItem), heldLevel ? integer(evolution.level, 1, 100, 'an evolution\'s level') : 0);
+  } else if (methods[0] === 'trade' && evolution.trade !== true && !EVOLUTION_ITEMS[key(evolution.trade)] && laterItemLevel(tables, evolution.trade) &&
+    !(GEN4_TRADE_ITEMS[key(evolution.trade)] && tables.later?.laterItems)) {
     method = EVOLVE.level;
     condition = laterItemLevel(tables, evolution.trade);
   } else if (methods[0] === 'item') {
@@ -564,6 +573,7 @@ function evolutionBytes(evolution, tables, target) {
     method = EVOLVE.heldItem;
     condition = EVOLUTION_ITEMS[key(evolution.heldItem)];
     if (!condition) throw new Error(`"heldItem": "${evolution.heldItem}" isn't an item the game has for it`);
+    if (heldLevel) from = integer(evolution.level, 1, 100, 'an evolution\'s level');
   } else if (methods[0] === 'friendship') {
     if (![true, 'day', 'night'].includes(evolution.friendship)) throw new Error('"friendship" must be true, "day" or "night"');
     method = { true: EVOLVE.friendship, day: EVOLVE.friendshipDay, night: EVOLVE.friendshipNight }[evolution.friendship];
@@ -586,15 +596,21 @@ function evolutionBytes(evolution, tables, target) {
     method = EVOLVE.withPokemon;
     condition = target(evolution.withPokemon);
   } else {
-    if (evolution.trade === true) method = EVOLVE.trade;
+    if (evolution.trade === true && evolution.tradeFor !== undefined) {
+      // (host/evolutions.c's kind 23: the game checks the Pokémon it was traded for)
+      method = EVOLVE.tradeFor;
+      condition = target(evolution.tradeFor);
+    } else if (evolution.trade === true) method = EVOLVE.trade;
     else {
       method = EVOLVE.tradeItem;
-      condition = EVOLUTION_ITEMS[key(evolution.trade)];
+      condition = EVOLUTION_ITEMS[key(evolution.trade)] || GEN4_TRADE_ITEMS[key(evolution.trade)];
       if (!condition) throw new Error('"trade" must be true, or the item it holds while traded');
     }
   }
+  if (evolution.tradeFor !== undefined && method !== EVOLVE.tradeFor) throw new Error('"tradeFor" goes with "trade": true');
   const out = Buffer.alloc(6);
   out[0] = method;
+  out[1] = from;
   out.writeUInt16BE(condition, 2);
   out.writeUInt16BE(target(evolution.into), 4);
   return out;
@@ -612,7 +628,13 @@ function buildRow(spec, tables, target) {
   // In capitals, as the game's own names are.
   const name = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
   if (!name) throw new Error('"name" is missing (only a form can go without, and keep its base\'s)');
-  if (name.length > NAME_LENGTH || !NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
+  // (A Pokémon not given a nickname keeps its species' name as its nickname, in the save too, which holds 10 letters:
+  // the decomp's PokemonBios nickname, 0x16 bytes. The game's own longer later names are cut to fit, Fletchinder FLETCHINDR.)
+  if (name.length > NAME_LENGTH) {
+    throw new Error(`"name" is ${name.length} letters, and the game has room for ${NAME_LENGTH}: a Pokémon's name is kept as its nickname, `
+      + `which holds ${NAME_LENGTH} letters in the game and its saves. Shorten it to ${NAME_LENGTH} or fewer (the game's own longer names are cut to fit, such as FLETCHINDR).`);
+  }
+  if (!NAME_CHARACTERS.test(name)) throw new Error(`"name" must be 1 to ${NAME_LENGTH} letters, numbers, spaces or . : ' - ♂ ♀ é`);
 
   if (spec.types !== undefined) {
     if (!Array.isArray(spec.types) || !spec.types.length || spec.types.length > 2) throw new Error('"types" must list one or two types');
@@ -1409,7 +1431,11 @@ function generationPokemon(tables, built, { modelsDirectory = null, modelsDirect
           const folder = form.folder && path.join(formDir, String(form.formOf), 'forms', form.folder);
           if (!folder || !fs.existsSync(path.join(folder, FILES.model))) continue;
           const looks = ownLooks(folder, tables, { faceReader: formDir === forms3ds ? threeDsFace : readerFor(baseSource), listing });
-          own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images } };
+          // (and its form's box icon, made from the form's body.png as its body sprites are: XD's PC box and party list
+          // show it, where without it they show its base's, an orange Vulpix for an Alolan one; and its form's own cry,
+          // where the 3DS games have one: Shaymin's Sky Forme, the Therian Formes, Kyurem's, Lycanroc's)
+          own = { ...own, assets: { ...own.assets, ...looks.assets }, images: { ...own.images, ...looks.images }, icon: looks.icon || own.icon || null,
+            cry: looks.cry || own.cry };
           if (formDir === forms3ds) assetSource = '3ds';
           break;
         }
@@ -1613,7 +1639,8 @@ function shortest(value, again) {
 // A row's evolution (6 bytes at `at`) as a pokemon.json's, or null for one a pokemon.json can't say
 function evolutionSpec(row, at, tables) {
   const kind = row[at], condition = row.readUInt16BE(at + 2), into = speciesRef(tables, row.readUInt16BE(at + 4));
-  if (into === null || row[at + 1]) return null;
+  // (the second byte is only kind 20's level, Cosmoem's 53)
+  if (into === null || (row[at + 1] && (kind !== EVOLVE.heldItem || row[at + 1] > 100))) return null;
   const itemName = id => {
     const name = require('./evolution-ways').ITEMS[id];
     return name && EVOLUTION_ITEMS[key(name)] === id ? name : null;
@@ -1626,11 +1653,18 @@ function evolutionSpec(row, at, tables) {
     case EVOLVE.friendshipNight: return none({ friendship: 'night' });
     case EVOLVE.level: return level();
     case EVOLVE.trade: return none({ trade: true });
-    case EVOLVE.tradeItem: return itemName(condition) ? { into, trade: itemName(condition) } : null;
+    case EVOLVE.tradeItem: {
+      // (or one of the fourth generation's, Rhydon's Protector)
+      const later = require('./evolution-ways').LATER_ITEMS[condition];
+      const name = itemName(condition) || (later && GEN4_TRADE_ITEMS[key(later)] === condition ? later : null);
+      return name ? { into, trade: name } : null;
+    }
+    case EVOLVE.tradeFor: { const other = speciesRef(tables, condition); return other === null ? null : { into, trade: true, tradeFor: other }; }
     case EVOLVE.item: return itemName(condition) ? { into, item: itemName(condition) } : null;
     case EVOLVE.beauty: return condition <= 255 ? { into, beauty: condition } : null;
     case EVOLVE.knowsMove: { const move = condition && byMoveName(tables, condition); return move ? { into, knowsMove: move } : null; }
     case EVOLVE.withPokemon: { const other = speciesRef(tables, condition); return other === null ? null : { into, withPokemon: other }; }
+    case EVOLVE.heldItem: return itemName(condition) ? { into, heldItem: itemName(condition), ...(row[at + 1] ? { level: row[at + 1] } : {}) } : null;
   }
   for (const [field, ways] of Object.entries(LEVEL_WITH)) {
     const found = ways.find(([, value]) => value === kind);

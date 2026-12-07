@@ -2,16 +2,18 @@
 // Reads the Customize page's heroes off the main thread (a hero with the HD pack's images takes a second or two to
 // decode and sort into colour regions, and a motion moved over from Wes's is worked out frame by frame): hero-look.js,
 // in a worker. Asked { id, rom, hero, kind, folders, key } for a model or { id, rom, hero, motion } for a motion,
-// answers { id, result } or { id, error }. Each also brings the imported characters' list and the folder they're in
+// answers { id, result } or { id, error }; { id, rom, game, trainer } asks for a trainer's model (the Story editor's
+// portraits). Each also brings the imported characters' list and the folder they're in
 // (userData). The disc's models stay read, and the texture folders' index while it's the same.
 const { parentPort } = require('node:worker_threads');
 const texturePackLookup = require('./texture-pack-lookup');
-const { createReader } = require('./hero-look');
+const { createReader, readTrainer } = require('./hero-look');
 const colors = require('./hero-colors');
 
 let reader = null, index = { key: null, index: null };
-parentPort.on('message', ({ id, rom, game, hero, kind, motion, wesMoves, folders, key, userData, imported }) => {
+parentPort.on('message', ({ id, rom, game, hero, kind, motion, wesMoves, folders, key, userData, imported, trainer }) => {
   try {
+    if (trainer) { parentPort.postMessage({ id, result: readTrainer(rom, game, trainer) }); return; }
     // the characters the player imported, as the main process has them now
     colors.setImported(imported);
     if (reader?.rom !== rom || reader.game !== game) reader = { rom, game, read: createReader(rom, game, userData) };

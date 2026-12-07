@@ -28,13 +28,13 @@ function temporary(t, prefix = 'colo xd-') {
 const disc = (root, bytes, name = 'game.iso') => { const file = path.join(root, name); fs.writeFileSync(file, bytes); return file; };
 const xd = (id = 'GXXE01', revision = 0) => gcm(id, revision, 'Pokemon XD');
 
-test('the registry has Colosseum, the default, with every feature, and XD with online battles, later generations, fast-forward and movie skipping', () => {
+test('the registry has Colosseum, the default, with every feature, and XD with online battles, later generations, fast-forward, movie skipping and the Story editor', () => {
   assert.deepEqual(games.ids(), ['colosseum', 'xd']);
   assert.equal(games.get().id, 'colosseum');
   assert.equal(games.get('nonsense').id, 'colosseum');
   assert.equal(games.get('colosseum').release, game.release, 'Colosseum builds the pin it always has');
   assert.deepEqual(games.FEATURES.filter(feature => games.supports('colosseum', feature)), games.FEATURES.filter(feature => feature !== 'pokeSpots'), 'all but XD\'s Poké Spots');
-  assert.deepEqual(games.FEATURES.filter(feature => games.supports('xd', feature)), ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdTextures', 'languagePacks', 'discordPresence', 'storyParty', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters', 'shiny', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize', 'partnerPass', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'premierBalls', 'rewards']);
+  assert.deepEqual(games.FEATURES.filter(feature => games.supports('xd', feature)), ['online', 'generations', 'randomizer', 'widescreen', 'hdText', 'hdTextures', 'languagePacks', 'discordPresence', 'storyParty', 'gbaLink', 'quickMoves', 'battleSpeed', 'fastForward', 'skipMovies', 'starters', 'shiny', 'pokemonPacks', 'pbrAssets', 'pokedex', 'jukebox', 'teamBuilder', 'gciSaves', 'tmNames', 'playAs', 'customize', 'partnerPass', 'pokeSpots', 'infiniteTms', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'coop', 'shinyOdds', 'difficulty', 'battleLighting', 'shadowAura', 'premierBalls', 'rewards', 'soundtrack', 'storyEditor']);
   const { name, discId, executable, decompFolder, buildEnv, needsMainDol } = games.get('xd');
   assert.deepEqual({ name, discId, executable, decompFolder, buildEnv, needsMainDol },
     { name: 'Pokémon XD: Gale of Darkness', discId: 'GXXE01', executable: 'xd', decompFolder: 'pkmn-xd', buildEnv: { COLO_GAME: 'xd' }, needsMainDol: false });
@@ -436,6 +436,8 @@ test('each game has its own HD texture pack: Colosseum its pinned one, XD its ow
   const pbr = require('../src/pbr-texture-pack.json');
   assert.ok(pbr.leaveOut.length > 0);
   for (const name of pbr.leaveOut) assert.match(name, /^tex1_\w+\.png$/);
+  // Bidoof's and Bibarel's 64x64 box pictures (RGBA8), whose eyes the upscaler smoothed away
+  for (const name of ['tex1_64x64_934923e63ab9ff1b_6.png', 'tex1_64x64_a59c99aeaba7cdbe_6.png']) assert.ok(pbr.leaveOut.includes(name), name);
   const pbrWork = path.join(root, 'pbr');
   assert.deepEqual(port.dropLeftOutPbrTextures(pbrWork), [], 'nothing to drop before the PBR pack is installed');
   const pbrFolder = port.pbrTextureFolder(pbrWork);

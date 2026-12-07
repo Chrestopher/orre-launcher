@@ -195,3 +195,17 @@ test('a form with a row of its own and no family says so under its own name', as
   await settle();
   assert.deepEqual(texts($('pokedex-chain')), ['Vulpix (Alola) doesn\'t evolve.']);
 });
+
+test('the Pokédex\'s counts and summary leave out the forms listed under their base, and say what the story and settings give', async () => {
+  const list = alolaList();
+  list.species = list.species.map((entry, i) => ({ ...entry, status: i ? { kind: 'battle', label: 'Battle only', note: '', locked: false }
+    : { kind: 'shadow', label: 'Shadow', note: '', locked: false, story: true } }));
+  list.packs = list.packs.map(entry => ({ ...entry, status: { ...entry.status, locked: true } }));
+  list.packs.push({ ...list.packs[0], national: 387, name: 'Turtwig', key: 'pack:generation:387', pack: { key: 'generation:387' }, formOf: undefined, formLook: undefined,
+    evolutions: [], status: { kind: 'generation', label: 'Generation 4', note: '', locked: true } });
+  const { $ } = await page({ list });
+  const counts = Object.fromEntries($('pokedex-filters').children.map(button => [button.dataset.filter, Number(button.children[1].textContent)]));
+  assert.deepEqual(counts, { all: 3, available: 2, battle: 1, hidden: 0, generations: 1 });
+  assert.equal($('pokedex-summary').textContent,
+    '3 Pokémon: 2 on your disc and 1 from later generations. 1 can be had in the story. Your settings give you 1 more; the rest are locked away.');
+});

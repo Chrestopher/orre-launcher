@@ -31,7 +31,7 @@ function closeModal() {
 // --- Pages: the tabs along the top pick one; Play is the home page. Each page can run code as it shows and hides.
 const pages = {
   play: { section: 'page-home', nav: 'nav-play' }, saves: { section: 'page-saves', nav: 'nav-saves' }, online: { section: 'page-online', nav: 'nav-online' }, pokedex: { section: 'page-pokedex', nav: 'nav-pokedex' }, pokemon: { section: 'page-pokemon', nav: 'nav-pokemon' }, jukebox: { section: 'page-jukebox', nav: 'nav-jukebox' },
-  customize: { section: 'page-customize', nav: 'nav-customize' },
+  customize: { section: 'page-customize', nav: 'nav-customize' }, story: { section: 'page-story', nav: 'nav-story' },
   changelog: { section: 'changelog', nav: 'open-changelog' }, settings: { section: 'page-settings', nav: 'settings-cog' }
 };
 const pageOrder = Object.keys(pages);
@@ -65,6 +65,8 @@ onPage('pokedex', { show: () => window.coloPokedex?.show(), hide: () => window.c
 onPage('pokemon', { show: () => window.coloPokemon?.show(), hide: () => window.coloPokemon?.hide() });
 // Customize (customize-page.js), the same: its 3D view is let go while it's hidden.
 onPage('customize', { show: () => window.coloCustomize?.show(), hide: () => window.coloCustomize?.hide() });
+// The Story editor (story-editor-page.js) reads the disc's trainers and shops as it first shows, and again for another game.
+onPage('story', { show: () => window.coloStoryEditor?.show(), hide: () => window.coloStoryEditor?.hide() });
 // The Jukebox (jukebox-page.js) renders a song from the disc when it is played; its player stays under every page after that.
 onPage('jukebox', { show: () => window.coloJukebox?.show(), hide: () => window.coloJukebox?.hide() });
 // Online (online-page.js) asks for the room list only while it's showing.
@@ -376,7 +378,8 @@ $('gba-backups-open').addEventListener('click', () => gbaAction(() => window.col
 
 function bindingNote() {
   return bindingMode === 'controller'
-    ? 'Choose Change, then press a button on your controller, or hold two together, or pick the button from the list. Esc cancels. The sticks always move the sticks.'
+    ? 'Choose Change, then press a button on your controller, or hold two together, or pick the button from the list. Esc cancels. '
+      + 'In the game the left stick always moves and the right stick is the C-Stick: they light up below as you move them (press a button first if they don\'t, so the launcher sees the controller), and buttons can be added to them too.'
     : 'Choose Change, then press a key. Esc cancels.';
 }
 
@@ -418,7 +421,7 @@ function watchPad(baseline, chord = [], rest = stickAxes()) {
   if (!capture) return;
   const held = heldPadButtons();
   if (!chord.length && [...stickAxes()].some(([axis, value]) => Math.abs(value) > 0.7 && Math.abs(value - (rest.get(axis) ?? 0)) > 0.5))
-    $('binding-note').textContent = 'The sticks always move the sticks, and can\'t be bound. Press a button, or Esc to cancel.';
+    $('binding-note').textContent = 'The sticks can\'t be changed: in the game the left stick always moves and the right stick is the C-Stick. Press a button, or Esc to cancel.';
   for (const entry of held) {
     if (baseline.has(entry) || chord.some(item => item.entry === entry)) continue;
     const pad = ColoBindings.padFromIndex(Number(entry.split(':')[1]));
@@ -525,6 +528,21 @@ function renderPrompts() {
   window.colo.savePrompts(images).catch(error => { sentPrompts = ''; showError(error); });
 }
 
+// The stick rows' "Left stick" and "Right stick" in controller mode, lit while that stick is pushed their way on a
+// controller the launcher sees, so moving a stick shows it's read (the game reads it, whatever is bound). Polled only
+// while one is seen: Chromium shows a controller once a button is pressed on it, which starts it again.
+let stickLabels = [], stickPoll = 0;
+function watchSticks() {
+  cancelAnimationFrame(stickPoll);
+  if ($('pane-controls').hidden || bindingMode !== 'controller' || !stickLabels.length || !padsSeen()) {
+    for (const label of stickLabels) label.classList.toggle('pushed', false);
+    return;
+  }
+  const pushed = ColoBindings.sticksPushed(navigator.getGamepads ? navigator.getGamepads() : []);
+  for (const label of stickLabels) label.classList.toggle('pushed', pushed.has(label.dataset.stick));
+  stickPoll = requestAnimationFrame(watchSticks);
+}
+
 function renderBindings() {
   renderPrompts();
   if (!globalThis.ColoBindings || $('pane-controls').hidden) return;
@@ -532,6 +550,7 @@ function renderBindings() {
   for (const button of document.querySelectorAll('[data-binding-mode]'))
     button.setAttribute('aria-pressed', String(button.dataset.bindingMode === bindingMode));
   const changed = controller ? padBindings : keyBindings;
+  stickLabels = [];
   $('binding-list').replaceChildren(...ColoBindings.CONTROLS.map(({ id, label }) => {
     const row = document.createElement('div');
     row.className = `binding-row${changed[id] ? ' changed' : ''}${capture?.id === id ? ' capturing' : ''}`;
@@ -545,10 +564,17 @@ function renderBindings() {
       keys.textContent = controller && !padsSeen() ? 'No controller seen yet: press a button on it…'
         : capture.add ? `Press ${press} to add…` : controller ? 'Press a button, or two together…' : `Press ${press}…`;
       if (controller) keys.append(padChoice());
-    } else if (!items.length) { keys.textContent = 'None'; keys.classList.add('binding-none'); }
-    else keys.replaceChildren(...items.map(text => {
-      const item = document.createElement('kbd'); item.textContent = text; return item;
-    }));
+    } else {
+      // (a stick's direction: the stick, which can't be changed, then any buttons added)
+      const stick = controller && ColoBindings.stickFor(id);
+      const fixed = stick ? [Object.assign(document.createElement('kbd'), { className: 'binding-fixed', textContent: stick.stick,
+        title: `The ${stick.stick.toLowerCase()} always does this in the game, and can't be changed. Buttons added here do it too.` })] : [];
+      for (const item of fixed) { item.dataset.stick = id; stickLabels.push(item); }
+      if (!items.length && !fixed.length) { keys.textContent = 'None'; keys.classList.add('binding-none'); }
+      else keys.replaceChildren(...fixed, ...items.map(text => {
+        const item = document.createElement('kbd'); item.textContent = text; return item;
+      }));
+    }
     const actions = document.createElement('span'); actions.className = 'binding-actions';
     const button = (text, onClick, title) => {
       const item = document.createElement('button'); item.className = 'subtle'; item.textContent = text; item.title = title;
@@ -566,7 +592,9 @@ function renderBindings() {
   }));
   // The button list takes focus, so the keyboard can pick from it too.
   if (capture && controller) $('binding-list').querySelector('.pad-choice')?.focus();
+  watchSticks();
 }
+window.addEventListener('gamepadconnected', () => watchSticks());
 
 // GameCube adapter in Wii U mode (src/gc-adapter.js): shown while one is
 // plugged in. The game reads it directly, so the controller bindings above and
@@ -946,7 +974,7 @@ function renderGame(data) {
   $('coop-michael').hidden = chosen.id !== 'xd';
   if (chosen.id !== 'xd' && $('coopHero').value === 'michael') $('coopHero').value = 'auto';
   if (!settingsTabShown(settingsTab)) settingsTab = 'gameplay';
-  if (pages[page] && !gameHas(data, { pokedex: 'pokedex', jukebox: 'jukebox', online: 'online', customize: 'customize' }[page] || '')) showPage('play');
+  if (pages[page] && !gameHas(data, { pokedex: 'pokedex', jukebox: 'jukebox', online: 'online', customize: 'customize', story: 'storyEditor' }[page] || '')) showPage('play');
 }
 
 // Later generations, as each game has them: Colosseum's own, with packs and Battle Revolution assets; another game's are
@@ -1350,7 +1378,7 @@ function refresh(data) {
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
 const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
+const SWITCHES = ['difficultyEvolve', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack

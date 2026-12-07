@@ -780,3 +780,45 @@ test('on the disc, each Alola form\'s row evolves into the next Alola form, as t
   const vulpix = pokedex.readPokedex(disc).find(entry => entry.name === 'Vulpix');
   assert.deepEqual([vulpix.evolutions, vulpix.evolutionWays.map(way => way.text)], [[38], ['Fire Stone']]);
 });
+
+// --- What the settings give -------------------------------------------------------------
+
+// Yanma (snagged), Ledyba (trainers only) and Mew (hidden) on the disc; Yanmega (Yanma's evolution), Turtwig and Grotle
+// (Generation 4, which nothing in the story gives) and a pack's Pokémon, as main.js's pokedexList has them
+function availabilityLists() {
+  const disc = (national, name, kind, locked, evolutions = []) => ({ national, name, evolutions, status: { kind, label: kind, locked, note: `${kind} note.` } });
+  const later = (national, name, evolutions = []) => ({ national, name, evolutions, pack: { key: `generation:${national}` }, status: { kind: 'generation', label: 'Generation 4', locked: false, note: 'Added.' } });
+  return {
+    species: [disc(193, 'Yanma', 'shadow', false, ['pack:generation:469']), disc(165, 'Ledyba', 'battle', true), disc(151, 'Mew', 'hidden', true)],
+    packs: [later(469, 'Yanmega'), later(387, 'Turtwig', ['generation:388']), later(388, 'Grotle'),
+      { national: 197, name: 'Eclipse', evolutions: [], pack: { key: 'eclipse/eclipse' }, status: { kind: 'pack', label: 'From a pack', locked: false, note: 'A pack.' } }]
+  };
+}
+const statusOf = ({ species, packs }) => Object.fromEntries([...species, ...packs].map(entry => [entry.name, [Boolean(entry.status.story), entry.status.locked]]));
+
+test('the Pokédex counts only what the story gives as had, a later generation\'s Pokémon only by evolution (Yanmega)', () => {
+  const lists = availabilityLists(), out = pokedex.availability(lists.species, lists.packs);
+  assert.deepEqual(statusOf(out), { Yanma: [true, false], Ledyba: [false, true], Mew: [false, true], Yanmega: [true, false], Turtwig: [false, true],
+    Grotle: [false, true], Eclipse: [false, true] });
+  assert.equal(out.packs[0].status.note, 'Added. Evolve Yanma to get it.');
+  assert.equal(out.packs[1].status.note, 'Added. Nothing in the story gives it with your settings.');
+  assert.equal(out.species[1].status.note, 'battle note.', 'a disc Pokémon\'s own note stays');
+  assert.equal(lists.packs[1].status.locked, false, 'the lists given are left as they were');
+});
+
+test('the Pokédex: Choose starters gives every Pokémon, and a randomized run those of its generations', () => {
+  const lists = availabilityLists();
+  const starters = pokedex.availability(lists.species, lists.packs, { starters: true });
+  assert.ok([...starters.species, ...starters.packs].every(entry => !entry.status.locked));
+  assert.equal(starters.species[1].status.note, 'battle note. With Choose starters on, it can be one of your starters when you begin a new game.');
+  assert.equal(starters.species[0].status.note, 'shadow note.', 'what the story gives says nothing more');
+  // a run of the first three generations, without the packs' Pokémon: Ledyba and Mew, not Turtwig, Grotle or the pack's
+  const firstThree = pokedex.availability(lists.species, lists.packs, { randomizer: { generations: 7, packs: false } });
+  assert.deepEqual(statusOf(firstThree), { Yanma: [true, false], Ledyba: [false, false], Mew: [false, false], Yanmega: [true, false], Turtwig: [false, true],
+    Grotle: [false, true], Eclipse: [false, true] });
+  assert.equal(firstThree.species[2].status.note, 'hidden note. Your randomizer can give it as a starter, a Shadow Pokémon or a gift.');
+  // with Generation 4 and the packs' Pokémon, and No legendaries on
+  const all = pokedex.availability(lists.species, lists.packs, { randomizer: { generations: 15, packs: true, noLegendaries: true } });
+  assert.ok([...all.species, ...all.packs].every(entry => !entry.status.locked));
+  assert.match(all.packs[1].status.note, /unless it's a legendary one \(No legendaries is on\)\.$/);
+});

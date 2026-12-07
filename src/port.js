@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const bindings = require('./bindings');
 const prompts = require('./prompts');
 const presets = require('./presets');
@@ -224,13 +225,15 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A won battle's prize money and the Poké Coupons the game gives, times this: 1, the original game's, unless chosen.
     prizeMoney: REWARD_MULTIPLIERS.includes(Number(input.prizeMoney)) ? Number(input.prizeMoney) : 1,
     pokeCoupons: REWARD_MULTIPLIERS.includes(Number(input.pokeCoupons)) ? Number(input.pokeCoupons) : 1,
-    // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams. All
-    // off unless chosen, so the game plays as it always has.
+    // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams, and
+    // for every trainer's Pokémon the moves Showdown's players use most (difficultySets). All off unless chosen, so the
+    // game plays as it always has.
     difficultyLevels: DIFFICULTY_LEVELS.includes(Number(input.difficultyLevels)) ? Number(input.difficultyLevels) : 0,
     difficultyLevelsFrom: DIFFICULTY_LEVELS_FROM.includes(input.difficultyLevelsFrom) ? input.difficultyLevelsFrom : 'game',
     difficultyEvolve: Boolean(input.difficultyEvolve),
     difficultyTeam: DIFFICULTY_TEAMS.includes(Number(input.difficultyTeam)) ? Number(input.difficultyTeam) : 0,
     difficultyShadows: DIFFICULTY_SHADOWS.includes(Number(input.difficultyShadows)) ? Number(input.difficultyShadows) : 0,
+    difficultySets: Boolean(input.difficultySets),
     // A New Game asks whether to begin with Espeon and Umbreon, or two Pokémon the player picks. On unless turned off.
     chooseStarters: input.chooseStarters !== false,
     // The bag and shops list a TM by its move (Thunderbolt), its number in a tab over the description. On unless turned off.
@@ -442,8 +445,9 @@ function pbrTexturesInstalled(work, pack = PBR_TEXTURE_PACK) {
 function pbrTextureFolder(work, pack = PBR_TEXTURE_PACK) { return path.join(pbrTextureDirectory(work), pack.folder); }
 
 // Images a published Battle Revolution HD pack has that the model draws better on its own (pbr-texture-pack.json
-// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, and Doduo's
-// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines). Removed before
+// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, Doduo's
+// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines, and Bidoof's and
+// Bibarel's PC box pictures, whose eyes and red nose it smoothed away: the box shows their own 64x64 ones). Removed before
 // launch and before the Pokédex reads the pack, so players needn't download the pack again.
 function dropLeftOutPbrTextures(work, pack = PBR_TEXTURE_PACK) {
   if (!pack?.leaveOut?.length || !pbrTexturesInstalled(work, pack)) return [];
@@ -499,7 +503,7 @@ const FEATURE_ENVIRONMENT = {
   mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
   coop: ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'],
-  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER', 'COLO_HERO_MODEL'],
+  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER', 'COLO_HERO_MODEL', 'COLO_HERO_VEHICLES'],
   battleSpeed: ['COLO_BATTLE_SPEED'],
   quickMoves: ['COLO_QUICK_MOVES', 'COLO_FAST_STATUS', 'SMS_BUTTON_PROMPTS', 'SMS_BUTTON_PROMPT_PAD'],
   hdText: ['COLO_HD_TEXT'],
@@ -567,9 +571,10 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Unset is x1 in the game, as on the disc.
   if (settings.prizeMoney && settings.prizeMoney !== 1) env.COLO_PRIZE_MONEY = String(settings.prizeMoney);
   if (settings.pokeCoupons && settings.pokeCoupons !== 1) env.COLO_POKE_COUPONS = String(settings.pokeCoupons);
-  // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY, unset when all are off (the game as on the disc)
-  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows)
-    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}`;
+  // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS, unset when all are off (the game as on the disc). A game from before SETS reads
+  // the first five.
+  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)
+    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
@@ -764,6 +769,21 @@ function buildJobs(cores, totalMemory) {
   return Math.max(2, Math.min(Math.max(1, cores || 1), byMemory || 2));
 }
 
+// How many Pokémon the model converters (Battle Revolution's and the 3DS games') make at once: one a core, to 16, but
+// no more than the memory free now holds, about 600 MB each (a 3DS worker peaks near 320 MB, Python's own copy of the
+// ROM's tables and a model or two). Started with one a core on a computer short of memory, workers failed with a
+// MemoryError and then in Python's own odd ways, a different Pokémon each try (player report, Dec 6). Never fewer than one.
+const CONVERTER_JOB_MEMORY = 600 * 1024 ** 2;
+function converterJobs(cores, freeMemory) {
+  const byMemory = Math.floor((freeMemory || 0) * 0.8 / CONVERTER_JOB_MEMORY);
+  return Math.max(1, Math.min(Math.max(1, cores || 1), 16, byMemory));
+}
+// the converter's environment with its worker count (a player's own USUM2PKX_JOBS or PBR2PKX_JOBS stands)
+function withConverterJobs(environment, name) {
+  if (environment[name]) return environment;
+  return { ...environment, [name]: String(converterJobs(os.cpus().length, os.freemem())) };
+}
+
 // install-textures.py: downloads the pinned pack, checks it and unpacks it, reporting as it goes. A pack too big for
 // one release file (XD's, xd-texture-pack.json) lists its zips in parts; the first part's SHA-256 is the pack's. A
 // pack's `patch` (fixed images, unpacked over it) is all that downloads when the pack is there already.
@@ -826,6 +846,7 @@ function packsFileLimit(root) {
 // (tools/pbr2pkx/particles.py); an older converter doesn't read it
 function pbrModelsCommand(root, disc, work, numbers, platform = process.platform, environment = process.env, gamecube = null) {
   const args = [pbrModelsScript(root), disc, work, ...numbers.map(String)];
+  environment = withConverterJobs(environment, 'PBR2PKX_JOBS');
   if (gamecube) environment = { ...environment, PBR2PKX_GAMECUBE_DISC: gamecube };
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
   const { msys } = msysBash(environment);
@@ -861,6 +882,7 @@ function megaEffectFile(models) {
 }
 function usumModelsCommand(rom, work, numbers, platform = process.platform, environment = process.env) {
   const args = [usumModelsScript(), rom, work, ...numbers.map(String)];
+  environment = withConverterJobs(environment, 'USUM2PKX_JOBS');
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
   const { msys } = msysBash(environment);
   return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
@@ -945,5 +967,5 @@ module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, 
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
-  gameBuildEnvironment, buildCommand, buildJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
+  gameBuildEnvironment, buildCommand, buildJobs, converterJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
   usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
