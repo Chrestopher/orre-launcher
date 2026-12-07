@@ -21,7 +21,7 @@ const { png } = require('./pokedex');
 const { colosseumPkx } = require('./xd-disc');
 
 // The folders' version: made again when it changes (raise it whenever what's made changes)
-const VERSION = 4; // Vehicle customization across the bike models.
+const VERSION = 5; // 5: Michael's Snag Machine a region of its own, its glow kept; white regions' lightest texels repainted
 const KEPT = 4;
 const PKX_HEADER = 0x40;
 

@@ -146,7 +146,9 @@
       "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in. A change made while the game is running is heard from its next start.",
       "3DS models now change their faces in battle as they do in the 3DS games: a determined look when they attack, eyes squeezed shut and mouth open when hit, and dazed, then closed, eyes when they faint, in Colosseum, XD and the Pokédex. The launcher remakes them by itself.",
       "Fixed 3DS Pokémon models not being made from a Pokémon Sun or Moon ROM: those games stop at Marshadow, so Poipole to Zeraora keep their stand-ins instead of stopping the whole run.",
-      "The randomizer's spoilers mark the Shadow Pokémon you've already snagged, so after a new seed the one you have isn't mistaken for a second one still to come."
+      "The randomizer's spoilers mark the Shadow Pokémon you've already snagged, so after a new seed the one you have isn't mistaken for a second one still to come.",
+      "Customize: Michael wears his Snag Machine in the preview, as he does in XD from the HQ lab on, and it has a colour of its own (Snag Machine). Fixed its blue glow taking his eye colour in the game (red eyes made it glow red) and his shirt's colour painting the machine: the glow keeps its blue, and the machine changes only with its own colour.",
+      "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
       "Fixed your own music for Agate Village and Realgam Tower in XD never playing: the game now finds those two songs.",

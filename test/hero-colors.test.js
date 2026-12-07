@@ -24,7 +24,7 @@ test('every hero has its model file, regions with seeds, and presets of its own 
     if (!hero.battle.file.startsWith('pkx_')) assert.ok(Number.isInteger(hero.battle.entry));
     const ids = hero.regions.map(region => region.id);
     assert.equal(new Set(ids).size, ids.length, `${hero.id}'s regions are named once`);
-    assert.ok(hero.regions.every(region => (region.seeds.length || region.spatial) && region.seeds.every(seed => seed.length === 3)));
+    assert.ok(hero.regions.every(region => (region.seeds.length || region.spatial || hero.regions.some(each => each.id === region.part)) && region.seeds.every(seed => seed.length === 3)));
     if (!hero.vehicle) assert.ok(ids.includes('skin') && ids.includes('eyes'), `${hero.id} has skin and eyes for its face`);
     for (const preset of hero.presets) for (const id of Object.keys(preset.colors)) assert.ok(ids.includes(id), `${hero.id}'s ${preset.id} colours ${id}`);
   }
@@ -113,6 +113,53 @@ test('a dark colour\'s lighter shades get lighter as gently as its darker ones g
   const step = Math.round(70 * 2.55);
   assert.ok(Math.abs((L(step + 10) - L(step)) - (L(step) - L(step - 10))) < 3, 'no steeper above the typical shade than below');
   assert.ok(L(255) > 90, 'the lightest highlight still reaches white');
+});
+
+test('a white region\'s whitest texels take its colour too; a coloured one\'s highlights still go white', () => {
+  // Brendan's hat: white shaded with grey, its top pure white
+  const hat = patches(['#bdbcbc', '#ffffff', '#d8d8d8']), big = { width: 48, height: 48, rgba: new Uint8Array(48 * 48 * 4) };
+  for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) big.rgba.set(hat.rgba.subarray(((y % 2) * hat.width + (x % hat.width)) * 4, ((y % 2) * hat.width + (x % hat.width)) * 4 + 4), (y * 48 + x) * 4);
+  const regions = colors.hero('brendan').regions.map(region => region.id), prepared = colors.prepare('brendan', [big]), [sorted] = prepared.textures;
+  const top = big.rgba.findIndex((v, i) => i % 4 === 0 && big.rgba[i] === 255 && big.rgba[i + 1] === 255 && big.rgba[i + 2] === 255) / 4;
+  assert.equal(regions[sorted.mask[top]], 'white', 'Brendan\'s pure white is his hat\'s, not kept as drawn');
+  const red = colors.recolor('brendan', big.rgba, sorted, prepared.refs, { white: '#c02020' });
+  assert.ok(red[top * 4] > red[top * 4 + 1] + 60, 'the hat\'s whitest texels are red too');
+  const lightness = i => colors.lab(Array.from(red.subarray(i * 4, i * 4 + 3)))[0];
+  assert.ok(lightness(top) > lightness(1), 'and as much lighter than its grey as it was');
+  const glossy = colors.ramp([0xc0, 0x20, 0x20], 40, 40), L = q => colors.lab(Array.from(glossy.subarray(q * 3, q * 3 + 3)))[0];
+  assert.ok(L(255) > 90, 'a coloured region\'s lightest highlight still reaches white');
+});
+
+test('Michael\'s Snag Machine is a region of its own, and its glow keeps its blue whatever his eyes are', () => {
+  const regions = colors.hero('michael').regions.map(region => region.id);
+  // the machine's own texture: its greys, as his shirt's, with a blue glow; his eyes' texture; and his atlas's shirt, skin and jacket
+  const machine = patches(['#525252', '#3a3a3a', '#5a5d5a', '#424142', '#63aaad']), eye = patches(['#c3c0b7', '#295542', '#407458']), body = patches(['#45413f', '#eeb686', '#e6a519']);
+  const grow = texture => {
+    const out = { width: 48, height: 48, rgba: new Uint8Array(48 * 48 * 4) };
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) out.rgba.set(texture.rgba.subarray(((y % 2) * texture.width + (x % texture.width)) * 4, ((y % 2) * texture.width + (x % texture.width)) * 4 + 4), (y * 48 + x) * 4);
+    return out;
+  };
+  const textures = [grow(machine), grow(eye), grow(body)], prepared = colors.prepare('michael', textures);
+  const [onMachine, onEye, onBody] = prepared.textures;
+  assert.equal(regions[onMachine.mask[1]], 'machine', 'the machine\'s greys are the Snag Machine\'s');
+  assert.equal(onMachine.mask[13], 255, 'its glow is kept as it is');
+  assert.equal(regions[onEye.mask[4]], 'eyes', 'his eyes are still his eyes');
+  assert.equal(regions[onBody.mask[1]], 'dark', 'his shirt on the atlas is still his shirt');
+  const painted = colors.recolor('michael', textures[0].rgba, onMachine, prepared.refs, { eyes: '#d01818', dark: '#5a1010' });
+  assert.deepEqual(Array.from(painted.subarray(0, 15 * 4)), Array.from(textures[0].rgba.subarray(0, 15 * 4)), 'his eyes\' and shirt\'s colours leave the machine and its glow alone');
+  const machined = colors.recolor('michael', textures[0].rgba, onMachine, prepared.refs, { machine: '#c0a020' });
+  assert.ok(machined[4] > machined[6] + 40, 'the Snag Machine takes a colour of its own');
+  assert.deepEqual(Array.from(machined.subarray(13 * 4, 13 * 4 + 3)), Array.from(textures[0].rgba.subarray(13 * 4, 13 * 4 + 3)), 'and its glow still keeps its blue');
+});
+
+test('Michael is drawn in the costume with the Snag Machine; the others\' moves are still his first model\'s', () => {
+  const michael = colors.heroIn('michael', 'xd');
+  assert.equal(colors.drawnModel(michael, 'stand').entry, 0x169f0400);
+  assert.equal(colors.drawnModel(michael, 'battle').file, 'pkx_rinto_1101.fsys');
+  assert.equal(michael.stand.entry, 0x16c90400, 'rinto_0000, whose clips the game moves onto the other heroes');
+  const red = colors.heroIn('red', 'colosseum');
+  assert.equal(colors.drawnModel(red, 'field'), red.field);
+  assert.equal(colors.drawnModel(red, 'stand'), red.battle, 'a hero with no standing model stands as their battle model');
 });
 
 test('a lens\'s gradient is left as it is, an HD image of one too, and a small texture of hair is repainted', () => {

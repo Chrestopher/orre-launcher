@@ -23,8 +23,13 @@
   // which the game opens in Wes's place), whose walking and running are their own, at Wes's clip numbers, and are what
   // the game plays. XD's disc hasn't these models. `games` are the games whose disc has the hero (both, unless it says): XD's carries
   // Colosseum's battle models of all five, the same textures, but not Wes's field model (`xd` changes a hero there).
+  // `drawn` are the models the page draws a hero as, where they aren't those above (whose clips the game moves onto the
+  // other heroes): Michael in the costume he wears from the HQ lab on, with the Snag Machine (rinto_1000, and the
+  // battle model of that costume), where his first field model and battle model are from before he puts it on.
   // Michael, XD's hero, is on XD's disc only: his battle model's textures are one atlas, face and all, with his eyes
-  // on a texture of their own.
+  // on a texture of their own. His Snag Machine has textures of its own too, drawn in his shirt's greys: a region with a
+  // `part` is that region's texels on a texture with little else of the hero's on it, but for its `keep` colours (the
+  // Snag Machine's blue glow, nearer his green eyes than anything else of his), kept as they are.
   const HEROES = [
     { id: 'wes', label: 'Wes', from: 'Pokémon Colosseum', stand: { file: 'field_common.fsys', entry: 0x00f70400, idle: 1 }, battle: { file: 'pkx_ken_a1.fsys' }, xd: { stand: null }, regions: [
       { id: 'coat', label: 'Coat', seeds: seeds(['0a3f5f', '0d4f78', '10537e']) },
@@ -47,7 +52,7 @@
       { id: 'bag', label: 'Bag', seeds: seeds(['a59652', 'ada25a', 'b5a66b', '7e713c', '908346', '9c8e52']) },
       { id: 'skin', label: 'Skin', face: true, body: true, seeds: seeds(['ce925a', 'f4c08c', 'f7c38c', 'dbaa75']) },
       { id: 'eyes', label: 'Eyes', face: true, body: false, onePatch: true, at: [[0.273, 0.342, 0.045, 0.113], [0.727, 0.342, 0.045, 0.113]], seeds: seeds(['42414a', '524d4a', '75767b', '97989f']) },
-    ], keep: seeds(['e7e7e7', 'fffbff', 'ffffff', 'efddcd', '736257', '90755e']), presets: [
+    ], keep: seeds(['e7e7e7', 'fffbff', 'ffffff', 'efddcd', '736257', '90755e']), keepBody: seeds(['736257', '90755e']), presets: [
       { id: 'emerald', label: 'Emerald', colors: { jacket: '#2f8a4a', bag: '#d8c060' } },
       { id: 'ocean', label: 'Ocean', colors: { jacket: '#2459b0', black: '#1a2233' } },
       { id: 'shadow', label: 'Shadow', colors: { jacket: '#2a2a33', black: '#101014', white: '#7a7a86', bag: '#5a5a66' } },
@@ -99,10 +104,12 @@
       { id: 'mint', label: 'Mint', colors: { top: '#6ad8b0', skirt: '#2a5a6a' } },
       { id: 'night', label: 'Night', colors: { top: '#2a2f4a', skirt: '#141420', white: '#9aa0b4' } },
     ] },
-    { id: 'michael', label: 'Michael', from: 'Pokémon XD: Gale of Darkness', games: ['xd'], stand: { file: 'people_archive.fsys', entry: 0x16c90400, idle: 3 }, battle: { file: 'pkx_rinto_0101.fsys' }, regions: [
+    { id: 'michael', label: 'Michael', from: 'Pokémon XD: Gale of Darkness', games: ['xd'], stand: { file: 'people_archive.fsys', entry: 0x16c90400, idle: 3 }, battle: { file: 'pkx_rinto_0101.fsys' },
+      drawn: { stand: { file: 'people_archive.fsys', entry: 0x169f0400, idle: 3 }, battle: { file: 'pkx_rinto_1101.fsys' } }, regions: [
       { id: 'jacket', label: 'Jacket', seeds: seeds(['e6a519', 'd69914', 'bc8612', '9b6c0f']) },
       { id: 'jeans', label: 'Jeans', seeds: seeds(['253a64', '1e2f54', '12203a']) },
       { id: 'dark', label: 'Shirt and gloves', seeds: seeds(['342e2a', '45413f', '5b585a', '13151a']) },
+      { id: 'machine', label: 'Snag Machine', seeds: [], part: 'dark', keep: seeds(['29494a', '315152', '4a6d6b', '63aaad', '80c4c6']) },
       { id: 'hair', label: 'Hair and stripes', seeds: seeds(['95412c', '7b2a1d', '8c291e', '9c3129', 'a63729', '7b2017']) },
       { id: 'skin', label: 'Skin', face: true, body: true, seeds: seeds(['eeb686', 'd6996b', 'ad7a57']) },
       { id: 'eyes', label: 'Eyes', face: true, body: true, seeds: seeds(['2a5541', '407458', '54916c', '16382a']) },
@@ -172,6 +179,8 @@
     const found = heroesFor(game).find(each => each.id === id);
     return found ? { ...found, ...(found[game] || {}) } : null;
   };
+  // The model the page draws a hero (as heroIn has them) as, `kind` 'stand', 'field' or 'battle': { file, entry, idle }
+  const drawnModel = (found, kind) => found.drawn?.[kind] || (kind !== 'battle' && found[kind]) || found.battle;
 
   // What the page can play. `slot` is a trainer's battle motion slot (the game's wazaSequenceTrainerCreate
   // sequence): a hero whose model has none in that slot plays Wes's, moved onto their skeleton (hero-retarget.js).
@@ -414,6 +423,19 @@
       }
     }
     tidy(mask, rgba, width, height);
+    // a part drawn on textures of its own in another region's colours (Michael's Snag Machine in his shirt's greys): on
+    // a texture where that region is most of what there is of the hero, every texel of a region is the part's, but those
+    // nearer its own `keep` colours than any region's (its glow), which are kept as they are
+    regions.forEach((region, part) => {
+      const from = regions.findIndex(each => each.id === region.part);
+      if (from < 0 || face) return;
+      let own = 0, other = 0;
+      for (let i = 0; i < mask.length; i++) if (mask[i] !== 255 && rgba[i * 4 + 3] >= 8) { if (mask[i] === from) own++; else other++; }
+      if (!own || other > own * PART_OTHERS) return;
+      const kept = (region.keep || []).map(lab), seeded = all.filter(i => regionSeeds[i].length);
+      for (let i = 0; i < mask.length; i++) if (mask[i] !== 255)
+        mask[i] = kept.length && nearest(labOf(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]), seeded, kept) === 255 ? 255 : part;
+    });
     if (heroId === 'rui' && !face) {
       // The white mini-skirt is the upper-right panel of the body atlas. The blue
       // long panels are part of the jacket; they must keep the Jacket control.
@@ -435,6 +457,8 @@
     return { mask, face };
   }
 
+  // The most texels of the hero's other regions a part's texture has, against those of the region it's drawn in
+  const PART_OTHERS = 0.5;
   // How far out from an iris ellipse's middle (as a share of its size) no skin is looked for, on a face this small
   const IRIS_MIDDLE = 0.6, SMALL_FACE = 64 * 64;
   // The least an iris patch spans of its ellipse's height (a shorter one is a closed eye's lashes)
@@ -544,9 +568,11 @@
   }
 
   // A region's colour for every original lightness: darker texels keep their share of the region's typical
-  // lightness, and lighter ones as much more (fading towards white only for the lightest, the highlights).
-  function ramp(color, reference) {
-    const [L, a, b] = lab(color), out = new Uint8Array(256 * 3);
+  // lightness, and lighter ones as much more (fading towards white only for the lightest, the highlights). `chroma` is
+  // how colourful the region's typical shade is on the disc: a white or grey one (Brendan's hat, May's skirt) has no
+  // highlights, its lightest texels being as white as it is, so they take the colour too, as much lighter as they are.
+  function ramp(color, reference, chroma = Infinity) {
+    const [L, a, b] = lab(color), out = new Uint8Array(256 * 3), glossy = Math.min(1, (chroma / GREY_CHROMA) ** 2);
     for (let q = 0; q < 256; q++) {
       const level = q / 2.55;
       let shade;
@@ -556,7 +582,7 @@
       } else {
         // as much lighter as it was, as a share (as the darker side), and only towards white near the lightest: a
         // straight run to white made the lighter half of a dark colour steep enough to show the texture's 4x4 blocks
-        const k = (level + 10) / (reference + 10), u = Math.min(1, (level - reference) / Math.max(1, 100 - reference)) ** 2;
+        const k = (level + 10) / (reference + 10), u = glossy * Math.min(1, (level - reference) / Math.max(1, 100 - reference)) ** 2;
         const lit = Math.min(100, L * k);
         shade = [lit + (100 - lit) * u, a * k * (1 - u), b * k * (1 - u)];
       }
@@ -564,6 +590,10 @@
     }
     return out;
   }
+
+  // A region's typical shade this colourful (CIE a, b) or more has highlights; a greyer one less so, a grey none
+  const GREY_CHROMA = 12;
+  const chromaOf = value => { const [, a, b] = lab(rgb(value)); return Math.hypot(a, b); };
 
   // A region following another one's colour (lips the skin's), for every original lightness: each texel as much
   // lighter or darker than the one it follows as it was on the disc, in its own hue. (Its own ramp would take a
@@ -604,7 +634,7 @@
     const ramps = regions.map((region, i) => {
       if (!refs[i] || !chosen[i]) return null;
       const lead = region.follows && !rgbOf(chosenColors[region.id]) ? regions.findIndex(each => each.id === region.follows) : -1;
-      return lead >= 0 ? followRamp(refs[i].color, refs[lead], rgbOf(colors[region.follows])) : ramp(rgbOf(colors[region.id]), refs[i].lightness);
+      return lead >= 0 ? followRamp(refs[i].color, refs[lead], rgbOf(colors[region.follows])) : ramp(rgbOf(colors[region.id]), refs[i].lightness, chromaOf(refs[i].color));
     });
     for (let i = 0; i < mask.length; i++) {
       const r1 = mask[i], r2 = second[i];
@@ -663,6 +693,6 @@
   const importedStory = (id, game) => !hero(id)?.imported || game === 'colosseum' || game === 'xd';
   const storyHero = (looks, game = 'colosseum') => (looks?.story && heroIn(looks.story, game) && hero(looks.story).playable !== false && importedStory(looks.story, game) ? looks.story : null);
 
-  return { HEROES, MOTIONS, MOTION_GROUP, ROLES, rolesOf, fieldHero, fieldClip, hero, heroesFor, heroIn, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
+  return { HEROES, MOTIONS, MOTION_GROUP, ROLES, rolesOf, fieldHero, fieldClip, hero, heroesFor, heroIn, drawnModel, motionsOf, modelFor, setImported, importedStory, lab, classify, lightness, references, blendEdges, prepare, ramp, effectiveColors, recolor, normalizeColors, normalizeLooks, storyHero, hex,
     PRESET_TYPE, PRESET_LIMIT, presetText, readPreset };
 });
