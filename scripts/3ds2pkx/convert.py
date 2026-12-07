@@ -917,9 +917,10 @@ def _special_material(gf_mat, tex_dict=None, images=None, max_size=256):
       shaders, added): glows whose strength is a constant the animations set; at rest it is 0, so nothing is drawn
       (and they are left out). Where EffA is lit at rest (Zygarde 50%'s green hexagonal glow), it tints its mask
       by stage 2's constant colour instead of drawing the raw white mask texture.
-    - Primal Kyogre's glowing lines (kyogresp Lay1 Core): meshes inside its body, drawn see-through over it without
-      a depth test, but only where its own shell is in front (the stencil). Here: the same colour and see-through,
-      with no depth test; the shell's outline isn't kept, so they would show over anything in front of Kyogre too.
+    - Primal Kyogre's glowing cores (kyogresp Lay1 Core, yellow and red): meshes inside its body, drawn see-through
+      over it without a depth test, but only where its glass (Lay0 Shell) is (the stencil). Here: the same colour and
+      see-through, laid on the glass by _window_cores and drawn with a depth test, so Kyogre's own fins and anything
+      in front of it hide them. Drawn with no depth test they showed through everything, as white smears.
     """
     if not gf_mat or not gf_mat.get('constants'):
         return None
@@ -972,15 +973,116 @@ def _special_material(gf_mat, tex_dict=None, images=None, max_size=256):
         return nothing if max(_stage_constant(gf_mat, 3)[:3]) <= 0 else None
     if 'kyogresp_lay1_core' in shader:
         # stage 1: its colour; 2: toward its pale colour by the vertex shader's alpha (FIRE_GLOW, as for fire);
-        # 3: plus a dark one times its alpha; 5: times (stage 2's alpha + white), so twice; alpha: stage 4's
+        # 3: plus a dark one times its alpha; 5: times (the buffer's alpha + white) clamped to 1, so unchanged (taken as
+        # twice, the yellow and red came out white); alpha: stage 4's
         k1, k2, k3 = (_stage_constant(gf_mat, i) for i in (1, 2, 3))
-        twice = 1.0 + _stage_constant(gf_mat, 2)[3]
-        colour = [min(1.0, min(1.0, k2[c] * FIRE_GLOW + k1[c] * (1.0 - FIRE_GLOW) + k3[c] * k3[3]) * twice) for c in range(3)]
+        colour = [min(1.0, k2[c] * FIRE_GLOW + k1[c] * (1.0 - FIRE_GLOW) + k3[c] * k3[3]) for c in range(3)]
         mat = _plain_material(tuple(colour) + (_stage_constant(gf_mat, 4)[3],), translucent=True,
-                              blending=_drawn_as(OutputBlendEffect.ALPHA_BLEND, BlendFactor.SRC_ALPHA, BlendFactor.INV_SRC_ALPHA, 7))
+                              blending=_drawn_as(OutputBlendEffect.ALPHA_BLEND, BlendFactor.SRC_ALPHA, BlendFactor.INV_SRC_ALPHA, 3))
         mat.no_depth_update = True
         return mat
     return None
+
+
+def _window_cores(gf, gf_mats):
+    """Lay parts the 3DS draws only through glass onto that glass (Primal Kyogre's yellow and red cores, kyogresp Lay1
+    Core, under the windows of its Lay0 Shell): changes `gf`'s submeshes in place.
+
+    The 3DS draws such a part (stencil test 'equal') over everything, with no depth test, but only where the glass that
+    writes its number was drawn; a part that tests the number another such part leaves (red under yellow: yellow
+    counts the stencil down by one) goes through that one to its glass. The GameCube has no stencil, and drawn with no
+    depth test they showed through Kyogre's fins and everything in front of it. So each of its points moves to the
+    nearest point of its glass, a little in front of it, and only its triangles that face out through the glass are
+    kept (the 3DS culls their backs); one that goes through another keeps only its triangles that land on that one's
+    (Kyogre's red, over all of its back as a pink film otherwise). Drawn with a depth test, it is then seen only on
+    the glass."""
+    testers = {name: m['stencil'] for name, m in gf_mats.items()
+               if m.get('stencil') and m['stencil'][0] == 2 and 'kyogresp_lay1_core' in m['shader'].lower()}
+    if not testers:
+        return
+    writes = {}   # the stencil number a part leaves: glass replaces it (2) with its own; cores count it down (7) or up (6)
+    for name, m in gf_mats.items():
+        st = m.get('stencil')
+        if st and st[0] == 1 and st[2] == 2:
+            writes.setdefault(st[1], (name, 0))
+    for _ in range(4):
+        for name, st in testers.items():
+            if st[1] in writes and st[2] in (6, 7):
+                glass, depth = writes[st[1]]
+                writes.setdefault(st[1] + (1 if st[2] == 6 else -1), (glass, depth + 1))
+    sub = lambda x, y: (x[0] - y[0], x[1] - y[1], x[2] - y[2])
+    cross = lambda x, y: (x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0])
+    dot = lambda x, y: x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+    glasses = {glass for glass, _depth in writes.values()}
+    glass_tris = collections.defaultdict(list)   # by material: (a, b, c, unit normal, middle, radius)
+    points = []
+    for mesh in gf['meshes']:
+        for sm in mesh['submeshes']:
+            pos = sm['positions']
+            points.extend(pos)
+            for tri in (sm['triangles'] if sm['name'] in glasses else ()):
+                if max(tri) < len(pos):
+                    a, b, c = (pos[i] for i in tri)
+                    n = cross(sub(b, a), sub(c, a))
+                    length = math.sqrt(dot(n, n))
+                    if length > 1e-12:
+                        mid = tuple((a[k] + b[k] + c[k]) / 3.0 for k in range(3))
+                        glass_tris[sm['name']].append((a, b, c, tuple(k / length for k in n), mid,
+                                                       max(math.dist(mid, q) for q in (a, b, c))))
+    if not points:
+        return
+    size = math.dist([min(p[k] for p in points) for k in range(3)], [max(p[k] for p in points) for k in range(3)])
+    lift = size * 0.002   # (in front of the glass by this much per core it goes through: no flicker against it)
+
+    def nearest(p, tris):
+        best = None
+        for a, b, c, n, mid, radius in tris:
+            if best is not None and math.dist(p, mid) - radius >= best[0]:
+                continue
+            wa, wb, wc = _nearest_on_triangle(p, a, b, c)
+            q = tuple(wa * a[k] + wb * b[k] + wc * c[k] for k in range(3))
+            d = math.dist(p, q)
+            if best is None or d < best[0]:
+                best = (d, q, n)
+        return best
+
+    landed = collections.defaultdict(list)   # the triangles laid on the glass, by the stencil number they leave
+    order = sorted(((writes.get(st[1], (None, 0))[1], mi, si) for mi, mesh in enumerate(gf['meshes'])
+                    for si, sm in enumerate(mesh['submeshes']) for st in [testers.get(sm['name'])] if st))
+    for _rank, mi, si in order:   # (a core another goes through first)
+        sm = gf['meshes'][mi]['submeshes'][si]
+        st = testers[sm['name']]
+        glass, depth = writes.get(st[1], (None, 0))
+        tris = sorted(glass_tris.get(glass, []), key=lambda t: t[4])
+        if not tris or not sm['positions']:
+            sm['triangles'] = []
+            continue
+        moved, outward = [], []
+        for p in sm['positions']:
+            _d, q, n = nearest(p, tris)
+            # the glass's normal faces out of Kyogre (its back faces are culled, cull_mode 2, as the cores')
+            moved.append(tuple(q[k] + n[k] * lift * (depth + 1) for k in range(3)))
+            outward.append(n)
+        pos = sm['positions']
+        kept = []
+        for tri in sm['triangles']:
+            if max(tri) >= len(pos):
+                continue
+            a, b, c = (pos[i] for i in tri)
+            facing = cross(sub(b, a), sub(c, a))
+            out = tuple(sum(outward[i][k] for i in tri) for k in range(3))
+            if dot(facing, out) > 0:
+                kept.append(tri)
+        if depth:   # only where the part it goes through landed
+            under = [(a, b, c, None, tuple((a[k] + b[k] + c[k]) / 3.0 for k in range(3)),
+                      max(math.dist(tuple((a[k] + b[k] + c[k]) / 3.0 for k in range(3)), q) for q in (a, b, c)))
+                     for a, b, c in landed[st[1]]]
+            near = [bool(under) and nearest(q, under)[0] < lift * 3 for q in moved]
+            kept = [tri for tri in kept if all(near[i] for i in tri)]
+        if st[2] in (6, 7):
+            landed[st[1] + (1 if st[2] == 6 else -1)].extend(tuple(moved[i] for i in tri) for tri in kept)
+        sm['positions'] = moved
+        sm['triangles'] = kept
 
 
 def _outlined(gf_mat, tex_dict):
@@ -1346,7 +1448,7 @@ def _bake_plan(gf, gf_mats, tex_dict, shader_regs):
         if base is None:
             continue
         shader = (m.get('shader') or '').lower()
-        if 'firecore' in shader or 'firesten' in shader or m.get('stencil'):
+        if 'firecore' in shader or 'firesten' in shader or (m.get('stencil') and not _baked_anyway(m)):
             continue
         if (m.get('fsh') or '').lower().startswith('firegeom'):
             # twinkles a geometry shader makes of these points as it draws them, facing the view (Cosmog's and
@@ -1404,6 +1506,32 @@ def _bake_plan(gf, gf_mats, tex_dict, shader_regs):
                         and max(abs(a - b) for a, b in zip(share(baked), share(plain))) > TINT)):
                 plan[name] = ('lit', base, sets)
     return plan
+
+
+# Materials drawn from their combiner's result whatever the Pokémon's generation (_bake_plan), by shader name: Primal
+# Kyogre's body (kyogresp Lay2 BodyEnv: its blue body texture under a sphere map tinted by its constant colours, which
+# alone was pasted on as a picture, a pale glassy white) and its glass (kyogresp Lay0 Shell: its lines and windows, a
+# mask times its constant colours plus a sphere map, where the map alone was a white blob on its back)
+BAKED_ANYWAY = ('pm_kyogresp_lay0_', 'pm_kyogresp_lay2_bodyenv')
+
+
+def _baked_anyway(m):
+    return any(k in (m.get('shader') or '').lower() for k in BAKED_ANYWAY)
+
+
+# The lighting inputs the bake takes for these shaders, where tev.py's won't do: (the vertex shaders' alpha, which is the
+# view, 0 where a part faces the camera and toward 1 at its edges; the fragment's secondary colour). Primal Kyogre's body
+# adds the view to its blue before tinting its sphere map cyan, a rim: at tev.py's half all of it was the rim's cyan,
+# where the 3DS games show it deep blue. And its texture, where its mask shows it (its lines and dark top), is lit by the
+# secondary colour's red, which tev.py takes as nothing: the lines came out dull teal (green on the shiny).
+BAKED_LIGHT = {'pm_kyogresp_lay2_bodyenv': (0.0, (1.0, 0.0, 0.0, 0.0))}
+
+
+def _bake_light(m):
+    """(primary vertex colour, fragment secondary colour) the bake runs the material's combiner with"""
+    shader = (m.get('shader') or '').lower()
+    view, fsec = next((v for k, v in BAKED_LIGHT.items() if k in shader), (0.5, (0.0, 0.0, 0.0, 0.0)))
+    return (1.0, 1.0, 1.0, view), fsec
 
 
 def _unit_set(unit, sets):
@@ -1556,6 +1684,7 @@ def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
     prog = tev.program(regs, gf_mat)
     fn = tev.compile_program(prog)
     solid = not gf_mat.get('blend_enabled') and not gf_mat.get('alpha_test')
+    prim, fsec = _bake_light(gf_mat)
 
     # Prepare the 3 texture units once (constant average vs separable X/Y table vs rotated UV sampler)
     unit_info = []
@@ -1588,7 +1717,7 @@ def _baked_texture(gf_mat, regs, tex_dict, max_size, base, sets):
     get_cache = cache.get
 
     def eval_bytes(t0, t1, t2):
-        c = fn(t0, t1, t2)
+        c = fn(t0, t1, t2, prim, (1.0, 1.0, 1.0, 1.0), fsec)
         if solid:
             return bytes((int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)), 255))
         return bytes((int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)), int(round(c[3] * 255))))
@@ -2650,6 +2779,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
+    if not reuse:
+        _window_cores(gf, gf_mats)
     tex_dict = _decode_texture_pack(tex_blobs)
 
     if reuse:
@@ -2706,6 +2837,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         shells, fire = _stencil_fires(gf, gf_mats, tex_dict, smoke_regs)
         clouds = _enclosing_cores(gf, gf_mats, fire)
         plan = _flat_plan(gf, gf_mats, tex_dict, smoke_regs or shader_regs or {})
+        plan.update(_bake_plan(gf, {n: m for n, m in gf_mats.items() if _baked_anyway(m)}, tex_dict, smoke_regs or {}))
         plan.update(_bake_plan(gf, gf_mats, tex_dict, shader_regs or {}))
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']

@@ -201,3 +201,37 @@ print(json.dumps({'puffs': [[p[1], p[3], p[4], round(p[5], 1), p[6]] for p in pu
   assert.deepEqual(out.keys, [[0, -0], [4, -0.125], [8, -0.25], [12, -0.375], [16, -0.5], [20, -0.625], [24, -0.75], [28, -0.875], [32, -0], [36, -0.125]]);
   assert.equal(out.hidden, 0);
 });
+
+test('3DS models: Primal Kyogre\'s cores are laid on its glass, only where the 3DS shows them', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json, math, collections
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+want = {'_window_cores', '_nearest_on_triangle', '_bake_light'}
+body = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in want)
+        or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'BAKED_LIGHT' for t in n.targets))]
+scope = {'math': math, 'collections': collections}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+glass = {'shader': 'PDC_pm_kyogresp_Lay0_ShellALW', 'stencil': (1, 251, 2)}
+yellow = {'shader': 'PDC_pm_kyogresp_Lay1_Core_YellowGRE', 'stencil': (2, 251, 7)}
+red = {'shader': 'PDC_pm_kyogresp_Lay1_Core_RedGRE', 'stencil': (2, 250, 6)}
+def sm(name, positions, triangles):
+    return {'name': name, 'positions': positions, 'triangles': triangles}
+gf = {'meshes': [{'submeshes': [
+    sm('Glass', [(-10, -10, 10), (10, -10, 10), (10, 10, 10), (-10, 10, 10)], [(0, 1, 2), (0, 2, 3)]),   # faces +z
+    # under the glass: a triangle facing it, and one facing away (its back, which the 3DS culls)
+    sm('Yellow', [(0, 0, 0), (4, 0, 0), (0, 4, 0)], [(0, 1, 2), (0, 2, 1)]),
+    # red goes through yellow: a triangle over it, and one beside it (no yellow there)
+    sm('Red', [(1, 1, -2), (2, 1, -2), (1, 2, -2), (-9, -9, -2), (-8, -9, -2), (-9, -8, -2)], [(0, 1, 2), (3, 4, 5)])]}]}
+scope['_window_cores'](gf, {'Glass': glass, 'Yellow': yellow, 'Red': red})
+subs = {s['name']: s for s in gf['meshes'][0]['submeshes']}
+print(json.dumps({n: [[[round(c, 3) for c in subs[n]['positions'][i]] for i in t] for t in subs[n]['triangles']]
+                  for n in ('Yellow', 'Red')} | {'light': scope['_bake_light']({'shader': 'PDC_pm_kyogresp_Lay2_BodyEnvGRE'}),
+                                                 'other': scope['_bake_light']({'shader': 'PDC_pm0792_Body'})}))
+`));
+  // lift = 0.2% of the model's size (sqrt(20^2 + 20^2 + 12^2) = 30.7): yellow just in front of the glass, red in front of it
+  assert.deepEqual(out.Yellow, [[[0, 0, 10.061], [4, 0, 10.061], [0, 4, 10.061]]]);
+  assert.deepEqual(out.Red, [[[1, 1, 10.123], [2, 1, 10.123], [1, 2, 10.123]]]);
+  // the body baked face-on and lit (its texture by the secondary colour's red); the others as tev.py takes them
+  assert.deepEqual(out.light, [[1, 1, 1, 0], [1, 0, 0, 0]]);
+  assert.deepEqual(out.other, [[1, 1, 1, 0.5], [0, 0, 0, 0]]);
+});
