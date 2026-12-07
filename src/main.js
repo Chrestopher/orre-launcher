@@ -2541,6 +2541,8 @@ function storyLater(discData, rom, root = config.repo) {
     try { later = { ...storyLaterLists(discData, disc, chosen, takes), shadows }; }
     catch (error) { log(`Story editor: the later generations' Pokémon couldn't be read (${error.message}).`); later.partial = true; }
   }
+  try { later.sets = storyEdits.competitiveSets(discData, later, chosen); }
+  catch (error) { log(`Story editor: the competitive movesets couldn't be read (${error.message}).`); }
   const data = { ...discData, later };
   storyLaterMade = { key, disc: discData, data };
   return data;
@@ -2562,6 +2564,7 @@ function storyLaterLists(discData, disc, chosen, takes) {
     const abilities = [each.row[0x32], each.row[0x33]].map(ability => ability ? discData.abilityNames?.[ability] || abilityNames.get(ability) || `Ability #${ability}` : '');
     species.push({ id, name: `${name(each.name)}${each.form ? ` (${each.form})` : ''}`, national: each.national || each.base?.national || null,
       generation: each.generation || null, pack: each.generation ? null : each.key, abilities: abilities[1] ? abilities : [abilities[0]],
+      setKey: each.generation ? storyEdits.setKey(each.id, each.national || each.base?.national) : 0,
       learnset: storyEdits.learnset(each.row, 0xba).map(([level, move]) => [level, moveId(move)]),
       sprite: each.images?.body ? listImageUrl(each.images.body) : null, available: takes && nowIds.has(each.id) });
   }

@@ -229,6 +229,39 @@ test('XD\'s disc: its decks\' trainers, Shadow Pokémon and shops', withDisc(xdD
   assert.ok(data.shadows[73].fixed, 'XD-001 keeps its species');
 });
 
+// "Use competitive moves" against the game's Competitive movesets: rows of its COLO_RANDOMIZER_TRACE log
+function competitive(data, sets, id, level, careful = false) {
+  const { pick } = require('../src/competitive-moves');
+  const learned = data.species.find(each => each.id === id).learnset.filter(([at]) => at <= level).map(([, move]) => move);
+  const own = [...new Set(learned.reverse())].slice(0, 4).reverse();
+  while (own.length < 4) own.push(0);
+  const moves = new Set(data.moves.map(move => move.id));
+  return pick({ list: sets.species[id], level, own, known: move => moves.has(move), attack: new Set(sets.attack), partner: new Set(sets.partner), careful });
+}
+
+test('Colosseum\'s disc: competitive moves as the game picks them', withDisc(colosseumDisc), () => {
+  const data = se.readStoryData(colosseumDisc), sets = se.competitiveSets(data, {}, { battleRules: 3, mechanics: [] });
+  assert.equal(sets.era, 3);
+  assert.deepEqual(competitive(data, sets, 335, 100, true), [238, 282, 157, 252], 'row 9, on a team with a Shadow Pokémon');
+  assert.deepEqual(competitive(data, sets, 279, 100, true), [348, 242, 164, 73], 'row 10');
+  assert.ok(sets.attack.includes(49) && !sets.attack.includes(68), 'Sonic Boom does damage, Counter doesn\'t count');
+  assert.ok(sets.partner.includes(89) && sets.partner.includes(153) && !sets.partner.includes(57), 'Earthquake and Explosion hit a partner; Surf doesn\'t under Colosseum\'s rules');
+  const later = se.competitiveSets(data, { moves: [{ id: 355 + 3 }] }, { battleRules: 7, mechanics: ['physicalSpecialSplit'] });
+  assert.equal(later.era, 7);
+  assert.ok(later.partner.includes(57), 'Surf hits everyone around under later rules');
+  assert.ok(Object.values(later.species).some(list => list.some((move, i) => i % 2 === 0 && move >= 358)), 'later moves by the game\'s numbers');
+});
+
+test('XD\'s disc: competitive moves as the game picks them', withDisc(xdDisc), () => {
+  const data = se.readStoryData(xdDisc), sets = se.competitiveSets(data, {}, { battleRules: 3, mechanics: [] });
+  assert.deepEqual(competitive(data, sets, 187, 20), [227, 73, 76, 14], 'deck 1 row 2');
+  assert.deepEqual(competitive(data, sets, 297, 20), [240, 58, 57, 73], 'deck 1 row 3');
+  assert.deepEqual(sets.partner, [], 'XD keeps every move');
+  const later = se.competitiveSets(data, {}, { battleRules: 6, mechanics: ['physicalSpecialSplit'] });
+  assert.equal(later.era, 6);
+  assert.ok(Object.values(later.species).every(list => list.every((move, i) => i % 2 || move < 355 || move >= 375)), 'XD\'s later moves come past its Shadow moves');
+});
+
 // The places a room's cards are in: { area, room, card } for a trainer's key
 function whereIs(data, key) {
   for (const area of data.places) for (const room of area.rooms) for (const card of room.cards)
