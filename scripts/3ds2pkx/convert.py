@@ -2250,7 +2250,14 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                 while i is not None and i != face:
                     i = bone_fields[i]['parent_index']
                 return i == face
-            if eye_bones and not any(under_face(i) for i in eye_bones):
+
+            # (eyes on a bone the face hangs from are on the face's own body, as Cutiefly's are: its jaw is only its
+            # proboscis, so the eyes frame it; Weezing's other head is a branch of its own)
+            above_face, at = set(), bone_fields[face]['parent_index']
+            while at is not None:
+                above_face.add(at)
+                at = bone_fields[at]['parent_index']
+            if eye_bones and not any(under_face(i) or i in above_face for i in eye_bones):
                 heads, eyes_elsewhere = [face], True
         head = names[heads[0]] if heads else None
         has_head = bool(head)
