@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed Ferroseed's 3DS model sitting sunk into the floor in battle, its spike and the bottom of its body cut off: it balances on the tip of its bottom spike now. The launcher remakes it by itself.",
       "Fixed the Pokémon page offering Deoxys' Formes for a Volbeat, which turned it into Deoxys, and not for a real Deoxys, whose Attack, Defense and Speed Formes turned back into a Volbeat: Change form now shows only for Deoxys and keeps it Deoxys.",
       "Fixed What's new splitting Type: Null's name at its colon, showing \"Fixed Type\" as a label and only \"Null\" in the line: it shows the whole name, under Fixes.",
       "Fixed Bidoof and Bibarel having no eyes in the PC box and party menu with Battle Revolution HD textures on: the HD pictures had smoothed their eyes and nose away, so the box shows the Battle Revolution ones.",
