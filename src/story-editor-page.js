@@ -89,6 +89,35 @@ async function load() {
   return loading;
 }
 
+// The later games' held items (main.js storyLaterLists `group`): each group's heading, and the settings that put it in the
+// game (the game has these items only under them: host/gen4.c colo_gen4_item_row)
+const ITEM_GROUPS = [
+  ['gen4', 'Generation 4 items', 'Diamond and Pearl (Gen 4) battle rules or later'],
+  ['gen6', 'Generation 5 and 6 items', 'X and Y (Gen 6) battle rules or later, or the Gen 6 items rule'],
+  ['mega', 'Mega Stones', 'X and Y (Gen 6) battle rules or later, or the Mega Evolution rule'],
+  ['z', 'Z-Crystals', 'Sun and Moon (Gen 7) battle rules, or the Z-Moves rule'],
+  ['gen7', 'Generation 7 items', 'Sun and Moon (Gen 7) battle rules, or the Gen 7 items rule']
+];
+// What a later item needs to be held in battle, or '' for one it is now (an older game takes none of them)
+function itemNeeds(item) {
+  if (!item?.group || item.available !== false) return '';
+  if (!shadowsTaken()) return 'an update of the game (Play page)';
+  return ITEM_GROUPS.find(([key]) => key === item.group)?.[2] || 'later battle rules';
+}
+// The Held item list: the disc's items, then the later games' by group, every one of them to choose (one the settings
+// leave out now stays in the version and is held once they put it in: compileEdits leaves it out until then)
+function itemOptions(discItems, laterItems) {
+  const sorted = list => [...list].sort((a, b) => a.name.localeCompare(b.name));
+  const optionsOf = list => sorted(list).map(item => `<option value="${item.id}">${escape(item.name)}</option>`).join('');
+  const groups = ITEM_GROUPS.map(([key, label]) => [label, laterItems.filter(item => item.group === key)]).filter(([, list]) => list.length);
+  if (!groups.length) return '<option value="0">No item</option>' + optionsOf(discItems);
+  return `<option value="0">No item</option><optgroup label="${state.data.game === 'xd' ? 'XD' : 'Colosseum'}'s items">${optionsOf(discItems)}</optgroup>`
+    + groups.map(([label, list]) => {
+      const off = list.every(item => item.available === false);
+      return `<optgroup label="${escape(off ? `${label} (held with ${itemNeeds(list[0])})` : label)}">${optionsOf(list)}</optgroup>`;
+    }).join('');
+}
+
 // The <option> lists, and where every trainer, card, Shadow Pokémon and shop is
 function prepare() {
   const { natures, genders } = state.data, later = state.data.later || { species: [], moves: [], items: [] };
@@ -108,7 +137,7 @@ function prepare() {
       : speciesOptions(state.data.species),
     moves: '<option value="0">—</option>' + sorted(listed(moves).filter(move => !move.shadow)).map(move => `<option value="${move.id}">${escape(move.name)}</option>`).join(''),
     shadowMoves: '<option value="0">—</option>' + sorted(moves.filter(move => move.shadow)).map(move => `<option value="${move.id}">${escape(move.name)}</option>`).join(''),
-    items: '<option value="0">No item</option>' + sorted(listed(items)).map(item => `<option value="${item.id}">${escape(item.name)}</option>`).join(''),
+    items: itemOptions(state.data.items, later.items),
     shopItems: sorted(state.data.items).map(item => `<option value="${item.id}">${escape(item.name)} · ₽${item.price}</option>`).join(''),
     natures: '<option value="">Random</option>' + natures.map((nature, i) => `<option value="${i}">${escape(nature)}</option>`).join(''),
     genders: '<option value="">Random</option>' + genders.map((gender, i) => `<option value="${i}">${escape(gender)}</option>`).join('')
@@ -488,7 +517,7 @@ function memberHtml(trainer, k, { closable = true } = {}) {
   const moveList = member.moves.some(move => lookup.moves.get(move)?.shadow) ? options.allMoves : options.moves;
   const offMoves = member.moves.filter(move => !isAvailable(lookup.moves, move));
   const movesFor = move => isAvailable(lookup.moves, move) ? moveList : kept(moveList, lookup.moves, move, 'its generation');
-  const speciesOff = !speciesAvailable(member.species), itemOff = !isAvailable(lookup.items, member.item);
+  const speciesOff = !speciesAvailable(member.species), itemNeed = member.item ? itemNeeds(lookup.items.get(member.item)) : '';
   const canShadow = !shadow && takesAddedShadow(trainer), used = addedShadows().length, full = !added && used >= addedShadowLimit();
   const shadowNote = !canShadow ? '' : !shadowsTaken() ? 'This version of the game can\'t play Shadow Pokémon you add yet. Update the game (Play page) to play with them.'
     : added ? 'A Shadow Pokémon you add can be snagged like the story\'s: once it is, this trainer battles with it as an ordinary Pokémon.'
@@ -505,12 +534,13 @@ function memberHtml(trainer, k, { closable = true } = {}) {
     <div class="se-grid">
       <label class="se-wide"><span>Pokémon</span>${selectHtml('species', speciesOff ? kept(options.species, lookup.species, member.species, species?.pack ? 'its pack' : 'its generation') : options.species, member.species, { label: 'Pokémon', k, disabled: Boolean(shadow?.fixed) })}</label>
       <label><span>Level</span><input type="number" min="1" max="100" data-field="level" data-k="${k}" value="${member.level}"></label>
-      <label class="se-wide"><span>Held item</span>${selectHtml('item', itemOff ? kept(options.items, lookup.items, member.item, 'its generation') : options.items, member.item, { label: 'Held item', k })}</label>
+      <label class="se-wide"><span>Held item</span>${selectHtml('item', options.items, member.item, { label: 'Held item', k })}</label>
     </div>
     ${canShadow ? `<label class="se-check se-shadow-toggle"><input type="checkbox" data-field="addShadow" data-k="${k}"${added ? ' checked' : ''}${(full || !shadowsTaken()) && !added ? ' disabled' : ''}> <span><b>Shadow Pokémon</b> <small>${used} of ${addedShadowLimit()} added in this version</small></span></label>` : ''}
     ${shadowNote ? `<p class="helper se-note">${escape(shadowNote)}</p>` : ''}
     ${speciesOff ? `<p class="helper se-note">${escape(speciesName(member.species))}'s ${species?.pack ? 'pack' : 'generation'} is off under Settings → Later generations, so the disc's Pokémon battles in its place until you turn it on.</p>` : ''}
-    ${offMoves.length || itemOff ? '<p class="helper se-note">Moves or items marked "off" belong to battle rules turned off under Settings → Later generations: the game leaves them out until they\'re on.</p>' : ''}
+    ${offMoves.length ? '<p class="helper se-note">Moves marked "off" belong to battle rules turned off under Settings → Later generations: the game leaves them out until they\'re on.</p>' : ''}
+    ${itemNeed ? `<p class="helper se-note">${escape(lookup.items.get(member.item).name)} is held in battle with ${escape(itemNeed)}${shadowsTaken() ? ' (Settings → Later generations)' : ''}. Until then this Pokémon holds no item; the version keeps it.</p>` : ''}
     ${shadow?.fixed ? `<p class="helper se-note">${escape(shadow.fixed)}</p>` : ''}
     <div class="se-moves"><span class="se-label">Moves <button class="se-link" type="button" data-action="learnset" data-k="${k}" title="The moves it knows at this level from leveling up">Use level-up moves</button></span>
       ${member.moves.map((move, i) => selectHtml('moves', movesFor(move), move, { label: `Move ${i + 1}`, k, i })).join('')}</div>
@@ -654,7 +684,12 @@ function onTrainerChange(event) {
       break;
     }
     case 'level': member.level = clamp(target.value, 1, 100); target.value = member.level; break;
-    case 'item': member.item = Number(target.value); break;
+    case 'item': {
+      const needed = itemNeeds(lookup.items.get(member.item));
+      member.item = Number(target.value);
+      redraw = needed !== itemNeeds(lookup.items.get(member.item));   // (its note comes or goes)
+      break;
+    }
     case 'moves': member.moves[i] = Number(target.value); break;
     case 'shadowMoves': member.shadowMoves[i] = Number(target.value); break;
     case 'addShadow':
