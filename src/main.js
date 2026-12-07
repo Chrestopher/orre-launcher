@@ -1489,16 +1489,21 @@ function usumRomProblem() {
   try { stat = fs.statSync(file); } catch { return ''; }
   const key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
   if (usumRomProblemCache?.key !== key) {
-    let problem = '';
-    try { usumRom.validate(file); } catch (error) { problem = error.message; }
-    usumRomProblemCache = { key, problem };
+    let problem = '', rom = null;
+    try { rom = usumRom.validate(file); } catch (error) { problem = error.message; }
+    usumRomProblemCache = { key, problem, last: usumRom.lastSpecies(rom) };
   }
   return usumRomProblemCache.problem;
 }
 function usumModels() { return path.join(usumWork(), 'models'); }
 // The National Pokédex numbers a 3DS model is wanted for: the generations whose source it is (Generations 5 to 7, and
 // Generation 4 where chosen), and the game's own where 3DS is theirs
-function usumWanted(settings = config.settings) { return sourceWanted('3ds', settings); }
+// (only those the chosen ROM has: Sun and Moon stop at #802, usumRomLast)
+function usumWanted(settings = config.settings) { const last = usumRomLast(); return sourceWanted('3ds', settings).filter(n => n <= last); }
+function usumRomLast() {
+  if (!config.usumRom || !fs.existsSync(config.usumRom) || usumRomProblem()) return usumRom.LAST_SPECIES.ultra;
+  return usumRomProblemCache.last;
+}
 function usumState() {
   const wanted = usumWanted(), present = wanted.filter(n => fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.model)));
   const outdated = port.usumOutdated(usumModels(), present);

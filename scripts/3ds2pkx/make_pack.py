@@ -302,6 +302,13 @@ def main():
     # Precompute cry map once in parent so workers skip scanning /a/0/7/3.
     # Pokepic index (/a/2/4/4) stays lazy: portrait.py draws icons itself and only falls back on error.
     with rom3ds.Rom3DS(rom_path) as rom:
+        # Sun and Moon stop at #802: #803 to #807 came in Ultra Sun and Ultra Moon (player report Dec 7, a Sun ROM)
+        last = len(rom.model_index()[0])
+        missing = [n for n in numbers if n > last]
+        if missing:
+            print('This ROM has no models past #%d, so #%s keep their stand-ins (Ultra Sun and Ultra Moon have them)'
+                  % (last, ', #'.join(map(str, missing))), flush=True)
+            numbers = [n for n in numbers if n <= last]
         cry_map = cries.build_cry_map(rom)
         weights = {
             n: len(rom.variations(n)) + (1 if (n >= FIRST_3DS or n in whole) else 0) + (1 if n in BASE_FORMS else 0)
@@ -311,6 +318,8 @@ def main():
 
     # (the launcher sets USUM2PKX_JOBS by the memory free: each worker holds a model or two of its own)
     count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(16, os.cpu_count() or 1)
+    if not numbers:
+        return
     count = max(1, min(count, len(numbers)))
     setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
     # Heavy multi-form Pokémon first, so the workers stay balanced to the end
