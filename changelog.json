@@ -160,6 +160,7 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "Fixed boxes 4 to 10 in Colosseum's PC not opening the naming screen when you chose Name: you can name them now, and the name is kept when you save.",
       "Fixed your own music for Agate Village and Realgam Tower in XD never playing: the game now finds those two songs.",
       "Fixed XD sometimes stopping as it starts on Windows with \"cannot map MEM1 at 0x80000000\" when many Pokémon packs or later generations' models are turned on: the game now sets its memory's place aside before anything else can take it. Colosseum gets the same fix.",
       "Fixed Colosseum crashing when Thunder struck a Pokémon using a 3DS model.",
