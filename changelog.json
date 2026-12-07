@@ -142,6 +142,7 @@
       "Your own music in the game: in the Jukebox, pick a song and press the note in the player to choose a music file (Ogg Vorbis, MP3, FLAC or WAV), and the game plays it in place of that song, in Colosseum and XD, online battles too. Songs with your music are marked Yours, the arrow beside the note gives the game its own song back, and Your music opens the folder they are kept in. A change made while the game is running is heard from its next start."
     ],
     "game": [
+      "When the game stops responding on Windows, the activity log now notes where it stopped after 5 seconds, as soon as Windows offers to close it, instead of after 10, so a bug report sent with Send logs shows what froze it even if you close the game straight away.",
       "Fixed XD sometimes stopping as it starts on Windows with \"cannot map MEM1 at 0x80000000\" when many Pokémon packs or later generations' models are turned on: the game now sets its memory's place aside before anything else can take it. Colosseum gets the same fix.",
       "Fixed Colosseum crashing when Thunder struck a Pokémon using a 3DS model.",
       "Fixed XD crashing just after you switched Pokémon in a battle: a damaged move effect is now skipped instead of crashing, and the activity log says which one it was.",
