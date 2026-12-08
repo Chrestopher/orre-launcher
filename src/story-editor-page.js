@@ -287,6 +287,19 @@ function renderBar() {
   $('story-play').disabled = !version;
   if (version) localStorage.setItem(selectedKey(), version.id);
   setStatus(baseStatus(), state.takesEdits ? '' : 'warn');
+  const note = teamsNote();
+  $('story-teams-note').textContent = note;
+  $('story-teams-note').hidden = !note;
+}
+
+// The teams here are the disc's: a save's randomized run and Difficulty give trainers other Pokémon in the game, and a
+// version changes only the Pokémon it sets (main.js storyTeamsDiffer). Said above the teams so they aren't taken for the game's.
+function teamsNote() {
+  const { randomized, difficulty } = state.teams || {};
+  if (!randomized && !difficulty) return '';
+  const why = randomized && difficulty ? 'Your save is a randomized run and Difficulty is on' : randomized ? 'Your save is a randomized run' : 'Difficulty is on';
+  const rest = randomized && difficulty ? 'as your run and Difficulty make them' : randomized ? 'as your run made them' : 'as Difficulty makes them';
+  return `${why}, so trainers in your game don't have the Pokémon shown here: these are the teams as they are on the disc. A Pokémon you change or add here takes that place in your game; all the others stay ${rest}.`;
 }
 
 function renderViews() {

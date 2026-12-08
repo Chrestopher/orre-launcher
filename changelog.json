@@ -1,6 +1,8 @@
 {
   "beta": {
     "launcher": [
+      "Story editor: with a randomized run or Difficulty on, a note above the teams says they're the disc's, not the ones in your game, and that only the Pokémon you change or add replace your run's.",
+      "Fixed Apply to current save (Settings → Randomizer) putting Shadow Pokémon you'd already snagged back to the original ones in the Snag List and in your run when the launcher couldn't tell what they were: it asks you to open your save in the game once first instead.",
       "Fixed the Story editor showing a nature in place of some later Pokémon's abilities, such as Adamant for Axew's Mold Breaker and Docile for Croagunk's Anticipation: every ability shows its own name.",
       "Fixed Ferroseed's 3DS model sitting sunk into the floor in battle, its spike and the bottom of its body cut off: it balances on the tip of its bottom spike now. The launcher remakes it by itself.",
       "Fixed the Pokémon page offering Deoxys' Formes for a Volbeat, which turned it into Deoxys, and not for a real Deoxys, whose Attack, Defense and Speed Formes turned back into a Volbeat: Change form now shows only for Deoxys and keeps it Deoxys.",

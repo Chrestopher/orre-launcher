@@ -2641,8 +2641,18 @@ function storyEditorState() {
   const versions = entry.versions.map(version => storyEdits.normalizeVersion(version, data));
   let takesEdits = true;
   try { takesEdits = !binaryReady() || onlineFeatures(config.repo).storyEdits; } catch (_) { /* not set up yet */ }
-  return { game, active: entry.active, takesEdits,
+  return { game, active: entry.active, takesEdits, teams: storyTeamsDiffer(),
     versions: versions.map(version => ({ ...version, summary: storyEdits.summarize(data, version) })) };
+}
+// What makes the trainers' teams in the player's game other than the disc's, which the Story editor shows: a save whose
+// randomized run changes Shadow Pokémon or trainers' Pokémon, and Difficulty's settings (the editor's page says so)
+function storyTeamsDiffer() {
+  let run = null;
+  try { if (supports('randomizer')) run = saveRun(currentSaveDirectory(), config.game).run; } catch (_) { /* no save yet */ }
+  const randomized = Boolean(run && (run.options & (randomizer.OPTIONS.randomizerShadow | randomizer.OPTIONS.randomizerTrainers)));
+  const s = config.settings;
+  const difficulty = supports('difficulty') && Boolean(s.difficultyLevels || s.difficultyEvolve || s.difficultyTeam || s.difficultyShadows || s.difficultySets);
+  return { randomized, difficulty };
 }
 // The version chosen for `game` as the game's file, or null with none chosen (or a game from before the editor). Online
 // co-op (`coop`) plays the disc as it is: the other player's game can't be given the same version (the room carries only
