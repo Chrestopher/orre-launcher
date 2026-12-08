@@ -9,13 +9,14 @@
 //
 // Colosseum's save (gci-save.js): three scrambled copies, each a slot whose plain bytes hold the trainer at 0x78, its
 // id at 0xA4, the party at 0xA8 (6 Pokémon of 0x138 bytes) and boxes 1 to 3 at 0xB90 (0x24A4 each: a 0x14-byte name,
-// then 30 Pokémon). Boxes 4 to 10 are in pokemon_colosseum.boxes beside it (pc-boxes.js). A Shadow Pokémon keeps its
+// then 30 Pokémon). Boxes 4 to 32 are in files beside it (pc-boxes.js). A Shadow Pokémon keeps its
 // Shadow id at +0xD8 and its heart gauge (x100) at +0xDC, -100 once purified; the save keeps three flags for each id
 // (met in battle, snagged, purified) and the heart gauge's size (research: the decomp's darkPokemon functions).
 //
 // XD's save (xd-save.js): two enciphered copies of a pack of shuffled sections. A Pokémon is 0xC4 bytes and keeps only
 // its Shadow id (+0xBA); the heart gauge, Hyper Mode and the Shadow's story state (not met, met, missed, snagged,
 // purified, and where it is) are the save's record for that id (128 of 0x48 bytes), shared by every copy of that id.
+// Boxes 1 to 8 are in the save; boxes 9 to 32 are in PokemonXD.boxes beside it (pc-boxes.js).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,7 +33,7 @@ const EDITED_FLAG = 0x80;
 
 const COLOSSEUM = {
   file: 'pokemon_colosseum.dat', size: 0x138, trainerName: 0x78, trainerId: 0xa4, party: 0xa8, boxes: 0xb90, boxSize: 0x24a4,
-  retailBoxes: 3, extraBoxes: 7, boxName: 0x14, perBox: 30,
+  retailBoxes: 3, boxName: 0x14, perBox: 30,
   at: { species: 0x00, rnd: 0x04, ball: 0x0f, trainer: 0x14, nickname: 0x2e, level: 0x60, moves: 0x78, item: 0x88, hp: 0x8a,
     maxHp: 0x8c, friendship: 0xb0, egg: 0xcb, edited: 0xce, shadow: 0xd8, heart: 0xdc }
 };
@@ -98,7 +99,7 @@ function colosseumSlots(ctx) {
     const at = COLOSSEUM.party + slot * COLOSSEUM.size;
     out.push({ area: 'party', box: 0, slot, buffer: plain, at });
   }
-  const boxes = COLOSSEUM.retailBoxes + (extra ? COLOSSEUM.extraBoxes : 0);
+  const boxes = COLOSSEUM.retailBoxes + (extra ? Math.floor(extra.length / COLOSSEUM.boxSize) : 0);
   for (let box = 0; box < boxes; box++) {
     const [buffer, start] = box < COLOSSEUM.retailBoxes ? [plain, COLOSSEUM.boxes + box * COLOSSEUM.boxSize]
       : [extra, (box - COLOSSEUM.retailBoxes) * COLOSSEUM.boxSize];
@@ -167,10 +168,11 @@ function xdSlots(ctx) {
   const { plain, sections } = ctx, out = [];
   for (let slot = 0; slot < PARTY_SIZE; slot++)
     out.push({ area: 'party', box: 0, slot, buffer: plain, at: sections.hero + XD.partyAt + slot * XD.size });
-  for (let box = 0; box < XD.boxes; box++) {
-    const start = sections.pcBox + box * XD.boxSize;
+  const boxes = XD.boxes + (ctx.extra ? Math.floor(ctx.extra.length / XD.boxSize) : 0);
+  for (let box = 0; box < boxes; box++) {
+    const [buffer, start] = box < XD.boxes ? [plain, sections.pcBox + box * XD.boxSize] : [ctx.extra, (box - XD.boxes) * XD.boxSize];
     for (let slot = 0; slot < XD.perBox; slot++)
-      out.push({ area: 'box', box, slot, buffer: plain, at: start + XD.boxName + slot * XD.size, boxStart: start });
+      out.push({ area: 'box', box, slot, buffer, at: start + XD.boxName + slot * XD.size, boxStart: start });
   }
   return out;
 }
@@ -206,7 +208,7 @@ function xdModel(ctx) {
   const party = slots.filter(item => item.place.area === 'party').map(({ place, pokemon }) => pokemon && { ...pokemon, area: 'party', box: 0, slot: place.slot });
   const boxes = [];
   for (const { place, pokemon } of slots.filter(item => item.place.area === 'box')) {
-    if (!boxes[place.box]) boxes[place.box] = { name: units(plain, place.boxStart, 9) || `BOX ${place.box + 1}`, pokemon: [] };
+    if (!boxes[place.box]) boxes[place.box] = { name: units(place.buffer, place.boxStart, 9) || `BOX ${place.box + 1}`, pokemon: [] };
     boxes[place.box].pokemon.push(pokemon && { ...pokemon, area: 'box', box: place.box, slot: place.slot });
   }
   const shadows = {};
@@ -229,14 +231,16 @@ function sectionPlace(plain, table) { return ((plain.readUInt16BE(table + 2) << 
 function model(ctx) { return ctx.game === 'xd' ? xdModel(ctx) : colosseumModel(ctx); }
 
 // Every copy of a card save the game could load, newest first: [{ index, count, ctx }]. Colosseum's context carries
-// boxes 4 to 10 when the save names them (and the file has them).
+// boxes 4 to 32 when the save names them (and the files have them: pc-boxes.js readExtra).
 function cardCopies(saveDir, gameId) {
   if (gameId === 'xd') {
     const data = fs.readFileSync(path.join(saveDir, XD.file)), copies = [];
     xdSave.SLOTS.forEach((start, index) => {
       if (data.length < start + xdSave.SLOT_SIZE || data[start] !== 1 || data[start + 1] !== 1 || data[start + 2] !== 1) return;
       const { plain, valid } = xdSave.decipher(data.subarray(start + xdSave.PACK, start + xdSave.SLOT_SIZE));
-      if (valid) copies.push({ index, count: data.readInt32BE(start + 4), ctx: turnForms(withSide(saveDir, xdCardContext(plain)), false) });
+      if (!valid) return;
+      const { extra, hashes } = pcBoxes.readExtra(saveDir, plain, 'xd');
+      copies.push({ index, count: data.readInt32BE(start + 4), ctx: turnForms(withSide(saveDir, { ...xdCardContext(plain), extra, hashes }), false) });
     });
     return { data, copies: copies.sort((a, b) => b.count - a.count) };
   }
@@ -247,9 +251,8 @@ function cardCopies(saveDir, gameId) {
     if (!gciSave.headerValid(slot) || slot.readInt32BE(4) <= 0) continue;
     const plain = gciSave.unscramble(slot);
     if (!plain) continue;
-    const hash = pcBoxes.stampedHash(plain);
-    const extra = hash === null ? null : pcBoxes.boxesFor(saveDir, hash);
-    copies.push({ index, count: slot.readInt32BE(4), ctx: turnForms(withSide(saveDir, { game: 'colosseum', plain, extra: extra ? Buffer.from(extra) : null, hash }), false) });
+    const { extra, hashes } = pcBoxes.readExtra(saveDir, plain, 'colosseum');
+    copies.push({ index, count: slot.readInt32BE(4), ctx: turnForms(withSide(saveDir, { game: 'colosseum', plain, extra, hashes }), false) });
   }
   return { data, copies: copies.sort((a, b) => b.count - a.count) };
 }
@@ -287,12 +290,12 @@ function parseLive(bytes) {
   head.entries = bytes.readUInt32BE(0x30);
   const sideAt = bytes.readUInt32BE(0x34), sideSize = bytes.readUInt32BE(0x38);
   const side = sideAt && sideAt + sideSize <= bytes.length ? Buffer.from(bytes.subarray(sideAt, sideAt + sideSize)) : Buffer.alloc(0);
+  const extra = extraSize ? Buffer.from(bytes.subarray(LIVE_HEADER + bodySize, LIVE_HEADER + bodySize + extraSize)) : null;
   if (game === 'xd') {
-    return { head, ctx: turnForms({ game, live: true, plain: Buffer.from(body), sections: { ...XD.ram }, side }, false) };
+    return { head, ctx: turnForms({ game, live: true, plain: Buffer.from(body), sections: { ...XD.ram }, extra, side }, false) };
   }
   // the slot's plain bytes from its offset 8 on: put back the 8 bytes of header in front, so offsets are the card's
   const plain = Buffer.concat([Buffer.alloc(8), body]);
-  const extra = extraSize ? Buffer.from(bytes.subarray(LIVE_HEADER + bodySize, LIVE_HEADER + bodySize + extraSize)) : null;
   return { head, ctx: turnForms({ game, live: true, plain, extra, side }, false) };
 }
 
@@ -512,17 +515,18 @@ function writeAtomic(file, bytes) {
 
 // Applies change(ctx) to every copy of the card save the game could load (so an older copy, which the game falls back
 // to when the newest is damaged, can't bring a traded Pokémon back), then writes the card. change returns a result for
-// a copy, or null when that copy has nothing to change. The newest copy must change. Colosseum's boxes 4 to 10 go to a
-// new entry of the .boxes file, which the copy's stamp names; the file keeps the entries the copies named before too
-// until the card is written, so a failed write leaves every copy's boxes readable.
+// a copy, or null when that copy has nothing to change. The newest copy must change. Colosseum's boxes 4 to 32 that changed
+// go to a new entry of their bank's file (pc-boxes.js), which the copy's stamp names; the file keeps the entries the copies
+// named before too until the card is written, so a failed write leaves every copy's boxes readable. A bank nothing changed
+// in keeps its stamp (or none).
 function editCard(saveDir, gameId, change) {
   const { data, copies } = cardCopies(saveDir, gameId);
   if (!copies.length) throw new Error('There is no save to change yet.');
   const out = Buffer.from(data);
   let result = null;
-  const boxEntries = [], sideAdded = [];
+  const banks = pcBoxes.BANKS[gameId], boxEntries = banks.map(() => []), sideAdded = [];
   copies.forEach((copy, order) => {
-    // (boxes 4 to 10 as the file keeps them: forms as their base species and form)
+    // (boxes 4 to 32 as the files keep them: forms as their base species and form)
     const before = copy.ctx.extra ? Buffer.from(copy.ctx.extra) : null;
     if (before) turnForms({ ...copy.ctx, extra: before }, true, before);
     const sideBefore = entries.usedSide(copy.ctx.side, gameId);
@@ -536,21 +540,25 @@ function editCard(saveDir, gameId, change) {
       entries.writeStamp(copy.ctx, hash);
       if (hash) sideAdded.push({ hash, data: Buffer.from(sideAfter) });
     }
+    banks.forEach((bank, i) => {
+      const now = pcBoxes.bankData(copy.ctx.extra, bank), then = pcBoxes.bankData(before, bank);
+      if (!now || (then && now.equals(then))) return;
+      const hash = pcBoxes.fnv64(now);
+      pcBoxes.writeStamp(copy.ctx.plain, hash, bank);
+      boxEntries[i].push({ hash, data: Buffer.from(now) });
+    });
     if (gameId === 'xd') {
       const start = xdSave.SLOTS[copy.index];
       xdSave.encipher(copy.ctx.plain).copy(out, start + xdSave.PACK);
       return;
     }
-    if (copy.ctx.extra && !copy.ctx.extra.equals(before)) {
-      const hash = pcBoxes.fnv64(copy.ctx.extra);
-      pcBoxes.writeStamp(copy.ctx.plain, hash);
-      boxEntries.push({ hash, data: copy.ctx.extra, previous: copy.ctx.hash });
-    }
     gciSave.scramble(copy.ctx.plain).copy(out, gciSave.SLOT_START + copy.index * gciSave.SLOT_SIZE);
   });
   if (!result) return null;
   if (result.already || result.refused) return result;
-  if (boxEntries.length) pcBoxes.writeEntries(saveDir, boxEntries, copies.map(copy => copy.ctx.hash).filter(hash => hash !== null && hash !== undefined));
+  banks.forEach((bank, i) => {
+    if (boxEntries[i].length) pcBoxes.writeEntries(saveDir, boxEntries[i], copies.map(copy => copy.ctx.hashes?.[i]).filter(hash => hash !== null && hash !== undefined), bank);
+  });
   if (sideAdded.length) entries.writeSide(saveDir, gameId, sideAdded, copies.map(copy => copy.ctx.sideStamp).filter(Boolean));
   writeAtomic(path.join(saveDir, gameId === 'xd' ? XD.file : COLOSSEUM.file), out);
   return result;

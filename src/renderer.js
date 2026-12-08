@@ -2997,7 +2997,8 @@ $('export-gci-save').addEventListener('click', async () => {
       const warning = result.damaged ? ' Its newest progress could not be read, so the game will load the copy before it.' : '';
       const randomized = result.randomized ? ' This is a randomizer run: your team comes with it, but Dolphin plays the rest as the normal game.' : '';
       const n = result.extraBoxPokemon;
-      const boxes = n ? ` Dolphin's game has 3 PC boxes, so ${n === 1 ? 'the Pokémon' : `the ${n} Pokémon`} in boxes 4 to 10 ${n === 1 ? 'is' : 'are'} not in this file.` : '';
+      const retail = result.retailBoxes || 3;
+      const boxes = n ? ` Dolphin's game has ${retail} PC boxes, so ${n === 1 ? 'the Pokémon' : `the ${n} Pokémon`} in boxes ${retail + 1} to 32 ${n === 1 ? 'is' : 'are'} not in this file.` : '';
       resultText.textContent = `Exported ${result.trainer ? `${result.trainer}'s save` : 'the save'} to ${result.file}.${warning}${randomized}${boxes}`;
     }
   } catch (error) { resultText.textContent = errorText(error); }
