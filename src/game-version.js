@@ -11,6 +11,7 @@ const windowsDlls = require('./windows-dlls');
 const games = require('./games');
 const release = require('./game-release.json');
 const { GIT_PERMANENT } = require('./retry');
+const keepRoms = require('./keep-roms');
 
 // A checkout's Git folder, following a submodule's `gitdir:` file.
 function gitDirectory(root) {
@@ -261,25 +262,19 @@ function contains(parent, child) {
 
 // Remove a folder an entry at a time, so `shouldStop` can end it partway: a game
 // version holds tens of thousands of files, which Windows can take minutes to
-// delete. Links are removed, never followed (lstat sees a Windows junction as
-// one). A file another program has open stays; the rest is still removed and
+// delete. Game discs and ROMs in it stay where they are, with the folders that
+// hold them (keep-roms.js), and are passed to `onKept`. Links are removed, never
+// followed. A file another program has open stays; the rest is still removed and
 // the first such error is thrown at the end, with the folder left for next time.
-async function removeTree(folder, shouldStop) {
-  let failure = null, stopped = false;
-  // Whether `item` is gone. A folder whose files weren't all removed stays.
-  const remove = async item => {
-    if (stopped || (stopped = shouldStop())) return false;
-    const stats = fs.lstatSync(item, { throwIfNoEntry: false });
-    let empty = true;
-    if (stats?.isDirectory() && !stats.isSymbolicLink())
-      for (const name of fs.readdirSync(item)) empty = await remove(path.join(item, name)) && empty;
-    if (!empty) return false;
-    try { await fs.promises.rm(item, { recursive: true, force: true, maxRetries: 3 }); return true; }
-    catch (error) { failure ||= error; return false; }
-  };
-  const gone = await remove(folder);
-  if (failure) throw failure;
-  return gone;
+async function removeTree(folder, shouldStop, onKept = () => {}) {
+  try {
+    const { gone, kept } = await keepRoms.removeKeepingRoms(folder, { shouldStop });
+    for (const file of kept) onKept(file);
+    return gone;
+  } catch (error) {
+    for (const file of error.keptRoms || []) onKept(file);
+    throw error;
+  }
 }
 
 // The first install, <base> itself, once the versions `kept` are all updates
@@ -297,8 +292,9 @@ function supersededBase(base, kept) {
 // replaced it (supersededBase), unless one holds a `protect` path (a memory
 // card or disc file). A kept version's HD packs may be linked from an old one
 // (carryUserFiles), so move those into the kept version first.
-// `shouldStop` ends it early, leaving the rest for next time.
-async function pruneSnapshots(base, keep, protect = [], onError = () => {}, shouldStop = () => false) {
+// `shouldStop` ends it early, leaving the rest for next time. A game disc or ROM
+// in an old version is never removed: it stays, and is passed to `onKept`.
+async function pruneSnapshots(base, keep, protect = [], onError = () => {}, shouldStop = () => false, onKept = () => {}) {
   const releases = `${base}.releases`;
   let names;
   try { names = fs.readdirSync(releases); } catch (_) { return []; }
@@ -333,7 +329,7 @@ async function pruneSnapshots(base, keep, protect = [], onError = () => {}, shou
         const link = path.join(candidate, 'mods', folder);
         if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(link);
       }
-      if (await removeTree(candidate, shouldStop)) removed.push(candidate);
+      if (await removeTree(candidate, shouldStop, onKept)) removed.push(candidate);
     } catch (error) { onError(error, candidate); }
   }
   return removed;
@@ -343,9 +339,10 @@ async function pruneSnapshots(base, keep, protect = [], onError = () => {}, shou
 // replaced (.previous-, once it succeeded) and the output of a failed or
 // interrupted one (.failed-, .interrupted-). Removed, unless a build of that
 // folder is under way (its journal is there) or one holds a `protect` path.
-// Returns the folders removed.
+// A game disc or ROM in one stays, and is passed to `onKept`. Returns the
+// folders removed.
 const BUILD_LEFTOVER = /^(.+)\.(?:previous|failed|interrupted)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-async function pruneBuildLeftovers(root, protect = [], onError = () => {}, shouldStop = () => false) {
+async function pruneBuildLeftovers(root, protect = [], onError = () => {}, shouldStop = () => false, onKept = () => {}) {
   let names;
   try { names = fs.readdirSync(root); } catch (_) { return []; }
   const guarded = protect.filter(Boolean).map(item => path.resolve(item));
@@ -359,7 +356,7 @@ async function pruneBuildLeftovers(root, protect = [], onError = () => {}, shoul
       if (fs.existsSync(path.join(root, `${match[1]}.launcher-transaction.json`))) continue;
       const stats = fs.lstatSync(candidate);
       if (!stats.isDirectory() || stats.isSymbolicLink() || guarded.some(item => contains(candidate, item))) continue;
-      if (await removeTree(candidate, shouldStop)) removed.push(candidate);
+      if (await removeTree(candidate, shouldStop, onKept)) removed.push(candidate);
     } catch (error) { onError(error, candidate); }
   }
   return removed;
@@ -376,6 +373,8 @@ async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(
   if (hadBuild) fs.writeFileSync(journal, JSON.stringify({ directory, previous }), { flag: 'wx' });
   try {
     if (hadBuild) saves.moveBuildKeepingSaves(directory, previous, saveDir, backups);
+    // A disc or ROM the player kept in the build folder stays where they put it, for this build to read too.
+    if (hadBuild) try { keepRoms.carryRoms(previous, directory); } catch (_) { /* it stays in the old build, which keeps it */ }
     const result = await compile();
     if (!fs.existsSync(binary)) throw new Error('Setup finished without a playable game. Please retry.');
     if (!matchesSource(root, source))
@@ -389,6 +388,8 @@ async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(
   } catch (error) {
     // Keep partial output for diagnosis; never delete a custom memory card.
     if (hadBuild && fs.existsSync(previous)) {
+      // the discs and ROMs carried in go back with the build they were in
+      try { if (fs.existsSync(directory)) keepRoms.carryRoms(directory, previous); } catch (_) { /* kept where it is */ }
       if (fs.existsSync(directory)) fs.renameSync(directory, `${directory}.failed-${crypto.randomUUID()}`);
       fs.renameSync(previous, directory);
     }
@@ -405,6 +406,7 @@ function recoverBuild(root, game = games.DEFAULT) {
   if (record.directory !== directory || !record.previous?.startsWith(`${directory}.previous-`) ||
       path.dirname(record.previous) !== path.dirname(directory)) throw new Error('The recovery record is invalid.');
   if (fs.existsSync(record.previous)) {
+    try { if (fs.existsSync(directory)) keepRoms.carryRoms(directory, record.previous); } catch (_) { /* kept where it is */ }
     if (fs.existsSync(directory)) fs.renameSync(directory, `${directory}.interrupted-${crypto.randomUUID()}`);
     fs.renameSync(record.previous, directory);
   }

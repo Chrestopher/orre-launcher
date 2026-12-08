@@ -43,3 +43,13 @@ test('the run-on carries the details with it, and a comma in brackets is no plac
   const tabs = splitChange('Settings now has tabs down the side (Gameplay, Display, Graphics, Controls, Manage game, Saves and Launcher), so each setting is easier to find.');
   assert.equal(tabs.headline, 'Settings now has tabs down the side (Gameplay, Display, Graphics, Controls, Manage game, Saves and Launcher)');
 });
+
+test('a name with a colon in it is no tag and no place to cut', () => {
+  assert.deepEqual(splitChange('Fixed Type: Null missing from Generation 7 Pokémon: the colon in its name wasn\'t allowed.'),
+    { tag: null, fix: true, headline: 'Fixed Type: Null missing from Generation 7 Pokémon', runOn: '', body: 'The colon in its name wasn\'t allowed.' });
+  assert.deepEqual(splitChange('Type: Null and Silvally can be picked as starters.'),
+    { tag: null, fix: false, headline: 'Type: Null and Silvally can be picked as starters', runOn: '', body: '' });
+  const tagged = splitChange('Online: Type: Null\'s RKS System works in online battles.');
+  assert.equal(tagged.tag, 'Online');
+  assert.equal(tagged.headline, 'Type: Null\'s RKS System works in online battles');
+});

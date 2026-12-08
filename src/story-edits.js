@@ -13,7 +13,9 @@
 // or Shadow ids (a bit each at +4) whose DDPK row (DeckData_DarkPokemon) names the story's DPKM row they battle with.
 // A Shadow Pokémon is one Pokémon wherever it is met (each rematch until it's snagged), so it's edited once, by its
 // Shadow id. The shops (both games) are the pocket_menu rel's: a 4-byte row each (messages, kind, where its list
-// starts) and the lists, item ids each ended by a 0.
+// starts) and the lists, item ids each ended by a 0. A shop sells the disc's items and the later generations' (main.js
+// storyLaterLists: the game has rows for them under their rules), each at its own price in Poké Dollars and in Poké
+// Coupons (its item row's +6 and +8): a version may give an item other prices, which are its prices in every shop.
 const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
@@ -24,6 +26,7 @@ const FORMAT_VERSION = 1;
 const TEAM = 6;
 const MAX_LEVEL = 100;
 const MAX_SHOP_ITEMS = 100;
+const MAX_PRICE = 0xffff;   // (an item row's u16)
 const MAX_VERSIONS = 50;
 const NAME_LENGTH = 40;
 const STATS = ['HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed'];
@@ -69,7 +72,7 @@ const XD = {
   ]
 };
 // An XD DPKM row, a DTNR row and a DDPK row
-const XR = { species: 0x00, level: 0x02, item: 0x04, ivs: 0x08, evs: 0x0e, moves: 0x14, bits: 0x1e, random: 0x1f };
+const XR = { species: 0x00, level: 0x02, item: 0x04, ivs: 0x08, evs: 0x0e, moves: 0x14, bits: 0x1e, random: 0x1f, hidden: 0x40 };
 const XT = { size: 0x38, darkFlags: 0x04, kind: 0x05, name: 0x06, pokemon: 0x1c };
 const XDD = { size: 0x18, level: 0x02, row: 0x06, moves: 0x0c };
 // Shadow ids whose species the game checks, so they keep it (host/randomizer.c): XD-001 Lugia, the Togepi a script gives
@@ -96,6 +99,22 @@ const clean = text => pokedex.displayName(String(text || '').replace(/\s+/g, ' '
   .replace(/\b(Tm|Hm)(\d+)/g, (_, kind, n) => kind.toUpperCase() + n).replace(/\b(Hp|Pp)\b/g, word => word.toUpperCase());
 const latin = text => /^[\x20-\x7eÀ-ſ]+$/.test(text || '');
 
+// A trainer whose name is the player's own (a message of only control code 0x2B, which the game fills in): Colosseum's
+// Fein, who poses as the player at Outskirt Stand after the story ("My name is FEIN! I am the master of disguise!").
+// The editor names him as he names himself; without it he had no name and was left out.
+const PLAYER_NAMED = 'Fein';
+function playerNamed(data, key) {
+  for (const table of pokedex.MESSAGES) {
+    const count = data.readUInt16BE(table + 4);
+    for (let i = 0; i < count; i++) {
+      if (data.readUInt32BE(table + 0x10 + i * 8) !== key) continue;
+      const at = table + data.readUInt32BE(table + 0x14 + i * 8);
+      return data.readUInt16BE(at) === 0xffff && data[at + 2] === 0x2b && !data.readUInt16BE(at + 3);
+    }
+  }
+  return false;
+}
+
 // A species' level-up moves (20 rows of level, 0, move), as [level, move] pairs: what a Pokémon added to a team knows
 function learnset(data, at) {
   const moves = [];
@@ -113,6 +132,15 @@ function spriteReader(disc) {
   let read = null;
   try { read = pokedex.spritesOf(disc); } catch { return () => null; }
   return (id, name) => { try { return read(id, name)?.url || null; } catch { return null; } };
+}
+
+// The disc's abilities' names, by id (message 3100 on, as a species' ability is named). Only its own 77 (Stench to
+// Cacophony): the messages after them are other text (natures among them), and later abilities are named by the packs.
+const DISC_ABILITIES = 77;
+function abilityNames(messages) {
+  const names = {};
+  for (let id = 1; id <= DISC_ABILITIES; id++) { const name = messages.get(pokedex.ABILITY_MESSAGES + id); if (name) names[id] = clean(name); }
+  return names;
 }
 
 function relSection(rel, index) {
@@ -141,7 +169,12 @@ function pocketRel(disc) {
 }
 
 function colosseumMember(data, row) {
-  const at = COLO.rows.offset + row * COLO.rows.size, species = data.readUInt16BE(at + CR.species);
+  const at = COLO.rows.offset + row * COLO.rows.size;
+  return colosseumRowMember(data.subarray(at, at + COLO.rows.size), row);
+}
+// A Colosseum Pokémon row's member (its own 0x50 bytes), or null for an empty row
+function colosseumRowMember(data, row) {
+  const at = 0, species = data?.length >= COLO.rows.size ? data.readUInt16BE(at + CR.species) : 0;
   if (!species) return null;
   const optional = value => value === RANDOM ? null : value;
   const ivs = Array.from({ length: 6 }, (_, i) => data[at + CR.ivs + i]);
@@ -163,14 +196,15 @@ function readColosseum(disc) {
     const at = COLO.species.offset + id * COLO.species.size, name = messages.get(data.readUInt32BE(at + 0x18));
     if (!data.readUInt16BE(at + 0x12) || !name) continue;
     const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability)) : '');
-    species.push({ id, name: clean(name), nameId: data.readUInt32BE(at + 0x18), abilities, learnset: learnset(data, at + 0xba),
+    species.push({ id, name: clean(name), nameId: data.readUInt32BE(at + 0x18), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xba),
       types: typesAt(data, at + 0x30), sprite: sprite(data.readUInt32BE(at + 0x110)) });
   }
   if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
   const moves = [];
   for (let id = 1; id <= COLO.moves.last; id++) {
     const at = COLO.moves.offset + id * COLO.moves.size, name = messages.get(data.readUInt32BE(at + 0x20));
-    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354 });
+    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354,
+      power: data.readInt16BE(at + 0x16), target: data[at + 3] });
   }
   const rows = pokedex.dolOffset(dol, COLO.items.rows), slots = pokedex.dolOffset(dol, COLO.items.slots), items = [];
   for (let id = 1; id < COLO.items.count; id++) {
@@ -183,7 +217,7 @@ function readColosseum(disc) {
   const trainers = [], raw = new Map();
   for (let index = 0; index < COLO.trainers.count; index++) {
     const at = COLO.trainers.offset + index * COLO.trainers.size, first = data.readUInt16BE(at + 4);
-    const name = messages.get(data.readUInt32BE(at + 8));
+    const nameId = data.readUInt32BE(at + 8), name = playerNamed(data, nameId) ? PLAYER_NAMED : messages.get(nameId);
     if (!latin(name) || first + TEAM > COLO.rows.count) continue;
     const team = Array.from({ length: TEAM }, (_, k) => colosseumMember(data, first + k));
     if (!team.some(Boolean)) continue;
@@ -211,7 +245,7 @@ function readColosseum(disc) {
   for (const trainer of trainers)
     trainer.sharedWith = byFirst.get(trainer.first).filter(other => other !== trainer).map(other => `${other.className} ${other.name}`);
   const places = placeTrainers(trainers, readBattles(data, messages, BATTLES.colosseum, new Set(trainers.map(trainer => trainer.key))), 'colosseum');
-  return { game: 'colosseum', species, moves, items, trainers, places, shadows, shops: readShops(pocketRel(disc), COLO.shops, COLO_SHOPS, COLO_LOCKED_SHOPS),
+  return { game: 'colosseum', species, moves, items, trainers, places, shadows, abilityNames: abilityNames(messages), shops: readShops(pocketRel(disc), COLO.shops, COLO_SHOPS, COLO_LOCKED_SHOPS),
     natures: NATURES, stats: STATS, genders: GENDERS, evMax: 255, ivRandom: true, abilityRandom: true, raw };
 }
 
@@ -230,13 +264,17 @@ function groupColosseum(trainers) {
 
 function xdMember(rows, row, count) {
   if (!row || row >= count) return null;
-  const at = row * 0x20, species = rows.readUInt16BE(at + XR.species);
+  return xdRowMember(rows.subarray(row * 0x20, row * 0x20 + 0x20), row);
+}
+// An XD DPKM row's member (its own 0x20 bytes), or null for an empty row
+function xdRowMember(rows, row) {
+  const at = 0, species = rows?.length >= 0x20 ? rows.readUInt16BE(at + XR.species) : 0;
   if (!species) return null;
   const bits = rows[at + XR.bits], random = Boolean(rows[at + XR.random] & 0x80);
   return {
     row, species, level: rows[at + XR.level], item: rows.readUInt16BE(at + XR.item),
     moves: Array.from({ length: 4 }, (_, i) => rows.readUInt16BE(at + XR.moves + i * 2)),
-    ability: bits & 1, nature: random ? null : Math.min(bits >> 3, 24), gender: random ? null : (bits >> 1) & 3,
+    ability: rows[at + XR.random] & XR.hidden ? 2 : bits & 1, nature: random ? null : Math.min(bits >> 3, 24), gender: random ? null : (bits >> 1) & 3,
     ivs: random ? null : Array.from({ length: 6 }, (_, i) => Math.min(rows[at + XR.ivs + i], 31)),
     evs: Array.from({ length: 6 }, (_, i) => rows[at + XR.evs + i])
   };
@@ -262,13 +300,14 @@ function readXd(disc) {
     if (!data.readUInt16BE(at + 0x12) || !name) continue;
     const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability) || '') : '');
     const stem = `body${String(id).padStart(3, '0')}`;
-    species.push({ id, name: clean(name), abilities, learnset: learnset(data, at + 0xc4), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
+    species.push({ id, name: clean(name), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xc4), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
   }
   if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
   const moves = [];
   for (let id = 1; id <= XD.moves.last; id++) {
     const at = XD.moves.offset + id * XD.moves.size, name = messages.get(data.readUInt32BE(at + 0x20));
-    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354 });
+    if (name && !/^\?+$/.test(name)) moves.push({ id, name: clean(name), type: pokedex.TYPES[data[at + 2]] || '', shadow: id > 354,
+      power: data.readInt16BE(at + 0x18), target: data[at + 3] });
   }
   const items = [];
   for (let id = 1; id < XD.items.count; id++) {
@@ -325,7 +364,7 @@ function readXd(disc) {
   const classNames = xdClassNames(data);
   for (const trainer of trainers) trainer.className = classNames[trainer.classId] || '';
   const places = placeTrainers(trainers, readBattles(data, messages, BATTLES.xd, new Set(trainers.map(trainer => trainer.key))), 'xd');
-  return { game: 'xd', species, moves, items, trainers, places, shadows, shops: readShops(pocketRel(disc), XD.shops, XD_SHOPS, XD_LOCKED_SHOPS),
+  return { game: 'xd', species, moves, items, trainers, places, shadows, abilityNames: abilityNames(messages), shops: readShops(pocketRel(disc), XD.shops, XD_SHOPS, XD_LOCKED_SHOPS),
     natures: NATURES, stats: STATS, genders: GENDERS, evMax: 255, ivRandom: false, abilityRandom: false, raw,
     decks: Object.fromEntries(Object.entries(decks).map(([kind, deck]) => [kind, { ...deck, used: [...deck.used] }])) };
 }
@@ -559,17 +598,61 @@ function view(data) {
 }
 
 // ---- edits ----
+// The later generations' Pokémon, moves and items and the packs' Pokémon (main.js storyLater): every one an edit may keep
+// (the generations' all, and the packs' there now), each `available` when the player's settings give the game it now,
+// by the game's own numbers; and whether the game takes Shadow Pokémon an edit adds, from how many extra Shadow ids.
+// A disc read without them has none.
+const ADDED_SHADOWS = { colosseum: 48, xd: 44 };   // the extra Shadow ids: Colosseum's 48 not the story's, XD's DDPK 0x54-0x7F
+const laterOf = data => data.later || { species: [], moves: [], items: [], shadows: { ok: false } };
+const addedShadowLimit = data => Math.min(ADDED_SHADOWS[data.game] || 0, laterOf(data).shadows?.pool ?? ADDED_SHADOWS[data.game] ?? 0);
+const idSets = new WeakMap();
+function idsOf(data) {
+  if (idSets.has(data)) return idSets.get(data);
+  const later = laterOf(data), ids = list => new Set(list.map(each => each.id));
+  const availableOf = list => new Set(list.filter(each => each.available).map(each => each.id));
+  const sets = {
+    known: { species: new Set([...ids(data.species), ...ids(later.species)]), moves: new Set([...ids(data.moves), ...ids(later.moves)]),
+      items: new Set([...ids(data.items), ...ids(later.items)]) },
+    available: { species: new Set([...ids(data.species), ...availableOf(later.species)]), moves: new Set([...ids(data.moves), ...availableOf(later.moves)]),
+      items: new Set([...ids(data.items), ...availableOf(later.items)]) },
+    packs: new Map(later.species.filter(each => each.pack).map(each => [each.pack, each.id])),
+    packOf: new Map(later.species.filter(each => each.pack).map(each => [each.id, each.pack])),
+    shadowMoves: new Set(data.moves.filter(move => move.shadow).map(move => move.id))
+  };
+  idSets.set(data, sets);
+  return sets;
+}
+// An item of the disc's or the later generations', by the game's number
+const itemMaps = new WeakMap();
+function itemOf(data, id) {
+  if (!itemMaps.has(data)) itemMaps.set(data, new Map([...laterOf(data).items, ...data.items].map(item => [item.id, item])));
+  return itemMaps.get(data).get(id) || null;
+}
+// What an item costs with a version's prices: { price, coupons } (Poké Dollars, Poké Coupons)
+function itemPrice(data, version, id) {
+  const item = itemOf(data, id), own = version?.prices?.[id];
+  return { price: own?.price ?? item?.price ?? 0, coupons: own?.coupons ?? item?.coupons ?? 0 };
+}
+
+// A trainer whose Pokémon may be made Shadow Pokémon: the story's (XD: its story deck's)
+const takesAddedShadow = (trainer, data) => trainer?.group === 'Story' && (data.game !== 'xd' || trainer.deck === 1);
+
 const int = (value, low, high, fallback) => {
   const number = Number(value);
   return Number.isInteger(number) && number >= low && number <= high ? number : fallback;
 };
 
-// One member as an edit keeps it, checked against the disc's data (unknown species, moves, items: refused)
+// One member as an edit keeps it, checked against the disc's data and the later generations' (unknown species, moves,
+// items: refused). A pack's Pokémon is kept by its pack too, as a save's packs can number their Pokémon again.
 function normalizeMember(input, data, { shadow = 0 } = {}) {
   if (!input || typeof input !== 'object') return null;
-  const species = int(input.species, 1, 0xffff, 0);
-  if (!data.species.some(each => each.id === species)) return null;
-  const moveIds = new Set(data.moves.map(move => move.id)), itemIds = new Set(data.items.map(item => item.id));
+  const { known, packs, packOf, shadowMoves } = idsOf(data);
+  // (without the later generations' lists, `partial`, an edit keeps the numbers it has: none is refused)
+  const lenient = Boolean(laterOf(data).partial), knows = (set, id) => set.has(id) || (lenient && id > 0);
+  let species = int(input.species, 1, 0xffff, 0);
+  if (typeof input.pack === 'string' && packs.has(input.pack)) species = packs.get(input.pack);
+  if (!knows(known.species, species)) return null;
+  const moveIds = { has: id => knows(known.moves, id) }, itemIds = { has: id => knows(known.items, id) };
   const moves = Array.from({ length: 4 }, (_, i) => {
     const move = int(input.moves?.[i], 0, 0xffff, 0);
     return moveIds.has(move) ? move : 0;
@@ -578,19 +661,29 @@ function normalizeMember(input, data, { shadow = 0 } = {}) {
   const stats = (list, high, fallback) => Array.isArray(list) && list.length === 6 ? list.map(value => int(value, 0, high, 0)) : fallback;
   const member = {
     species, level: int(input.level, 1, MAX_LEVEL, 5), item: itemIds.has(item) ? item : 0, moves,
-    ability: input.ability === null && data.abilityRandom ? null : int(input.ability, 0, 1, 0),
+    // (0 or 1: the species' first or second ability; 2: its hidden one, which a row asks for as host/storyedits.c says)
+    ability: input.ability === null && data.abilityRandom ? null : int(input.ability, 0, 2, 0),
     nature: input.nature === null || input.nature === undefined ? null : int(input.nature, 0, 24, null),
     gender: input.gender === null || input.gender === undefined ? null : int(input.gender, 0, 2, null),
     ivs: input.ivs === null ? (data.ivRandom ? null : Array(6).fill(0)) : stats(input.ivs, 31, Array(6).fill(0)),
     evs: stats(input.evs, data.evMax, Array(6).fill(0))
   };
   if (data.game === 'xd' && member.nature === null) { member.gender = null; member.ivs = null; }
+  if (packOf.has(species)) member.pack = packOf.get(species);
+  const shadowMovesOf = () => Array.from({ length: 4 }, (_, i) => {
+    const move = int(input.shadowMoves?.[i], 0, 0xffff, 0);
+    return moveIds.has(move) ? move : 0;
+  });
   if (shadow) {
     member.shadow = shadow;
-    if (data.game === 'xd') member.shadowMoves = Array.from({ length: 4 }, (_, i) => {
-      const move = int(input.shadowMoves?.[i], 0, 0xffff, 0);
-      return moveIds.has(move) ? move : 0;
-    });
+    if (data.game === 'xd') member.shadowMoves = shadowMovesOf();
+  } else if (input.addShadow === true) {
+    // one the edit makes a Shadow Pokémon (an extra Shadow id, host/storyedits.c): XD's battle with Shadow moves
+    member.addShadow = true;
+    if (data.game === 'xd') {
+      member.shadowMoves = shadowMovesOf().map(move => shadowMoves.has(move) ? move : 0);
+      if (!member.shadowMoves.some(Boolean)) member.shadowMoves[0] = [...shadowMoves].sort((a, b) => a - b)[0] || 0;
+    }
   }
   return member;
 }
@@ -606,7 +699,7 @@ function versionName(value, fallback = 'My edits') {
 function normalizeVersion(input, data = null) {
   const version = { id: typeof input?.id === 'string' && /^[\w-]{1,40}$/.test(input.id) ? input.id : newId(),
     name: versionName(input?.name), created: int(input?.created, 0, 8.64e15, Date.now()), updated: int(input?.updated, 0, 8.64e15, Date.now()),
-    trainers: {}, shadows: {}, shops: {} };
+    trainers: {}, shadows: {}, shops: {}, prices: {} };
   const trainers = input?.trainers && typeof input.trainers === 'object' ? input.trainers : {};
   const known = data ? new Map(data.trainers.map(trainer => [trainer.key, trainer])) : null;
   for (const [key, slots] of Object.entries(trainers)) {
@@ -617,7 +710,15 @@ function normalizeVersion(input, data = null) {
     // a Shadow Pokémon's place stays its own (its edits are the version's shadows)
     const team = trainer.team.map((original, k) => original?.shadow ? { shadow: original.shadow } : normalizeMember(slots[k], data));
     if (!team.some(Boolean)) continue;
+    for (const member of team) if (member?.addShadow && !takesAddedShadow(trainer, data)) { delete member.addShadow; delete member.shadowMoves; }
     version.trainers[key] = team;
+  }
+  // as many added Shadow Pokémon as the game has extra Shadow ids for, in the trainers' order
+  if (data) {
+    let added = 0;
+    const limit = addedShadowLimit(data);
+    for (const trainer of data.trainers) for (const member of version.trainers[trainer.key] || [])
+      if (member?.addShadow && ++added > limit) { delete member.addShadow; delete member.shadowMoves; }
   }
   const shadows = input?.shadows && typeof input.shadows === 'object' ? input.shadows : {};
   for (const [id, member] of Object.entries(shadows)) {
@@ -630,14 +731,26 @@ function normalizeVersion(input, data = null) {
     if (shadow.fixed) edited.species = shadow.member.species;
     version.shadows[id] = edited;
   }
+  // (a shop sells the disc's items and the later generations'; without their lists, `partial`, it keeps what it has)
+  const lenient = Boolean(data && laterOf(data).partial), itemIds = data ? { has: id => idsOf(data).known.items.has(id) || lenient } : null;
   const shops = input?.shops && typeof input.shops === 'object' ? input.shops : {};
   for (const [id, list] of Object.entries(shops)) {
     if (!/^\d+$/.test(id) || !Array.isArray(list)) continue;
     if (!data) { version.shops[id] = list; continue; }
     const shop = data.shops[Number(id)];
     if (!shop || shop.locked) continue;
-    const itemIds = new Set(data.items.map(item => item.id));
     version.shops[id] = [...new Set(list.map(item => int(item, 1, 0xffff, 0)).filter(item => itemIds.has(item)))].slice(0, MAX_SHOP_ITEMS);
+  }
+  // the prices it gives items, only those other than the item's own
+  const prices = input?.prices && typeof input.prices === 'object' ? input.prices : {};
+  for (const [id, entry] of Object.entries(prices)) {
+    if (!/^\d+$/.test(id) || !entry || typeof entry !== 'object') continue;
+    if (!data) { version.prices[id] = entry; continue; }
+    const item = itemOf(data, Number(id));
+    if (!item && !(lenient && Number(id) > 0 && Number(id) <= 0xffff)) continue;
+    const own = { price: item?.price || 0, coupons: item?.coupons || 0 };
+    const price = { price: int(entry.price, 0, MAX_PRICE, own.price), coupons: int(entry.coupons, 0, MAX_PRICE, own.coupons) };
+    if (!item || price.price !== own.price || price.coupons !== own.coupons) version.prices[id] = price;
   }
   return version;
 }
@@ -658,7 +771,7 @@ function normalizeStore(input) {
 // ---- sharing ----
 function exportVersion(version, game) {
   return { format: FORMAT, formatVersion: FORMAT_VERSION, game, name: version.name, exported: new Date().toISOString(),
-    trainers: version.trainers, shadows: version.shadows, shops: version.shops };
+    trainers: version.trainers, shadows: version.shadows, shops: version.shops, prices: version.prices || {} };
 }
 
 // A shared file, as a new version of this game's (its values checked against the disc)
@@ -707,54 +820,76 @@ function xdRow(base, member) {
     row[XR.evs + i] = random ? 0 : member.evs[i];
   }
   for (let i = 0; i < 4; i++) row.writeUInt16BE(member.moves[i], XR.moves + i * 2);
-  row[XR.bits] = (random ? 0 : member.nature) << 3 | (random ? 0 : member.gender ?? 0) << 1 | (member.ability ? 1 : 0);
-  row[XR.random] = (row[XR.random] & 0x7f) | (random ? 0x80 : 0);
+  row[XR.bits] = (random ? 0 : member.nature) << 3 | (random ? 0 : member.gender ?? 0) << 1 | (member.ability === 1 ? 1 : 0);
+  // (and the hidden ability, 0x40 of the last byte: unused on the disc, host/storyedits.c)
+  row[XR.random] = (row[XR.random] & 0x3f) | (random ? 0x80 : 0) | (member.ability === 2 ? XR.hidden : 0);
   return row;
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // The fields an edit changes, compared with the disc's
 const memberFields = member => member && { species: member.species, level: member.level, item: member.item, moves: member.moves, ability: member.ability,
-  nature: member.nature, gender: member.gender, ivs: member.ivs, evs: member.evs, shadowMoves: member.shadowMoves };
+  nature: member.nature, gender: member.gender, ivs: member.ivs, evs: member.evs, shadowMoves: member.shadowMoves, addShadow: member.addShadow ? true : undefined };
+
+// A member as the game can have it now: null when its Pokémon isn't (a later generation's or a pack's the settings
+// leave out), its moves and item without those it hasn't; `skipped` counts what was left out
+function playable(member, data, skipped) {
+  if (!member) return member;
+  const { available } = idsOf(data);
+  if (!available.species.has(member.species)) { skipped.pokemon++; return null; }
+  const moves = member.moves.map(move => !move || available.moves.has(move) ? move : (skipped.moves++, 0));
+  const item = !member.item || available.items.has(member.item) ? member.item : (skipped.items++, 0);
+  const shadowMoves = member.shadowMoves?.map(move => !move || available.moves.has(move) ? move : (skipped.moves++, 0));
+  const addShadow = member.addShadow && laterOf(data).shadows?.ok ? true : (member.addShadow && skipped.shadows++, undefined);
+  // a hidden ability where the game gives it (and the Hidden abilities mechanic is on), else the first
+  const hidden = laterOf(data).hidden, ability = member.ability === 2 && !(hidden?.ok && hidden.on) ? (skipped.hidden++, 0) : member.ability;
+  return { ...member, moves, item, ability, ...(shadowMoves ? { shadowMoves } : {}), addShadow };
+}
 
 // The file host/storyedits.c reads, for `version` (normalized against `data`). Only what differs from the disc goes in.
 function compileEdits(data, version) {
   const lines = [`storyedits ${FORMAT_VERSION}`, `# ${version.name.replace(/[\r\n]/g, ' ')}`];
-    const byKey = new Map(data.trainers.map(trainer => [trainer.key, trainer]));
+  const skipped = { pokemon: 0, moves: 0, items: 0, shadows: 0, hidden: 0, goods: 0, prices: 0 }, added = [];
+  // (the trainers in the disc's order, so each added Shadow Pokémon has the same extra Shadow id each time)
+  const edited = data.trainers.filter(trainer => version.trainers[trainer.key]).map(trainer => [trainer, version.trainers[trainer.key]]);
   if (data.game === 'colosseum') {
     const written = new Map();
-    for (const [key, team] of Object.entries(version.trainers)) {
-      const trainer = byKey.get(key);
-      if (!trainer) continue;
+    for (const [trainer, team] of edited) {
       for (let k = 0; k < TEAM; k++) {
-        const original = trainer.team[k], wanted = team[k], row = trainer.first + k;
+        const original = trainer.team[k], row = trainer.first + k;
         if (original?.shadow) continue;
-        if (same(memberFields(original), memberFields(wanted))) continue;
+        if (same(memberFields(original), memberFields(team[k]))) continue;
+        const wanted = playable(team[k], data, skipped);
+        if (team[k] && !wanted) continue;   // (its Pokémon isn't in this play: the disc's stays)
         const base = data.raw.get(row);
         if (!base) continue;
         if (!wanted) { const emptied = Buffer.from(base); emptied.writeUInt16BE(0, CR.species); written.set(row, emptied); continue; }
         written.set(row, colosseumRow(base, wanted, data));
+        if (wanted.addShadow) added.push(`addshadow 0 ${trainer.index} ${k} ${wanted.level} 0 0 0 0`);
       }
     }
-    for (const [id, member] of Object.entries(version.shadows)) {
+    for (const [id, edit] of Object.entries(version.shadows)) {
       const shadow = data.shadows[id];
-      if (!shadow || same(memberFields(shadow.member), memberFields(member))) continue;
+      if (!shadow || same(memberFields(shadow.member), memberFields(edit))) continue;
+      const member = playable(edit, data, skipped);
+      if (!member) continue;
       for (const row of shadow.rows) written.set(row, colosseumRow(data.raw.get(row), member, data));
       if (member.species !== shadow.member.species) lines.push(`shadow ${id} ${shadow.member.species} ${member.species}`);
     }
     for (const [row, bytes] of [...written].sort((a, b) => a[0] - b[0])) lines.push(`row 0 ${row} ${hex(bytes)}`);
+    lines.push(...added);
   } else {
     // a Pokémon added to a team, or one whose row another trainer shares, goes in a row past the deck's own
     // (host/storyedits.c makes them): the decks have no room to spare
     const next = Object.fromEntries(Object.entries(data.decks).map(([kind, deck]) => [kind, deck.count]));
     const rowLines = [];
-    for (const [key, team] of Object.entries(version.trainers)) {
-      const trainer = byKey.get(key);
-      if (!trainer) continue;
+    for (const [trainer, team] of edited) {
       for (let k = 0; k < TEAM; k++) {
-        const original = trainer.team[k], wanted = team[k];
+        const original = trainer.team[k];
         if (original?.shadow) continue;
-        if (same(memberFields(original), memberFields(wanted))) continue;
+        if (same(memberFields(original), memberFields(team[k]))) continue;
+        const wanted = playable(team[k], data, skipped);
+        if (team[k] && !wanted) continue;   // (its Pokémon isn't in this play: the disc's stays)
         if (!wanted) { lines.push(`team ${trainer.deck} ${trainer.index} ${k} 0`); continue; }
         let row = original && !original.shared ? original.row : 0;
         if (!row) {
@@ -762,27 +897,45 @@ function compileEdits(data, version) {
           lines.push(`team ${trainer.deck} ${trainer.index} ${k} ${row}`);
         }
         rowLines.push(`row ${trainer.deck} ${row} ${hex(xdRow(original ? data.raw.get(`${trainer.deck}:${original.row}`) : null, wanted))}`);
+        if (wanted.addShadow) added.push(`addshadow ${trainer.deck} ${trainer.index} ${k} ${wanted.level} ${wanted.shadowMoves.join(' ')}`);
       }
     }
-    for (const [id, member] of Object.entries(version.shadows)) {
+    for (const [id, edit] of Object.entries(version.shadows)) {
       const shadow = data.shadows[id];
-      if (!shadow || same(memberFields(shadow.member), memberFields(member))) continue;
+      if (!shadow || same(memberFields(shadow.member), memberFields(edit))) continue;
+      const member = playable(edit, data, skipped);
+      if (!member) continue;
       const row = shadow.rows[0];
       rowLines.push(`row 1 ${row} ${hex(xdRow(data.raw.get(`1:${row}`), member))}`);
       lines.push(`dark ${id} ${member.level} ${member.shadowMoves.join(' ')}`);
       if (member.species !== shadow.member.species) lines.push(`shadow ${id} ${shadow.member.species} ${member.species}`);
     }
-    lines.push(...rowLines);
+    lines.push(...rowLines, ...added);
   }
+  // the shops: an item this play has no row for (a later generation's the settings leave out) isn't sold
+  const { available } = idsOf(data), sold = new Set();
   for (const [id, list] of Object.entries(version.shops)) {
     const shop = data.shops[Number(id)];
     if (!shop || shop.locked || same(shop.items, list)) continue;
-    lines.push(`shop ${id} ${list.join(' ')}`.trim());
+    const goods = list.filter(item => available.items.has(item) || (skipped.goods++, false));
+    for (const item of goods) sold.add(item);
+    lines.push(`shop ${id} ${goods.join(' ')}`.trim());
   }
-  return { text: lines.join('\n') + '\n', changes: lines.length - 2 };
+  // the prices: the version's own, and each later item's that a shop sells (the price the editor shows is the one the
+  // game charges, whatever the game's row had); none for a game that doesn't take them
+  const later = new Set(laterOf(data).items.map(item => item.id));
+  const priced = new Set([...Object.keys(version.prices || {}).map(Number), ...[...sold].filter(item => later.has(item))]);
+  for (const item of [...priced].sort((a, b) => a - b)) {
+    if (!available.items.has(item)) continue;
+    if (laterOf(data).prices?.ok === false) { skipped.prices++; continue; }
+    const { price, coupons } = itemPrice(data, version, item);
+    lines.push(`price ${item} ${price} ${coupons}`);
+  }
+  return { text: lines.join('\n') + '\n', changes: lines.length - 2, skipped };
 }
 
-// How much a version changes, for its summary: trainers, Shadow Pokémon and shops that differ from the disc
+// How much a version changes, for its summary: trainers, Shadow Pokémon and shops that differ from the disc, and items
+// it prices
 function summarize(data, version) {
   const byKey = new Map(data.trainers.map(trainer => [trainer.key, trainer]));
   let trainers = 0, shadows = 0, shops = 0;
@@ -792,8 +945,117 @@ function summarize(data, version) {
   }
   for (const [id, member] of Object.entries(version.shadows)) if (data.shadows[id] && !same(memberFields(data.shadows[id].member), memberFields(member))) shadows++;
   for (const [id, list] of Object.entries(version.shops)) if (data.shops[Number(id)] && !same(data.shops[Number(id)].items, list)) shops++;
-  return { trainers, shadows, shops };
+  return { trainers, shadows, shops, prices: Object.keys(version.prices || {}).length };
 }
 
-module.exports = { placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, readStoryData, view, normalizeMember,
-  normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow };
+// The Story editor's "Use competitive moves" (story-editor-page.js, competitive-moves.js): the moves Showdown's players
+// give each species most, as Difficulty → Competitive movesets has the game play them (its host/randomizer.c set_moves,
+// from its host/trainer_sets.h: src/generations/trainer-sets.json). `species`: each one's moves (the game's numbers) and
+// the level each is learned at, most used first, from the table of the battle rules' era (set_table: the games' own
+// without the physical/special split, else the rules' generation's); a pack's own Pokémon has none. `attack`: the moves
+// that do damage (set_attack: more than 1 power, or a set amount). `partner`: in Colosseum, the moves that can make the
+// user's own partner faint (set_hits_partner: Self-Destruct, Explosion, Perish Song, and those that hit everyone around
+// under these rules), left out for a team with a Shadow Pokémon. `later`: main.js storyLater's (its species' setKey, its
+// moves); `chosen`: the settings, generations.normalize's.
+const SET_AMOUNT_MOVES = [49, 69, 82, 101, 149, 162, 283];   // (SonicBoom, Seismic Toss, Dragon Rage, Night Shade, Psywave, Super Fang, Endeavor)
+const PARTNER_MOVES = [120, 153, 195];   // (Self-Destruct, Explosion, Perish Song)
+// a species' key in trainer-sets.json by Colosseum's number: a form with stats of its own by its row (src/form-rows.js),
+// else its National Pokédex number
+const setKey = (id, national) => (id >= 748 && id <= 791) || (id >= 878 && id <= 887) ? 1000 + id : national || 0;
+function competitiveSets(data, later = {}, chosen = {}) {
+  const generations = require('./generations');
+  const game = data.game, rules = Number(chosen.battleRules) || 3;
+  const era = !(chosen.mechanics || []).includes('physicalSpecialSplit') ? 3 : rules >= 7 ? 7 : rules >= 5 ? 6 : 4;
+  const table = require('./generations/trainer-sets.json')[game]?.[era] || {};
+  const shift = game === 'xd' ? 20 : 3, gameMove = number => number >= 355 ? number + shift : number;
+  const species = {};
+  const add = (id, key) => { const list = key && table[key]; if (list && !species[id]) species[id] = list.map((value, i) => i % 2 ? value : gameMove(value)); };
+  for (const each of data.species) add(each.id, each.national);
+  for (const each of later.species || []) add(each.id, each.setKey);
+  // a later move's power and range as the rules have it (the newest generation's under the games' own)
+  const newest = generations.load(7).moves, ruled = rules >= 4 ? generations.load(rules >= 7 ? 7 : rules >= 6 ? 6 : 4).moves : null;
+  const attack = [], partner = [];
+  for (const move of data.moves) {
+    if (move.shadow) continue;
+    if (move.power > 1 || SET_AMOUNT_MOVES.includes(move.id)) attack.push(move.id);
+    const range = ruled?.[move.id]?.range;
+    if (PARTNER_MOVES.includes(move.id) || (range ? range === 'RANGE_ALL_ADJACENT' : move.target === 6)) partner.push(move.id);
+  }
+  for (const move of later.moves || []) {
+    const row = ruled?.[move.id - shift] || newest[move.id - shift];
+    if (row?.power > 1) attack.push(move.id);
+    if (row?.range === 'RANGE_ALL_ADJACENT') partner.push(move.id);
+  }
+  return { era, species, attack, partner: game === 'xd' ? [] : partner };
+}
+
+// ---- "Your run": the trainers' Pokémon as the player's game battles them ----
+// The game writes them (host/randomizer.c write_story_teams, COLO_STORY_TEAMS) each time it applies a randomized run or
+// Difficulty to the save in use: Colosseum one file of its table's rows that differ from the disc's; XD a file for each
+// deck it has read (FILE-deck1, -deck2, -deck6), with every trainer's six slots and the story's Shadow Pokémon's DDPK
+// rows. The editor shows them in place of the disc's (story-editor-page.js), and never edits them.
+const RUN_DECKS = [1, 2, 6];
+function parseRunTeams(text) {
+  const lines = String(text || '').split('\n'), head = (lines[0] || '').trim().split(' ');
+  if (head[0] !== 'storyteams' || head[1] !== '1' || !['colosseum', 'xd'].includes(head[2])) return null;
+  const parsed = { game: head[2], deck: head[3] === 'deck' ? Number(head[4]) : 0, run: null, key: '', species: 0, count: 0,
+    rows: new Map(), dtnr: new Map(), ddpk: new Map() };
+  const size = parsed.game === 'xd' ? 0x20 : COLO.rows.size;
+  for (const line of lines.slice(1)) {
+    const parts = line.trim().split(' ');
+    if (parts[0] === 'run' && parts.length === 4) parsed.run = { seed: parts[1].toUpperCase(), options: Number(parts[2]), generations: Number(parts[3]) };
+    else if (parts[0] === 'key') parsed.key = parts.slice(1).join(' ');
+    else if (parts[0] === 'species') parsed.species = Number(parts[1]);
+    else if (parts[0] === 'count') parsed.count = Number(parts[1]);
+    else if (parts[0] === 'row' && parts.length === 3 && parts[2].length === size * 2) parsed.rows.set(Number(parts[1]), Buffer.from(parts[2], 'hex'));
+    else if (parts[0] === 'dtnr' && parts.length === 9) parsed.dtnr.set(Number(parts[1]), { flags: Number(parts[2]), slots: parts.slice(3).map(Number) });
+    else if (parts[0] === 'ddpk' && parts.length === 3 && parts[2].length === XDD.size * 2) parsed.ddpk.set(Number(parts[1]), Buffer.from(parts[2], 'hex'));
+  }
+  return parsed.run ? parsed : null;
+}
+
+// The run's teams from the game's files (parseRunTeams, each already checked against the save's run and the settings):
+// `trainers` {key: [six members or null]} for each trainer whose deck a file has, `shadows` {id: member} for the Shadow
+// Pokémon (with More Shadow Pokémon's and the Story editor's added ones, which the disc hasn't), and `decks` the XD decks
+// shown (Colosseum's one table is [0]).
+function runTeams(data, files) {
+  const trainers = {}, shadows = {}, decks = [];
+  if (data.game === 'colosseum') {
+    const file = files.find(each => each.game === 'colosseum');
+    if (!file) return { trainers, shadows, decks };
+    decks.push(0);
+    const rowOf = row => colosseumRowMember(file.rows.get(row) || data.raw.get(row), row);
+    for (const trainer of data.trainers) trainers[trainer.key] = Array.from({ length: TEAM }, (_, k) => rowOf(trainer.first + k));
+    for (const [id, shadow] of Object.entries(data.shadows)) shadows[id] = rowOf(shadow.member?.row ?? shadow.rows[0]);
+    // an extra Shadow Pokémon (More Shadow Pokémon's, the editor's added ones) is a trainer's row the run gave an id
+    for (const team of Object.values(trainers))
+      for (const member of team) if (member?.shadow && !shadows[member.shadow]) shadows[member.shadow] = member;
+    return { trainers, shadows, decks };
+  }
+  for (const kind of RUN_DECKS) {
+    const file = files.find(each => each.game === 'xd' && each.deck === kind);
+    if (!file) continue;
+    decks.push(kind);
+    const rowOf = row => xdRowMember(file.rows.get(row) || data.raw.get(`${kind}:${row}`), row);
+    const shadowOf = id => {
+      const dark = file.ddpk.get(id);
+      if (!dark) return null;
+      const member = xdRowMember(file.rows.get(dark.readUInt16BE(XDD.row)) || data.raw.get(`1:${dark.readUInt16BE(XDD.row)}`), dark.readUInt16BE(XDD.row));
+      if (!member) return null;
+      return { ...member, shadow: id, level: dark[XDD.level] || member.level, shadowMoves: Array.from({ length: 4 }, (_, i) => dark.readUInt16BE(XDD.moves + i * 2)) };
+    };
+    if (kind === 1) for (const id of file.ddpk.keys()) { const member = shadowOf(id); if (member) shadows[id] = member; }
+    for (const trainer of data.trainers) {
+      if (trainer.deck !== kind) continue;
+      const slots = file.dtnr.get(trainer.index);
+      if (!slots) continue;
+      trainers[trainer.key] = slots.slots.map((ref, k) => !ref ? null : slots.flags & (1 << k) ? shadows[ref] || null : rowOf(ref));
+    }
+  }
+  return { trainers, shadows, decks };
+}
+
+module.exports = { abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_PRICE, MAX_VERSIONS, itemPrice, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
+  addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
+  normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow,
+  RUN_DECKS, parseRunTeams, runTeams };

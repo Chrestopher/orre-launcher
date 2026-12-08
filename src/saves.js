@@ -154,8 +154,8 @@ function isSyncMetadata(name) {
 }
 
 // The memory card's files, the rows the Pokémon of Pokémon packs have (src/pokemon-packs.js), which its saves rely on,
-// and .boxes: boxes 4 to 10 of the PC, beside the save (host/pcboxes.c).
-function isCardFile(name) { return name === 'index.txt' || name === 'pokemon-packs.json' || /\.(dat|stat|boxes)$/.test(name); }
+// and .boxes and .boxes2: boxes 4 to 32 of the PC, beside the save (host/pcboxes.c).
+function isCardFile(name) { return name === 'index.txt' || name === 'pokemon-packs.json' || /\.(dat|stat|boxes2?)$/.test(name); }
 
 function cleanupWouldRemoveSaves(root, saveDir) {
   return ['build', 'build-64', 'build-mac', 'build32'].some(name => {

@@ -13,6 +13,10 @@ const GAMES = {
   'CTR-P-BNDA': { name: 'Pokémon Sun', ultra: false },
   'CTR-P-BNEA': { name: 'Pokémon Moon', ultra: false }
 };
+// The last National Pokédex number each has models for: Sun and Moon stop at #802 (Marshadow); #803 to #807 (Poipole to
+// Zeraora) came in Ultra Sun and Ultra Moon
+const LAST_SPECIES = { ultra: 807, sunMoon: 802 };
+function lastSpecies(rom) { return rom && rom.ultra === false ? LAST_SPECIES.sunMoon : LAST_SPECIES.ultra; }
 const NAME = 'Pokémon Ultra Sun, Ultra Moon, Sun or Moon';
 const CHOOSE = `Choose a decrypted Nintendo 3DS (.3ds) ROM of your own ${NAME} cartridge.`;
 const ARCHIVES = { zip: 'a ZIP archive', '7z': 'a 7-Zip archive', rar: 'a RAR archive' };
@@ -91,4 +95,4 @@ function describe(rom) {
   return `${rom.game} (${rom.productCode}, decrypted 3DS).${rom.warning ? ` ${rom.warning}` : ''}`;
 }
 
-module.exports = { GAMES, validate, describe };
+module.exports = { GAMES, LAST_SPECIES, lastSpecies, validate, describe };

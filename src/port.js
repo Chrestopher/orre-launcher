@@ -447,8 +447,9 @@ function pbrTexturesInstalled(work, pack = PBR_TEXTURE_PACK) {
 function pbrTextureFolder(work, pack = PBR_TEXTURE_PACK) { return path.join(pbrTextureDirectory(work), pack.folder); }
 
 // Images a published Battle Revolution HD pack has that the model draws better on its own (pbr-texture-pack.json
-// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, and Doduo's
-// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines). Removed before
+// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, Doduo's
+// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines, and Bidoof's and
+// Bibarel's PC box pictures, whose eyes and red nose it smoothed away: the box shows their own 64x64 ones). Removed before
 // launch and before the Pokédex reads the pack, so players needn't download the pack again.
 function dropLeftOutPbrTextures(work, pack = PBR_TEXTURE_PACK) {
   if (!pack?.leaveOut?.length || !pbrTexturesInstalled(work, pack)) return [];
@@ -574,8 +575,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.pokeCoupons && settings.pokeCoupons !== 1) env.COLO_POKE_COUPONS = String(settings.pokeCoupons);
   // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS, unset when all are off (the game as on the disc). A game from before SETS reads
   // the first five.
-  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)
-    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
+  if (difficultyValue(settings)) env.COLO_DIFFICULTY = difficultyValue(settings);
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
@@ -780,10 +780,35 @@ function converterJobs(cores, freeMemory) {
   const byMemory = Math.floor((freeMemory || 0) * 0.8 / CONVERTER_JOB_MEMORY);
   return Math.max(1, Math.min(Math.max(1, cores || 1), 16, byMemory));
 }
+// The memory a program can have now, in bytes. On macOS, os.freemem() counts only pages nothing uses at all, often under
+// 100 MB of 24 GB, as macOS keeps files it read in memory until something wants it, which held the converters to one
+// Pokémon at a time on every Mac (player report, Dec 7: 22 of 807 in 3 minutes). There it's what Activity Monitor
+// counts as free: the free pages and its Cached Files (the file-backed and purgeable pages), which macOS gives back
+// without compressing or swapping out any program's own memory. Elsewhere Node's figure is that already (Linux's
+// MemAvailable, Windows' available physical memory).
+function availableMemory(platform = process.platform, vmStat = readVmStat) {
+  if (platform === 'darwin') {
+    const bytes = macAvailableMemory(vmStat());
+    if (bytes > 0) return bytes;
+  }
+  return os.freemem();
+}
+function readVmStat() {
+  try { return require('node:child_process').execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 5000 }); }
+  catch { return ''; }
+}
+// vm_stat's report in bytes free (0 where it can't be read): its "page size of N bytes" header, then "Pages free: N."
+function macAvailableMemory(text) {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(text || '')?.[1]);
+  const pages = label => Number(new RegExp(`^${label}:\\s+(\\d+)\\.`, 'm').exec(text)?.[1]);
+  const free = pages('Pages free'), fileBacked = pages('File-backed pages'), purgeable = pages('Pages purgeable');
+  if (!pageSize || !Number.isFinite(free) || !Number.isFinite(fileBacked)) return 0;
+  return (free + fileBacked + (purgeable || 0)) * pageSize;
+}
 // the converter's environment with its worker count (a player's own USUM2PKX_JOBS or PBR2PKX_JOBS stands)
 function withConverterJobs(environment, name) {
   if (environment[name]) return environment;
-  return { ...environment, [name]: String(converterJobs(os.cpus().length, os.freemem())) };
+  return { ...environment, [name]: String(converterJobs(os.cpus().length, availableMemory())) };
 }
 
 // install-textures.py: downloads the pinned pack, checks it and unpacks it, reporting as it goes. A pack too big for
@@ -965,9 +990,15 @@ function gameRuntimeFolders(environment = process.env) {
   return [path.join(environment.MSYS2_ROOT || 'C:\\msys64', 'mingw64', 'bin')];
 }
 
-module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
+// COLO_DIFFICULTY's value for these settings (LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS), or '' with all of them off
+function difficultyValue(settings = {}) {
+  if (!(settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)) return '';
+  return `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
+}
+
+module.exports = { difficultyValue, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
-  gameBuildEnvironment, buildCommand, buildJobs, converterJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
+  gameBuildEnvironment, buildCommand, buildJobs, converterJobs, availableMemory, macAvailableMemory, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
   usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };

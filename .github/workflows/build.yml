@@ -117,7 +117,9 @@ jobs:
           - os: ubuntu-latest
             target: linux
             args: --linux --x64
-          - os: macos-latest
+          # Intel: GitHub's Apple Silicon runners ran out of capacity on Dec 8 2026 (the job was never picked up and was
+          # cancelled, so Beta never published). The app is universal either way.
+          - os: macos-15-intel
             target: mac
             args: --mac --universal
           - os: windows-latest

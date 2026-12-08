@@ -82,7 +82,7 @@ test('nothing changed, nothing for the game but its header', () => {
   const data = coloData();
   const version = se.normalizeVersion({ name: 'Same', trainers: { t20: data.trainers[0].team.map(m => m?.shadow ? { shadow: m.shadow } : m) }, shops: { 0: [13] } }, data);
   assert.equal(se.compileEdits(data, version).changes, 0);
-  assert.deepEqual(se.summarize(data, version), { trainers: 0, shadows: 0, shops: 0 });
+  assert.deepEqual(se.summarize(data, version), { trainers: 0, shadows: 0, shops: 0, prices: 0 });
 });
 
 test('XD: an added Pokémon goes in a row past the deck\'s, and a Shadow Pokémon\'s level and Shadow moves in its DDPK row', () => {
@@ -105,6 +105,142 @@ test('XD: an added Pokémon goes in a row past the deck\'s, and a Shadow Pokémo
   assert.equal(random[0x1f] & 0x80, 0x80, 'a random nature rolls the rest');
 });
 
+// Your run: the game's files of the trainers' Pokémon as it battles them (host/randomizer.c write_story_teams)
+const hexRow = (size, fill) => { const row = Buffer.alloc(size); fill(row); return row.toString('hex'); };
+test('Your run, Colosseum: the game\'s rows over the disc\'s, Pokémon Difficulty adds and extra Shadow Pokémon included', () => {
+  const data = coloData();
+  data.raw.get(100)[4] = 10;   // (the stand-in's row has its level)
+  const text = ['storyteams 1 colosseum', 'run A41D5768 734 127', 'key abc', 'species 413',
+    `row 101 ${hexRow(0x50, row => { row.writeUInt16BE(25, 0x0a); row[4] = 12; })}`,
+    `row 102 ${hexRow(0x50, row => { row.writeUInt16BE(1, 0x0a); row[4] = 11; row[3] = 60; })}`,
+    `row 300 ${hexRow(0x50, row => { row.writeUInt16BE(200, 0x0a); row[4] = 33; row[3] = 5; })}`, ''].join('\n');
+  const parsed = se.parseRunTeams(text);
+  assert.deepEqual(parsed.run, { seed: 'A41D5768', options: 734, generations: 127 });
+  assert.equal(parsed.key, 'abc');
+  const run = se.runTeams(data, [parsed]);
+  assert.deepEqual(run.decks, [0]);
+  const team = run.trainers.t20.map(member => member && [member.species, member.level, member.shadow]);
+  assert.deepEqual(team.slice(0, 3), [[1, 10, 0], [25, 12, 0], [1, 11, 60]], 'unchanged, the run\'s, and one Difficulty added as an extra Shadow Pokémon');
+  assert.equal(run.shadows[5].species, 200, 'the story\'s Shadow Pokémon as the run made it');
+  assert.equal(run.shadows[60].species, 1, 'an extra Shadow Pokémon the disc hasn\'t');
+});
+
+test('Your run: a file that isn\'t the game\'s, or has no run line, is none', () => {
+  assert.equal(se.parseRunTeams(''), null);
+  assert.equal(se.parseRunTeams('storyteams 2 colosseum\nrun 0 0 0\n'), null);
+  assert.equal(se.parseRunTeams('storyteams 1 colosseum\nkey x\n'), null);
+  assert.equal(se.parseRunTeams('storyteams 1 xd deck 2\nrun 00000000 0 0\nkey -\n').deck, 2);
+});
+
+test('Your run, XD: each deck\'s trainers\' slots, the run\'s rows and rows past the deck\'s, and the Shadow Pokémon\'s DDPK rows', () => {
+  const raw = new Map([['1:7', Buffer.alloc(0x20)], ['1:9', Buffer.alloc(0x20)]]);
+  raw.get('1:7').writeUInt16BE(1, 0); raw.get('1:7')[2] = 10;
+  raw.get('1:9').writeUInt16BE(4, 0); raw.get('1:9')[2] = 20;
+  const data = { ...coloData(), game: 'xd', raw, shadows: { 3: { id: 3, rows: [9], member: {} } },
+    trainers: [{ key: '1:12', deck: 1, index: 12, team: [] }, { key: '2:4', deck: 2, index: 4, team: [] }] };
+  const text = ['storyteams 1 xd deck 1', 'run A41D5768 734 127', 'key abc', 'species 415', 'count 823',
+    'dtnr 12 2 7 3 900 0 0 0',
+    `row 9 ${hexRow(0x20, row => { row.writeUInt16BE(150, 0); row[2] = 40; })}`,
+    `row 900 ${hexRow(0x20, row => { row.writeUInt16BE(25, 0); row[2] = 15; })}`,
+    `ddpk 3 ${hexRow(0x18, row => { row[2] = 45; row.writeUInt16BE(9, 6); row.writeUInt16BE(356, 0x0c); })}`, ''].join('\n');
+  const run = se.runTeams(data, [se.parseRunTeams(text)]);
+  assert.deepEqual(run.decks, [1], 'Mt. Battle\'s deck has no file: its trainers keep the disc\'s');
+  assert.equal(run.trainers['2:4'], undefined);
+  const team = run.trainers['1:12'].map(member => member && [member.species, member.level, member.shadow || 0]);
+  assert.deepEqual(team.slice(0, 4), [[1, 10, 0], [150, 45, 3], [25, 15, 0], null]);
+  assert.deepEqual(run.shadows[3].shadowMoves, [356, 0, 0, 0]);
+});
+
+// The later generations' and packs' Pokémon and moves an edit can have (main.js storyLater), on and off
+function withLater(data, { available = true, shadows = { ok: true, pool: 48 } } = {}) {
+  return { ...data, later: { species: [{ id: 413, name: 'Turtwig', generation: 4, available }, { id: 1000, name: 'Frostfang', pack: 'frostfang', available }],
+    moves: [{ id: 358, name: 'Roost', available }], items: [{ id: 0x224, name: 'Life Orb', available }], shadows } };
+}
+
+test('a later generation\'s or a pack\'s Pokémon: kept by an edit, played when it\'s on, left out (the disc\'s stays) when it\'s off', () => {
+  const on = withLater(coloData());
+  const version = se.normalizeVersion({ name: 'Later', trainers: { t20: [member({ species: 413, moves: [358, 33, 0, 0], item: 0x224 }), member({ species: 1, pack: 'frostfang' }), { shadow: 5 }, null, null, null] } }, on);
+  const [turtwig, pack] = version.trainers.t20;
+  assert.deepEqual([turtwig.species, turtwig.moves[0], turtwig.item], [413, 358, 0x224]);
+  assert.deepEqual([pack.species, pack.pack], [1000, 'frostfang'], 'a pack\'s Pokémon is found by its pack, whatever its number');
+  const played = se.compileEdits(on, version);
+  assert.deepEqual(played.skipped, { pokemon: 0, moves: 0, items: 0, shadows: 0, hidden: 0, goods: 0, prices: 0 });
+  assert.equal(Buffer.from(played.text.split('\n').find(line => line.startsWith('row 0 100 ')).split(' ')[3], 'hex').readUInt16BE(0x0a), 413);
+  const off = withLater(coloData(), { available: false });
+  const kept = se.normalizeVersion(version, off);
+  assert.equal(kept.trainers.t20[0].species, 413, 'turned off, the edit still has it');
+  const left = se.compileEdits(off, kept);
+  assert.equal(left.skipped.pokemon, 2);
+  assert.ok(!left.text.includes('row 0 100 ') && !left.text.includes('row 0 101 '), 'their places keep the disc\'s');
+  assert.equal(se.normalizeVersion(version, coloData()).trainers.t20[0], null, 'unknown to the launcher altogether: dropped');
+});
+
+test('shops: a later item is sold when it\'s on, at the price the editor shows, and a version prices any item in every shop', () => {
+  const on = withLater(coloData());
+  on.later.items[0].price = 200;
+  on.later.prices = { ok: true };
+  const version = se.normalizeVersion({ name: 'Prices', shops: { 0: [13, 1, 0x224, 4242] },
+    prices: { 1: { price: 50000, coupons: 0 }, 13: { price: 300, coupons: 0 }, 200: { price: 9, coupons: 3 }, 0x224: { price: 8000 }, 4242: { price: 1 }, 5: 'no' } }, on);
+  assert.deepEqual(version.shops, { 0: [13, 1, 0x224] }, 'a later item is sold, an unknown one isn\'t');
+  assert.deepEqual(version.prices, { 1: { price: 50000, coupons: 0 }, 200: { price: 9, coupons: 3 }, [0x224]: { price: 8000, coupons: 0 } },
+    'only prices other than the item\'s own, of items there are');
+  assert.deepEqual(se.itemPrice(on, version, 1), { price: 50000, coupons: 0 });
+  assert.deepEqual(se.itemPrice(on, version, 13), { price: 300, coupons: 0 });
+  const lines = se.compileEdits(on, version).text.trim().split('\n');
+  assert.ok(lines.includes(`shop 0 13 1 ${0x224}`), lines.join('\n'));
+  assert.ok(lines.includes('price 1 50000 0') && lines.includes('price 200 9 3') && lines.includes(`price ${0x224} 8000 0`), lines.join('\n'));
+  assert.ok(!lines.some(line => line.startsWith('price 13 ')), 'an item at its own price has no line');
+  assert.equal(se.summarize(on, version).prices, 3);
+  // a later item a shop sells always has its price written, so the game charges what the editor shows
+  const plain = se.normalizeVersion({ name: 'Plain', shops: { 0: [0x224] } }, on);
+  assert.ok(se.compileEdits(on, plain).text.includes(`price ${0x224} 200 0`));
+  // turned off, the shop and the version keep it, and the game neither sells nor prices it
+  const off = withLater(coloData(), { available: false });
+  const kept = se.normalizeVersion(version, off);
+  assert.deepEqual(kept.shops[0], [13, 1, 0x224]);
+  const left = se.compileEdits(off, kept);
+  assert.ok(left.text.includes('shop 0 13 1\n') && !left.text.includes(`price ${0x224} `), left.text);
+  assert.equal(left.skipped.goods, 1);
+  // a game from before prices: no price lines
+  const old = withLater(coloData());
+  old.later.prices = { ok: false };
+  const older = se.compileEdits(old, se.normalizeVersion(version, old));
+  assert.ok(!older.text.includes('price '), older.text);
+  assert.equal(older.skipped.prices, 3);
+});
+
+test('a Pokémon made a Shadow Pokémon: a story trainer\'s only, as many as the game has extra ids for, each an addshadow line', () => {
+  const data = withLater(coloData(), { shadows: { ok: true, pool: 1 } });
+  data.trainers = [{ ...data.trainers[0], group: 'Story' }, { ...data.trainers[0], key: 't600', index: 600, group: 'Colosseum battles (Level 100)' }];
+  const version = se.normalizeVersion({ name: 'Shadows', trainers: {
+    t20: [member({ addShadow: true }), member({ species: 4, addShadow: true }), { shadow: 5 }, null, null, null],
+    t600: [member({ addShadow: true }), null, null, null, null, null] } }, data);
+  assert.equal(version.trainers.t20[0].addShadow, true);
+  assert.equal(version.trainers.t20[1].addShadow, undefined, 'past the game\'s extra Shadow ids');
+  assert.equal(version.trainers.t600[0].addShadow, undefined, 'not a story trainer');
+  const lines = se.compileEdits(data, version).text.trim().split('\n');
+  assert.ok(lines.includes('addshadow 0 20 0 10 0 0 0 0'), lines.join('\n'));
+  assert.ok(lines.some(line => line.startsWith('row 0 100 ')), 'its row goes too, unchanged as it is');
+  const old = se.compileEdits(withLater(data, { shadows: { ok: false } }), version);
+  assert.equal(old.skipped.shadows, 1, 'a game from before them plays it as an ordinary Pokémon');
+  assert.ok(!old.text.includes('addshadow'));
+});
+
+test('XD: a Pokémon made a Shadow Pokémon battles with its Shadow moves, on the story deck only', () => {
+  const raw = new Map([['1:7', Buffer.alloc(0x20)], ['2:7', Buffer.alloc(0x20)]]);
+  const team = [{ row: 7, ...member({ nature: 0, gender: 0, ivs: [0, 0, 0, 0, 0, 0] }) }, null, null, null, null, null];
+  const data = withLater({ ...coloData(), game: 'xd', abilityRandom: false, ivRandom: false, raw,
+    moves: [{ id: 33, name: 'Tackle' }, { id: 356, name: 'Shadow Blitz', shadow: true }, { id: 364, name: 'Shadow Bolt', shadow: true }],
+    trainers: [{ key: '1:12', deck: 1, index: 12, group: 'Story', name: 'Cyle', team }, { key: '2:5', deck: 2, index: 5, group: 'Mt. Battle', name: 'Hiker', team }],
+    shadows: {}, decks: { 1: { kind: 1, count: 823 }, 2: { kind: 2, count: 400 } } }, { shadows: { ok: true, pool: 44 } });
+  const version = se.normalizeVersion({ name: 'XD', trainers: { '1:12': [{ ...team[0], addShadow: true, shadowMoves: [364, 33, 0, 0] }, null, null, null, null, null],
+    '2:5': [{ ...team[0], addShadow: true }, null, null, null, null, null] } }, data);
+  assert.deepEqual(version.trainers['1:12'][0].shadowMoves, [364, 0, 0, 0], 'Shadow moves only');
+  assert.equal(version.trainers['2:5'][0].addShadow, undefined, 'Mt. Battle\'s deck has no Shadow Pokémon');
+  const lines = se.compileEdits(data, version).text.trim().split('\n');
+  assert.ok(lines.includes('addshadow 1 12 0 10 364 0 0 0'), lines.join('\n'));
+});
+
 test('sharing: an exported version imports as a new one, renamed when the name is taken, and only into its own game', () => {
   const data = coloData();
   const version = se.normalizeVersion({ name: 'Hard mode', trainers: { t20: [member({ species: 25 }), null, { shadow: 5 }, null, null, null] }, shops: { 0: [1] } }, data);
@@ -114,6 +250,7 @@ test('sharing: an exported version imports as a new one, renamed when the name i
   assert.notEqual(imported.id, version.id);
   assert.deepEqual(imported.trainers, version.trainers);
   assert.deepEqual(imported.shops, version.shops);
+  assert.deepEqual(imported.prices, version.prices);
   assert.throws(() => se.importVersion(file, { ...data, game: 'xd' }), /for Pokémon Colosseum/);
   assert.throws(() => se.importVersion('{"format":"other"}', data), /isn't a set of story edits/);
   assert.throws(() => se.importVersion('not json', data), /isn't a set of story edits/);
@@ -163,6 +300,15 @@ test('Colosseum\'s disc: its trainers, Shadow Pokémon and shops', withDisc(colo
   assert.equal(data.shops[3].name, 'Phenac City Poké Mart');
 });
 
+test('Colosseum\'s disc: Fein, who battles under the player\'s name at Outskirt Stand, is in the editor', withDisc(colosseumDisc), () => {
+  const data = se.readStoryData(colosseumDisc);
+  const fein = data.trainers.find(trainer => trainer.key === 't472');
+  assert.equal(`${fein.className} ${fein.name}`, 'Shady Guy Fein');
+  assert.deepEqual(fein.team.filter(Boolean).map(m => [m.species, m.level]).slice(0, 2), [[176, 20], [391, 68]]);
+  const place = data.places.find(area => area.rooms.some(room => room.cards.some(card => card.stages.some(stage => stage.keys.includes('t472')))));
+  assert.equal(place?.name, 'Outskirt Stand');
+});
+
 test('XD\'s disc: its decks\' trainers, Shadow Pokémon and shops', withDisc(xdDisc), () => {
   const data = se.readStoryData(xdDisc);
   assert.equal(data.game, 'xd');
@@ -171,6 +317,39 @@ test('XD\'s disc: its decks\' trainers, Shadow Pokémon and shops', withDisc(xdD
   const resix = data.trainers.find(trainer => trainer.key === '1:33');
   assert.equal(`${resix.className} ${resix.name}`, 'Cipher Peon Resix');
   assert.ok(data.shadows[73].fixed, 'XD-001 keeps its species');
+});
+
+// "Use competitive moves" against the game's Competitive movesets: rows of its COLO_RANDOMIZER_TRACE log
+function competitive(data, sets, id, level, careful = false) {
+  const { pick } = require('../src/competitive-moves');
+  const learned = data.species.find(each => each.id === id).learnset.filter(([at]) => at <= level).map(([, move]) => move);
+  const own = [...new Set(learned.reverse())].slice(0, 4).reverse();
+  while (own.length < 4) own.push(0);
+  const moves = new Set(data.moves.map(move => move.id));
+  return pick({ list: sets.species[id], level, own, known: move => moves.has(move), attack: new Set(sets.attack), partner: new Set(sets.partner), careful });
+}
+
+test('Colosseum\'s disc: competitive moves as the game picks them', withDisc(colosseumDisc), () => {
+  const data = se.readStoryData(colosseumDisc), sets = se.competitiveSets(data, {}, { battleRules: 3, mechanics: [] });
+  assert.equal(sets.era, 3);
+  assert.deepEqual(competitive(data, sets, 335, 100, true), [238, 282, 157, 252], 'row 9, on a team with a Shadow Pokémon');
+  assert.deepEqual(competitive(data, sets, 279, 100, true), [348, 242, 164, 73], 'row 10');
+  assert.ok(sets.attack.includes(49) && !sets.attack.includes(68), 'Sonic Boom does damage, Counter doesn\'t count');
+  assert.ok(sets.partner.includes(89) && sets.partner.includes(153) && !sets.partner.includes(57), 'Earthquake and Explosion hit a partner; Surf doesn\'t under Colosseum\'s rules');
+  const later = se.competitiveSets(data, { moves: [{ id: 355 + 3 }] }, { battleRules: 7, mechanics: ['physicalSpecialSplit'] });
+  assert.equal(later.era, 7);
+  assert.ok(later.partner.includes(57), 'Surf hits everyone around under later rules');
+  assert.ok(Object.values(later.species).some(list => list.some((move, i) => i % 2 === 0 && move >= 358)), 'later moves by the game\'s numbers');
+});
+
+test('XD\'s disc: competitive moves as the game picks them', withDisc(xdDisc), () => {
+  const data = se.readStoryData(xdDisc), sets = se.competitiveSets(data, {}, { battleRules: 3, mechanics: [] });
+  assert.deepEqual(competitive(data, sets, 187, 20), [227, 73, 76, 14], 'deck 1 row 2');
+  assert.deepEqual(competitive(data, sets, 297, 20), [240, 58, 57, 73], 'deck 1 row 3');
+  assert.deepEqual(sets.partner, [], 'XD keeps every move');
+  const later = se.competitiveSets(data, {}, { battleRules: 6, mechanics: ['physicalSpecialSplit'] });
+  assert.equal(later.era, 6);
+  assert.ok(Object.values(later.species).every(list => list.every((move, i) => i % 2 || move < 355 || move >= 375)), 'XD\'s later moves come past its Shadow moves');
 });
 
 // The places a room's cards are in: { area, room, card } for a trainer's key
@@ -222,4 +401,37 @@ test('both discs: every trainer\'s battle model, read as its portrait draws it',
     assert.equal(clip.frames, 1);
     assert.equal(clip.values.length, model.joints.length * 9, `${data.game}: its idle's first frame`);
   }
+});
+
+test('the disc names only its own 77 abilities, not the text after them', () => {
+  // past Cacophony the messages are other text: 3204 is Adamant, where Mold Breaker (104) would be
+  const messages = new Map([[3101, 'Stench'], [3176, 'Cacophony'], [3177, 'Air Lock'], [3201, 'Hardy'], [3204, 'Adamant'], [3207, 'Docile']]);
+  const names = se.abilityNames(messages);
+  assert.equal(names[1], 'Stench');
+  assert.equal(names[77], 'Air Lock');
+  assert.equal(names[104], undefined);
+  assert.equal(names[107], undefined);
+  assert.deepEqual(Object.keys(names).map(Number), [1, 76, 77]);
+});
+
+test('a hidden ability: Colosseum\'s ability byte 2, XD\'s 0x40 of the last byte, played where the game takes it and the mechanic is on', () => {
+  const hidden = (ok, on) => ({ ...withLater(coloData()), later: { ...withLater(coloData()).later, hidden: { ok, on } } });
+  const data = hidden(true, true), team = data.trainers[0].team;
+  const version = se.normalizeVersion({ name: 'Hidden', trainers: { t20: [{ ...team[0], ability: 2 }, { ...team[1], ability: 1 }, { shadow: 5 }, null, null, null] } }, data);
+  assert.equal(version.trainers.t20[0].ability, 2, 'an edit keeps it');
+  const row = (compiled, n) => Buffer.from(compiled.text.split('\n').find(line => line.startsWith(`row 0 ${n} `)).split(' ')[3], 'hex');
+  const played = se.compileEdits(data, version);
+  assert.equal(row(played, 100)[0], 2);
+  assert.equal(row(played, 101)[0], 1, 'the second ability as before');
+  assert.equal(played.skipped.hidden, 0);
+  for (const [ok, on] of [[false, true], [true, false]]) {
+    const first = se.compileEdits(hidden(ok, on), version);
+    assert.equal(row(first, 100)[0], 0, `the first ability (game takes it: ${ok}, mechanic on: ${on})`);
+    assert.equal(first.skipped.hidden, 1);
+  }
+  // XD: the ability bit stays clear, and the row says so in its last byte, kept as it reads back
+  const xd = se.xdRow(null, { ...member({ species: 25, nature: 3, gender: 1, ivs: [0, 0, 0, 0, 0, 0] }), ability: 2 });
+  assert.equal(xd[0x1e], 3 << 3 | 1 << 1);
+  assert.equal(xd[0x1f], 0x40);
+  assert.equal(se.xdRow(xd, { ...member({ species: 25 }), nature: null, ability: 1 })[0x1f], 0x80, 'random, its second ability: no hidden mark');
 });

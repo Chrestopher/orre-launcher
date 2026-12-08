@@ -19,7 +19,7 @@ const { decodePng } = require('./pokemon-packs');
 const { png } = require('./pokedex');
 const { colosseumPkx } = require('./xd-disc');
 
-const VERSION = 3;          // of what bake makes: a new one makes every look again (2: the faces' blink frames, and regions sorted by where they're drawn; 3: small textures judged at the disc's size)
+const VERSION = 4;          // of what bake makes: a new one makes every look again (2: the faces' blink frames, and regions sorted by where they're drawn; 3: small textures judged at the disc's size; 4: white regions' lightest texels repainted, Michael's Snag Machine)
 const PKX_HEADER = 0x40;
 const RGBA8 = 6;
 const KEPT = 8;             // looks kept made, the newest

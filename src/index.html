@@ -474,6 +474,8 @@
           <label class="switch se-play"><span><strong>Play with this version</strong></span><input id="story-play" type="checkbox"><i></i></label>
         </div>
         <p id="story-status" class="se-status" role="status"></p>
+        <div id="story-teams-note" class="se-teams-note" hidden><p id="story-teams-text"></p>
+          <div id="story-show" class="se-seg se-show" role="tablist" aria-label="Teams shown"><button type="button" role="tab" data-show="disc">The disc's teams</button><button type="button" role="tab" data-show="run">Your run</button></div></div>
         <div class="se-body">
           <aside class="se-side">
             <div id="story-views" class="se-views" role="tablist" aria-label="Show">
@@ -557,7 +559,7 @@
             <div class="settings-group">
               <label class="switch"><span><strong>Skip movies</strong><small>Straight past the logos and the game's movies, and XD's opening ship scene.</small></span><input id="skipMovies" type="checkbox"><i></i></label>
               <label class="field"><span>Text speed<small>How fast conversations and other messages print. Fast prints three times as fast as the original, Instant shows each page at once. A message still waits for your button. Battle messages already show at once in both games, so battles play as before.</small></span><select id="textSpeed"><option value="normal">Normal (original)</option><option value="fast">Fast</option><option value="instant">Instant</option></select></label>
-              <label class="field"><span>Fast-forward button<small>Fast-forward is L + R together: both triggers, or both bumpers, on a controller, and Q + E or Tab on the keyboard. Hold runs the game faster while you hold them. Press to turn on and off runs it faster from one press until the next, and shows Fast-forward at the top right while it's on.</small></span><select id="fastForward"><option value="hold">Hold</option><option value="toggle">Press to turn on and off</option></select></label>
+              <label class="field"><span>Fast-forward button<small>Fast-forward is L + R together: both triggers, or both bumpers, on a controller, and Q + E or Tab on the keyboard. Hold runs the game faster while you hold them. Press to turn on and off runs it faster from one press until the next, and shows Fast-forward at the top right while it's on. In online co-op the host's fast-forward runs both games, so the joining player's own button does nothing there.</small></span><select id="fastForward"><option value="hold">Hold</option><option value="toggle">Press to turn on and off</option></select></label>
               <label class="field"><span>Fast-forward speed<small>How many times faster the game runs while fast-forwarding. A slower computer may not reach the faster speeds.</small></span><select id="fastForwardSpeed"><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option></select></label>
               <label class="switch"><span><strong>Speed up sound effects</strong><small>Sound effects and cries play faster and higher while fast-forwarding, so they end with the move or scene they go with instead of playing on for seconds. Music plays as it does.</small></span><input id="fastForwardSounds" type="checkbox"><i></i></label>
             </div>
@@ -1178,6 +1180,7 @@
   <script src="presets.js"></script>
   <script src="activity-log.js"></script>
   <script src="changelog-text.js"></script>
+  <script src="competitive-moves.js"></script>
   <script src="update-status.js"></script>
   <script src="gamepad-nav.js"></script>
   <script src="play-stage.js"></script>

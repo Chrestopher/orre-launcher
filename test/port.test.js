@@ -880,6 +880,33 @@ test('the build runs a job a core, but no more than about 1.5 GB of memory each,
   assert.equal(port.buildJobs(0, 0), 2);
 });
 
+test("on macOS the converters count the memory Activity Monitor calls free, not only untouched pages", () => {
+  // a 24 GB M4's vm_stat (player report, Dec 7): os.freemem() said 78 MB, which held the converters to one worker
+  const vmStat = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    'Pages free:                               41002.',
+    'Pages active:                            570718.',
+    'Pages inactive:                          565322.',
+    'Pages speculative:                         8714.',
+    'Pages throttled:                              0.',
+    'Pages wired down:                        204359.',
+    'Pages purgeable:                          14161.',
+    '"Translation faults":               12926560552.',
+    'File-backed pages:                       492425.',
+    'Anonymous pages:                         652329.',
+    'Pages stored in compressor:              479325.',
+  ].join('\n');
+  // free + file-backed + purgeable pages: (41002 + 492425 + 14161) × 16 KB, about 8.4 GB
+  assert.equal(port.macAvailableMemory(vmStat), 547588 * 16384);
+  assert.equal(port.availableMemory('darwin', () => vmStat), 547588 * 16384);
+  assert.equal(port.converterJobs(10, port.availableMemory('darwin', () => vmStat)), 10);
+  // a report it can't read falls back to Node's figure, as on other systems
+  assert.equal(port.macAvailableMemory(''), 0);
+  assert.equal(port.macAvailableMemory('Pages free: 12.'), 0);
+  assert.equal(port.availableMemory('darwin', () => ''), os.freemem());
+  assert.equal(port.availableMemory('linux', () => { throw new Error('not read on Linux'); }), os.freemem());
+});
+
 test("the setup guide's settings take only its own keys, and new battle rules start from their preset", () => {
   const settings = port.normalizeSettings({ battleRules: 4, mechanicChanges: { zMoves: true }, textures: true, expAll: false });
   assert.deepEqual(settings.mechanicChanges, { zMoves: true });

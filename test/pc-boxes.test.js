@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { FILE, extraBoxPokemon, stampedHash, fnv32, fnv64 } = require('../src/pc-boxes');
+const { FILE, BANKS, extraBoxPokemon, readExtra, writeStamp, stampedHash, fnv32, fnv64 } = require('../src/pc-boxes');
 const saves = require('../src/saves');
 
 const STAMP = 8 + 0x1df60, BOX_SIZE = 0x24a4, EXTRA_SIZE = 7 * BOX_SIZE, ENTRY_SIZE = 0x20 + EXTRA_SIZE;
@@ -81,11 +81,39 @@ test('backups keep the boxes file with the save', () => {
   const backups = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-boxes-backups-'));
   try {
     fs.writeFileSync(path.join(dir, 'pokemon_colosseum.dat'), 'save');
+    fs.writeFileSync(path.join(dir, 'pokemon_colosseum.boxes2'), 'boxes 11 to 32');
     const backup = saves.backupSaves(dir, backups);
-    assert.deepEqual(fs.readdirSync(path.join(backup.directory, 'files')).sort(), ['pokemon_colosseum.boxes', 'pokemon_colosseum.dat']);
+    assert.deepEqual(fs.readdirSync(path.join(backup.directory, 'files')).sort(), ['pokemon_colosseum.boxes', 'pokemon_colosseum.boxes2', 'pokemon_colosseum.dat']);
     assert.equal(fs.statSync(path.join(backup.directory, 'files', FILE)).size, ENTRY_SIZE);
   } finally {
     fs.rmSync(dir, { recursive: true });
     fs.rmSync(backups, { recursive: true });
   }
+});
+
+test('boxes 11 to 32 are a second bank: .boxes2, its own stamp, counted with boxes 4 to 10', () => {
+  const second = BANKS.colosseum[1];
+  assert.deepEqual([second.file, second.stamp, second.first, second.count], ['pokemon_colosseum.boxes2', 8 + 0x1df40, 10, 22]);
+  const four = boxes([[0, 0]]);
+  const rest = Buffer.alloc(22 * BOX_SIZE);
+  rest.writeUInt16BE(25, 21 * BOX_SIZE + 0x14 + 29 * 0x138);   // box 32, slot 30
+  const head = Buffer.alloc(0x20);
+  head.writeUInt32BE(0x43504245, 0); head.writeUInt32BE(1, 4); head.writeUInt32BE(1, 8); head.writeUInt32BE(rest.length, 12);
+  head.writeBigUInt64BE(fnv64(rest), 16); head.writeUInt32BE(fnv32(head.subarray(0, 28)), 28);
+  const dir = card(entry(four));
+  fs.writeFileSync(path.join(dir, second.file), Buffer.concat([head, rest]));
+  try {
+    const plain = stamped(fnv64(four));
+    const { extra: without } = readExtra(dir, plain);
+    assert.equal(without.length, 29 * BOX_SIZE, 'no stamp for boxes 11 to 32 (a build with 10 boxes): empty ones');
+    assert.equal(extraBoxPokemon(dir, plain), 1);
+    writeStamp(plain, fnv64(rest), second);
+    assert.equal(plain.readUInt32BE(second.stamp + 4), 1 << 16 | 22);
+    assert.equal(stampedHash(plain), fnv64(four), 'the first stamp is left as it was');
+    const { extra, hashes } = readExtra(dir, plain);
+    assert.deepEqual(hashes, [fnv64(four), fnv64(rest)]);
+    assert.equal(extra.readUInt16BE(28 * BOX_SIZE + 0x14 + 29 * 0x138), 25);
+    assert.equal(extraBoxPokemon(dir, plain), 2);
+    assert.equal(readExtra(dir, Buffer.alloc(0x1e000)).extra, null, 'a save with neither stamp has none');
+  } finally { fs.rmSync(dir, { recursive: true }); }
 });

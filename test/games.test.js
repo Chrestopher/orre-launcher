@@ -436,6 +436,8 @@ test('each game has its own HD texture pack: Colosseum its pinned one, XD its ow
   const pbr = require('../src/pbr-texture-pack.json');
   assert.ok(pbr.leaveOut.length > 0);
   for (const name of pbr.leaveOut) assert.match(name, /^tex1_\w+\.png$/);
+  // Bidoof's and Bibarel's 64x64 box pictures (RGBA8), whose eyes the upscaler smoothed away
+  for (const name of ['tex1_64x64_934923e63ab9ff1b_6.png', 'tex1_64x64_a59c99aeaba7cdbe_6.png']) assert.ok(pbr.leaveOut.includes(name), name);
   const pbrWork = path.join(root, 'pbr');
   assert.deepEqual(port.dropLeftOutPbrTextures(pbrWork), [], 'nothing to drop before the PBR pack is installed');
   const pbrFolder = port.pbrTextureFolder(pbrWork);

@@ -82,3 +82,11 @@ test('the Mega Evolution effect is named to the game only when it is this versio
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('3DS ROM: Sun and Moon have models up to #802, Ultra Sun and Ultra Moon up to #807', () => {
+  assert.equal(usumRom.lastSpecies({ ultra: true }), 807);
+  assert.equal(usumRom.lastSpecies({ ultra: false }), 802);
+  assert.equal(usumRom.lastSpecies(null), 807);   // (no ROM read: nothing is left out)
+  for (const [code, game] of Object.entries(usumRom.GAMES))
+    assert.equal(usumRom.lastSpecies(game), code.startsWith('CTR-P-A2') ? 807 : 802);
+});
