@@ -2564,25 +2564,28 @@ function storyDiscData(rom = port.validateRom(config.rom, config.game)) {
 // The Story editor's later generations' and packs' Pokémon, their moves and the later held items (story-edits.js
 // laterOf), by the game's own numbers: every one an edit may keep (all seven generations', the packs' there now), each
 // `available` as the player's settings give the game it now (as preparePlayPacks makes them, and the held items as Edit
-// Pokémon allows them); and Shadow Pokémon an edit adds. A game that doesn't take them (from before them) has none
-// available. Without Colosseum's disc to read them from (XD's later Pokémon are made from it), `partial`: an edit keeps
+// Pokémon allows them, or a shop sells them); Shadow Pokémon an edit adds; and whether the game takes the prices the editor
+// gives items (`prices`). A game that doesn't take them (from before them) has none available. Without Colosseum's disc to read them from (XD's later Pokémon are made from it), `partial`: an edit keeps
 // what it has, unnamed. Kept while nothing it's made from changes.
 let storyLaterMade = null;
 const STORY_ALL_GENERATIONS = { battleRules: 7, generationPokemon: [4, 6, 7] };
 function storyLater(discData, rom, root = config.repo) {
   const game = discData.game;
-  let takes = true;
-  try { takes = !binaryReady(root) || onlineFeatures(root, game).storyLater; } catch (_) { /* not set up yet: as the next game will */ }
-  const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] };
+  let takes = true, priced = true;
+  try {
+    const features = binaryReady(root) ? onlineFeatures(root, game) : null;
+    if (features) { takes = features.storyLater; priced = features.storyPrices; }
+  } catch (_) { /* not set up yet: as the next game will */ }
+  const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] }, prices = { ok: priced };
   const chosen = generations.normalize(withFairyType(config.settings || {}));
   let disc = null, packsStamp = 0;
   try { if (supports('pokemonPacks') || supports('generations')) disc = packsDisc(rom, 'The Story editor\'s later Pokémon are read'); } catch (_) { /* no Colosseum disc for XD's */ }
   try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
-  const key = JSON.stringify([game, rom, disc, takes, chosen, packsStamp, tradeReceiver(game)]);
+  const key = JSON.stringify([game, rom, disc, takes, priced, chosen, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
-  let later = { species: [], moves: [], items: [], shadows, partial: !disc };
+  let later = { species: [], moves: [], items: [], shadows, prices, partial: !disc };
   if (disc) {
-    try { later = { ...storyLaterLists(discData, disc, chosen, takes), shadows }; }
+    try { later = { ...storyLaterLists(discData, disc, chosen, takes), shadows, prices }; }
     catch (error) { log(`Story editor: the later generations' Pokémon couldn't be read (${error.message}).`); later.partial = true; }
   }
   try { later.sets = storyEdits.competitiveSets(discData, later, chosen); }
@@ -2621,7 +2624,8 @@ function storyLaterLists(discData, disc, chosen, takes) {
     : id >= 0x2d6 && id <= 0x2f7 ? receiver.gen6Items || mechanics.includes('zMoves')
       : id >= 0x2ec ? receiver.gen7Items || mechanics.includes('gen7Items')
         : id >= 0x28a ? receiver.gen6Items || mechanics.includes('items') : receiver.laterItems;
-  const ownItems = new Set(discData.items.map(item => item.id)), items = [];
+  // (each priced as the game's own row has it: generations/item-prices.json)
+  const ownItems = new Set(discData.items.map(item => item.id)), items = [], prices = require('./generations/item-prices.json').prices;
   for (const generation of [4, 6, 7]) {
     for (const item of require(`./generations/gen${generation}-items.json`).items) {
       const id = tradeConvert.itemFromColosseum(game, item.id);
@@ -2629,7 +2633,7 @@ function storyLaterLists(discData, disc, chosen, takes) {
       // (`group`: the list's heading and the setting that turns it on, story-editor-page.js ITEM_GROUPS)
       const group = item.id >= 0x2a5 && item.id <= 0x2d5 ? 'mega' : item.id >= 0x2d6 && item.id <= 0x2f7 ? 'z'
         : item.id >= 0x2ec ? 'gen7' : item.id >= 0x28a ? 'gen6' : 'gen4';
-      items.push({ id, name: item.name, price: 0, group, available: takes && holds(item.id) });
+      items.push({ id, name: item.name, price: prices[item.id] ?? 0, coupons: 0, group, available: takes && holds(item.id) });
     }
   }
   return { species, moves, items, partial: false };
@@ -4116,13 +4120,15 @@ function onlineFeatures(root, id = config.game) {
         battle: battleVersion(bytes),
         // the Story editor's trainers and shops (host/storyedits.c)
         storyEdits: bytes.includes('story edits: '), storyLater: bytes.includes('story edits: shadows and later species'),
+        // and the prices the editor gives items (price lines)
+        storyPrices: bytes.includes('story edits: prices'),
         // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
         storyTeams: bytes.includes('story teams: ') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, storyEdits: false, storyLater: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, storyEdits: false, storyLater: false, storyPrices: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }

@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Story editor: give any item in a shop a price, in Poké Dollars or, at a Poké Coupon exchange, in Poké Coupons, with the box beside it. It costs that in every shop that sells it, so the Master Ball, Safari Ball and Moon Stone the disc has no price for (and sold for free) can cost what you like. Shops can also sell the later games' items you've turned on under Settings → Later generations, Mega Stones and Z-Crystals among them, at the later games' prices.",
       "Fixed making 3DS and Battle Revolution Pokémon assets on a Mac taking far longer than before, one Pokémon at a time: the launcher read only the memory nothing uses at all, which macOS keeps small, as all it had. It counts the memory Activity Monitor calls free now, so a Mac makes them several at once again.",
       "Story editor: with a randomized run or Difficulty on, a note above the teams says they're the disc's, not the ones in your game, and Your run beside it shows each trainer's Pokémon as your game has them, marking what your run, Difficulty or your version changed. Your game fills it in when it loads your save.",
       "Fixed Apply to current save (Settings → Randomizer) putting Shadow Pokémon you'd already snagged back to the original ones in the Snag List and in your run when the launcher couldn't tell what they were: it asks you to open your save in the game once first instead.",
@@ -164,6 +165,7 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "The game now charges the prices the Story editor gives items in its shops.",
       "The game now tells the launcher each trainer's Pokémon in your randomized run or with Difficulty on, for the Story editor's Your run.",
       "When the game stops responding on Windows, the activity log now notes where it stopped after 5 seconds, as soon as Windows offers to close it, instead of after 10, so a bug report sent with Send logs shows what froze it even if you close the game straight away.",
       "When the graphics driver stops and resets while you play with the Vulkan renderer, often under a heavy load such as streaming, the game now says so and suggests updating the driver or choosing OpenGL under Settings, Graphics, Renderer, instead of only saying it stopped after an error, and Send logs includes its crash report.",

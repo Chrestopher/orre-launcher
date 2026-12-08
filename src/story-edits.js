@@ -13,7 +13,9 @@
 // or Shadow ids (a bit each at +4) whose DDPK row (DeckData_DarkPokemon) names the story's DPKM row they battle with.
 // A Shadow Pokémon is one Pokémon wherever it is met (each rematch until it's snagged), so it's edited once, by its
 // Shadow id. The shops (both games) are the pocket_menu rel's: a 4-byte row each (messages, kind, where its list
-// starts) and the lists, item ids each ended by a 0.
+// starts) and the lists, item ids each ended by a 0. A shop sells the disc's items and the later generations' (main.js
+// storyLaterLists: the game has rows for them under their rules), each at its own price in Poké Dollars and in Poké
+// Coupons (its item row's +6 and +8): a version may give an item other prices, which are its prices in every shop.
 const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
@@ -24,6 +26,7 @@ const FORMAT_VERSION = 1;
 const TEAM = 6;
 const MAX_LEVEL = 100;
 const MAX_SHOP_ITEMS = 100;
+const MAX_PRICE = 0xffff;   // (an item row's u16)
 const MAX_VERSIONS = 50;
 const NAME_LENGTH = 40;
 const STATS = ['HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed'];
@@ -619,6 +622,18 @@ function idsOf(data) {
   idSets.set(data, sets);
   return sets;
 }
+// An item of the disc's or the later generations', by the game's number
+const itemMaps = new WeakMap();
+function itemOf(data, id) {
+  if (!itemMaps.has(data)) itemMaps.set(data, new Map([...laterOf(data).items, ...data.items].map(item => [item.id, item])));
+  return itemMaps.get(data).get(id) || null;
+}
+// What an item costs with a version's prices: { price, coupons } (Poké Dollars, Poké Coupons)
+function itemPrice(data, version, id) {
+  const item = itemOf(data, id), own = version?.prices?.[id];
+  return { price: own?.price ?? item?.price ?? 0, coupons: own?.coupons ?? item?.coupons ?? 0 };
+}
+
 // A trainer whose Pokémon may be made Shadow Pokémon: the story's (XD: its story deck's)
 const takesAddedShadow = (trainer, data) => trainer?.group === 'Story' && (data.game !== 'xd' || trainer.deck === 1);
 
@@ -683,7 +698,7 @@ function versionName(value, fallback = 'My edits') {
 function normalizeVersion(input, data = null) {
   const version = { id: typeof input?.id === 'string' && /^[\w-]{1,40}$/.test(input.id) ? input.id : newId(),
     name: versionName(input?.name), created: int(input?.created, 0, 8.64e15, Date.now()), updated: int(input?.updated, 0, 8.64e15, Date.now()),
-    trainers: {}, shadows: {}, shops: {} };
+    trainers: {}, shadows: {}, shops: {}, prices: {} };
   const trainers = input?.trainers && typeof input.trainers === 'object' ? input.trainers : {};
   const known = data ? new Map(data.trainers.map(trainer => [trainer.key, trainer])) : null;
   for (const [key, slots] of Object.entries(trainers)) {
@@ -715,14 +730,26 @@ function normalizeVersion(input, data = null) {
     if (shadow.fixed) edited.species = shadow.member.species;
     version.shadows[id] = edited;
   }
+  // (a shop sells the disc's items and the later generations'; without their lists, `partial`, it keeps what it has)
+  const lenient = Boolean(data && laterOf(data).partial), itemIds = data ? { has: id => idsOf(data).known.items.has(id) || lenient } : null;
   const shops = input?.shops && typeof input.shops === 'object' ? input.shops : {};
   for (const [id, list] of Object.entries(shops)) {
     if (!/^\d+$/.test(id) || !Array.isArray(list)) continue;
     if (!data) { version.shops[id] = list; continue; }
     const shop = data.shops[Number(id)];
     if (!shop || shop.locked) continue;
-    const itemIds = new Set(data.items.map(item => item.id));
     version.shops[id] = [...new Set(list.map(item => int(item, 1, 0xffff, 0)).filter(item => itemIds.has(item)))].slice(0, MAX_SHOP_ITEMS);
+  }
+  // the prices it gives items, only those other than the item's own
+  const prices = input?.prices && typeof input.prices === 'object' ? input.prices : {};
+  for (const [id, entry] of Object.entries(prices)) {
+    if (!/^\d+$/.test(id) || !entry || typeof entry !== 'object') continue;
+    if (!data) { version.prices[id] = entry; continue; }
+    const item = itemOf(data, Number(id));
+    if (!item && !(lenient && Number(id) > 0 && Number(id) <= 0xffff)) continue;
+    const own = { price: item?.price || 0, coupons: item?.coupons || 0 };
+    const price = { price: int(entry.price, 0, MAX_PRICE, own.price), coupons: int(entry.coupons, 0, MAX_PRICE, own.coupons) };
+    if (!item || price.price !== own.price || price.coupons !== own.coupons) version.prices[id] = price;
   }
   return version;
 }
@@ -743,7 +770,7 @@ function normalizeStore(input) {
 // ---- sharing ----
 function exportVersion(version, game) {
   return { format: FORMAT, formatVersion: FORMAT_VERSION, game, name: version.name, exported: new Date().toISOString(),
-    trainers: version.trainers, shadows: version.shadows, shops: version.shops };
+    trainers: version.trainers, shadows: version.shadows, shops: version.shops, prices: version.prices || {} };
 }
 
 // A shared file, as a new version of this game's (its values checked against the disc)
@@ -818,7 +845,7 @@ function playable(member, data, skipped) {
 // The file host/storyedits.c reads, for `version` (normalized against `data`). Only what differs from the disc goes in.
 function compileEdits(data, version) {
   const lines = [`storyedits ${FORMAT_VERSION}`, `# ${version.name.replace(/[\r\n]/g, ' ')}`];
-  const skipped = { pokemon: 0, moves: 0, items: 0, shadows: 0 }, added = [];
+  const skipped = { pokemon: 0, moves: 0, items: 0, shadows: 0, goods: 0, prices: 0 }, added = [];
   // (the trainers in the disc's order, so each added Shadow Pokémon has the same extra Shadow id each time)
   const edited = data.trainers.filter(trainer => version.trainers[trainer.key]).map(trainer => [trainer, version.trainers[trainer.key]]);
   if (data.game === 'colosseum') {
@@ -881,15 +908,30 @@ function compileEdits(data, version) {
     }
     lines.push(...rowLines, ...added);
   }
+  // the shops: an item this play has no row for (a later generation's the settings leave out) isn't sold
+  const { available } = idsOf(data), sold = new Set();
   for (const [id, list] of Object.entries(version.shops)) {
     const shop = data.shops[Number(id)];
     if (!shop || shop.locked || same(shop.items, list)) continue;
-    lines.push(`shop ${id} ${list.join(' ')}`.trim());
+    const goods = list.filter(item => available.items.has(item) || (skipped.goods++, false));
+    for (const item of goods) sold.add(item);
+    lines.push(`shop ${id} ${goods.join(' ')}`.trim());
+  }
+  // the prices: the version's own, and each later item's that a shop sells (the price the editor shows is the one the
+  // game charges, whatever the game's row had); none for a game that doesn't take them
+  const later = new Set(laterOf(data).items.map(item => item.id));
+  const priced = new Set([...Object.keys(version.prices || {}).map(Number), ...[...sold].filter(item => later.has(item))]);
+  for (const item of [...priced].sort((a, b) => a - b)) {
+    if (!available.items.has(item)) continue;
+    if (laterOf(data).prices?.ok === false) { skipped.prices++; continue; }
+    const { price, coupons } = itemPrice(data, version, item);
+    lines.push(`price ${item} ${price} ${coupons}`);
   }
   return { text: lines.join('\n') + '\n', changes: lines.length - 2, skipped };
 }
 
-// How much a version changes, for its summary: trainers, Shadow Pokémon and shops that differ from the disc
+// How much a version changes, for its summary: trainers, Shadow Pokémon and shops that differ from the disc, and items
+// it prices
 function summarize(data, version) {
   const byKey = new Map(data.trainers.map(trainer => [trainer.key, trainer]));
   let trainers = 0, shadows = 0, shops = 0;
@@ -899,7 +941,7 @@ function summarize(data, version) {
   }
   for (const [id, member] of Object.entries(version.shadows)) if (data.shadows[id] && !same(memberFields(data.shadows[id].member), memberFields(member))) shadows++;
   for (const [id, list] of Object.entries(version.shops)) if (data.shops[Number(id)] && !same(data.shops[Number(id)].items, list)) shops++;
-  return { trainers, shadows, shops };
+  return { trainers, shadows, shops, prices: Object.keys(version.prices || {}).length };
 }
 
 // The Story editor's "Use competitive moves" (story-editor-page.js, competitive-moves.js): the moves Showdown's players
@@ -1009,7 +1051,7 @@ function runTeams(data, files) {
   return { trainers, shadows, decks };
 }
 
-module.exports = { abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
+module.exports = { abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_PRICE, MAX_VERSIONS, itemPrice, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
   addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
   normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow,
   RUN_DECKS, parseRunTeams, runTeams };
