@@ -280,9 +280,9 @@ function readCardSave(saveDir) {
   const data = fs.readFileSync(file);
   if (data.length !== SIZE) throw new Error(`This save is damaged: it isn't the size the game writes. ${RESTORE}`);
   const { plain, count, damaged } = newestPlain(data, RESTORE);
-  // Boxes 4 to 10 aren't in the card file (pc-boxes.js): the original game has 3 boxes.
+  // Boxes 4 to 32 aren't in the card file (pc-boxes.js): the original game has 3 boxes.
   return { gci: Buffer.concat([gciHeader(found.mtime), data]), title: TITLE, ...summary(plain, count), damaged,
-    extraBoxPokemon: pcBoxes.extraBoxPokemon(saveDir, plain) };
+    extraBoxPokemon: pcBoxes.extraBoxPokemon(saveDir, plain), retailBoxes: pcBoxes.RETAIL.colosseum };
 }
 
 // A dialog only asks before replacing the name it was given, so never replace a file under a name it wasn't given.
@@ -380,7 +380,13 @@ function readCardSaveFor(saveDir, gameId = 'colosseum') {
     header.writeUInt32BE(stat.readUInt32BE(0x38), 0x3c); // comment address
   }
   header.writeUInt16BE(other.blocks, 0x38);
-  return { gci: Buffer.concat([header, data]), title: other.title, trainer: '', damaged: 0, extraBoxPokemon: 0 };
+  // XD's boxes 9 to 32 aren't in the card file either (pc-boxes.js)
+  let extraBoxPokemon = 0;
+  if (gameId === 'xd') {
+    const pack = require('./xd-save').newestPack(data);
+    if (pack) extraBoxPokemon = pcBoxes.extraBoxPokemon(saveDir, pack.plain, 'xd');
+  }
+  return { gci: Buffer.concat([header, data]), title: other.title, trainer: '', damaged: 0, extraBoxPokemon, retailBoxes: pcBoxes.RETAIL[gameId] || 0 };
 }
 
 // Reads the one gameId save among files (readGciFiles), for another game too.

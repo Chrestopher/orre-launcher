@@ -5953,7 +5953,7 @@ function registerHandlers() {
     if (chosen.canceled || !chosen.filePath) return { cancelled: true };
     const file = gciSave.writeGci(save.gci, chosen.filePath);
     log(`Exported ${save.title} save to ${file}.`);
-    return { file: path.basename(file), trainer: save.trainer, damaged: save.damaged, extraBoxPokemon: save.extraBoxPokemon, randomized: Boolean(saveRun(currentSaveDirectory(), config.game).run) };
+    return { file: path.basename(file), trainer: save.trainer, damaged: save.damaged, extraBoxPokemon: save.extraBoxPokemon, retailBoxes: save.retailBoxes, randomized: Boolean(saveRun(currentSaveDirectory(), config.game).run) };
   }));
   // The Saves tab's list of saves: play on one from the next start, start a new one with the next New Game, or delete one
   // (backed up first). The game's own title chooses too, while it runs: so none of this then.
