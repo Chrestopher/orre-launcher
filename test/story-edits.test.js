@@ -82,7 +82,7 @@ test('nothing changed, nothing for the game but its header', () => {
   const data = coloData();
   const version = se.normalizeVersion({ name: 'Same', trainers: { t20: data.trainers[0].team.map(m => m?.shadow ? { shadow: m.shadow } : m) }, shops: { 0: [13] } }, data);
   assert.equal(se.compileEdits(data, version).changes, 0);
-  assert.deepEqual(se.summarize(data, version), { trainers: 0, shadows: 0, shops: 0 });
+  assert.deepEqual(se.summarize(data, version), { trainers: 0, shadows: 0, shops: 0, prices: 0 });
 });
 
 test('XD: an added Pokémon goes in a row past the deck\'s, and a Shadow Pokémon\'s level and Shadow moves in its DDPK row', () => {
@@ -164,7 +164,7 @@ test('a later generation\'s or a pack\'s Pokémon: kept by an edit, played when 
   assert.deepEqual([turtwig.species, turtwig.moves[0], turtwig.item], [413, 358, 0x224]);
   assert.deepEqual([pack.species, pack.pack], [1000, 'frostfang'], 'a pack\'s Pokémon is found by its pack, whatever its number');
   const played = se.compileEdits(on, version);
-  assert.deepEqual(played.skipped, { pokemon: 0, moves: 0, items: 0, shadows: 0 });
+  assert.deepEqual(played.skipped, { pokemon: 0, moves: 0, items: 0, shadows: 0, goods: 0, prices: 0 });
   assert.equal(Buffer.from(played.text.split('\n').find(line => line.startsWith('row 0 100 ')).split(' ')[3], 'hex').readUInt16BE(0x0a), 413);
   const off = withLater(coloData(), { available: false });
   const kept = se.normalizeVersion(version, off);
@@ -173,6 +173,40 @@ test('a later generation\'s or a pack\'s Pokémon: kept by an edit, played when 
   assert.equal(left.skipped.pokemon, 2);
   assert.ok(!left.text.includes('row 0 100 ') && !left.text.includes('row 0 101 '), 'their places keep the disc\'s');
   assert.equal(se.normalizeVersion(version, coloData()).trainers.t20[0], null, 'unknown to the launcher altogether: dropped');
+});
+
+test('shops: a later item is sold when it\'s on, at the price the editor shows, and a version prices any item in every shop', () => {
+  const on = withLater(coloData());
+  on.later.items[0].price = 200;
+  on.later.prices = { ok: true };
+  const version = se.normalizeVersion({ name: 'Prices', shops: { 0: [13, 1, 0x224, 4242] },
+    prices: { 1: { price: 50000, coupons: 0 }, 13: { price: 300, coupons: 0 }, 200: { price: 9, coupons: 3 }, 0x224: { price: 8000 }, 4242: { price: 1 }, 5: 'no' } }, on);
+  assert.deepEqual(version.shops, { 0: [13, 1, 0x224] }, 'a later item is sold, an unknown one isn\'t');
+  assert.deepEqual(version.prices, { 1: { price: 50000, coupons: 0 }, 200: { price: 9, coupons: 3 }, [0x224]: { price: 8000, coupons: 0 } },
+    'only prices other than the item\'s own, of items there are');
+  assert.deepEqual(se.itemPrice(on, version, 1), { price: 50000, coupons: 0 });
+  assert.deepEqual(se.itemPrice(on, version, 13), { price: 300, coupons: 0 });
+  const lines = se.compileEdits(on, version).text.trim().split('\n');
+  assert.ok(lines.includes(`shop 0 13 1 ${0x224}`), lines.join('\n'));
+  assert.ok(lines.includes('price 1 50000 0') && lines.includes('price 200 9 3') && lines.includes(`price ${0x224} 8000 0`), lines.join('\n'));
+  assert.ok(!lines.some(line => line.startsWith('price 13 ')), 'an item at its own price has no line');
+  assert.equal(se.summarize(on, version).prices, 3);
+  // a later item a shop sells always has its price written, so the game charges what the editor shows
+  const plain = se.normalizeVersion({ name: 'Plain', shops: { 0: [0x224] } }, on);
+  assert.ok(se.compileEdits(on, plain).text.includes(`price ${0x224} 200 0`));
+  // turned off, the shop and the version keep it, and the game neither sells nor prices it
+  const off = withLater(coloData(), { available: false });
+  const kept = se.normalizeVersion(version, off);
+  assert.deepEqual(kept.shops[0], [13, 1, 0x224]);
+  const left = se.compileEdits(off, kept);
+  assert.ok(left.text.includes('shop 0 13 1\n') && !left.text.includes(`price ${0x224} `), left.text);
+  assert.equal(left.skipped.goods, 1);
+  // a game from before prices: no price lines
+  const old = withLater(coloData());
+  old.later.prices = { ok: false };
+  const older = se.compileEdits(old, se.normalizeVersion(version, old));
+  assert.ok(!older.text.includes('price '), older.text);
+  assert.equal(older.skipped.prices, 3);
 });
 
 test('a Pokémon made a Shadow Pokémon: a story trainer\'s only, as many as the game has extra ids for, each an addshadow line', () => {
@@ -216,6 +250,7 @@ test('sharing: an exported version imports as a new one, renamed when the name i
   assert.notEqual(imported.id, version.id);
   assert.deepEqual(imported.trainers, version.trainers);
   assert.deepEqual(imported.shops, version.shops);
+  assert.deepEqual(imported.prices, version.prices);
   assert.throws(() => se.importVersion(file, { ...data, game: 'xd' }), /for Pokémon Colosseum/);
   assert.throws(() => se.importVersion('{"format":"other"}', data), /isn't a set of story edits/);
   assert.throws(() => se.importVersion('not json', data), /isn't a set of story edits/);
