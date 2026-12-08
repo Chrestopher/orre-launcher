@@ -166,7 +166,12 @@ function pocketRel(disc) {
 }
 
 function colosseumMember(data, row) {
-  const at = COLO.rows.offset + row * COLO.rows.size, species = data.readUInt16BE(at + CR.species);
+  const at = COLO.rows.offset + row * COLO.rows.size;
+  return colosseumRowMember(data.subarray(at, at + COLO.rows.size), row);
+}
+// A Colosseum Pokémon row's member (its own 0x50 bytes), or null for an empty row
+function colosseumRowMember(data, row) {
+  const at = 0, species = data?.length >= COLO.rows.size ? data.readUInt16BE(at + CR.species) : 0;
   if (!species) return null;
   const optional = value => value === RANDOM ? null : value;
   const ivs = Array.from({ length: 6 }, (_, i) => data[at + CR.ivs + i]);
@@ -256,7 +261,11 @@ function groupColosseum(trainers) {
 
 function xdMember(rows, row, count) {
   if (!row || row >= count) return null;
-  const at = row * 0x20, species = rows.readUInt16BE(at + XR.species);
+  return xdRowMember(rows.subarray(row * 0x20, row * 0x20 + 0x20), row);
+}
+// An XD DPKM row's member (its own 0x20 bytes), or null for an empty row
+function xdRowMember(rows, row) {
+  const at = 0, species = rows?.length >= 0x20 ? rows.readUInt16BE(at + XR.species) : 0;
   if (!species) return null;
   const bits = rows[at + XR.bits], random = Boolean(rows[at + XR.random] & 0x80);
   return {
@@ -934,6 +943,73 @@ function competitiveSets(data, later = {}, chosen = {}) {
   return { era, species, attack, partner: game === 'xd' ? [] : partner };
 }
 
+// ---- "Your run": the trainers' Pokémon as the player's game battles them ----
+// The game writes them (host/randomizer.c write_story_teams, COLO_STORY_TEAMS) each time it applies a randomized run or
+// Difficulty to the save in use: Colosseum one file of its table's rows that differ from the disc's; XD a file for each
+// deck it has read (FILE-deck1, -deck2, -deck6), with every trainer's six slots and the story's Shadow Pokémon's DDPK
+// rows. The editor shows them in place of the disc's (story-editor-page.js), and never edits them.
+const RUN_DECKS = [1, 2, 6];
+function parseRunTeams(text) {
+  const lines = String(text || '').split('\n'), head = (lines[0] || '').trim().split(' ');
+  if (head[0] !== 'storyteams' || head[1] !== '1' || !['colosseum', 'xd'].includes(head[2])) return null;
+  const parsed = { game: head[2], deck: head[3] === 'deck' ? Number(head[4]) : 0, run: null, key: '', species: 0, count: 0,
+    rows: new Map(), dtnr: new Map(), ddpk: new Map() };
+  const size = parsed.game === 'xd' ? 0x20 : COLO.rows.size;
+  for (const line of lines.slice(1)) {
+    const parts = line.trim().split(' ');
+    if (parts[0] === 'run' && parts.length === 4) parsed.run = { seed: parts[1].toUpperCase(), options: Number(parts[2]), generations: Number(parts[3]) };
+    else if (parts[0] === 'key') parsed.key = parts.slice(1).join(' ');
+    else if (parts[0] === 'species') parsed.species = Number(parts[1]);
+    else if (parts[0] === 'count') parsed.count = Number(parts[1]);
+    else if (parts[0] === 'row' && parts.length === 3 && parts[2].length === size * 2) parsed.rows.set(Number(parts[1]), Buffer.from(parts[2], 'hex'));
+    else if (parts[0] === 'dtnr' && parts.length === 9) parsed.dtnr.set(Number(parts[1]), { flags: Number(parts[2]), slots: parts.slice(3).map(Number) });
+    else if (parts[0] === 'ddpk' && parts.length === 3 && parts[2].length === XDD.size * 2) parsed.ddpk.set(Number(parts[1]), Buffer.from(parts[2], 'hex'));
+  }
+  return parsed.run ? parsed : null;
+}
+
+// The run's teams from the game's files (parseRunTeams, each already checked against the save's run and the settings):
+// `trainers` {key: [six members or null]} for each trainer whose deck a file has, `shadows` {id: member} for the Shadow
+// Pokémon (with More Shadow Pokémon's and the Story editor's added ones, which the disc hasn't), and `decks` the XD decks
+// shown (Colosseum's one table is [0]).
+function runTeams(data, files) {
+  const trainers = {}, shadows = {}, decks = [];
+  if (data.game === 'colosseum') {
+    const file = files.find(each => each.game === 'colosseum');
+    if (!file) return { trainers, shadows, decks };
+    decks.push(0);
+    const rowOf = row => colosseumRowMember(file.rows.get(row) || data.raw.get(row), row);
+    for (const trainer of data.trainers) trainers[trainer.key] = Array.from({ length: TEAM }, (_, k) => rowOf(trainer.first + k));
+    for (const [id, shadow] of Object.entries(data.shadows)) shadows[id] = rowOf(shadow.member?.row ?? shadow.rows[0]);
+    // an extra Shadow Pokémon (More Shadow Pokémon's, the editor's added ones) is a trainer's row the run gave an id
+    for (const team of Object.values(trainers))
+      for (const member of team) if (member?.shadow && !shadows[member.shadow]) shadows[member.shadow] = member;
+    return { trainers, shadows, decks };
+  }
+  for (const kind of RUN_DECKS) {
+    const file = files.find(each => each.game === 'xd' && each.deck === kind);
+    if (!file) continue;
+    decks.push(kind);
+    const rowOf = row => xdRowMember(file.rows.get(row) || data.raw.get(`${kind}:${row}`), row);
+    const shadowOf = id => {
+      const dark = file.ddpk.get(id);
+      if (!dark) return null;
+      const member = xdRowMember(file.rows.get(dark.readUInt16BE(XDD.row)) || data.raw.get(`1:${dark.readUInt16BE(XDD.row)}`), dark.readUInt16BE(XDD.row));
+      if (!member) return null;
+      return { ...member, shadow: id, level: dark[XDD.level] || member.level, shadowMoves: Array.from({ length: 4 }, (_, i) => dark.readUInt16BE(XDD.moves + i * 2)) };
+    };
+    if (kind === 1) for (const id of file.ddpk.keys()) { const member = shadowOf(id); if (member) shadows[id] = member; }
+    for (const trainer of data.trainers) {
+      if (trainer.deck !== kind) continue;
+      const slots = file.dtnr.get(trainer.index);
+      if (!slots) continue;
+      trainers[trainer.key] = slots.slots.map((ref, k) => !ref ? null : slots.flags & (1 << k) ? shadows[ref] || null : rowOf(ref));
+    }
+  }
+  return { trainers, shadows, decks };
+}
+
 module.exports = { abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
   addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
-  normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow };
+  normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow,
+  RUN_DECKS, parseRunTeams, runTeams };

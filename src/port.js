@@ -573,8 +573,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.pokeCoupons && settings.pokeCoupons !== 1) env.COLO_POKE_COUPONS = String(settings.pokeCoupons);
   // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS, unset when all are off (the game as on the disc). A game from before SETS reads
   // the first five.
-  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)
-    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
+  if (difficultyValue(settings)) env.COLO_DIFFICULTY = difficultyValue(settings);
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
@@ -963,7 +962,13 @@ function gameRuntimeFolders(environment = process.env) {
   return [path.join(environment.MSYS2_ROOT || 'C:\\msys64', 'mingw64', 'bin')];
 }
 
-module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
+// COLO_DIFFICULTY's value for these settings (LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS), or '' with all of them off
+function difficultyValue(settings = {}) {
+  if (!(settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)) return '';
+  return `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
+}
+
+module.exports = { difficultyValue, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,

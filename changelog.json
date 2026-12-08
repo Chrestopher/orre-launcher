@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "Story editor: with a randomized run or Difficulty on, a note above the teams says they're the disc's, not the ones in your game, and that only the Pokémon you change or add replace your run's.",
+      "Story editor: with a randomized run or Difficulty on, a note above the teams says they're the disc's, not the ones in your game, and Your run beside it shows each trainer's Pokémon as your game has them, marking what your run, Difficulty or your version changed. Your game fills it in when it loads your save.",
       "Fixed Apply to current save (Settings → Randomizer) putting Shadow Pokémon you'd already snagged back to the original ones in the Snag List and in your run when the launcher couldn't tell what they were: it asks you to open your save in the game once first instead.",
       "Fixed the Story editor showing a nature in place of some later Pokémon's abilities, such as Adamant for Axew's Mold Breaker and Docile for Croagunk's Anticipation: every ability shows its own name.",
       "Fixed Ferroseed's 3DS model sitting sunk into the floor in battle, its spike and the bottom of its body cut off: it balances on the tip of its bottom spike now. The launcher remakes it by itself.",
@@ -163,6 +163,7 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "The game now tells the launcher each trainer's Pokémon in your randomized run or with Difficulty on, for the Story editor's Your run.",
       "When the game stops responding on Windows, the activity log now notes where it stopped after 5 seconds, as soon as Windows offers to close it, instead of after 10, so a bug report sent with Send logs shows what froze it even if you close the game straight away.",
       "When the graphics driver stops and resets while you play with the Vulkan renderer, often under a heavy load such as streaming, the game now says so and suggests updating the driver or choosing OpenGL under Settings, Graphics, Renderer, instead of only saying it stopped after an error, and Send logs includes its crash report.",
       "Fixed Colosseum's PC with many boxes full: the POKéMON Data panel stayed empty and a Pokémon's summary opened from the box was drawn without its windows or the Pokémon. The PC now loads the pictures of the box you're looking at as you turn to it, so the Pokémon in the panel also shows up sooner.",
