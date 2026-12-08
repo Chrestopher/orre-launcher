@@ -165,6 +165,9 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "Ability Capsule and Ability Patch: buy them for Poké Coupons at Mt. Battle's coupon exchange in both games and use them from the bag on a Pokémon in your party. The Capsule (3,000 coupons) swaps a Pokémon between its two usual abilities, and the Patch (6,000 coupons) switches it to or from its hidden ability. The Capsule comes with Gen 6 items, and the Patch with Gen 6 items and Hidden abilities, under Settings → Later generations → Customize rules.",
+      "With Hidden abilities on, about one in ten Shadow Pokémon, gift Pokémon and XD's Poké Spot Pokémon has its hidden ability, the same each time you meet it. Trainers' own Pokémon are unchanged.",
+      "Fixed the later games' items in XD showing their names in a taller font than the game's own items in the bag and shops: they match the rest of the list now.",
       "Fixed a Pokémon you set in the Story editor battling as a Shadow Pokémon when More Shadow Pokémon (Difficulty) picked a trainer whose every Pokémon you'd changed: it battles just as you set it now, in both games.",
       "The game now charges the prices the Story editor gives items in its shops.",
       "The game now tells the launcher each trainer's Pokémon in your randomized run or with Difficulty on, for the Story editor's Your run.",
