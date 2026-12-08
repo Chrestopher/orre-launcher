@@ -164,7 +164,7 @@ test('a later generation\'s or a pack\'s Pokémon: kept by an edit, played when 
   assert.deepEqual([turtwig.species, turtwig.moves[0], turtwig.item], [413, 358, 0x224]);
   assert.deepEqual([pack.species, pack.pack], [1000, 'frostfang'], 'a pack\'s Pokémon is found by its pack, whatever its number');
   const played = se.compileEdits(on, version);
-  assert.deepEqual(played.skipped, { pokemon: 0, moves: 0, items: 0, shadows: 0, goods: 0, prices: 0 });
+  assert.deepEqual(played.skipped, { pokemon: 0, moves: 0, items: 0, shadows: 0, hidden: 0, goods: 0, prices: 0 });
   assert.equal(Buffer.from(played.text.split('\n').find(line => line.startsWith('row 0 100 ')).split(' ')[3], 'hex').readUInt16BE(0x0a), 413);
   const off = withLater(coloData(), { available: false });
   const kept = se.normalizeVersion(version, off);
@@ -412,4 +412,26 @@ test('the disc names only its own 77 abilities, not the text after them', () => 
   assert.equal(names[104], undefined);
   assert.equal(names[107], undefined);
   assert.deepEqual(Object.keys(names).map(Number), [1, 76, 77]);
+});
+
+test('a hidden ability: Colosseum\'s ability byte 2, XD\'s 0x40 of the last byte, played where the game takes it and the mechanic is on', () => {
+  const hidden = (ok, on) => ({ ...withLater(coloData()), later: { ...withLater(coloData()).later, hidden: { ok, on } } });
+  const data = hidden(true, true), team = data.trainers[0].team;
+  const version = se.normalizeVersion({ name: 'Hidden', trainers: { t20: [{ ...team[0], ability: 2 }, { ...team[1], ability: 1 }, { shadow: 5 }, null, null, null] } }, data);
+  assert.equal(version.trainers.t20[0].ability, 2, 'an edit keeps it');
+  const row = (compiled, n) => Buffer.from(compiled.text.split('\n').find(line => line.startsWith(`row 0 ${n} `)).split(' ')[3], 'hex');
+  const played = se.compileEdits(data, version);
+  assert.equal(row(played, 100)[0], 2);
+  assert.equal(row(played, 101)[0], 1, 'the second ability as before');
+  assert.equal(played.skipped.hidden, 0);
+  for (const [ok, on] of [[false, true], [true, false]]) {
+    const first = se.compileEdits(hidden(ok, on), version);
+    assert.equal(row(first, 100)[0], 0, `the first ability (game takes it: ${ok}, mechanic on: ${on})`);
+    assert.equal(first.skipped.hidden, 1);
+  }
+  // XD: the ability bit stays clear, and the row says so in its last byte, kept as it reads back
+  const xd = se.xdRow(null, { ...member({ species: 25, nature: 3, gender: 1, ivs: [0, 0, 0, 0, 0, 0] }), ability: 2 });
+  assert.equal(xd[0x1e], 3 << 3 | 1 << 1);
+  assert.equal(xd[0x1f], 0x40);
+  assert.equal(se.xdRow(xd, { ...member({ species: 25 }), nature: null, ability: 1 })[0x1f], 0x80, 'random, its second ability: no hidden mark');
 });

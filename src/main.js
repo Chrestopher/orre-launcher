@@ -73,7 +73,8 @@ const xdDiscModule = require('./xd-disc');
 const xdPkx = xdDiscModule.colosseumPkx;
 const texturePackLookup = require('./texture-pack-lookup');
 const { pathToFileURL } = require('node:url');
-const battleData = require('./battle-data').create();
+const battleDataModule = require('./battle-data');
+const battleData = battleDataModule.create();
 const teamSets = require('./team-sets');
 const pokemonPacks = require('./pokemon-packs');
 const hdSprites = require('./hd-sprites');
@@ -2571,22 +2572,26 @@ let storyLaterMade = null;
 const STORY_ALL_GENERATIONS = { battleRules: 7, generationPokemon: [4, 6, 7] };
 function storyLater(discData, rom, root = config.repo) {
   const game = discData.game;
-  let takes = true, priced = true;
+  let takes = true, priced = true, hiddenTaken = true;
   try {
     const features = binaryReady(root) ? onlineFeatures(root, game) : null;
-    if (features) { takes = features.storyLater; priced = features.storyPrices; }
+    if (features) { takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden; }
   } catch (_) { /* not set up yet: as the next game will */ }
   const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] }, prices = { ok: priced };
   const chosen = generations.normalize(withFairyType(config.settings || {}));
+  // a trainer's Pokémon with its hidden ability: the game takes it (`ok`) and the Hidden abilities mechanic is on (`on`)
+  const hidden = { ok: hiddenTaken, on: chosen.mechanics.includes('hiddenAbilities') };
   let disc = null, packsStamp = 0;
   try { if (supports('pokemonPacks') || supports('generations')) disc = packsDisc(rom, 'The Story editor\'s later Pokémon are read'); } catch (_) { /* no Colosseum disc for XD's */ }
   try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
-  const key = JSON.stringify([game, rom, disc, takes, priced, chosen, packsStamp, tradeReceiver(game)]);
+  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, chosen, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
-  let later = { species: [], moves: [], items: [], shadows, prices, partial: !disc };
+  let later = { species: [], moves: [], items: [], shadows, prices, hidden, abilities: {}, partial: !disc };
   if (disc) {
-    try { later = { ...storyLaterLists(discData, disc, chosen, takes), shadows, prices }; }
+    try { later = { ...storyLaterLists(discData, disc, chosen, takes), shadows, prices, hidden, abilities: {} }; }
     catch (error) { log(`Story editor: the later generations' Pokémon couldn't be read (${error.message}).`); later.partial = true; }
+    try { later.abilities = storyAbilities(discData, disc, later.species, chosen); }
+    catch (error) { log(`Story editor: the Pokémon's abilities under your battle rules couldn't be read (${error.message}).`); }
   }
   try { later.sets = storyEdits.competitiveSets(discData, later, chosen); }
   catch (error) { log(`Story editor: the competitive movesets couldn't be read (${error.message}).`); }
@@ -2637,6 +2642,31 @@ function storyLaterLists(discData, disc, chosen, takes) {
     }
   }
   return { species, moves, items, partial: false };
+}
+// Each Pokémon's abilities as the player's battle rules play them, by the game's numbers: { id: [{ slot, name, doc,
+// hidden, off }] }, slot 2 its hidden ability, the lists Edit Pokémon and the team builder offer (battle-data.js
+// rulesSpecies). The disc's own text names only Ruby's abilities, so Breloom would have only Effect Spore: under
+// generation 4's rules it has Poison Heal too, and Technician as its hidden ability. With the Hidden abilities
+// mechanic off, the hidden one is the latest generation's, `off` (an edit may keep it for when it's on). A pack's
+// Pokémon isn't here (the editor lists its pack's own).
+function storyAbilities(discData, disc, laterSpecies, chosen) {
+  const battle = battleData(disc), on = chosen.mechanics.includes('hiddenAbilities');
+  const receiver = { ...tradeReceiver(discData.game), hiddenAbilities: on };
+  const out = {};
+  for (const each of [...discData.species, ...laterSpecies]) {
+    if (each.pack) continue;
+    const id = tradeConvert.speciesToColosseum(discData.game, each.id);
+    const entry = battleDataModule.rulesSpecies(battle, chosen.battleRules, receiver, id);
+    const named = list => (list || []).filter(ability => ability?.name);
+    const list = named(entry?.abilities).filter(ability => on || ability.slot !== 2)
+      .map(ability => ({ slot: ability.slot, name: ability.name, doc: ability.doc || '', ...(ability.slot === 2 ? { hidden: true } : {}) }));
+    if (!list.some(ability => ability.slot === 2)) {
+      const latest = named((battle.generations?.[7]?.species?.[id] || battle.generations?.[6]?.species?.[id])?.abilities).find(ability => ability.slot === 2);
+      if (latest) list.push({ slot: 2, name: latest.name, doc: latest.doc || '', hidden: true, off: true });
+    }
+    if (list.length) out[each.id] = list;
+  }
+  return out;
 }
 // The game's entry of the store, with each version checked against the disc and summed up
 function storyEditorState() {
@@ -2715,6 +2745,7 @@ function prepareStoryEdits(rom, root, game, folder, coop = false) {
     // what the edits have that this play doesn't: a generation's or a pack's Pokémon the settings leave out now
     const left = [[skipped.pokemon, 'Pokémon', 'their places keep the disc\'s'], [skipped.moves, 'moves'], [skipped.items, 'held items'], [skipped.shadows, 'added Shadow Pokémon']]
       .filter(([count]) => count).map(([count, what, how]) => `${count} ${what}${how ? ` (${how})` : ''}`);
+    if (skipped.hidden) log(`Story editor: ${skipped.hidden} trainers' Pokémon have their first ability, not their hidden one: ${data.later.hidden?.ok ? 'turn on Hidden abilities under Settings → Later generations → Customize rules' : 'update the game'} to play with it.`);
     if (left.length) log(`Story editor: left out ${left.join(', ')}: ${skipped.shadows && !data.later.shadows?.ok ? 'update the game to play with them' : 'turn their generations or packs on under Settings → Later generations to play with them'}.`);
     return file;
   } catch (error) {
@@ -3752,8 +3783,8 @@ function editOptionsFor(catalog) {
     if (pack) return { id: pack.id, name: pack.name, stats: pack.stats, growthRate: pack.growthRate, gender: pack.gender, abilityCount: Math.max(1, pack.abilities.length), hasHidden: false };
     const base = savePokemonEdit.defaultSpeciesInfo(id, { gen6Stats: Boolean(catalog.receiver?.gen6Stats) });
     if (!base) return null;
-    const discRow = (rules >= 6 || id >= 520 ? battle.generations?.[6]?.species?.[id] : null)
-      || (rules >= 4 ? battle.generations?.[4]?.species?.[id] : null)
+    // (the entry the editor shows, as the rules play it: Gen 7 rules give Pelipper Drizzle as its second ability)
+    const discRow = battleDataModule.rulesSpecies(battle, rules, catalog.receiver, id)
       || battle.species?.[id]
       || battle.generations?.[6]?.species?.[id]
       || battle.generations?.[4]?.species?.[id];
@@ -4121,14 +4152,14 @@ function onlineFeatures(root, id = config.game) {
         // the Story editor's trainers and shops (host/storyedits.c)
         storyEdits: bytes.includes('story edits: '), storyLater: bytes.includes('story edits: shadows and later species'),
         // and the prices the editor gives items (price lines)
-        storyPrices: bytes.includes('story edits: prices'),
+        storyPrices: bytes.includes('story edits: prices'), storyHidden: bytes.includes('story edits: hidden abilities'),
         // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
         storyTeams: bytes.includes('story teams: ') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, storyEdits: false, storyLater: false, storyPrices: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, storyEdits: false, storyLater: false, storyPrices: false, storyHidden: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }

@@ -1,6 +1,8 @@
 {
   "beta": {
     "launcher": [
+      "Fixed Edit Pokémon changing a Pokémon's ability when you saved it under Gen 7 battle rules, such as Pelipper's Drizzle turning into Keen Eye: it keeps the ability you see on the screen.",
+      "Story editor: each Pokémon's Ability list follows your battle rules, with the abilities later generations gave it, such as Breloom's Poison Heal, and its hidden ability, such as Technician. A trainer's Pokémon battles with its hidden ability when Hidden abilities is on under Settings, Later generations, Customize rules.",
       "Story editor: give any item in a shop a price, in Poké Dollars or, at a Poké Coupon exchange, in Poké Coupons, with the box beside it. It costs that in every shop that sells it, so the Master Ball, Safari Ball and Moon Stone the disc has no price for (and sold for free) can cost what you like. Shops can also sell the later games' items you've turned on under Settings → Later generations, Mega Stones and Z-Crystals among them, at the later games' prices.",
       "Fixed making 3DS and Battle Revolution Pokémon assets on a Mac taking far longer than before, one Pokémon at a time: the launcher read only the memory nothing uses at all, which macOS keeps small, as all it had. It counts the memory Activity Monitor calls free now, so a Mac makes them several at once again.",
       "Story editor: with a randomized run or Difficulty on, a note above the teams says they're the disc's, not the ones in your game, and Your run beside it shows each trainer's Pokémon as your game has them, marking what your run, Difficulty or your version changed, with Shadow Pokémon in their own colour and More Shadow Pokémon listed with the story's. Your game fills it in when it loads your save.",
@@ -352,7 +354,8 @@
       "A Mega Evolved Pokémon's summary in battle shows its Mega form: its model, stats, Ability and types, as in the main series, even after it switches out. In both games.",
       "Fixed a Pokémon in XD coming out in its Mega form's model at the start of a battle after it Mega Evolved in the one before, though it hadn't Mega Evolved yet: it now comes out in its own form, and Mega Evolves as before.",
       "Fixed the sound crackling and buzzing during a hitch, such as the first time you enter an area or battle, in both games: the music and sounds now play on while a shader is being made, and a longer pause in the game fades the sound out and back in instead of repeating a scrap of it.",
-      "Fixed being stuck on the UFO dock outside VENUS's studio in THE UNDER after saving there with Save anywhere: the UFO had gone back to its main dock when you continued. The UFO now waits at the dock you saved on, in Colosseum."
+      "Fixed being stuck on the UFO dock outside VENUS's studio in THE UNDER after saving there with Save anywhere: the UFO had gone back to its main dock when you continued. The UFO now waits at the dock you saved on, in Colosseum.",
+      "A trainer's Pokémon you give its hidden ability in the Story editor battles with it, in Colosseum and XD, when Hidden abilities is on."
     ]
   },
   "releases": [

@@ -271,6 +271,19 @@ function itemPrice(id, version = current()) {
 }
 const priceEdited = (id, version = current()) => Boolean(version?.prices?.[id]);
 const pricesTaken = () => state.data.later?.prices?.ok !== false;
+// A Pokémon's abilities to choose from, [{ slot, name, hidden, off }]: as the player's battle rules play them (main.js
+// storyAbilities: Breloom's Poison Heal under generation 4's rules, its hidden Technician), else the disc's or its
+// pack's names. Slot 2 is its hidden ability, `off` while the Hidden abilities mechanic is.
+function abilitiesOf(species) {
+  const ruled = state.data.later?.abilities?.[species];
+  if (ruled?.length) return ruled;
+  return (lookup.species.get(species)?.abilities || []).map((name, slot) => name ? { slot, name } : null).filter(Boolean);
+}
+// Why a hidden ability doesn't play now, or '' when it does: the game takes it, and the mechanic is on
+function hiddenOff(ability) {
+  if (state.data.later?.hidden?.ok === false) return 'game';
+  return ability?.off || state.data.later?.hidden?.on === false ? 'rules' : '';
+}
 const shadowEdited = id => Boolean(current()?.shadows[id]) && !same(fields(state.data.shadows[id]?.member), fields(shadowOf(id)));
 
 // The version to change: the one shown, or a new one made for the first change
@@ -603,8 +616,16 @@ function memberHtml(trainer, k, { closable = true } = {}) {
   const edited = !same(fields(originalOf(trainer, k)), fields(member));
   if (!member) return '';
   const species = lookup.species.get(member.species), xd = state.data.game === 'xd', added = Boolean(member.addShadow);
-  const abilities = (species?.abilities || []).map((name, i) => name ? `<option value="${i}">${escape(name)}</option>` : '').join('');
+  const abilityChoices = abilitiesOf(member.species), hiddenAbility = abilityChoices.find(each => each.slot === 2);
+  const abilities = abilityChoices.map(each => `<option value="${each.slot}">${escape(each.name)}${each.slot === 2 ? ` (Hidden${hiddenOff(each) ? ', off' : ''})` : ''}</option>`).join('')
+    // (a slot the list leaves out, kept as the row has it)
+    + (member.ability !== null && !abilityChoices.some(each => each.slot === member.ability) ? `<option value="${member.ability}">${member.ability === 2 ? 'Hidden ability' : `Ability ${member.ability + 1}`}</option>` : '');
   const abilityList = (state.data.abilityRandom ? '<option value="">Random</option>' : '') + (abilities || '<option value="0">—</option>');
+  const hiddenNote = member.ability !== 2 ? '' : hiddenOff(hiddenAbility) === 'game'
+    ? 'This version of the game can\'t give trainers\' Pokémon their hidden ability yet. Update the game (Play page) to play with it; until then it has its first ability.'
+    : hiddenOff(hiddenAbility) || !hiddenAbility
+      ? `${hiddenAbility ? `${hiddenAbility.name} is ${speciesName(member.species)}'s hidden ability: it has it` : 'It has its hidden ability'} with Hidden abilities on (Settings → Later generations → Customize rules). Until then it has its first ability; the version keeps it.`
+      : '';
   const random = member.nature === null;
   const statInputs = (field, values, max, disabled) => values === null && field === 'ivs'
     ? '' : STAT_SHORT.map((stat, i) => `<label><span>${stat}</span><input type="number" min="0" max="${max}" data-field="${field}" data-k="${k}" data-i="${i}" value="${values ? values[i] : 0}"${disabled ? ' disabled' : ''}></label>`).join('');
@@ -648,6 +669,7 @@ function memberHtml(trainer, k, { closable = true } = {}) {
         <label><span>Nature</span>${selectHtml('nature', options.natures, member.nature, { label: 'Nature', k })}</label>
         <label><span>Gender</span>${selectHtml('gender', options.genders, member.gender, { label: 'Gender', k, disabled: xd && random })}</label>
       </div>
+      ${hiddenNote ? `<p class="helper se-note">${escape(hiddenNote)}</p>` : ''}
       ${xd && random ? '<p class="helper se-note">With a random nature, XD rolls its gender, IVs and EVs too.</p>' : ''}
       <div class="se-stats"><span class="se-label">IVs ${state.data.ivRandom ? `<label class="se-check"><input type="checkbox" data-field="ivRandom" data-k="${k}"${member.ivs === null ? ' checked' : ''}> Random</label>` : ''}</span>
         <div class="se-stat-row">${member.ivs === null ? `<span class="helper">${xd ? 'Rolled by the game.' : 'Random, as the game rolls them.'}</span>` : statInputs('ivs', member.ivs, 31, xd && random)}</div></div>
@@ -798,8 +820,8 @@ function onTrainerChange(event) {
   switch (field) {
     case 'species': {
       member.species = Number(target.value);
-      const abilities = lookup.species.get(member.species)?.abilities || [];
-      if (member.ability === 1 && !abilities[1]) member.ability = 0;
+      // (an ability slot the new Pokémon hasn't is its first)
+      if (member.ability !== null && !abilitiesOf(member.species).some(each => each.slot === member.ability)) member.ability = 0;
       redraw = true;
       break;
     }
@@ -819,7 +841,7 @@ function onTrainerChange(event) {
       } else { delete member.addShadow; delete member.shadowMoves; }
       redraw = true;
       break;
-    case 'ability': member.ability = number(target.value); break;
+    case 'ability': member.ability = number(target.value); redraw = true; break;   // (the hidden ability's note comes or goes)
     case 'nature':
       member.nature = number(target.value);
       if (state.data.game === 'xd') {
