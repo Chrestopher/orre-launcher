@@ -213,6 +213,19 @@ function shownMember(trainer, k) {
   return run ? run[k] || null : memberOf(trainer, k);
 }
 function shownShadow(id) { return runOn() && state.teams.shadows[id] ? state.teams.shadows[id] : shadowOf(id); }
+// The Shadow Pokémon the run has that the disc hasn't (More Shadow Pokémon's, and a version's added ones it played), each
+// with the first battle it's in
+function runExtraShadows() {
+  if (!runOn()) return [];
+  const list = [];
+  for (const [key, id] of Object.keys(state.teams.shadows).map(id => [id, Number(id)])) {
+    if (state.data.shadows[key]) continue;
+    const trainer = state.data.trainers.find(each => (state.teams.trainers[each.key] || []).some(member => member?.shadow === id));
+    const where = trainer && [...lookup.cards.values()].find(each => each.card.stages.some(stage => stage.keys.includes(trainer.key)));
+    if (where) list.push({ id, member: state.teams.shadows[key], where });
+  }
+  return list.sort((a, b) => a.id - b.id);
+}
 // How the run's member differs from the disc's: '' for not at all
 function runChange(original, member) {
   if (!member) return '';
@@ -363,7 +376,7 @@ function renderViews() {
     button.classList.toggle('on', on);
   }
   const counts = { places: state.data.places?.reduce((n, area) => n + area.rooms.reduce((m, place) => m + place.cards.length, 0), 0) || 0,
-    shadows: Object.keys(state.data.shadows).length + addedShadows().length, shops: state.data.shops.filter(shop => !shop.locked).length };
+    shadows: Object.keys(state.data.shadows).length + (runOn() ? runExtraShadows().length : addedShadows().length), shops: state.data.shops.filter(shop => !shop.locked).length };
   for (const [name, count] of Object.entries(counts)) { const small = document.querySelector(`#story-views [data-view="${name}"] small`); if (small) small.textContent = count; }
   $('story-search').placeholder = view === 'places' ? 'Search trainers or Pokémon' : view === 'shadows' ? 'Search Shadow Pokémon' : 'Search shops or items';
 }
@@ -431,12 +444,14 @@ function shadowListHtml(q) {
     const member = shownShadow(id), met = (lookup.met.get(id) || []).map(each => lookup.cards.get(each.card)?.card.name).join(' ');
     return `${speciesName(member?.species)} ${met} ${id}`.toLowerCase().includes(q);
   });
-  // the ones this version adds, after the story's: each opens its trainer's card
-  const added = addedShadows().map(entry => {
+  // the ones this version adds, after the story's (Your run: the ones the run has that the disc hasn't): each opens its
+  // trainer's card
+  const run = runOn();
+  const added = (run ? runExtraShadows() : addedShadows().map(entry => {
     const where = [...lookup.cards.values()].find(each => each.card.stages.some(stage => stage.keys.includes(entry.trainer.key)));
     return where && { ...entry, where };
-  }).filter(entry => entry && (!q || `${speciesName(entry.member.species)} ${entry.where.card.name}`.toLowerCase().includes(q)));
-  const addedHtml = added.length ? `<p class="se-list-label">Added in this version</p>` + added.map(({ member, where }) => `<button class="pokedex-entry se-entry" type="button" data-room="${escape(where.room.key)}" data-card="${escape(where.card.key)}">
+  })).filter(entry => entry && (!q || `${speciesName(entry.member.species)} ${entry.where.card.name}`.toLowerCase().includes(q)));
+  const addedHtml = added.length ? `<p class="se-list-label">${run ? 'More Shadow Pokémon in your run' : 'Added in this version'}</p>` + added.map(({ member, where }) => `<button class="pokedex-entry se-entry" type="button" data-room="${escape(where.room.key)}" data-card="${escape(where.card.key)}">
       ${sprite(member.species)}<span class="pokedex-entry-label"><span>${escape(speciesName(member.species))} <small class="se-level">Lv ${member.level}</small></span>
       <small>${escape(where.card.name)} · ${escape(where.area.name)}</small></span></button>`).join('') : '';
   if (!ids.length && !added.length) return '<p class="helper pokedex-empty">No Shadow Pokémon match.</p>';
@@ -484,7 +499,8 @@ function roomHtml(entry) {
       <p class="helper se-intro">${escape(PRICE_NOTE)}</p>
       <div class="se-cards">${place.shops.map(shop => shopHtml(shop)).join('')}</div>`;
   }
-  const shadows = new Set(place.cards.flatMap(card => cardTrainers(card).flatMap(trainer => trainer.team.filter(member => member?.shadow).map(member => member.shadow))));
+  const shadows = new Set(place.cards.flatMap(card => cardTrainers(card).flatMap(trainer => trainer.team.map((_, k) => runOn() ? shownMember(trainer, k) : trainer.team[k])
+    .filter(member => member?.shadow).map(member => member.shadow))));
   const edited = runOn() ? 0 : place.cards.filter(cardEdited).length;
   // XD's places are a town's trainers, named for the town
   const title = place.name === 'Trainers' ? `${area.name} trainers` : place.name;
@@ -658,6 +674,7 @@ function fillValues(html) {
 // ---- a Shadow Pokémon ----
 function shadowHtml(id) {
   const shadow = state.data.shadows[id];
+  if (!shadow && runOn()) return '<div class="se-empty"><p>Choose a Shadow Pokémon to see it as your run has it.</p><p class="helper">The ones More Shadow Pokémon adds to your run are listed after the story\'s: each opens its trainer\'s battle.</p></div>';
   if (!shadow) return '<div class="se-empty"><p>Choose a Shadow Pokémon to change it.</p><p class="helper">A Shadow Pokémon is one Pokémon wherever it\'s met: a change to it shows in every battle it\'s in, and in the Snag List.</p></div>';
   const met = lookup.met.get(id) || [];
   const holder = met.length ? lookup.trainers.get(met[0].key) : state.data.trainers.find(trainer => trainer.team.some(member => member?.shadow === id));
