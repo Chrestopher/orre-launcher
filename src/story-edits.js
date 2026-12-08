@@ -131,10 +131,12 @@ function spriteReader(disc) {
   return (id, name) => { try { return read(id, name)?.url || null; } catch { return null; } };
 }
 
-// The disc's abilities' names, by id (message 3100 on, as a species' ability is named)
+// The disc's abilities' names, by id (message 3100 on, as a species' ability is named). Only its own 77 (Stench to
+// Cacophony): the messages after them are other text (natures among them), and later abilities are named by the packs.
+const DISC_ABILITIES = 77;
 function abilityNames(messages) {
   const names = {};
-  for (let id = 1; id < 0x100; id++) { const name = messages.get(3100 + id); if (name) names[id] = clean(name); }
+  for (let id = 1; id <= DISC_ABILITIES; id++) { const name = messages.get(pokedex.ABILITY_MESSAGES + id); if (name) names[id] = clean(name); }
   return names;
 }
 
@@ -932,6 +934,6 @@ function competitiveSets(data, later = {}, chosen = {}) {
   return { era, species, attack, partner: game === 'xd' ? [] : partner };
 }
 
-module.exports = { placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
+module.exports = { abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
   addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
   normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow };
