@@ -168,6 +168,7 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "Fixed Acid Spray and Seed Flare sometimes showing the wrong animation for the Sp. Def drop, such as a Poké Ball with the Pokémon's cry, a faint or another stat falling, which could leave the battle stuck: the drop now always shows Sp. Def falling, in Colosseum and XD.",
       "The PC holds 32 boxes in both games, room for at least one of every Pokémon: Colosseum had 10 and XD the original 8. Your boxes carry over, and Colosseum's boxes 4 to 10 still open in Stable.",
       "Ability Capsule and Ability Patch: buy them for Poké Coupons at Mt. Battle's coupon exchange in both games and use them from the bag on a Pokémon in your party. The Capsule (3,000 coupons) swaps a Pokémon between its two usual abilities, and the Patch (6,000 coupons) switches it to or from its hidden ability. The Capsule comes with Gen 6 items, and the Patch with Gen 6 items and Hidden abilities, under Settings → Later generations → Customize rules.",
       "With Hidden abilities on, about one in ten Shadow Pokémon, gift Pokémon and XD's Poké Spot Pokémon has its hidden ability, the same each time you meet it. Trainers' own Pokémon are unchanged.",
