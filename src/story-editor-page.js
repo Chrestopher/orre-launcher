@@ -21,6 +21,7 @@ let state = null;          // { game, data, versions, active, takesEdits }
 let visible = false, loading = null, view = 'places';
 let room = null, openAreas = new Set(), shadowId = null, shopId = null;
 let open = null;           // the member whose fields are shown: { card, key, k }
+let showing = 'disc';      // the teams shown: 'disc' (the disc's, as the version changes them) or 'run' (the save's run, read-only)
 const cardStates = new Map(), unlinked = new Set();
 let currentId = null, saveTimer = null, saving = Promise.resolve(), statusTimer = null;
 let options = null;        // the <option> lists, made once per disc
@@ -52,8 +53,8 @@ function baseStatus() {
   const version = current();
   if (!state.takesEdits) return 'This version of the game can\'t play story edits yet. Update the game (Play page) to play with them.';
   if (!version) return 'Change any trainer\'s Pokémon or any shop to start a version of your own. The game plays as the disc has it until then.';
-  const { trainers, shadows, shops } = version.summary || { trainers: 0, shadows: 0, shops: 0 };
-  const parts = [plural(trainers, 'trainer'), `${shadows} Shadow Pokémon`, plural(shops, 'shop')];
+  const { trainers, shadows, shops, prices } = version.summary || { trainers: 0, shadows: 0, shops: 0, prices: 0 };
+  const parts = [plural(trainers, 'trainer'), `${shadows} Shadow Pokémon`, plural(shops, 'shop'), ...(prices ? [plural(prices, 'price')] : [])];
   const playing = state.active === version.id ? 'You play with this version, except in online co-op, which plays the disc as it is.' : state.active ? 'You play with another version.' : 'You play without edits: turn on Play with this version to use it.';
   return `${parts.join(', ')} changed. ${playing}`;
 }
@@ -71,6 +72,7 @@ async function load() {
       state = next;
       if (!sameDisc) { prepare(); cardStates.clear(); unlinked.clear(); open = null; shadowId = null; shopId = null; room = null; }
       const remembered = localStorage.getItem(selectedKey());
+      try { showing = localStorage.getItem(showKey()) === 'run' ? 'run' : 'disc'; } catch (_) { showing = 'disc'; }
       currentId = state.versions.some(version => version.id === currentId) ? currentId
         : state.versions.some(version => version.id === remembered) ? remembered : state.active || state.versions[0]?.id || null;
       if (!room || !lookup.rooms.has(room)) {
@@ -117,6 +119,19 @@ function itemOptions(discItems, laterItems) {
       return `<optgroup label="${escape(off ? `${label} (held with ${itemNeeds(list[0])})` : label)}">${optionsOf(list)}</optgroup>`;
     }).join('');
 }
+// The list of items to add to a shop: the disc's, then the later games' by group (one the settings leave out now stays in
+// the shop and is sold once they put it in: compileEdits leaves it out until then), each with its price
+function shopItemOptions(discItems, laterItems) {
+  const sorted = list => [...list].sort((a, b) => a.name.localeCompare(b.name));
+  const optionsOf = list => sorted(list).map(item => `<option value="${item.id}">${escape(item.name)} · ₽${item.price || 0}</option>`).join('');
+  const groups = ITEM_GROUPS.map(([key, label]) => [label, laterItems.filter(item => item.group === key)]).filter(([, list]) => list.length);
+  if (!groups.length) return optionsOf(discItems);
+  return `<optgroup label="${state.data.game === 'xd' ? 'XD' : 'Colosseum'}'s items">${optionsOf(discItems)}</optgroup>`
+    + groups.map(([label, list]) => {
+      const off = list.every(item => item.available === false);
+      return `<optgroup label="${escape(off ? `${label} (sold with ${itemNeeds(list[0])})` : label)}">${optionsOf(list)}</optgroup>`;
+    }).join('');
+}
 
 // The <option> lists, and where every trainer, card, Shadow Pokémon and shop is
 function prepare() {
@@ -138,7 +153,7 @@ function prepare() {
     moves: '<option value="0">—</option>' + sorted(listed(moves).filter(move => !move.shadow)).map(move => `<option value="${move.id}">${escape(move.name)}</option>`).join(''),
     shadowMoves: '<option value="0">—</option>' + sorted(moves.filter(move => move.shadow)).map(move => `<option value="${move.id}">${escape(move.name)}</option>`).join(''),
     items: itemOptions(state.data.items, later.items),
-    shopItems: sorted(state.data.items).map(item => `<option value="${item.id}">${escape(item.name)} · ₽${item.price}</option>`).join(''),
+    shopItems: shopItemOptions(state.data.items, later.items),
     natures: '<option value="">Random</option>' + natures.map((nature, i) => `<option value="${i}">${escape(nature)}</option>`).join(''),
     genders: '<option value="">Random</option>' + genders.map((gender, i) => `<option value="${i}">${escape(gender)}</option>`).join('')
   };
@@ -189,6 +204,36 @@ function memberOf(trainer, k, version = current()) {
 }
 function shadowOf(id, version = current()) { return version?.shadows[id] || state.data.shadows[id]?.member || null; }
 
+// ---- Your run: the trainers' Pokémon as the save's run and Difficulty make them in the game (main.js storyRunView) ----
+const showKey = () => `orre-story-show-${state?.game}`;
+const runOn = () => showing === 'run' && state?.teams?.state === 'ok';
+// What a team shows at `k`: the run's member, read-only, or the version's
+function shownMember(trainer, k) {
+  const run = runOn() ? state.teams.trainers[trainer.key] : null;
+  return run ? run[k] || null : memberOf(trainer, k);
+}
+function shownShadow(id) { return runOn() && state.teams.shadows[id] ? state.teams.shadows[id] : shadowOf(id); }
+// The Shadow Pokémon the run has that the disc hasn't (More Shadow Pokémon's, and a version's added ones it played), each
+// with the first battle it's in
+function runExtraShadows() {
+  if (!runOn()) return [];
+  const list = [];
+  for (const [key, id] of Object.keys(state.teams.shadows).map(id => [id, Number(id)])) {
+    if (state.data.shadows[key]) continue;
+    const trainer = state.data.trainers.find(each => (state.teams.trainers[each.key] || []).some(member => member?.shadow === id));
+    const where = trainer && [...lookup.cards.values()].find(each => each.card.stages.some(stage => stage.keys.includes(trainer.key)));
+    if (where) list.push({ id, member: state.teams.shadows[key], where });
+  }
+  return list.sort((a, b) => a.id - b.id);
+}
+// How the run's member differs from the disc's: '' for not at all
+function runChange(original, member) {
+  if (!member) return '';
+  if (!original) return 'added';
+  if (original.species !== member.species) return `was ${speciesName(original.species)} Lv ${original.level}`;
+  return original.level !== member.level ? `was Lv ${original.level}` : '';
+}
+
 // ---- Shadow Pokémon a version adds (an extra Shadow id each in the game: host/storyedits.c) ----
 const ADDED_SHADOWS = { colosseum: 48, xd: 44 };
 const addedShadowLimit = () => Math.min(ADDED_SHADOWS[state.data.game] || 0, state.data.later?.shadows?.pool ?? ADDED_SHADOWS[state.data.game] ?? 0);
@@ -216,14 +261,36 @@ const cardTrainers = card => card.stages.flatMap(stage => stage.keys).map(key =>
 const cardEdited = card => cardTrainers(card).some(trainer => trainerEdited(trainer));
 const roomEdited = place => place.shops ? place.shops.some(shop => shopEdited(shop)) : place.cards.some(card => cardEdited(card));
 function shopItems(shop, version = current()) { return version?.shops[shop.id] || shop.items; }
-function shopEdited(shop, version = current()) { return Boolean(version?.shops[shop.id]) && !same(version.shops[shop.id], shop.items); }
+function shopEdited(shop, version = current()) {
+  return (Boolean(version?.shops[shop.id]) && !same(version.shops[shop.id], shop.items)) || shopItems(shop, version).some(id => priceEdited(id, version));
+}
+// An item's prices as the version has them (story-edits.js itemPrice): its own, or the version's for it, in every shop
+function itemPrice(id, version = current()) {
+  const item = lookup.items.get(id), own = version?.prices?.[id];
+  return { price: own?.price ?? item?.price ?? 0, coupons: own?.coupons ?? item?.coupons ?? 0 };
+}
+const priceEdited = (id, version = current()) => Boolean(version?.prices?.[id]);
+const pricesTaken = () => state.data.later?.prices?.ok !== false;
+// A Pokémon's abilities to choose from, [{ slot, name, hidden, off }]: as the player's battle rules play them (main.js
+// storyAbilities: Breloom's Poison Heal under generation 4's rules, its hidden Technician), else the disc's or its
+// pack's names. Slot 2 is its hidden ability, `off` while the Hidden abilities mechanic is.
+function abilitiesOf(species) {
+  const ruled = state.data.later?.abilities?.[species];
+  if (ruled?.length) return ruled;
+  return (lookup.species.get(species)?.abilities || []).map((name, slot) => name ? { slot, name } : null).filter(Boolean);
+}
+// Why a hidden ability doesn't play now, or '' when it does: the game takes it, and the mechanic is on
+function hiddenOff(ability) {
+  if (state.data.later?.hidden?.ok === false) return 'game';
+  return ability?.off || state.data.later?.hidden?.on === false ? 'rules' : '';
+}
 const shadowEdited = id => Boolean(current()?.shadows[id]) && !same(fields(state.data.shadows[id]?.member), fields(shadowOf(id)));
 
 // The version to change: the one shown, or a new one made for the first change
 function editable() {
   let version = current();
   if (version) return version;
-  version = { id: newId(), name: uniqueName(NEW_NAME), created: Date.now(), updated: Date.now(), trainers: {}, shadows: {}, shops: {} };
+  version = { id: newId(), name: uniqueName(NEW_NAME), created: Date.now(), updated: Date.now(), trainers: {}, shadows: {}, shops: {}, prices: {} };
   state.versions.push(version);
   currentId = version.id;
   if (!state.active) state.active = version.id;   // a first version is the one played
@@ -287,6 +354,32 @@ function renderBar() {
   $('story-play').disabled = !version;
   if (version) localStorage.setItem(selectedKey(), version.id);
   setStatus(baseStatus(), state.takesEdits ? '' : 'warn');
+  const note = teamsNote();
+  $('story-teams-text').textContent = note;
+  $('story-teams-note').hidden = !note;
+  for (const button of document.querySelectorAll('#story-show [data-show]')) {
+    const on = button.dataset.show === showing;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-selected', String(on));
+  }
+}
+
+// The teams here are the disc's: a save's randomized run and Difficulty give trainers other Pokémon in the game, and a
+// version changes only the Pokémon it sets (main.js storyTeamsDiffer). Said above the teams so they aren't taken for the
+// game's, with the switch to the run's (Your run, read-only) and why there are none to show yet.
+function teamsNote() {
+  const { randomized, difficulty, state: runState, decks = [], when } = state.teams || {};
+  if (!randomized && !difficulty) return '';
+  const why = randomized && difficulty ? 'Your save is a randomized run and Difficulty is on' : randomized ? 'Your save is a randomized run' : 'Difficulty is on';
+  if (showing === 'run') {
+    if (runState === 'update') return 'Update the game (Play page) to see your run\'s teams here. These are the disc\'s.';
+    if (runState !== 'ok') return 'Open your save in the game once, then come back: the game shows your run\'s teams here when it loads your save. These are the disc\'s until then.';
+    const day = when ? new Date(when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const missing = state.data.game === 'xd' ? [[2, 'Mt. Battle'], [6, 'the Orre Colosseum']].filter(([kind]) => !decks.includes(kind)).map(([, name]) => name) : [];
+    return `Your run: each trainer's Pokémon as your game had them${day ? ` on ${day}` : ''}, from your run, Difficulty and any version you played with. Marked ones differ from the disc. ${missing.length ? `${missing.join(' and ')} show${missing.length === 1 ? 's' : ''} the disc's teams. ` : ''}To change one, switch to the disc's teams.`;
+  }
+  const rest = randomized && difficulty ? 'as your run and Difficulty make them' : randomized ? 'as your run made them' : 'as Difficulty makes them';
+  return `${why}, so trainers in your game don't have the Pokémon shown here: these are the teams as they are on the disc. A Pokémon you change or add here takes that place in your game; all the others stay ${rest}.`;
 }
 
 function renderViews() {
@@ -296,7 +389,7 @@ function renderViews() {
     button.classList.toggle('on', on);
   }
   const counts = { places: state.data.places?.reduce((n, area) => n + area.rooms.reduce((m, place) => m + place.cards.length, 0), 0) || 0,
-    shadows: Object.keys(state.data.shadows).length + addedShadows().length, shops: state.data.shops.filter(shop => !shop.locked).length };
+    shadows: Object.keys(state.data.shadows).length + (runOn() ? runExtraShadows().length : addedShadows().length), shops: state.data.shops.filter(shop => !shop.locked).length };
   for (const [name, count] of Object.entries(counts)) { const small = document.querySelector(`#story-views [data-view="${name}"] small`); if (small) small.textContent = count; }
   $('story-search').placeholder = view === 'places' ? 'Search trainers or Pokémon' : view === 'shadows' ? 'Search Shadow Pokémon' : 'Search shops or items';
 }
@@ -308,7 +401,7 @@ function sprite(speciesId, size = '') {
     : `<span class="se-sprite${size} se-sprite-none" aria-hidden="true">${escape((species?.name || '?').slice(0, 2))}</span>`;
 }
 const query = () => $('story-search').value.trim().toLowerCase();
-const teamWords = trainer => trainer.team.map((_, k) => memberOf(trainer, k)).filter(Boolean).map(member => speciesName(member.species)).join(' ');
+const teamWords = trainer => trainer.team.map((_, k) => shownMember(trainer, k)).filter(Boolean).map(member => speciesName(member.species)).join(' ');
 
 function renderList() {
   if (!state) return;
@@ -351,7 +444,7 @@ function searchHtml(q) {
   if (!results.length) return '<p class="helper pokedex-empty">No trainers match.</p>';
   return results.map(({ card, place, area }) => {
     const trainer = lookup.trainers.get(card.stages[0].keys[0]);
-    const team = trainer.team.map((_, k) => memberOf(trainer, k)).filter(Boolean).slice(0, 6).map(member => sprite(member.species, ' small')).join('');
+    const team = trainer.team.map((_, k) => shownMember(trainer, k)).filter(Boolean).slice(0, 6).map(member => sprite(member.species, ' small')).join('');
     return `<button class="se-result" type="button" data-room="${escape(place.key)}" data-card="${escape(card.key)}">${portraitHtml(state.game, trainer.model, 'small')}
       <span class="se-result-name"><b>${escape(card.name)}</b>${cardEdited(card) ? '<i class="se-dot" title="Edited"></i>' : ''}<small>${escape(card.className)}</small></span>
       <small class="se-result-where">${escape(area.name)} › ${escape(place.name)}</small><span class="se-result-team">${team}</span></button>`;
@@ -361,20 +454,22 @@ function searchHtml(q) {
 function shadowListHtml(q) {
   const ids = Object.keys(state.data.shadows).map(Number).sort((a, b) => a - b).filter(id => {
     if (!q) return true;
-    const member = shadowOf(id), met = (lookup.met.get(id) || []).map(each => lookup.cards.get(each.card)?.card.name).join(' ');
+    const member = shownShadow(id), met = (lookup.met.get(id) || []).map(each => lookup.cards.get(each.card)?.card.name).join(' ');
     return `${speciesName(member?.species)} ${met} ${id}`.toLowerCase().includes(q);
   });
-  // the ones this version adds, after the story's: each opens its trainer's card
-  const added = addedShadows().map(entry => {
+  // the ones this version adds, after the story's (Your run: the ones the run has that the disc hasn't): each opens its
+  // trainer's card
+  const run = runOn();
+  const added = (run ? runExtraShadows() : addedShadows().map(entry => {
     const where = [...lookup.cards.values()].find(each => each.card.stages.some(stage => stage.keys.includes(entry.trainer.key)));
     return where && { ...entry, where };
-  }).filter(entry => entry && (!q || `${speciesName(entry.member.species)} ${entry.where.card.name}`.toLowerCase().includes(q)));
-  const addedHtml = added.length ? `<p class="se-list-label">Added in this version</p>` + added.map(({ member, where }) => `<button class="pokedex-entry se-entry" type="button" data-room="${escape(where.room.key)}" data-card="${escape(where.card.key)}">
+  })).filter(entry => entry && (!q || `${speciesName(entry.member.species)} ${entry.where.card.name}`.toLowerCase().includes(q)));
+  const addedHtml = added.length ? `<p class="se-list-label">${run ? 'More Shadow Pokémon in your run' : 'Added in this version'}</p>` + added.map(({ member, where }) => `<button class="pokedex-entry se-entry" type="button" data-room="${escape(where.room.key)}" data-card="${escape(where.card.key)}">
       ${sprite(member.species)}<span class="pokedex-entry-label"><span>${escape(speciesName(member.species))} <small class="se-level">Lv ${member.level}</small></span>
       <small>${escape(where.card.name)} · ${escape(where.area.name)}</small></span></button>`).join('') : '';
   if (!ids.length && !added.length) return '<p class="helper pokedex-empty">No Shadow Pokémon match.</p>';
   return (added.length && ids.length ? '<p class="se-list-label">The story\'s</p>' : '') + ids.map(id => {
-    const member = shadowOf(id), met = lookup.met.get(id) || [], on = id === shadowId;
+    const member = shownShadow(id), met = lookup.met.get(id) || [], on = id === shadowId;
     const who = met.length ? lookup.cards.get(met[0].card)?.card.name : 'Not in a battle';
     return `<button class="pokedex-entry se-entry${on ? ' selected' : ''}" type="button" data-shadow="${id}" aria-selected="${on}">
       ${sprite(member?.species)}<span class="pokedex-entry-label"><span>${escape(speciesName(member?.species))} <small class="se-level">Lv ${member?.level ?? '?'}</small>${shadowEdited(id) ? '<i class="se-dot" title="Edited"></i>' : ''}</span>
@@ -404,7 +499,7 @@ function renderDetail() {
   const detail = $('story-detail');
   if (view === 'places') detail.innerHTML = roomHtml(lookup.rooms.get(room));
   else if (view === 'shadows') detail.innerHTML = shadowHtml(shadowId);
-  else detail.innerHTML = shopId === null ? '<div class="se-empty"><p>Choose a shop to change what it sells.</p><p class="helper">Prices are each item\'s own: an item the disc gives no price is free in a shop.</p></div>'
+  else detail.innerHTML = shopId === null ? `<div class="se-empty"><p>Choose a shop to change what it sells and what each item costs.</p><p class="helper">${escape(PRICE_NOTE)}</p></div>`
     : shopHtml(state.data.shops.find(shop => shop.id === shopId), true);
 }
 
@@ -414,11 +509,12 @@ function roomHtml(entry) {
   const { area, room: place } = entry;
   if (place.shops) {
     return `<div class="se-room-head"><div><small class="se-crumb">${escape(area.name)}</small><h2>${escape(place.name === 'Shops' ? `Shops in ${area.name}` : `${area.name} ${place.name}`)}</h2></div></div>
-      <p class="helper se-intro">Prices are each item's own: an item the disc gives no price is free in a shop.</p>
+      <p class="helper se-intro">${escape(PRICE_NOTE)}</p>
       <div class="se-cards">${place.shops.map(shop => shopHtml(shop)).join('')}</div>`;
   }
-  const shadows = new Set(place.cards.flatMap(card => cardTrainers(card).flatMap(trainer => trainer.team.filter(member => member?.shadow).map(member => member.shadow))));
-  const edited = place.cards.filter(cardEdited).length;
+  const shadows = new Set(place.cards.flatMap(card => cardTrainers(card).flatMap(trainer => trainer.team.map((_, k) => runOn() ? shownMember(trainer, k) : trainer.team[k])
+    .filter(member => member?.shadow).map(member => member.shadow))));
+  const edited = runOn() ? 0 : place.cards.filter(cardEdited).length;
   // XD's places are a town's trainers, named for the town
   const title = place.name === 'Trainers' ? `${area.name} trainers` : place.name;
   return `<div class="se-room-head"><div><small class="se-crumb">${area.number ? `${area.number} · ` : ''}${escape(area.name)}</small><h2>${escape(title)}</h2></div>
@@ -435,7 +531,7 @@ function cardState(card) {
 const shownKey = card => { const s = cardState(card), stage = card.stages[s.stage]; return stage.keys[s.after && stage.keys[1] ? 1 : 0]; };
 
 function levels(trainer) {
-  const list = trainer.team.map((_, k) => memberOf(trainer, k)).filter(Boolean).map(member => member.level);
+  const list = trainer.team.map((_, k) => shownMember(trainer, k)).filter(Boolean).map(member => member.level);
   if (!list.length) return '';
   const low = Math.min(...list), high = Math.max(...list);
   return low === high ? `Lv ${low}` : `Lv ${low}–${high}`;
@@ -443,32 +539,33 @@ function levels(trainer) {
 
 function cardHtml(card) {
   const s = cardState(card), stage = card.stages[s.stage], key = shownKey(card), trainer = lookup.trainers.get(key);
-  const edited = cardEdited(card);
+  const run = runOn(), edited = !run && cardEdited(card);
   const before = lookup.trainers.get(stage.keys[0]), shadowMember = before.team.find(member => member?.shadow);
-  const pairName = shadowMember ? speciesName(shadowOf(shadowMember.shadow)?.species) : '';
+  const pairName = shadowMember ? speciesName(shownShadow(shadowMember.shadow)?.species) : '';
   const others = (lookup.people.get(card.name) || []).filter(other => other !== card.key).map(other => lookup.cards.get(other));
-  const shadowTags = [...new Set(cardTrainers(card).flatMap(each => each.team.filter(member => member?.shadow).map(member => member.shadow)))]
-    .map(id => `<span class="badge se-shadow-badge">Shadow ${escape(speciesName(shadowOf(id)?.species))}</span>`).join('');
+  const shadowIds = run ? cardTrainers(card).flatMap(each => each.team.map((_, k) => shownMember(each, k)).filter(member => member?.shadow).map(member => member.shadow))
+    : cardTrainers(card).flatMap(each => each.team.filter(member => member?.shadow).map(member => member.shadow));
+  const shadowTags = [...new Set(shadowIds)].map(id => `<span class="badge se-shadow-badge">Shadow ${escape(speciesName(shownShadow(id)?.species))}</span>`).join('');
   let linked = '';
-  if (stage.keys[1]) {
+  if (stage.keys[1] && !run) {
     const pair = lookup.pairs.get(stage.keys[0]), together = !unlinked.has(pair.id) && teamsMatch(before, lookup.trainers.get(stage.keys[1]));
     const differ = !teamsMatch(before, lookup.trainers.get(stage.keys[1]), null);
     linked = together ? `<span class="se-linked">A change goes to both teams. <button class="se-link" type="button" data-action="unlink">Edit them separately</button></span>`
       : `<span class="se-linked">${differ ? 'The disc gives these two teams different Pokémon, so each is changed on its own.' : 'Each team is changed on its own.'}</span>`;
   }
-  const tiles = trainer.team.map((_, k) => tileHtml(trainer, k, card)).join('');
-  const firstEmpty = trainer.team.findIndex((_, k) => !memberOf(trainer, k));
-  const editor = open && open.card === card.key && open.key === key ? `<div class="se-editor" data-key="${escape(key)}">${fillValues(memberHtml(trainer, open.k))}</div>` : '';
+  const tiles = trainer.team.map((_, k) => run ? runTileHtml(trainer, k) : tileHtml(trainer, k, card)).join('');
+  const firstEmpty = run ? -1 : trainer.team.findIndex((_, k) => !memberOf(trainer, k));
+  const editor = !run && open && open.card === card.key && open.key === key ? `<div class="se-editor" data-key="${escape(key)}">${fillValues(memberHtml(trainer, open.k))}</div>` : '';
   return `<article class="se-card${edited ? ' edited' : ''}" data-card="${escape(card.key)}" data-key="${escape(key)}">
     <header class="se-card-head"><div class="se-card-ident">${portraitHtml(state.game, trainer.model)}<div class="se-card-who"><h3>${escape(card.name)}</h3><small>${escape(card.className)}${stage.with?.length ? ` · with ${escape(stage.with.join(' and '))}` : ''}</small></div></div>
       <div class="se-card-tags">${shadowTags}${edited ? '<span class="badge se-edited-badge">Edited</span>' : ''}
-      ${trainerEdited(trainer) ? '<button class="subtle se-small" type="button" data-action="reset-trainer" title="Put back the disc\'s team for this battle">Reset</button>' : ''}</div></header>
+      ${!run && trainerEdited(trainer) ? '<button class="subtle se-small" type="button" data-action="reset-trainer" title="Put back the disc\'s team for this battle">Reset</button>' : ''}</div></header>
     ${card.stages.length > 1 ? `<div class="se-switch"><span class="se-switch-label">Battle</span><div class="se-seg" role="tablist">${card.stages.map((each, i) =>
       `<button type="button" role="tab" data-stage="${i}" aria-selected="${i === s.stage}"${i === s.stage ? ' class="on"' : ''}>${ordinal(i + 1)} <small>${escape(levels(lookup.trainers.get(each.keys[0])))}</small></button>`).join('')}</div></div>` : ''}
     ${stage.keys[1] ? `<div class="se-switch"><span class="se-switch-label">Shadow ${escape(pairName)}</span><div class="se-seg" role="tablist">
       <button type="button" role="tab" data-after="0" aria-selected="${!s.after}"${!s.after ? ' class="on"' : ''}>Not snagged yet</button>
       <button type="button" role="tab" data-after="1" aria-selected="${s.after}"${s.after ? ' class="on"' : ''}>Already snagged</button></div>${linked}</div>` : ''}
-    ${trainer.sharedWith?.length ? `<p class="se-shared">${escape(sharedText(trainer.sharedWith))} ${new Set(trainer.sharedWith).size === 1 ? 'has' : 'have'} this same team on the disc, so a change here shows in their battles too.</p>` : ''}
+    ${!run && trainer.sharedWith?.length ? `<p class="se-shared">${escape(sharedText(trainer.sharedWith))} ${new Set(trainer.sharedWith).size === 1 ? 'has' : 'have'} this same team on the disc, so a change here shows in their battles too.</p>` : ''}
     ${others.length ? `<p class="se-also">${escape(card.name)} is also battled in ${others.map(other => `<button class="se-link" type="button" data-goto="${escape(other.room.key)}" data-goto-card="${escape(other.card.key)}">${escape(other.area.name === other.room.name ? other.room.name : `${other.area.name} › ${other.room.name}`)}</button>`).join(', ')}.</p>` : ''}
     <div class="se-tiles">${tiles}${firstEmpty >= 0 ? `<button class="se-tile se-tile-add" type="button" data-action="add" data-k="${firstEmpty}">+ Add a Pokémon</button>` : ''}</div>
     ${editor}
@@ -489,6 +586,19 @@ function tileHtml(trainer, k, card) {
     ${item ? `<span class="se-tile-item">${escape(item)}</span>` : ''}${edited ? `<span class="se-tile-was">${member.addShadow && same(matchFields(original), matchFields(member)) ? 'made a Shadow Pokémon' : `was ${escape(speciesName(original?.species))} Lv ${original?.level ?? '?'}`}</span>` : ''}</span></button>`;
 }
 
+// A run's member (Your run): what it is now, and what the disc had there; never opened to change
+function runTileHtml(trainer, k) {
+  const member = shownMember(trainer, k);
+  if (!member) return '';
+  const change = runChange(originalOf(trainer, k), member);
+  const moves = member.moves.filter(Boolean).map(move => lookup.moves.get(move)?.name || '?').join(' · ');
+  const item = member.item ? lookup.items.get(member.item)?.name : '';
+  return `<div class="se-tile run${member.shadow ? ' shadow' : ''}${change ? ' changed' : ''}">
+    ${sprite(member.species)}<span class="se-tile-text"><span class="se-tile-name"><b>${escape(speciesName(member.species))}</b> <small>Lv ${member.level}</small></span>
+    ${member.shadow ? '<span class="badge se-shadow-badge">Shadow</span>' : ''}<span class="se-tile-moves">${escape(moves || 'No moves')}</span>
+    ${item ? `<span class="se-tile-item">${escape(item)}</span>` : ''}${change ? `<span class="se-tile-was">${change === 'added' ? 'added to the team' : escape(change)}</span>` : ''}</span></div>`;
+}
+
 function sharedText(names) {
   const unique = [...new Set(names)];
   return unique.length <= 3 ? unique.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${unique.slice(0, 3).join(', ')} and ${unique.length - 3} more trainers`;
@@ -506,8 +616,16 @@ function memberHtml(trainer, k, { closable = true } = {}) {
   const edited = !same(fields(originalOf(trainer, k)), fields(member));
   if (!member) return '';
   const species = lookup.species.get(member.species), xd = state.data.game === 'xd', added = Boolean(member.addShadow);
-  const abilities = (species?.abilities || []).map((name, i) => name ? `<option value="${i}">${escape(name)}</option>` : '').join('');
+  const abilityChoices = abilitiesOf(member.species), hiddenAbility = abilityChoices.find(each => each.slot === 2);
+  const abilities = abilityChoices.map(each => `<option value="${each.slot}">${escape(each.name)}${each.slot === 2 ? ` (Hidden${hiddenOff(each) ? ', off' : ''})` : ''}</option>`).join('')
+    // (a slot the list leaves out, kept as the row has it)
+    + (member.ability !== null && !abilityChoices.some(each => each.slot === member.ability) ? `<option value="${member.ability}">${member.ability === 2 ? 'Hidden ability' : `Ability ${member.ability + 1}`}</option>` : '');
   const abilityList = (state.data.abilityRandom ? '<option value="">Random</option>' : '') + (abilities || '<option value="0">—</option>');
+  const hiddenNote = member.ability !== 2 ? '' : hiddenOff(hiddenAbility) === 'game'
+    ? 'This version of the game can\'t give trainers\' Pokémon their hidden ability yet. Update the game (Play page) to play with it; until then it has its first ability.'
+    : hiddenOff(hiddenAbility) || !hiddenAbility
+      ? `${hiddenAbility ? `${hiddenAbility.name} is ${speciesName(member.species)}'s hidden ability: it has it` : 'It has its hidden ability'} with Hidden abilities on (Settings → Later generations → Customize rules). Until then it has its first ability; the version keeps it.`
+      : '';
   const random = member.nature === null;
   const statInputs = (field, values, max, disabled) => values === null && field === 'ivs'
     ? '' : STAT_SHORT.map((stat, i) => `<label><span>${stat}</span><input type="number" min="0" max="${max}" data-field="${field}" data-k="${k}" data-i="${i}" value="${values ? values[i] : 0}"${disabled ? ' disabled' : ''}></label>`).join('');
@@ -551,6 +669,7 @@ function memberHtml(trainer, k, { closable = true } = {}) {
         <label><span>Nature</span>${selectHtml('nature', options.natures, member.nature, { label: 'Nature', k })}</label>
         <label><span>Gender</span>${selectHtml('gender', options.genders, member.gender, { label: 'Gender', k, disabled: xd && random })}</label>
       </div>
+      ${hiddenNote ? `<p class="helper se-note">${escape(hiddenNote)}</p>` : ''}
       ${xd && random ? '<p class="helper se-note">With a random nature, XD rolls its gender, IVs and EVs too.</p>' : ''}
       <div class="se-stats"><span class="se-label">IVs ${state.data.ivRandom ? `<label class="se-check"><input type="checkbox" data-field="ivRandom" data-k="${k}"${member.ivs === null ? ' checked' : ''}> Random</label>` : ''}</span>
         <div class="se-stat-row">${member.ivs === null ? `<span class="helper">${xd ? 'Rolled by the game.' : 'Random, as the game rolls them.'}</span>` : statInputs('ivs', member.ivs, 31, xd && random)}</div></div>
@@ -577,29 +696,40 @@ function fillValues(html) {
 // ---- a Shadow Pokémon ----
 function shadowHtml(id) {
   const shadow = state.data.shadows[id];
+  if (!shadow && runOn()) return '<div class="se-empty"><p>Choose a Shadow Pokémon to see it as your run has it.</p><p class="helper">The ones More Shadow Pokémon adds to your run are listed after the story\'s: each opens its trainer\'s battle.</p></div>';
   if (!shadow) return '<div class="se-empty"><p>Choose a Shadow Pokémon to change it.</p><p class="helper">A Shadow Pokémon is one Pokémon wherever it\'s met: a change to it shows in every battle it\'s in, and in the Snag List.</p></div>';
   const met = lookup.met.get(id) || [];
   const holder = met.length ? lookup.trainers.get(met[0].key) : state.data.trainers.find(trainer => trainer.team.some(member => member?.shadow === id));
   const k = holder ? holder.team.findIndex(member => member?.shadow === id) : -1;
-  const member = shadowOf(id);
-  return `<div class="se-room-head"><div><small class="se-crumb">Shadow Pokémon #${id}</small><h2>${escape(speciesName(member?.species))} <small class="se-level">Lv ${member?.level ?? '?'}</small></h2></div></div>
+  const run = runOn(), member = shownShadow(id), change = run ? runChange(shadow.member, member) : '';
+  return `<div class="se-room-head"><div><small class="se-crumb">Shadow Pokémon #${id}${change ? ` · ${escape(change)}` : ''}</small><h2>${escape(speciesName(member?.species))} <small class="se-level">Lv ${member?.level ?? '?'}</small></h2></div></div>
     ${met.length ? `<div class="se-met"><span class="se-label">Battled by</span>${met.map(each => {
       const where = lookup.cards.get(each.card);
       return `<button class="se-met-card" type="button" data-goto="${escape(where.room.key)}" data-goto-card="${escape(where.card.key)}"><b>${escape(where.card.name)}</b><small>${escape(where.area.name === where.room.name ? where.room.name : `${where.area.name} › ${where.room.name}`)}</small></button>`;
     }).join('')}</div>` : ''}
-    ${holder && k >= 0 ? `<article class="se-card se-card-solo" data-key="${escape(holder.key)}"><div class="se-editor" data-key="${escape(holder.key)}">${fillValues(memberHtml(holder, k, { closable: false }))}</div></article>` : ''}`;
+    ${run ? `<p class="helper se-intro">${escape(member?.moves.filter(Boolean).map(move => lookup.moves.get(move)?.name || '?').join(' · ') || 'No moves')}</p>` : holder && k >= 0 ? `<article class="se-card se-card-solo" data-key="${escape(holder.key)}"><div class="se-editor" data-key="${escape(holder.key)}">${fillValues(memberHtml(holder, k, { closable: false }))}</div></article>` : ''}`;
 }
 
 // ---- a shop ----
+const PRICE_NOTE = 'A price is the item\'s own: change it here and it costs that in every shop that sells it, and selling it pays half. An item at 0 is free.';
+// A shop item's price field, in the shop's money: Poké Dollars, or Poké Coupons at a Poké Coupon exchange
+function priceState(id, field) {
+  const value = itemPrice(id)[field], item = lookup.items.get(id), own = item?.[field] || 0, edited = value !== own;
+  const title = edited ? `${field === 'coupons' ? `${own} coupons` : `₽${own}`} on the disc` : value ? '' : 'This item has no price on the disc, so it\'s free. Give it one here.';
+  return { value, edited, title, free: !value };
+}
+function priceHtml(id, coupons) {
+  const field = coupons ? 'coupons' : 'price', { value, edited, title, free } = priceState(id, field), item = lookup.items.get(id);
+  return `<label class="se-price${free ? ' free' : ''}${edited ? ' edited' : ''}" title="${escape(title)}">${coupons ? '' : '<span>₽</span>'}<input class="se-price-input" type="number" min="0" max="65535" step="1" inputmode="numeric" value="${value}" data-price-item="${id}" data-price-field="${field}" aria-label="${escape(`${item?.name || `Item ${id}`} price${coupons ? ' in Poké Coupons' : ''}`)}"${pricesTaken() ? '' : ' disabled'}>${coupons ? '<span>coupons</span>' : ''}<b class="se-free">free</b></label>`;
+}
+const shopTagsHtml = shop => shopEdited(shop) ? '<span class="badge se-edited-badge">Edited</span><button class="subtle se-small" type="button" data-action="reset-shop">Reset</button>' : '';
 function shopHtml(shop, solo = false) {
   if (!shop) return '';
   const items = shopItems(shop), edited = shopEdited(shop), coupons = shop.kind >= 2 && shop.kind <= 4;
   const rows = items.map((id, i) => {
-    const item = lookup.items.get(id);
-    const price = coupons ? `${item?.coupons ?? 0} coupons` : `₽${item?.price ?? 0}`;
-    const free = coupons ? !item?.coupons : !item?.price;
-    return `<li class="se-shop-item"><span class="se-shop-name">${escape(item?.name || `Item ${id}`)}</span>
-      <span class="se-price${free ? ' free' : ''}" title="${free ? 'The disc gives this item no price: it\'s free here' : ''}">${free ? `${escape(price)} · free` : escape(price)}</span>
+    const item = lookup.items.get(id), need = itemNeeds(item);
+    return `<li class="se-shop-item${need ? ' off' : ''}"><span class="se-shop-name">${escape(item?.name || `Item ${id}`)}${need ? `<small>Sold with ${escape(need)}${shadowsTaken() ? ' (Settings → Later generations)' : ''}</small>` : ''}</span>
+      ${priceHtml(id, coupons)}
       <span class="se-shop-buttons"><button class="subtle se-small" type="button" data-action="up" data-i="${i}" aria-label="Move up"${i ? '' : ' disabled'}>↑</button>
       <button class="subtle se-small" type="button" data-action="down" data-i="${i}" aria-label="Move down"${i < items.length - 1 ? '' : ' disabled'}>↓</button>
       <button class="subtle se-small" type="button" data-action="remove-item" data-i="${i}">Remove</button></span></li>`;
@@ -607,7 +737,8 @@ function shopHtml(shop, solo = false) {
   const area = lookup.shops.get(shop.id);
   return `<article class="se-card se-shop-card${edited ? ' edited' : ''}${solo ? ' se-card-solo' : ''}" data-shop="${shop.id}">
     <header class="se-card-head"><div class="se-card-who"><h3>${escape(shop.name)}</h3><small>${shop.kind === 1 ? 'Vending machine' : coupons ? 'Poké Coupons' : 'Poké Dollars'} · ${plural(items.length, 'item')}${solo && area ? ` · ${escape(area.name)}` : ''}</small></div>
-      <div class="se-card-tags">${edited ? '<span class="badge se-edited-badge">Edited</span><button class="subtle se-small" type="button" data-action="reset-shop">Reset</button>' : ''}</div></header>
+      <div class="se-card-tags">${shopTagsHtml(shop)}</div></header>
+    ${pricesTaken() ? '' : '<p class="helper se-note">This version of the game can\'t play the prices you give items yet. Update the game (Play page) to change them.</p>'}
     <ol class="se-shop">${rows || '<li class="helper">This shop sells nothing. Add an item below.</li>'}</ol>
     <div class="se-shop-add"><select class="se-add-item" aria-label="Item to add to ${escape(shop.name)}">${options.shopItems}</select>
       <button class="solid" type="button" data-action="add-item"${items.length >= 100 ? ' disabled' : ''}>Add to the shop</button></div>
@@ -689,8 +820,8 @@ function onTrainerChange(event) {
   switch (field) {
     case 'species': {
       member.species = Number(target.value);
-      const abilities = lookup.species.get(member.species)?.abilities || [];
-      if (member.ability === 1 && !abilities[1]) member.ability = 0;
+      // (an ability slot the new Pokémon hasn't is its first)
+      if (member.ability !== null && !abilitiesOf(member.species).some(each => each.slot === member.ability)) member.ability = 0;
       redraw = true;
       break;
     }
@@ -710,7 +841,7 @@ function onTrainerChange(event) {
       } else { delete member.addShadow; delete member.shadowMoves; }
       redraw = true;
       break;
-    case 'ability': member.ability = number(target.value); break;
+    case 'ability': member.ability = number(target.value); redraw = true; break;   // (the hidden ability's note comes or goes)
     case 'nature':
       member.nature = number(target.value);
       if (state.data.game === 'xd') {
@@ -819,7 +950,10 @@ function onShopAction(button, holder) {
   } else if (action === 'remove-item') items.splice(i, 1);
   else if (action === 'up' && i > 0) [items[i - 1], items[i]] = [items[i], items[i - 1]];
   else if (action === 'down' && i < items.length - 1) [items[i + 1], items[i]] = [items[i], items[i + 1]];
-  else if (action === 'reset-shop') delete version.shops[shop.id];
+  else if (action === 'reset-shop') {
+    delete version.shops[shop.id];
+    for (const id of shop.items) delete version.prices?.[id];   // (and its items' prices: the disc's shop as it is)
+  }
   else return;
   if (action !== 'reset-shop') version.shops[shop.id] = items;
   const next = document.createElement('div');
@@ -827,6 +961,29 @@ function onShopAction(button, holder) {
   const fresh = next.firstElementChild;
   if (adding) fresh.querySelector('.se-add-item').value = adding;
   holder.replaceWith(fresh);
+  changed();
+}
+
+// An item's price, from a shop's field: the item's in every shop, so each field for it shown changes too (in place, so
+// the field the player tabs to keeps its focus)
+function onPriceChange(input) {
+  const id = Number(input.dataset.priceItem), field = input.dataset.priceField === 'coupons' ? 'coupons' : 'price';
+  const value = Math.max(0, Math.min(65535, Math.round(Number(input.value) || 0)));
+  const version = editable(), item = lookup.items.get(id), prices = version.prices ||= {};
+  const next = { ...itemPrice(id, version), [field]: value };
+  if (next.price === (item?.price || 0) && next.coupons === (item?.coupons || 0)) delete prices[id];
+  else prices[id] = next;
+  for (const each of $('story-detail').querySelectorAll(`[data-price-item="${id}"]`)) {
+    const shown = priceState(id, each.dataset.priceField), label = each.closest('.se-price');
+    if (Number(each.value) !== shown.value || each === input) each.value = shown.value;
+    label.classList.toggle('free', shown.free);
+    label.classList.toggle('edited', shown.edited);
+    label.title = shown.title;
+    const card = each.closest('[data-shop]'), shop = state.data.shops.find(one => one.id === Number(card?.dataset.shop));
+    if (!shop) continue;
+    card.classList.toggle('edited', shopEdited(shop, version));
+    card.querySelector('.se-card-tags').innerHTML = shopTagsHtml(shop);
+  }
   changed();
 }
 
@@ -895,6 +1052,16 @@ function wire() {
     renderDetail();
   });
   $('story-search').addEventListener('input', () => renderList());
+  $('story-show').addEventListener('click', event => {
+    const button = event.target.closest('[data-show]');
+    if (!button || !state || button.dataset.show === showing) return;
+    showing = button.dataset.show === 'run' ? 'run' : 'disc';
+    try { localStorage.setItem(showKey(), showing); } catch (_) { /* kept for this visit */ }
+    open = null;
+    renderBar();
+    renderList();
+    renderDetail();
+  });
   $('story-list').addEventListener('click', event => {
     const target = event.target;
     const area = target.closest('[data-area]'), place = target.closest('[data-room]');
@@ -912,7 +1079,10 @@ function wire() {
     else if (shadow) { shadowId = Number(shadow.dataset.shadow); renderList(); renderDetail(); $('story-detail').scrollTop = 0; }
     else if (shop) { shopId = Number(shop.dataset.shopEntry); renderList(); renderDetail(); $('story-detail').scrollTop = 0; }
   });
-  $('story-detail').addEventListener('change', event => { if (!event.target.closest('[data-shop]')) onTrainerChange(event); });
+  $('story-detail').addEventListener('change', event => {
+    if (event.target.matches('[data-price-item]')) onPriceChange(event.target);
+    else if (!event.target.closest('[data-shop]')) onTrainerChange(event);
+  });
   $('story-detail').addEventListener('click', onDetailClick);
   $('story-version').addEventListener('change', event => selectVersion(event.target.value));
   $('story-name').addEventListener('input', event => {
@@ -923,7 +1093,7 @@ function wire() {
   });
   $('story-name').addEventListener('change', () => renderBar());
   $('story-new').addEventListener('click', () => {
-    const version = { id: newId(), name: uniqueName(NEW_NAME), created: Date.now(), updated: Date.now(), trainers: {}, shadows: {}, shops: {} };
+    const version = { id: newId(), name: uniqueName(NEW_NAME), created: Date.now(), updated: Date.now(), trainers: {}, shadows: {}, shops: {}, prices: {} };
     state.versions.push(version);
     selectVersion(version.id);
     changed();

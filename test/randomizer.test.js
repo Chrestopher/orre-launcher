@@ -413,6 +413,37 @@ test('applyRunToSave updates Colosseum saves (normal -> randomized -> gen 5+6 ->
   assert.equal(newest.readUInt16BE(0x1b4ac + 0x18 * 2 + 0x10), 416); // Chimchar preserved even after revert!
 });
 
+test('applyRunToSave refuses, changing nothing, when a snagged Shadow Pokémon of a randomized run can\'t be told, and freezes it once the spoiler log says', () => {
+  const backups = tempFolder();
+  // A randomized run's save: Shadow id 1 (disc Makuhita, 296) snagged as something else, no longer in the save, and no
+  // spoiler log for the run. Freezing it would keep Makuhita in the Snag List and in the run.
+  const gen7Run = { seed: 'A41D5768', options: 734, generations: 127 };
+  const plains = [1, 2].map(count => {
+    const plain = colosseumPlain(count, { snaggedShadows: [{ id: 1, discSpecies: 296 }] });
+    randomizer.writeStamp(plain, 8 + 0x1df80, gen7Run);
+    return plain;
+  });
+  const folder = card(gciSave.scramble(plains[0]), gciSave.scramble(plains[1]), slot(0));
+  const before = fs.readFileSync(path.join(folder, 'pokemon_colosseum.dat'));
+  const gen6Run = { seed: 'A41D5768', options: 734, generations: 63 };
+  for (const spoilerRaw of [null, 'seed 0BADF00D options 734 generations 127\nshadow 1 296 767\n'])
+    assert.throws(() => randomizer.applyRunToSave(folder, gen6Run, { gameId: 'colosseum', backups, spoilerRaw }), /Open your save in the game once/);
+  assert.ok(fs.readFileSync(path.join(folder, 'pokemon_colosseum.dat')).equals(before));
+  assert.equal(saves.listBackups(backups).length, 0);
+  assert.deepEqual(randomizer.readSave(folder, 'colosseum').run, gen7Run);
+  // Removing the run needs the species just the same
+  assert.throws(() => randomizer.applyRunToSave(folder, null, { gameId: 'colosseum', backups }), /Open your save in the game once/);
+
+  // The game writes the run's spoiler log when it loads the save: Wimpod (National 767, the game's 1001 here)
+  const spoilerRaw = 'seed A41D5768 options 734 generations 127\nshadow 1 296 767 snagged\n';
+  const applied = randomizer.applyRunToSave(folder, gen6Run, { gameId: 'colosseum', backups, spoilerRaw, speciesByNational: new Map([[767, 1001]]) });
+  assert.equal(applied.frozenCount, 1);
+  const newest = gciSave.newestPlain(fs.readFileSync(path.join(folder, 'pokemon_colosseum.dat'))).plain;
+  assert.equal(newest.readUInt16BE(0x1b4ac + 0x18 * 1 + 0x10), 1001);
+  assert.equal(newest[0x1b4ac + 0x18 * 1 + 0x13], randomizer.FROZEN_MARK);
+  assert.deepEqual(randomizer.readSave(folder, 'colosseum').run, gen6Run);
+});
+
 function xdCard({ count = 1, run = null, darkRecords = [], party = [] } = {}) {
   const folder = tempFolder();
   const pack = Buffer.alloc(xdSave.PACK_SIZE);

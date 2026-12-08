@@ -276,4 +276,19 @@ function create(read = readBattleData) {
   };
 }
 
-module.exports = { create, readBattleData, laterGeneration, laterItems, generationMoves, prose, MOVES };
+// A species' entry (the game's number, Colosseum's) as the player's settings play it: the battle rules' generation's,
+// or the generation whose learnsets the game uses (receiver: main.js tradeReceiver's gen7Moves, gen6Moves, laterMoves),
+// its hidden ability among its abilities (slot 2) from generation 6 on. The Pokémon page's Edit Pokémon takes the same
+// (pokemon-editor.js speciesInfo), as do the Story editor's ability lists. null where the data has none.
+function rulesSpecies(battle, rules, receiver, id) {
+  const own = battle?.species?.[id], gen4 = battle?.generations?.[4]?.species?.[id], gen6 = battle?.generations?.[6]?.species?.[id];
+  const gen7 = battle?.generations?.[7]?.species?.[id], r = receiver || {};
+  if (id >= 792 && id <= 887) return gen7 || null;
+  if (id >= 520 && id <= 791) return ((rules >= 7 || r.gen7Moves) && gen7) || gen6 || null;
+  return ((rules >= 7 || r.gen7Moves) ? (gen7 || gen6 || gen4 || own)
+    : (rules >= 6 || r.gen6Moves || r.hiddenAbilities) ? (gen6 || gen4 || own)
+      : (rules >= 4 || r.laterMoves) ? (gen4 || own || gen6)
+        : (own || gen4 || gen6)) || null;
+}
+
+module.exports = { create, readBattleData, laterGeneration, laterItems, generationMoves, prose, rulesSpecies, MOVES };

@@ -292,38 +292,43 @@ function ownedShadowSpecies(ctx) {
   return out;
 }
 
-// Freezes the Snag List / Shadow Monitor species on every already-snagged story Shadow Pokémon before the save's stamp
-// changes, so previously snagged Pokémon keep their names under the new settings (or when reverting to the normal game).
-function freezeSnaggedStoryShadows(ctx, oldRun, spoilerShadows, speciesByNational) {
+// The snagged story Shadow Pokémon a change of the save's stamp freezes (their Snag List / Shadow Monitor species kept
+// under the new settings, or when going back to the normal game): each record not frozen yet, with the species to keep.
+// Under a run that randomized Shadow Pokémon that's the one the player snagged: the spoiler log's (written for that run
+// when the game last loaded the save) or the Pokémon's own, if the save still has it. `species` is null when neither
+// says: freezing it then would keep the disc's species, the wrong one. Under no such run the record's species is the disc's,
+// which is right (species 0: kept as it is).
+function snaggedToFreeze(ctx, oldRun, spoilerShadows, speciesByNational) {
   const owned = ownedShadowSpecies(ctx);
   const oldRandomizedShadows = Boolean(oldRun && (oldRun.options & OPTIONS.randomizerShadow));
-  let frozen = 0;
+  const speciesOf = id => oldRandomizedShadows ? resolveLoggedSpecies(spoilerShadows.get(id), speciesByNational) || owned.get(id) || null : 0;
+  const list = [];
   if (ctx.game === 'xd') {
     for (let id = 1; id <= XD_STORY_SHADOWS; id++) {
       const at = ctx.sections.darkPokemon + id * XD_RECORD_SIZE;
       if (at + XD_RECORD_SIZE > ctx.plain.length) continue;
-      const status = ctx.plain[at] >> 5;
-      if (status < savePokemon.XD_STATUS.snagged) continue;
-      if (ctx.plain[at + XD_RECORD_FROZEN] === FROZEN_MARK) continue;
-      if (oldRandomizedShadows) {
-        const species = resolveLoggedSpecies(spoilerShadows.get(id), speciesByNational) || owned.get(id) || 0;
-        if (species) ctx.plain.writeUInt16BE(species, at + XD_RECORD_SPECIES);
-      }
-      ctx.plain[at + XD_RECORD_FROZEN] = FROZEN_MARK;
-      frozen++;
+      if (ctx.plain[at] >> 5 < savePokemon.XD_STATUS.snagged || ctx.plain[at + XD_RECORD_FROZEN] === FROZEN_MARK) continue;
+      list.push({ id, species: speciesOf(id), speciesAt: at + XD_RECORD_SPECIES, frozenAt: at + XD_RECORD_FROZEN });
     }
-    return frozen;
+    return list;
   }
   for (const id of savePokemon.COLOSSEUM_STORY_IDS) {
     if (!savePokemon.colosseumFlag(ctx.plain, 'snagged', id).set && !savePokemon.colosseumFlag(ctx.plain, 'purified', id).set) continue;
     const rec = COLOSSEUM_RECORD(id);
-    if (rec + 0x18 > ctx.plain.length) continue;
-    if (ctx.plain[rec + 0x13] === FROZEN_MARK) continue;
-    if (oldRandomizedShadows) {
-      const species = resolveLoggedSpecies(spoilerShadows.get(id), speciesByNational) || owned.get(id) || 0;
-      if (species) ctx.plain.writeUInt16BE(species, rec + 0x10);
-    }
-    ctx.plain[rec + 0x13] = FROZEN_MARK;
+    if (rec + 0x18 > ctx.plain.length || ctx.plain[rec + 0x13] === FROZEN_MARK) continue;
+    list.push({ id, species: speciesOf(id), speciesAt: rec + 0x10, frozenAt: rec + 0x13 });
+  }
+  return list;
+}
+
+// Freezes them (snaggedToFreeze). One whose species isn't known is left unfrozen rather than frozen as the disc's: only
+// the card's older copy can have one, as applyRunToSave refuses when the copy the game loads has.
+function freezeSnaggedStoryShadows(ctx, oldRun, spoilerShadows, speciesByNational) {
+  let frozen = 0;
+  for (const { species, speciesAt, frozenAt } of snaggedToFreeze(ctx, oldRun, spoilerShadows, speciesByNational)) {
+    if (species === null) continue;
+    if (species) ctx.plain.writeUInt16BE(species, speciesAt);
+    ctx.plain[frozenAt] = FROZEN_MARK;
     frozen++;
   }
   return frozen;
@@ -331,15 +336,23 @@ function freezeSnaggedStoryShadows(ctx, oldRun, spoilerShadows, speciesByNationa
 
 // Applies `run` (or clears the stamp when `run` is null) to every valid save copy on the card for `gameId`, backing up
 // the memory card first and preserving Snag List / Shadow Monitor species for already-snagged story Shadow Pokémon.
+// Refused, with nothing changed, when the save the game loads has a snagged Shadow Pokémon whose species can't be told
+// (no spoiler log for the save's run, and the Pokémon isn't in the save): opening the save in the game freezes it.
 function applyRunToSave(saveDirectory, run, { gameId = 'colosseum', backups = saves.backupRoot(), spoilerRaw = null, speciesByNational = null } = {}) {
   const current = readSave(saveDirectory, gameId);
   if (!current.exists) throw new Error('There is no save to update yet.');
+  const spoilerFor = previous => previous && spoilerRaw && spoilerMatches(spoilerRaw, previous) ? parseSpoilerShadows(spoilerRaw) : new Map();
+  const newest = savePokemon.cardCopies(saveDirectory, gameId).copies[0];
+  if (newest) {
+    const at = gameId === 'xd' ? xdSave.stampAt(newest.ctx.plain) : STAMP, previous = runOf(newest.ctx.plain, at);
+    if (snaggedToFreeze(newest.ctx, previous, spoilerFor(previous), speciesByNational).some(each => each.species === null))
+      throw new Error('The launcher can\'t tell which Pokémon some of your snagged Shadow Pokémon are, so changing the settings would put them back to the original ones in your Snag List. Open your save in the game once (Continue), close the game, then apply again.');
+  }
   const backup = saves.backupSaves(saveDirectory, backups, 'before-randomizer-apply');
   const result = savePokemon.editCard(saveDirectory, gameId, ctx => {
     const at = ctx.game === 'xd' ? xdSave.stampAt(ctx.plain) : STAMP;
     const previous = runOf(ctx.plain, at);
-    const spoilerShadows = previous && spoilerRaw && spoilerMatches(spoilerRaw, previous) ? parseSpoilerShadows(spoilerRaw) : new Map();
-    const frozenCount = freezeSnaggedStoryShadows(ctx, previous, spoilerShadows, speciesByNational);
+    const frozenCount = freezeSnaggedStoryShadows(ctx, previous, spoilerFor(previous), speciesByNational);
     writeStamp(ctx.plain, at, run);
     return { previous, run: runOf(ctx.plain, at), frozenCount };
   });
