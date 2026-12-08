@@ -72,7 +72,7 @@ const XD = {
   ]
 };
 // An XD DPKM row, a DTNR row and a DDPK row
-const XR = { species: 0x00, level: 0x02, item: 0x04, ivs: 0x08, evs: 0x0e, moves: 0x14, bits: 0x1e, random: 0x1f };
+const XR = { species: 0x00, level: 0x02, item: 0x04, ivs: 0x08, evs: 0x0e, moves: 0x14, bits: 0x1e, random: 0x1f, hidden: 0x40 };
 const XT = { size: 0x38, darkFlags: 0x04, kind: 0x05, name: 0x06, pokemon: 0x1c };
 const XDD = { size: 0x18, level: 0x02, row: 0x06, moves: 0x0c };
 // Shadow ids whose species the game checks, so they keep it (host/randomizer.c): XD-001 Lugia, the Togepi a script gives
@@ -274,7 +274,7 @@ function xdRowMember(rows, row) {
   return {
     row, species, level: rows[at + XR.level], item: rows.readUInt16BE(at + XR.item),
     moves: Array.from({ length: 4 }, (_, i) => rows.readUInt16BE(at + XR.moves + i * 2)),
-    ability: bits & 1, nature: random ? null : Math.min(bits >> 3, 24), gender: random ? null : (bits >> 1) & 3,
+    ability: rows[at + XR.random] & XR.hidden ? 2 : bits & 1, nature: random ? null : Math.min(bits >> 3, 24), gender: random ? null : (bits >> 1) & 3,
     ivs: random ? null : Array.from({ length: 6 }, (_, i) => Math.min(rows[at + XR.ivs + i], 31)),
     evs: Array.from({ length: 6 }, (_, i) => rows[at + XR.evs + i])
   };
@@ -661,7 +661,8 @@ function normalizeMember(input, data, { shadow = 0 } = {}) {
   const stats = (list, high, fallback) => Array.isArray(list) && list.length === 6 ? list.map(value => int(value, 0, high, 0)) : fallback;
   const member = {
     species, level: int(input.level, 1, MAX_LEVEL, 5), item: itemIds.has(item) ? item : 0, moves,
-    ability: input.ability === null && data.abilityRandom ? null : int(input.ability, 0, 1, 0),
+    // (0 or 1: the species' first or second ability; 2: its hidden one, which a row asks for as host/storyedits.c says)
+    ability: input.ability === null && data.abilityRandom ? null : int(input.ability, 0, 2, 0),
     nature: input.nature === null || input.nature === undefined ? null : int(input.nature, 0, 24, null),
     gender: input.gender === null || input.gender === undefined ? null : int(input.gender, 0, 2, null),
     ivs: input.ivs === null ? (data.ivRandom ? null : Array(6).fill(0)) : stats(input.ivs, 31, Array(6).fill(0)),
@@ -819,8 +820,9 @@ function xdRow(base, member) {
     row[XR.evs + i] = random ? 0 : member.evs[i];
   }
   for (let i = 0; i < 4; i++) row.writeUInt16BE(member.moves[i], XR.moves + i * 2);
-  row[XR.bits] = (random ? 0 : member.nature) << 3 | (random ? 0 : member.gender ?? 0) << 1 | (member.ability ? 1 : 0);
-  row[XR.random] = (row[XR.random] & 0x7f) | (random ? 0x80 : 0);
+  row[XR.bits] = (random ? 0 : member.nature) << 3 | (random ? 0 : member.gender ?? 0) << 1 | (member.ability === 1 ? 1 : 0);
+  // (and the hidden ability, 0x40 of the last byte: unused on the disc, host/storyedits.c)
+  row[XR.random] = (row[XR.random] & 0x3f) | (random ? 0x80 : 0) | (member.ability === 2 ? XR.hidden : 0);
   return row;
 }
 
@@ -839,13 +841,15 @@ function playable(member, data, skipped) {
   const item = !member.item || available.items.has(member.item) ? member.item : (skipped.items++, 0);
   const shadowMoves = member.shadowMoves?.map(move => !move || available.moves.has(move) ? move : (skipped.moves++, 0));
   const addShadow = member.addShadow && laterOf(data).shadows?.ok ? true : (member.addShadow && skipped.shadows++, undefined);
-  return { ...member, moves, item, ...(shadowMoves ? { shadowMoves } : {}), addShadow };
+  // a hidden ability where the game gives it (and the Hidden abilities mechanic is on), else the first
+  const hidden = laterOf(data).hidden, ability = member.ability === 2 && !(hidden?.ok && hidden.on) ? (skipped.hidden++, 0) : member.ability;
+  return { ...member, moves, item, ability, ...(shadowMoves ? { shadowMoves } : {}), addShadow };
 }
 
 // The file host/storyedits.c reads, for `version` (normalized against `data`). Only what differs from the disc goes in.
 function compileEdits(data, version) {
   const lines = [`storyedits ${FORMAT_VERSION}`, `# ${version.name.replace(/[\r\n]/g, ' ')}`];
-  const skipped = { pokemon: 0, moves: 0, items: 0, shadows: 0, goods: 0, prices: 0 }, added = [];
+  const skipped = { pokemon: 0, moves: 0, items: 0, shadows: 0, hidden: 0, goods: 0, prices: 0 }, added = [];
   // (the trainers in the disc's order, so each added Shadow Pokémon has the same extra Shadow id each time)
   const edited = data.trainers.filter(trainer => version.trainers[trainer.key]).map(trainer => [trainer, version.trainers[trainer.key]]);
   if (data.game === 'colosseum') {
