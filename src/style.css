@@ -2264,7 +2264,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .se-teams-note p { flex: 1; margin: 0; }
 .se-show { flex: none; }
 .se-tile.run { cursor: default; }
-.se-tile.run.changed { background: color-mix(in srgb, var(--dex-selected) 55%, var(--dex-panel)); }
+.se-tile.run.changed:not(.shadow) { background: color-mix(in srgb, var(--dex-selected) 55%, var(--dex-panel)); }   /* (a Shadow Pokémon keeps its own colour) */
 @media (max-width: 720px) { .se-teams-note { flex-direction: column; align-items: stretch; } }
 .se-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 270px) minmax(0, 1fr); }
 
