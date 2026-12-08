@@ -64,22 +64,23 @@ function readFile(rom, label, { file, entry }, { game = 'colosseum', raw = false
 // characters the player imported (model-import-store.js, in `userData`) are read from their own files.
 function createReader(rom, game = 'colosseum', userData = null) {
   const files = new Map(), models = new Map(), matches = new Map();
-  const fileOf = (id, kind) => {
-    const key = `${id}:${kind}`;
-    if (!files.has(key)) {
-      const hero = colors.heroIn(id, game);
-      if (!hero) throw new Error('There\'s no such hero.');
-      files.set(key, hero.imported ? importStore.readModel(userData, id) : readFile(rom, hero.label, hero[kind] || hero.battle, { game }));
-    }
+  // `drawn`: the model the page draws the hero as (colors.drawnModel: Michael in his Snag Machine costume), else the one
+  // whose clips the game moves onto the other heroes (Michael's first, rinto_0000)
+  const specOf = (hero, kind, drawn) => (drawn ? colors.drawnModel(hero, kind) : hero[kind] || hero.battle);
+  const fileOf = (id, kind, drawn = false) => {
+    const hero = colors.heroIn(id, game);
+    if (!hero) throw new Error('There\'s no such hero.');
+    const key = `${id}:${hero.imported ? '' : JSON.stringify(specOf(hero, kind, drawn))}`;
+    if (!files.has(key)) files.set(key, hero.imported ? importStore.readModel(userData, id) : readFile(rom, hero.label, specOf(hero, kind, drawn), { game }));
     return files.get(key);
   };
-  const modelOf = (id, kind) => {
-    const key = `${id}:${kind}`;
-    if (!models.has(key)) {
-      const pkx = fileOf(id, kind), model = hsd.parseModel(pkx);
-      models.set(key, { pkx, model, slots: slotClips(pkx, model.animations.length) });
+  const modelOf = (id, kind, drawn = false) => {
+    const pkx = fileOf(id, kind, drawn);
+    if (!models.has(pkx)) {
+      const model = hsd.parseModel(pkx);
+      models.set(pkx, { pkx, model, slots: slotClips(pkx, model.animations.length) });
     }
-    return models.get(key);
+    return models.get(pkx);
   };
 
   // A hero's model (`kind` 'stand', 'field' or 'battle') as the page draws it: `index` is texture-pack-lookup.js's index of the
@@ -88,7 +89,7 @@ function createReader(rom, game = 'colosseum', userData = null) {
   function hero(id, kind, index = null) {
     const hero = colors.heroIn(id, game);
     if (!hero) throw new Error('There\'s no such hero.');
-    const model = hsd.parseModel(fileOf(id, kind));
+    const model = hsd.parseModel(fileOf(id, kind, true));
     // an imported character: its own textures as converted, and no colour regions
     if (hero.imported) return { id, kind, label: hero.label, model, hd: 0, refs: [], textures: [] };
     if (hero.vehicle) {
@@ -138,7 +139,7 @@ function createReader(rom, game = 'colosseum', userData = null) {
     const fieldId = colors.fieldHero(game), fieldHero = field && id !== fieldId && colors.heroIn(fieldId, game)?.stand ? fieldId : null;
     const stands = field && (fieldHero || colors.heroIn('wes', game).stand);
     if (motion?.field && !stands) return { clip: null, from: null };
-    const sourceId = fieldHero || 'wes', sourceKind = stands ? 'stand' : 'battle', wes = modelOf(sourceId, sourceKind), own = modelOf(id, kind);
+    const sourceId = fieldHero || 'wes', sourceKind = stands ? 'stand' : 'battle', wes = modelOf(sourceId, sourceKind), own = modelOf(id, kind, true);
     const index = stands ? colors.fieldClip(motion, game) : wes.slots[motionId === 'idle' ? 0 : slot] ?? -1;
     if (index < 0) return { clip: null, from: null };
     const key = `${id}:${kind}:${sourceId}:${sourceKind}`;
@@ -159,12 +160,12 @@ function createReader(rom, game = 'colosseum', userData = null) {
     if (colors.hero(id)?.imported) return importedClip(id, motionId);
     const hero = colors.heroIn(id, game), motion = colors.MOTIONS.find(each => each.id === motionId);
     if (!hero || !motion) throw new Error('There\'s no such motion.');
-    const kind = colors.modelFor(id, motionId, game), own = modelOf(id, kind);
+    const kind = colors.modelFor(id, motionId, game), own = modelOf(id, kind, true);
     if (hero.vehicle) return { clip: null, from: null };
     if (hero.companion) return { clip: motionId === 'idle' && own.model.animations.length ? hsd.parseClip(own.pkx, hero.stand.idle) : null, from: null };
     if (wesMoves && id !== 'wes') return fromWes(id, kind, motionId, motion.slot);
     if (motionId === 'idle') {
-      const index = kind === 'stand' ? hero.stand.idle : own.slots[0] ?? idleOf(own.model);
+      const index = kind === 'stand' ? colors.drawnModel(hero, 'stand').idle : own.slots[0] ?? idleOf(own.model);
       return { clip: index >= 0 ? hsd.parseClip(own.pkx, index) : null, from: null };
     }
     // walking and running: Wes's own field clips on his field model, and a hero's own on their field model (at his clip

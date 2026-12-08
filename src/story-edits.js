@@ -96,6 +96,22 @@ const clean = text => pokedex.displayName(String(text || '').replace(/\s+/g, ' '
   .replace(/\b(Tm|Hm)(\d+)/g, (_, kind, n) => kind.toUpperCase() + n).replace(/\b(Hp|Pp)\b/g, word => word.toUpperCase());
 const latin = text => /^[\x20-\x7eÀ-ſ]+$/.test(text || '');
 
+// A trainer whose name is the player's own (a message of only control code 0x2B, which the game fills in): Colosseum's
+// Fein, who poses as the player at Outskirt Stand after the story ("My name is FEIN! I am the master of disguise!").
+// The editor names him as he names himself; without it he had no name and was left out.
+const PLAYER_NAMED = 'Fein';
+function playerNamed(data, key) {
+  for (const table of pokedex.MESSAGES) {
+    const count = data.readUInt16BE(table + 4);
+    for (let i = 0; i < count; i++) {
+      if (data.readUInt32BE(table + 0x10 + i * 8) !== key) continue;
+      const at = table + data.readUInt32BE(table + 0x14 + i * 8);
+      return data.readUInt16BE(at) === 0xffff && data[at + 2] === 0x2b && !data.readUInt16BE(at + 3);
+    }
+  }
+  return false;
+}
+
 // A species' level-up moves (20 rows of level, 0, move), as [level, move] pairs: what a Pokémon added to a team knows
 function learnset(data, at) {
   const moves = [];
@@ -115,10 +131,12 @@ function spriteReader(disc) {
   return (id, name) => { try { return read(id, name)?.url || null; } catch { return null; } };
 }
 
-// The disc's abilities' names, by id (message 3100 on, as a species' ability is named)
+// The disc's abilities' names, by id (message 3100 on, as a species' ability is named). Only its own 77 (Stench to
+// Cacophony): the messages after them are other text (natures among them), and later abilities are named by the packs.
+const DISC_ABILITIES = 77;
 function abilityNames(messages) {
   const names = {};
-  for (let id = 1; id < 0x100; id++) { const name = messages.get(3100 + id); if (name) names[id] = clean(name); }
+  for (let id = 1; id <= DISC_ABILITIES; id++) { const name = messages.get(pokedex.ABILITY_MESSAGES + id); if (name) names[id] = clean(name); }
   return names;
 }
 
@@ -191,7 +209,7 @@ function readColosseum(disc) {
   const trainers = [], raw = new Map();
   for (let index = 0; index < COLO.trainers.count; index++) {
     const at = COLO.trainers.offset + index * COLO.trainers.size, first = data.readUInt16BE(at + 4);
-    const name = messages.get(data.readUInt32BE(at + 8));
+    const nameId = data.readUInt32BE(at + 8), name = playerNamed(data, nameId) ? PLAYER_NAMED : messages.get(nameId);
     if (!latin(name) || first + TEAM > COLO.rows.count) continue;
     const team = Array.from({ length: TEAM }, (_, k) => colosseumMember(data, first + k));
     if (!team.some(Boolean)) continue;
@@ -916,6 +934,6 @@ function competitiveSets(data, later = {}, chosen = {}) {
   return { era, species, attack, partner: game === 'xd' ? [] : partner };
 }
 
-module.exports = { placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
+module.exports = { abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_VERSIONS, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
   addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
   normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow };

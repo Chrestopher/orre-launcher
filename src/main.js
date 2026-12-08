@@ -18,6 +18,7 @@ const buildTools = require('./build-tools');
 const compilerCache = require('./compiler-cache');
 const windowsDlls = require('./windows-dlls');
 const game = require('./game-version');
+const keepRoms = require('./keep-roms');
 const updateChannel = require('./update-channel');
 const gameSource = require('./game-source');
 const gcAdapter = require('./gc-adapter');
@@ -1186,13 +1187,30 @@ async function removeOldBuildTools() {
     'that no game version uses any more, to free up disk space.');
 }
 
+// Every disc, ROM and other file of their own the player chose (the Battle Revolution disc, the 3DS ROM, the Bonus
+// Disc, the GBA BIOS, Game Paks and saves, the e-Reader cards' folder): a game version holding one isn't removed, and
+// Free up space leaves them. A disc or ROM in an old version is kept even when it isn't one of these (keep-roms.js).
+function playerFiles(every = games.allFields(config)) {
+  const gba = gbaLink.normalize(config.gba);
+  return [...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom]), config.pbrDisc, config.usumRom,
+    config.bonusDisc, config.ecardFolder, gba.bios, ...Object.values(gba.sockets).flatMap(entry => [entry.rom, entry.save])].filter(Boolean);
+}
+
+// The discs, ROMs and other files of the player's that cleanup left where they were, said once a run.
+const keptRomsLogged = new Set();
+function logKeptRom(file) {
+  if (keptRomsLogged.has(file)) return;
+  keptRomsLogged.add(file);
+  log(`Left ${file} where it is: the launcher never deletes your game discs, ROMs or the files you chose.`);
+}
+
 // Keep the current and previous game versions; older ones, the first install
 // once two updates replaced it, and the builds a rebuild replaced or left
 // unfinished only take up space.
 async function removeOldVersions(shouldStop) {
   const every = games.allFields(config);
   // Each game's discs and folders are safe from the other's cleanup.
-  const protect = [...games.ids().flatMap(id => saves.listSlots(process.env, process.platform, id).map(item => item.directory)), ...Object.values(every).flatMap(fields => [fields.rom, fields.previousInstall?.rom, fields.repo])];
+  const protect = [...games.ids().flatMap(id => saves.listSlots(process.env, process.platform, id).map(item => item.directory)), ...playerFiles(every), ...Object.values(every).map(fields => fields.repo)];
   for (const [id, fields] of Object.entries(every)) {
     if (shouldStop?.()) break;
     await removeOldGameVersions(id, fields, protect, shouldStop);
@@ -1208,12 +1226,12 @@ async function removeOldGameVersions(id, fields, protect, shouldStop) {
       `${path.basename(error.path)} open. The launcher tries again the next time it starts.`
     : `Could not remove ${what} ${folder}: ${error.message}`);
   const removed = await game.pruneSnapshots(fields.installRoot, kept,
-    guarded, failed('old game version'), shouldStop);
+    guarded, failed('old game version'), shouldStop, logKeptRom);
   if (removed.length) log(`Removed ${removed.length} old game version${removed.length === 1 ? '' : 's'} to free up disk space.`);
   let builds = 0;
   for (const root of kept.filter(Boolean)) {
     if (shouldStop?.()) break;
-    builds += (await game.pruneBuildLeftovers(root, guarded, failed('old game build'), shouldStop)).length;
+    builds += (await game.pruneBuildLeftovers(root, guarded, failed('old game build'), shouldStop, logKeptRom)).length;
   }
   if (builds) log(`Removed ${builds} replaced or unfinished game build${builds === 1 ? '' : 's'} to free up disk space.`);
 }
@@ -1489,23 +1507,34 @@ function usumRomProblem() {
   try { stat = fs.statSync(file); } catch { return ''; }
   const key = `${file}\0${stat.size}\0${stat.mtimeMs}`;
   if (usumRomProblemCache?.key !== key) {
-    let problem = '';
-    try { usumRom.validate(file); } catch (error) { problem = error.message; }
-    usumRomProblemCache = { key, problem };
+    let problem = '', rom = null;
+    try { rom = usumRom.validate(file); } catch (error) { problem = error.message; }
+    usumRomProblemCache = { key, problem, last: usumRom.lastSpecies(rom) };
   }
   return usumRomProblemCache.problem;
 }
 function usumModels() { return path.join(usumWork(), 'models'); }
 // The National Pokédex numbers a 3DS model is wanted for: the generations whose source it is (Generations 5 to 7, and
 // Generation 4 where chosen), and the game's own where 3DS is theirs
-function usumWanted(settings = config.settings) { return sourceWanted('3ds', settings); }
+// (only those the chosen ROM has: Sun and Moon stop at #802, usumRomLast)
+function usumWanted(settings = config.settings) { const last = usumRomLast(); return sourceWanted('3ds', settings).filter(n => n <= last); }
+function usumRomLast() {
+  if (!config.usumRom || !fs.existsSync(config.usumRom) || usumRomProblem()) return usumRom.LAST_SPECIES.ultra;
+  return usumRomProblemCache.last;
+}
 function usumState() {
   const wanted = usumWanted(), present = wanted.filter(n => fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.model)));
   const outdated = port.usumOutdated(usumModels(), present);
   const noCry = present.filter(n => !outdated.has(n) && !fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.cry))).length;
+  // the game's own Pokémon's forms (their folders hold only forms/: Alolan Exeggutor's, Primal Kyogre's) that a newer
+  // converter changed: made again with the rest (make_models.py makes every form below 494), which a change to only
+  // those never started before
+  const formsOnly = Array.from({ length: modelSourcesLib.GEN4_LAST }, (_, i) => i + 1).filter(n => !present.includes(n)
+    && fs.existsSync(path.join(usumModels(), String(n), 'forms', 'forms.json')));
+  const outdatedForms = port.usumOutdated(usumModels(), formsOnly).size;
   return { rom: config.usumRom || null, romFound: Boolean(config.usumRom && fs.existsSync(config.usumRom)),
     romProblem: usumRomProblem(), choice: usumRomChoice,
-    wanted: wanted.length, made: present.length - outdated.size - noCry, outdated: outdated.size, noCry, cries: true,
+    wanted: wanted.length, made: present.length - outdated.size - noCry, outdated: outdated.size, noCry, outdatedForms, cries: true,
     megaEffect: Boolean(port.megaEffectFile(usumModels())),
     textures: { installed: usumTexturesInstalled(), size: port.USUM_TEXTURE_PACK.size, wanted: usumTexturesWanted() },
     supported: fs.existsSync(port.usumModelsScript()) };
@@ -1596,9 +1625,10 @@ async function ensureModelAssets() {
     try { await makePbrModels(); }
     catch (error) { log(`Battle Revolution assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
   }
-  const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}`;
-  // (and once for the Mega Evolution effect, which models made before it came don't have yet)
-  if (usum.supported && (usum.wanted > usum.made || (usum.wanted && !usum.megaEffect)) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
+  const usum = usumState(), usumKey = `${usum.rom}\0${usum.wanted}\0${usum.made}\0${usum.outdated}\0${usum.noCry}\0${usum.megaEffect}\0${usum.outdatedForms}`;
+  // (and once for the Mega Evolution effect, which models made before it came don't have yet, and for forms a newer
+  // converter changed)
+  if (usum.supported && (usum.wanted > usum.made || (usum.wanted && (!usum.megaEffect || usum.outdatedForms))) && usum.romFound && !usum.romProblem && modelAssetsTried.usum !== usumKey) {
     modelAssetsTried.usum = usumKey;
     try { await makeUsumModels(); }
     catch (error) { log(`3DS Pokémon assets couldn't be made (${error.message}); those Pokémon stay as they were. Try again under Settings → Later generations.`); }
@@ -2131,12 +2161,26 @@ function pokedexList(rom) {
     try { return pokedexCries.has(rom, pokedexCry(rom, key)); } catch (_) { return false; }
   };
   species = species.map(entry => withUsumForms(entry));
+  // what the player's settings give past the story's ways: Choose starters, a randomized run (pokedex.js availability)
+  ({ species, packs } = pokedexNames.availability(species, packs, pokedexWays()));
   // canMakePacks: Make a pack is offered for the game's own Pokémon. A pack's speciesId is its number in the chosen game's
   // saves (XD's Generation 4 Pokémon are numbered 2 past Colosseum's), for the Pokémon tab to find it by.
   return { species: species.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny), hasCry: hasCry(entry.national) })),
     packs: packs.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny),
       speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
     canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()) };
+}
+
+// The Pokédex's ways to have a Pokémon that the settings give (pokedex.js availability): Choose starters, unless the
+// randomizer chooses the starters (host/starters.c then asks nothing), and a randomized run that chooses the starters,
+// Shadow Pokémon or gifts, from its generations.
+function pokedexWays() {
+  const settings = config.settings || {}, { OPTIONS } = randomizer;
+  let run = null;
+  try { if (supports('randomizer')) run = randomizer.plannedRun(settings, randomizerCapabilities(config.repo, port.isPort(config.repo, config.game))); } catch (_) { run = null; }
+  const gives = run && (run.options & (OPTIONS.randomizerStarters | OPTIONS.randomizerShadow | OPTIONS.randomizerGifts));
+  return { starters: supports('starters') && settings.chooseStarters !== false && !(run && (run.options & OPTIONS.randomizerStarters)),
+    randomizer: gives ? { generations: run.generations, packs: Boolean(run.options & randomizer.PACKS), noLegendaries: Boolean(run.options & OPTIONS.randomizerNoLegendaries) } : null };
 }
 
 // A pack Pokémon's own cry.wav (or its Battle Revolution one), where the game plays it (host/packcries.c), else null: an
@@ -3862,13 +3906,14 @@ async function playDirectly() {
 async function clean(dryRun) {
   const root = requireRepo();
   const build = path.join(root, 'build');
+  const keep = playerFiles(), kept = new Set(keep.map(item => path.resolve(item)));
   const size = folder => {
     let total = 0;
     const walk = item => {
       for (const entry of fs.readdirSync(item, { withFileTypes: true })) {
         const file = path.join(item, entry.name);
         if (entry.isDirectory()) walk(file);
-        else if (entry.isFile()) total += fs.statSync(file).size;
+        else if (entry.isFile() && !keepRoms.isRom(file) && !kept.has(file)) total += fs.statSync(file).size;   // they stay
       }
     };
     try { walk(folder); } catch (_) { /* gone */ }
@@ -3882,7 +3927,9 @@ async function clean(dryRun) {
   if (saves.listSlots(process.env, process.platform, config.game).some(item => saves.cleanupWouldRemoveSaves(root, item.directory)))
     throw new Error('Your memory card is inside a build folder. Move it outside the build folders before cleanup.');
   makeSaveBackup('before-cleanup');
-  await fs.promises.rm(build, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // A disc, ROM or other file of the player's in it stays where it is.
+  const { kept: left } = await keepRoms.removeKeepingRoms(build, { keep });
+  for (const file of left) logKeptRom(file);
   log('Removed the game\'s build. It builds again the next time you play.');
   try {
     await compilerCache.clear(app.getPath('userData'));
@@ -5308,7 +5355,7 @@ function registerHandlers() {
     if (!hero) throw new Error('There\'s no such hero.');
     const disc = new Disc(port.validateRom(config.rom, config.game));
     let files;
-    try { files = modelFile.discModelFiles(disc, hero.label, (kind === 'stand' && hero.stand) || (kind === 'field' && hero.field) || hero.battle); }
+    try { files = modelFile.discModelFiles(disc, hero.label, heroColors.drawnModel(hero, kind === 'stand' || kind === 'field' ? kind : 'battle')); }
     finally { disc.close(); }
     return saveModel(files);
   });

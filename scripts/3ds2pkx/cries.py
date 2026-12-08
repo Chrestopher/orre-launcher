@@ -159,8 +159,15 @@ def build_cry_map(rom):
 
 def cry_entry_for_species(rom, label_to_entry, national, model_slot_data=None):
     """Return the /a/0/7/3 GARC entry index for a National Dex species, or None."""
+    label = cry_label(rom, label_to_entry, national, model_slot_data)
+    return label_to_entry[label] if label else None
+
+
+def cry_label(rom, label_to_entry, national, model_slot_data=None):
+    """The species' voice label in the ROM (PV495, PVXY725, PVNJ_822), or None."""
     if national <= 649:
-        return label_to_entry.get('PV%03d' % national)
+        label = 'PV%03d' % national
+        return label if label in label_to_entry else None
     if model_slot_data is None:
         model_slot_data = rom.read_pokemon_slot(national)
     # Extract internal dev ID `pm0XXX` from texture header name (fast: no pixel decoding)
@@ -172,5 +179,5 @@ def cry_entry_for_species(rom, label_to_entry, national, model_slot_data=None):
                 pm = int(m.group(1))
                 key = ('PVXY%03d' if national <= 721 else 'PVNJ_%03d') % pm
                 if key in label_to_entry:
-                    return label_to_entry[key]
+                    return key
     return None

@@ -294,3 +294,37 @@ print(json.dumps({'venomoth': order(venomoth), 'same joint': order(same_joint), 
   assert.deepEqual(out['same joint'], [['Body', 0, 'weighted'], ['Shell', 4, 'rigid'], ['Pupil', 4, 'rigid']]);
   assert.deepEqual(out['in order'], [['Shell', 0, 'weighted'], ['Pupil', 4, 'rigid']]);
 });
+
+test('3DS models: a battle motion\'s faces play from its eye and mouth tracks, a cell held to the next key (Tepig\'s attack)', { skip: !python }, () => {
+  const out = JSON.parse(run(`
+import ast, json
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+want = {'_cell_value', '_face_offset', '_faces_moved', '_expression_keys'}
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in want]
+scope = {}
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+# an eye sheet two cells wide (scale 2), resting at translation (1, 0); a mouth at (1, 0.75), scale 1
+eye = {'unit': 0, 'scale': (2.0, 1.0), 'translation': (1.0, 0.0)}
+mouth = {'unit': 0, 'scale': (1.0, 1.0), 'translation': (1.0, 0.75)}
+faces = [('eye', [(0, eye, 'Eye', 0.0)]), ('mouth', [(0, mouth, 'Mouth', 0.0)])]
+# the attack: the eye's translation U keyed 1 -> 0.5 (the determined column) at frame 3 and back at 6, with a slope
+# that drifts the curve between keys off the cells; no mouth track
+step = lambda keys: [(f, v, 0.3) for f, v in keys]
+uv = {'Eye': {0: [[], [], [], step([(0, 1.0), (2, 1.0), (3, 0.5), (5, 0.5), (6, 1.0)]), []]}}
+moved = scope['_faces_moved'](faces, lambda key, unit: uv.get(key, {}).get(unit), hold=True)
+keys = scope['_expression_keys']([0, 1, 2, 3, 4, 5, 6, 7])
+# a hit drawn out (_hit_timeline): fractional frames, a cell until the next key
+slow = scope['_expression_keys']([0, 1.5, 2.5, 2.9, 3.0, 6.0])
+blink = scope['_faces_moved'](faces, lambda key, unit: uv.get(key, {}).get(unit))
+print(json.dumps({'attack': {m: [[f, list(o)] for f, o in keys(off)] for m, ((_, off),) in moved},
+                  'hit': [[f, list(o)] for f, o in slow(moved[0][1][0][1])],
+                  'blink': [m for m, _ in blink]}))
+`));
+  // the eye reads the next column (-1 = 2 x (0.5 - 1)) from frame 3 to 5, exactly, and its keys are only where it changes
+  assert.deepEqual(out.attack.eye, [[0, [0, 0]], [3, [-1, 0]], [6, [0, 0]], [7, [0, 0]]]);
+  // a layer the motion doesn't move is still named, where it rests (the game keeps the last animation's place)
+  assert.deepEqual(out.attack.mouth, [[0, [0, 0]], [7, [0, 0]]]);
+  assert.deepEqual(out.hit, [[0, [0, 0]], [4, [-1, 0]], [5, [0, 0]]]);
+  // the blinks move only the layers a face table names
+  assert.deepEqual(out.blink, ['eye']);
+});

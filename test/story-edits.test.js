@@ -219,6 +219,15 @@ test('Colosseum\'s disc: its trainers, Shadow Pokémon and shops', withDisc(colo
   assert.equal(data.shops[3].name, 'Phenac City Poké Mart');
 });
 
+test('Colosseum\'s disc: Fein, who battles under the player\'s name at Outskirt Stand, is in the editor', withDisc(colosseumDisc), () => {
+  const data = se.readStoryData(colosseumDisc);
+  const fein = data.trainers.find(trainer => trainer.key === 't472');
+  assert.equal(`${fein.className} ${fein.name}`, 'Shady Guy Fein');
+  assert.deepEqual(fein.team.filter(Boolean).map(m => [m.species, m.level]).slice(0, 2), [[176, 20], [391, 68]]);
+  const place = data.places.find(area => area.rooms.some(room => room.cards.some(card => card.stages.some(stage => stage.keys.includes('t472')))));
+  assert.equal(place?.name, 'Outskirt Stand');
+});
+
 test('XD\'s disc: its decks\' trainers, Shadow Pokémon and shops', withDisc(xdDisc), () => {
   const data = se.readStoryData(xdDisc);
   assert.equal(data.game, 'xd');
@@ -311,4 +320,15 @@ test('both discs: every trainer\'s battle model, read as its portrait draws it',
     assert.equal(clip.frames, 1);
     assert.equal(clip.values.length, model.joints.length * 9, `${data.game}: its idle's first frame`);
   }
+});
+
+test('the disc names only its own 77 abilities, not the text after them', () => {
+  // past Cacophony the messages are other text: 3204 is Adamant, where Mold Breaker (104) would be
+  const messages = new Map([[3101, 'Stench'], [3176, 'Cacophony'], [3177, 'Air Lock'], [3201, 'Hardy'], [3204, 'Adamant'], [3207, 'Docile']]);
+  const names = se.abilityNames(messages);
+  assert.equal(names[1], 'Stench');
+  assert.equal(names[77], 'Air Lock');
+  assert.equal(names[104], undefined);
+  assert.equal(names[107], undefined);
+  assert.deepEqual(Object.keys(names).map(Number), [1, 76, 77]);
 });

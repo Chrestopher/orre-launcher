@@ -161,7 +161,12 @@ function limbs(sk) {
   const pick = (list, score) => list.reduce((best, j) => (best < 0 || score(j) > score(best) ? j : best), -1);
   const side = sign => skinned.filter(j => Math.sign(sk.middle[j][0]) === sign);
   const feet = [-1, 1].map(sign => pick(side(sign), j => -sk.middle[j][1]));
-  if (feet.some(j => j < 0)) throw new Error('This model doesn\'t stand on two feet.');
+  // (Every hero of the discs' has them. An imported model may not: its mesh all on joints down its middle, or on one side.)
+  if (feet.some(j => j < 0)) {
+    throw new Error('This model doesn\'t stand on two feet: the game\'s moves are put on a character by its legs, and no leg with the mesh on it '
+      + 'was found on each side of its body. Check that it stands upright, facing forward, and that each leg is weighted to its own bones '
+      + '(Mixamo rigs a model this way for free), then import it again.');
+  }
   const hips = commonAncestor(sk, feet[0], feet[1]), legs = feet.map(foot => pathDown(sk, hips, foot));
   const onLegs = new Set(legs.flat());
   const head = pick(skinned.filter(j => !onLegs.has(j)), j => sk.middle[j][1]);

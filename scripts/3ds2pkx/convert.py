@@ -20,6 +20,7 @@ import copy
 import math
 import os
 import re
+import struct
 import sys
 
 import colour
@@ -199,6 +200,18 @@ HIT_ROCK_PERIOD = 20.0     # frames: out of the strongest pose and back
 HIT_ROCK_FADE = 90.0       # frames: how quickly the rocking dies away
 HIT_ROCK_FLOOR = 0.25      # the least a frame of the flinch counts for in the rocking's distances, of its average
 
+# A Pokémon its 3DS idle motion sinks into the floor: Ferroseed is made balancing on its bottom spike (its bind pose's
+# lowest point is on the floor), but every one of its motions holds its body 18 cm lower, so its spike and the bottom of
+# its body went under the battle field's floor, the spike and body cut off flat there. The 3DS's own box around its idle
+# (the model's data, /a/0/9/4 file 8) says how far: 17.3 cm of its 58.7. Where the bind pose stands on the floor
+# (FLOOR_SLACK) and the idle's box goes below it by more than FLOOR_SUNK of its height, the whole model (the bones on its
+# root, its vertices and those bones' keys) is raised so its idle's lowest point is on the floor. A part only hanging
+# below (Marill's tail ball, Ferrothorn's spikes, Hoopa Unbound's ring: they are under the floor in the bind pose too) or
+# one only dipping under it as it moves (Manaphy, 8%) stays as the 3DS has it; only Ferroseed is that far under.
+FLOOR_SLACK = 1.0    # cm: the bind pose's lowest point at least this far down still stands on the floor
+FLOOR_SUNK = 0.1     # of the idle's height
+
+
 # A faint's times (the faint slot's, and the faint half of the damage-then-faint slot's): both games cut to the fainting
 # Pokémon under a black screen that fades in over 40 frames (a screen filter in the faint's sequence), and the faint
 # motion plays from the cut. The faint's effect (the Pokémon darkening, the lightning, then the sparkles it vanishes in)
@@ -221,6 +234,7 @@ FAINT_END = (FAINT_EFFECT + 99) / 60.0
 # sheet's eight expressions, ten frames each, with no joints. The games sample them to set a face, and blink with them
 # from code, so no idle animation has a blink in it. HALF_SHUT and SHUT are the frames of the half-closed and closed eyes.
 FACE_TABLES = (19, 20, 21)
+MOUTH_TABLE = 22   # (the mouth's, the same way)
 HALF_SHUT, SHUT = 15, 25
 # Colosseum's three eye animations (pkx header 0x18 falling asleep, 0x1C waking, 0x20 a blink when idle), which XD plays
 # as its part animations too: (frame, face table frame, or None for the eyes as they rest). Falling asleep ends shut, as
@@ -2031,6 +2045,49 @@ def _generic_material(gf_mat, tex_dict, images, max_size, hideable, baked=None, 
     return mat
 
 
+def idle_box(slot_data):
+    """The 3DS's own box around the model in its idle motion, (lowest, highest) in cm, from the model's data (the first
+    file of its slot's ninth archive, the box's corners at 16 and 28), or None."""
+    meta = slot_data.get('meta') or []
+    if not meta or len(meta[0]) < 40:
+        return None
+    low = struct.unpack_from('<f', meta[0], 20)[0]
+    high = struct.unpack_from('<f', meta[0], 32)[0]
+    return (low, high) if math.isfinite(low) and math.isfinite(high) and high > low else None
+
+
+def _stand_on_floor(gf, parsed_motions, box, log):
+    """Raise a model its idle motion sinks into the floor (FLOOR_SUNK) onto it, in place: the bones on its root, every
+    vertex, and its motions' keys of those bones' height, by how far its idle's box goes under. Returns the height in cm (0 for
+    a model left as it is)."""
+    if not box:
+        return 0.0
+    low, high = box
+    bind_low = min((p[1] for m in gf['meshes'] for sm in m['submeshes'] if sm['triangles'] for p in sm['positions']),
+                   default=0.0)
+    if bind_low < -FLOOR_SLACK or low >= -FLOOR_SUNK * (high - low):
+        return 0.0
+    lift = -low
+    # (the bones on the root: the game puts the root joint where the Pokémon stands, over its own place, so a raised
+    # root came down again with everything on it)
+    names = {b['name'] for b in gf['skeleton']}
+    roots = {b['name'] for b in gf['skeleton'] if not b['parent'] or b['parent'] not in names or b['parent'] == b['name']}
+    raised = {b['name'] for b in gf['skeleton'] if b['parent'] in roots and b['name'] not in roots} or roots
+    for b in gf['skeleton']:
+        if b['name'] in raised:
+            x, y, z = b['translation']
+            b['translation'] = (x, y + lift, z)
+    for m in gf['meshes']:
+        for sm in m['submeshes']:
+            sm['positions'] = [(x, y + lift, z) for x, y, z in sm['positions']]
+    for mot in parsed_motions.values():
+        for name, mb in mot['bones'].items():
+            if name in raised and mb['tracks'][7]:
+                mb['tracks'][7] = [(f, v + lift, slope) for f, v, slope in mb['tracks'][7]]
+    log('  raised %.1f cm onto the floor (its idle sank it to %.1f)' % (lift, low))
+    return lift
+
+
 def _prepare_skeleton(gf_skel):
     """Order bones parent-before-child and compute world/local/inverse-bind matrices in IR metres."""
     if not gf_skel:
@@ -2250,7 +2307,14 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                 while i is not None and i != face:
                     i = bone_fields[i]['parent_index']
                 return i == face
-            if eye_bones and not any(under_face(i) for i in eye_bones):
+
+            # (eyes on a bone the face hangs from are on the face's own body, as Cutiefly's are: its jaw is only its
+            # proboscis, so the eyes frame it; Weezing's other head is a branch of its own)
+            above_face, at = set(), bone_fields[face]['parent_index']
+            while at is not None:
+                above_face.add(at)
+                at = bone_fields[at]['parent_index']
+            if eye_bones and not any(under_face(i) or i in above_face for i in eye_bones):
                 heads, eyes_elsewhere = [face], True
         head = names[heads[0]] if heads else None
         has_head = bool(head)
@@ -2703,23 +2767,22 @@ def _sample_animations(gf_skel, order, bone_fields, unique_names, parsed_motions
             tracks.append(IRMaterialTrack(material_mesh_name=fields['id'], alpha=alpha, loop=loop))
         mat_tracks[mot_idx] = tracks
 
-    return sampled, mat_tracks, lengths
+    return sampled, mat_tracks, lengths, timelines
 
 
 def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
-    """The texture layers the face tables (FACE_TABLES) move, by mesh: [(mesh id, [(layer, offset at a table frame)])].
-    A layer is the eye's or mouth's texture (layer 0) or an iris's mask (layer 1: the eye's open part, which moves with
-    the eye, so the pupil shows where the eye is open), as _material_of makes them. The model's UVs already read each
-    texture where the idle puts it (_idle_materials), so a table frame's place is an offset from there: the HSD texture
-    translation T, read at UV - T, is scale * (translation at that frame - translation at rest), as u' = scale * (u - t)."""
+    """The texture layers of the face, by mesh: [(mesh id, [(layer, unit, key, mirrored)])], those the face tables
+    (FACE_TABLES, MOUTH_TABLE) walk. A layer is the eye's or mouth's texture (layer 0) or an iris's mask (layer 1: the
+    eye's open part, which moves with the eye, so the pupil shows where the eye is open), as _material_of makes them;
+    `unit` its 3DS texture coordinate and `key` the material whose tracks move it (an eye's own iris moves by the eye's:
+    _iris_eyes). Returns the face tables' tracks too, as {material: {unit: channels}} each, for the blinks."""
     tables = []
-    for index in FACE_TABLES:
+    for index in FACE_TABLES + (MOUTH_TABLE,):
         blob = battle_blobs[index] if index < len(battle_blobs) else None
         motion = gfmotion.read_gfmotion(blob) if blob else None
-        if motion and motion['uv']:
-            tables.append(motion['uv'])
-    if not tables:
-        return []
+        tables.append(motion['uv'] if motion and motion['uv'] else {})
+    if not any(tables):
+        return [], []
     out = []
     for mesh_name, mat_name, fields in geometry:
         gf_mat = gf_mats.get(mat_name)
@@ -2739,31 +2802,77 @@ def _face_layers(geometry, gf_mats, tex_dict, battle_blobs):
         if _iris_hole(gf_mat, tex_dict):   # (the pupil's hole: it moves with the iris's colour)
             units.append(gf_mat['tex_coords'][1])
         layers = []
-        key = gf_mat.get('faces_of', mat_name)   # (an eye's own iris moves by the eye's tracks: _iris_eyes)
+        key = gf_mat.get('faces_of', mat_name)
         for layer, unit in enumerate(units):
-            channels = next((t[key][unit['unit']] for t in tables
-                             if unit['unit'] in t.get(key, {})), None)
-            if not channels:
+            if not any(unit['unit'] in t.get(key, {}) for t in tables):
                 continue
-
             # A layer mirrored up and down (Morelull's eyes): HSD adds its V scale over its repeat (1 here) to a
             # mirrored layer's V translation (MakeTextureMtx), and the exporter takes that into the layer's own
             # translation but not into an animation's keys, so whenever an animation held the face the sheet moved its
             # whole height, which the mirrored wrap shows upside down: Morelull's eyes rested squeezed shut (the
             # sheet's bottom row for its top one), and its blinks opened them. The keys carry it here instead.
             mirrored = 1.0 if PICA_WRAP.get(unit['wrap_v']) == WrapMode.MIRROR else 0.0
-
-            def offset(frame, unit=unit, channels=channels, mirrored=mirrored):
-                if frame is None:
-                    return (0.0, mirrored)
-                d = [gfmotion.evaluate_track(channels[3 + k], frame, unit['translation'][k]) - unit['translation'][k]
-                     for k in range(2)]
-                u, v = (0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
-                return (u, v + mirrored)
-            layers.append((layer, offset))
+            layers.append((layer, unit, key, mirrored))
         if layers:
             out.append((fields['id'], layers))
+    return out, tables[:len(FACE_TABLES)]
+
+
+def _cell_value(kfs, frame, rest):
+    """A face track's value at `frame`: its last key's at or before it. The sheets' cells are keyed a frame or two
+    apart, and what lies between two keys is no cell (the curve between them drifts off it), so a cell holds until
+    the next key."""
+    if not kfs:
+        return rest
+    value = kfs[0][1]
+    for f, v, _ in kfs:
+        if f > frame + 1e-6:
+            break
+        value = v
+    return value
+
+
+def _face_offset(unit, channels, frame, mirrored):
+    """Where a face layer reads its sheet at `frame` of the tracks `channels` (None: where it rests), as the HSD
+    texture translation T: the model's UVs already read each texture where the idle puts it (_idle_materials), and T,
+    read at UV - T, is scale * (translation at that frame - translation at rest), as u' = scale * (u - t)."""
+    if channels is None or frame is None:
+        return (0.0, mirrored)
+    d = [_cell_value(channels[3 + k], frame, unit['translation'][k]) - unit['translation'][k] for k in range(2)]
+    u, v = (0.0 if abs(v) < 1e-6 else unit['scale'][k] * v for k, v in enumerate(d))
+    return (u, v + mirrored)
+
+
+def _faces_moved(faces, channels_of, hold=False):
+    """The face layers channels_of(key, unit index) gives tracks for, as (mesh id, [(layer, offset(frame))]); `hold`
+    keeps the others too, where they rest."""
+    out = []
+    for mesh_id, layers in faces:
+        moved = []
+        for layer, unit, key, mirrored in layers:
+            channels = channels_of(key, unit['unit'])
+            if channels is None and not hold:
+                continue
+            moved.append((layer, lambda frame, unit=unit, channels=channels, mirrored=mirrored:
+                          _face_offset(unit, channels, frame, mirrored)))
+        if moved:
+            out.append((mesh_id, moved))
     return out
+
+
+def _expression_keys(timeline):
+    """keys_of for _face_tracks over a body motion: the layer's place at each frame sampled (`timeline`, the motion's
+    frame for each), where it changes, and at the end."""
+    def keys_of(offset):
+        keys = []
+        for i, f in enumerate(timeline):
+            at = offset(f)
+            if not keys or keys[-1][1] != at:
+                keys.append((i, at))
+        if keys[-1][0] != len(timeline) - 1:
+            keys.append((len(timeline) - 1, keys[-1][1]))
+        return keys
+    return keys_of
 
 
 def _uv_keys(values):
@@ -2827,7 +2936,7 @@ def _clone_sampled(sampled):
 
 
 def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
-          smoke_regs=None):
+          smoke_regs=None, idle_box=None):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
@@ -2836,6 +2945,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     `shader_regs`: its shaders' registers (tev.shaders), for the materials drawn from their combiner (_bake_plan).
     `smoke_regs`: the same, for its smoke's colour (_stencil_fires) and its untextured materials (_flat_plan), whatever
     its generation.
+    `idle_box`: the 3DS's box around its idle (idle_box(slot_data)), which raises a model its idle sinks into the floor
+    (_stand_on_floor).
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
@@ -2857,13 +2968,15 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         sampled = _clone_sampled(reuse['sampled'])
         mat_tracks = reuse['mat_tracks']
         lengths = reuse['lengths']
+        timelines = reuse['timelines']
         plan = reuse['plan']
         fire_layers = reuse['fire_layers']
         portrait_cache = reuse.get('portrait_cache')
     else:
         portrait_cache = {} if portraits is not None else None
-        order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs)
+        _stand_on_floor(gf, parsed_motions, idle_box, log)
+        order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         gf_mats = _iris_eyes(_idle_materials(gf_mats, parsed_motions, slot_actions), tex_dict, smoke_regs)
         if not used_indices:
             # Create a minimal 2-frame static idle animation if a model has no motions
@@ -3086,7 +3199,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             log('  puffs: %d, turned to the camera' % len(puff_ids))
 
         hit = slot_actions[8][1][0] if slot_actions[8][1] else None
-        sampled, mat_tracks, lengths = _sample_animations(
+        sampled, mat_tracks, lengths, timelines = _sample_animations(
             gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
             hit_motion=hit if hit == HIT_MOTION else None
         )
@@ -3143,27 +3256,31 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         for m in meshes:
             _undeform_normals(m, bones)
 
-    # Blinking: the game keeps a texture animation on until another names that texture, so every body animation holds
-    # the face where it rests, and the eye animations (EYE_ACTIONS) move it, from the face tables.
-    faces = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
+    # Faces: the game keeps a texture animation on until another names that texture, so every body animation names the
+    # face's layers, holding them where they rest or making its own faces with them (the 3DS battle motions key the eye
+    # and mouth sheets: a determined look to attack, eyes squeezed shut and the mouth open when hit, dazed and then shut
+    # eyes to faint), and the eye animations (EYE_ACTIONS) blink with the face tables.
+    faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
     animation_sets = []
     for mot_idx in used_indices:
         tracks = sampled.get(mot_idx, [])
         loop = mot_idx in IDLE_SLOTS
-        last = lengths[mot_idx] - 1
-        held = _face_tracks(faces, lambda offset: [(0, offset(None)), (last, offset(None))], loop)
+        uv = parsed_motions[mot_idx].get('uv') or {}
+        moved = _faces_moved(faces, lambda key, unit: uv.get(key, {}).get(unit), hold=True)
+        expressions = _face_tracks(moved, _expression_keys(timelines[mot_idx]), loop)
         animation_sets.append(IRBoneAnimationSet(
             name='%s_m%02d' % (name, mot_idx),
             tracks=tracks,
             loop=loop,
-            material_tracks=_merged(mat_tracks.get(mot_idx, []) + held),
+            material_tracks=_merged(mat_tracks.get(mot_idx, []) + expressions),
         ))
         log('  m%02d        %3d frames, %d bones animated, %d keys' % (
             mot_idx, lengths[mot_idx], len(tracks),
             sum(len(k) for tr in tracks for ch in (tr.rotation, tr.location, tr.scale) for k in ch),
         ))
+    eyes = _faces_moved(faces, lambda key, unit: next((t[key][unit] for t in tables if unit in t.get(key, {})), None))
     eye_sets = []
-    for k, action in enumerate(EYE_ACTIONS if faces else ()):
+    for k, action in enumerate(EYE_ACTIONS if eyes else ()):
         last = action[-1][0]
         # Its joints hold still: the root at its rest, keyed over it, as retail eye animations' joints are (the game plays
         # only its texture animation; the launcher's Pokédex takes an animation's length from its joints). No alpha
@@ -3178,9 +3295,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         eye_sets.append(len(animation_sets))
         animation_sets.append(IRBoneAnimationSet(
             name='%s_%s' % (name, ('sleep', 'wake', 'blink')[k]), tracks=[still], loop=False,
-            material_tracks=_face_tracks(faces, lambda offset: [(f, offset(at)) for f, at in action], False)))
+            material_tracks=_face_tracks(eyes, lambda offset: [(f, offset(at)) for f, at in action], False)))
     if faces:
-        log('  eyes: blink, sleep and wake on %d meshes' % len(faces))
+        log('  faces: expressions on %d meshes, blink, sleep and wake on %d' % (len(faces), len(eyes)))
 
     ir_model = IRModel(name=name, bones=bones, meshes=meshes, bone_animations=animation_sets)
     scene = IRScene(models=[ir_model], lights=[], cameras=[], fogs=[])
@@ -3241,6 +3358,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'plan': plan,
             'fire_layers': fire_layers,
             'lengths': lengths,
+            'timelines': timelines,
             'portrait_cache': portrait_cache,
             'undeformed_normals': [m.normals for m in meshes],
         }
@@ -3263,7 +3381,7 @@ def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False
     tex_blobs = slot_data['shiny_tex_pc'] if shiny else slot_data['normal_tex_pc']
     regs = tev.shaders(slot_data['model_pc'][1:])
     return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log,
-                 shader_regs=regs if bake else None, smoke_regs=regs)[0]
+                 shader_regs=regs if bake else None, smoke_regs=regs, idle_box=idle_box(slot_data))[0]
 
 
 def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None, bake=False):
@@ -3276,7 +3394,7 @@ def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portra
     every = tev.shaders(slot_data['model_pc'][1:])
     regs = every if bake else None
     first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
-                        smoke_regs=every)
+                        smoke_regs=every, idle_box=idle_box(slot_data))
     second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log, reuse=made, portraits=shiny,
                       shader_regs=regs, smoke_regs=every)
     if portraits is not None:
