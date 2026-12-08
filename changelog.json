@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed making 3DS and Battle Revolution Pokémon assets on a Mac taking far longer than before, one Pokémon at a time: the launcher read only the memory nothing uses at all, which macOS keeps small, as all it had. It counts the memory Activity Monitor calls free now, so a Mac makes them several at once again.",
       "Story editor: with a randomized run or Difficulty on, a note above the teams says they're the disc's, not the ones in your game, and Your run beside it shows each trainer's Pokémon as your game has them, marking what your run, Difficulty or your version changed. Your game fills it in when it loads your save.",
       "Fixed Apply to current save (Settings → Randomizer) putting Shadow Pokémon you'd already snagged back to the original ones in the Snag List and in your run when the launcher couldn't tell what they were: it asks you to open your save in the game once first instead.",
       "Fixed the Story editor showing a nature in place of some later Pokémon's abilities, such as Adamant for Axew's Mold Breaker and Docile for Croagunk's Anticipation: every ability shows its own name.",

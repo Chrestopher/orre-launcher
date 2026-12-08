@@ -777,10 +777,35 @@ function converterJobs(cores, freeMemory) {
   const byMemory = Math.floor((freeMemory || 0) * 0.8 / CONVERTER_JOB_MEMORY);
   return Math.max(1, Math.min(Math.max(1, cores || 1), 16, byMemory));
 }
+// The memory a program can have now, in bytes. On macOS, os.freemem() counts only pages nothing uses at all, often under
+// 100 MB of 24 GB, as macOS keeps files it read in memory until something wants it, which held the converters to one
+// Pokémon at a time on every Mac (player report, Dec 7: 22 of 807 in 3 minutes). There it's what Activity Monitor
+// counts as free: the free pages and its Cached Files (the file-backed and purgeable pages), which macOS gives back
+// without compressing or swapping out any program's own memory. Elsewhere Node's figure is that already (Linux's
+// MemAvailable, Windows' available physical memory).
+function availableMemory(platform = process.platform, vmStat = readVmStat) {
+  if (platform === 'darwin') {
+    const bytes = macAvailableMemory(vmStat());
+    if (bytes > 0) return bytes;
+  }
+  return os.freemem();
+}
+function readVmStat() {
+  try { return require('node:child_process').execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 5000 }); }
+  catch { return ''; }
+}
+// vm_stat's report in bytes free (0 where it can't be read): its "page size of N bytes" header, then "Pages free: N."
+function macAvailableMemory(text) {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(text || '')?.[1]);
+  const pages = label => Number(new RegExp(`^${label}:\\s+(\\d+)\\.`, 'm').exec(text)?.[1]);
+  const free = pages('Pages free'), fileBacked = pages('File-backed pages'), purgeable = pages('Pages purgeable');
+  if (!pageSize || !Number.isFinite(free) || !Number.isFinite(fileBacked)) return 0;
+  return (free + fileBacked + (purgeable || 0)) * pageSize;
+}
 // the converter's environment with its worker count (a player's own USUM2PKX_JOBS or PBR2PKX_JOBS stands)
 function withConverterJobs(environment, name) {
   if (environment[name]) return environment;
-  return { ...environment, [name]: String(converterJobs(os.cpus().length, os.freemem())) };
+  return { ...environment, [name]: String(converterJobs(os.cpus().length, availableMemory())) };
 }
 
 // install-textures.py: downloads the pinned pack, checks it and unpacks it, reporting as it goes. A pack too big for
@@ -972,5 +997,5 @@ module.exports = { difficultyValue, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, US
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
-  gameBuildEnvironment, buildCommand, buildJobs, converterJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
+  gameBuildEnvironment, buildCommand, buildJobs, converterJobs, availableMemory, macAvailableMemory, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
   usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
