@@ -333,6 +333,8 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .binding-modes button { padding: 5px 16px; border: 0; border-radius: 7px; background: transparent; font-size: 12px; }
 .binding-modes button[aria-pressed="true"] { background: #fff; color: #3b1930; font-weight: 650; box-shadow: 0 1px 3px #3b19301f; }
 .binding-keys.binding-none { color: #aa9ba6; }
+.binding-keys kbd.binding-fixed { border-style: dashed; border-bottom-width: 1px; background: transparent; color: #7f6476; transition: background .1s, color .1s; }
+.binding-keys kbd.binding-fixed.pushed { border-style: solid; border-color: #841d74; background: #841d74; color: #fff; }
 .controls-note { margin-top: 14px; padding: 14px 16px; border: 1px solid #f0d9a6; border-radius: 12px; background: #fffaf0; }
 .controls-note h2 { margin-bottom: 6px; font-size: 15px; }
 .controls-note p { color: #5e4257; font-size: 13px; line-height: 1.45; }
@@ -592,6 +594,8 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .dark :is(.group-title, .changelog-column h3, .text-button, .credit-link, .binding-row.capturing .binding-keys) { color: #d283c8; }
 .dark :is(select, .source-grid input, .binding-keys kbd, .mp-input) { border-color: #673651; background: #341123; color: #f1e4ed; }
 .dark :is(.subtle, .outline) { border-color: #673651; background: #4b1d35; color: #edd8e7; }
+.dark .binding-keys kbd.binding-fixed { background: transparent; color: #b295a9; }
+.dark .binding-keys kbd.binding-fixed.pushed { border-color: #d283c8; background: #d283c8; color: #2a0d1d; }
 .dark :is(.subtle, .outline):hover:not(:disabled) { border-color: #844d6d; background: #5a2542; }
 .dark .solid { background: #5d204e; color: #f5e0f3; }
 .dark .solid:hover:not(:disabled) { background: #6e295e; }
@@ -2255,6 +2259,13 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .se-status[data-kind="warn"] { color: var(--dex-locked-text); background: var(--dex-locked); }
 .se-status[data-kind="saved"] { color: var(--dex-open-text); }
 .dark .se-status[data-kind="error"] { color: #ff8a80; }
+.se-teams-note { flex: none; display: flex; align-items: center; gap: 12px; margin: 0; padding: 7px 16px; font-size: 12px; line-height: 1.45; color: var(--dex-locked-text); background: var(--dex-locked); border-bottom: 1px solid var(--dex-line); }
+.se-teams-note[hidden] { display: none; }
+.se-teams-note p { flex: 1; margin: 0; }
+.se-show { flex: none; }
+.se-tile.run { cursor: default; }
+.se-tile.run.changed:not(.shadow) { background: color-mix(in srgb, var(--dex-selected) 55%, var(--dex-panel)); }   /* (a Shadow Pokémon keeps its own colour) */
+@media (max-width: 720px) { .se-teams-note { flex-direction: column; align-items: stretch; } }
 .se-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 270px) minmax(0, 1fr); }
 
 /* the left side: what to show, a search, and the places */
@@ -2409,8 +2420,13 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .se-shop { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; max-width: 640px; }
 .se-shop-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 12px; border: 1px solid var(--dex-line); border-radius: 9px; background: var(--dex-panel); }
 .se-shop-name { flex: 1; font-weight: 650; font-size: 13px; }
-.se-price { color: var(--dex-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.se-price.free { color: var(--dex-locked-text); font-weight: 700; }
+.se-price { display: inline-flex; align-items: center; gap: 4px; color: var(--dex-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.se-price-input { width: 74px; padding: 3px 6px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.se-price.edited .se-price-input { border-color: var(--dex-accent); color: var(--dex-accent); font-weight: 700; }
+.se-price .se-free { visibility: hidden; color: var(--dex-locked-text); font-weight: 700; }
+.se-price.free .se-free { visibility: visible; }
+.se-shop-name small { display: block; color: var(--dex-muted); font-weight: 500; font-size: 11px; }
+.se-shop-item.off .se-shop-name { opacity: 0.75; }
 .se-shop-buttons { display: flex; gap: 4px; }
 .se-shop-add { display: flex; gap: 8px; max-width: 640px; }
 .se-shop-add select { flex: 1; }

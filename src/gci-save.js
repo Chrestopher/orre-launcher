@@ -126,11 +126,22 @@ function newestSave(data, fix) {
   return { ...summary(plain, count), damaged };
 }
 
+// The wrong-size message, with what the file is: a save editor's raw save (the card data without the 64-byte header
+// Dolphin's .gci has) is named as such, so the player knows to export a .gci from it instead.
+function gciSizeError(title, blocks, bytes) {
+  const want = HEADER + blocks * BLOCK;
+  const length = Buffer.isBuffer(bytes) ? bytes.length : 0;
+  let found = `This file is ${length.toLocaleString('en-US')} bytes, where a .gci export is ${want.toLocaleString('en-US')}.`;
+  if (length === blocks * BLOCK)
+    found = 'This file is a raw save without the .gci header: save or export it from your save editor as a .gci file.';
+  return new Error(`Choose a ${title} .gci export (64-byte header and ${blocks} save blocks). ${found}`);
+}
+
 // GCI is a big-endian GameCube directory entry followed by the unchanged card file data. The port keeps that data as
 // it is, and its .stat is the game's CARDStat, big-endian too (host/card.c). Saves move between cards: the card ID in
 // a save is only compared with the one loaded from that same save, and the game writes its own at the next save.
 function convertGci(bytes) {
-  const sizeError = () => new Error(`Choose a ${TITLE} .gci export (64-byte header and ${BLOCKS} save blocks).`);
+  const sizeError = () => gciSizeError(TITLE, BLOCKS, bytes);
   if (!Buffer.isBuffer(bytes) || bytes.length < HEADER) throw sizeError();
   const game = bytes.toString('latin1', 0, 6);
   const filename = bytes.subarray(8, 40);
@@ -269,9 +280,9 @@ function readCardSave(saveDir) {
   const data = fs.readFileSync(file);
   if (data.length !== SIZE) throw new Error(`This save is damaged: it isn't the size the game writes. ${RESTORE}`);
   const { plain, count, damaged } = newestPlain(data, RESTORE);
-  // Boxes 4 to 10 aren't in the card file (pc-boxes.js): the original game has 3 boxes.
+  // Boxes 4 to 32 aren't in the card file (pc-boxes.js): the original game has 3 boxes.
   return { gci: Buffer.concat([gciHeader(found.mtime), data]), title: TITLE, ...summary(plain, count), damaged,
-    extraBoxPokemon: pcBoxes.extraBoxPokemon(saveDir, plain) };
+    extraBoxPokemon: pcBoxes.extraBoxPokemon(saveDir, plain), retailBoxes: pcBoxes.RETAIL.colosseum };
 }
 
 // A dialog only asks before replacing the name it was given, so never replace a file under a name it wasn't given.
@@ -300,7 +311,7 @@ function exportName(gameId = 'colosseum') {
 }
 
 function convertOtherGci(bytes, other) {
-  const sizeError = () => new Error(`Choose a ${other.title} .gci export (64-byte header and ${other.blocks} save blocks).`);
+  const sizeError = () => gciSizeError(other.title, other.blocks, bytes);
   if (!Buffer.isBuffer(bytes) || bytes.length < HEADER) throw sizeError();
   const game = bytes.toString('latin1', 0, 6);
   const filename = bytes.subarray(8, 40);
@@ -369,7 +380,13 @@ function readCardSaveFor(saveDir, gameId = 'colosseum') {
     header.writeUInt32BE(stat.readUInt32BE(0x38), 0x3c); // comment address
   }
   header.writeUInt16BE(other.blocks, 0x38);
-  return { gci: Buffer.concat([header, data]), title: other.title, trainer: '', damaged: 0, extraBoxPokemon: 0 };
+  // XD's boxes 9 to 32 aren't in the card file either (pc-boxes.js)
+  let extraBoxPokemon = 0;
+  if (gameId === 'xd') {
+    const pack = require('./xd-save').newestPack(data);
+    if (pack) extraBoxPokemon = pcBoxes.extraBoxPokemon(saveDir, pack.plain, 'xd');
+  }
+  return { gci: Buffer.concat([header, data]), title: other.title, trainer: '', damaged: 0, extraBoxPokemon, retailBoxes: pcBoxes.RETAIL[gameId] || 0 };
 }
 
 // Reads the one gameId save among files (readGciFiles), for another game too.

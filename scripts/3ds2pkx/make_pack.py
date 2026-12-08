@@ -105,7 +105,7 @@ def write(path, blob):
 def make_forms(n, folder, lines):
     """Every other model of the Pokémon (rom3ds.variations) into forms/, each in a folder named after it."""
     rom, game, base = here['rom'], here['game'], here['folders'][n]
-    stale, listing, used = outdated(folder, n), [], {slug(game.species(n)['name']), FORMS}
+    stale, listing, used, voice = outdated(folder, n), [], {slug(game.species(n)['name']), FORMS}, {}
     for form, female, _asset in rom.variations(n):
         own = FORM_NAMES.get(n, [])
         name = 'Female' if female else own[form - 1] if form <= len(own) else game.form_name(n, form) or 'Form %d' % form
@@ -124,6 +124,18 @@ def make_forms(n, folder, lines):
         listing.append(entry)
         sub = os.path.join(folder, FORMS, key)
         battle = not female and BATTLE_FORMS.get(n) == form
+        # its own cry, where the ROM has one for the form (Shaymin's Sky Forme): else it cries as its species does
+        if not female and (stale or not here['keep'] or not os.path.exists(os.path.join(sub, 'cry.wav'))):
+            if 'label' not in voice:
+                voice['label'] = cries.cry_label(rom, here['cry_map'], n)
+            # (the ROM labels a form's voice with its form number after its species': PV492_F01, PVNJ_829_F02; each sits
+            # right after its species' in the wave archives)
+            entry_id = here['cry_map'].get('%s_F%02d' % (voice['label'], form)) if voice['label'] else None
+            if entry_id is not None:
+                wav_bytes, seconds = cries.cry_wav(rom.garc('/a/0/7/3').get_entry(entry_id, decomp=False))
+                os.makedirs(sub, exist_ok=True)
+                write(os.path.join(sub, 'cry.wav'), wav_bytes)
+                lines.append('  %s/%s/cry.wav: %.2f s' % (FORMS, key, seconds))
         tops = [os.path.join(folder, 'model-form1.pkx'), os.path.join(folder, 'model-form1-shiny.pkx')] if battle else []
         if here['keep'] and not stale and all(os.path.exists(p) for p in [os.path.join(sub, f) for f in FORM_FILES] + tops):
             continue
@@ -302,6 +314,13 @@ def main():
     # Precompute cry map once in parent so workers skip scanning /a/0/7/3.
     # Pokepic index (/a/2/4/4) stays lazy: portrait.py draws icons itself and only falls back on error.
     with rom3ds.Rom3DS(rom_path) as rom:
+        # Sun and Moon stop at #802: #803 to #807 came in Ultra Sun and Ultra Moon (player report Dec 7, a Sun ROM)
+        last = len(rom.model_index()[0])
+        missing = [n for n in numbers if n > last]
+        if missing:
+            print('This ROM has no models past #%d, so #%s keep their stand-ins (Ultra Sun and Ultra Moon have them)'
+                  % (last, ', #'.join(map(str, missing))), flush=True)
+            numbers = [n for n in numbers if n <= last]
         cry_map = cries.build_cry_map(rom)
         weights = {
             n: len(rom.variations(n)) + (1 if (n >= FIRST_3DS or n in whole) else 0) + (1 if n in BASE_FORMS else 0)
@@ -311,6 +330,8 @@ def main():
 
     # (the launcher sets USUM2PKX_JOBS by the memory free: each worker holds a model or two of its own)
     count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(16, os.cpu_count() or 1)
+    if not numbers:
+        return
     count = max(1, min(count, len(numbers)))
     setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
     # Heavy multi-form Pokémon first, so the workers stay balanced to the end
