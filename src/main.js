@@ -2650,9 +2650,43 @@ function storyTeamsDiffer() {
   let run = null;
   try { if (supports('randomizer')) run = saveRun(currentSaveDirectory(), config.game).run; } catch (_) { /* no save yet */ }
   const randomized = Boolean(run && (run.options & (randomizer.OPTIONS.randomizerShadow | randomizer.OPTIONS.randomizerTrainers)));
-  const s = config.settings;
-  const difficulty = supports('difficulty') && Boolean(s.difficultyLevels || s.difficultyEvolve || s.difficultyTeam || s.difficultyShadows || s.difficultySets);
-  return { randomized, difficulty };
+  const difficulty = supports('difficulty') && Boolean(port.difficultyValue(config.settings));
+  return { randomized, difficulty, run, ...storyRunView(randomized || difficulty ? run : null, randomized || difficulty) };
+}
+
+// The Story editor's "Your run": the game's files of the trainers' Pokémon as it battles them (story-edits.js
+// parseRunTeams), written the last time it applied the save's run or Difficulty (COLO_STORY_TEAMS, playGame). A file
+// counts only while it is of the save's run and these settings (storyTeamsKey); `state` says why there's none:
+// 'disc' the game plays the disc's teams, 'update' the game doesn't write the files, 'open' none is of the save's run
+// and settings yet (open the save in the game once).
+function storyTeamsFile(game) { return path.join(app.getPath('userData'), 'game-cache', `story-teams-${game}.txt`); }
+function storyTeamsKey(settings = config.settings) {
+  let packsStamp = 0;
+  try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
+  const value = JSON.stringify([port.difficultyValue(settings), generations.normalize(withFairyType(settings || {})), packsStamp]);
+  return crypto.createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+function storyRunView(run, differs) {
+  if (!differs) return { state: 'disc' };
+  let writes = true;
+  try { writes = !binaryReady() || onlineFeatures(config.repo).storyTeams; } catch (_) { /* not set up yet */ }
+  if (!writes) return { state: 'update' };
+  const game = config.game, data = storyDiscData(), key = storyTeamsKey();
+  const want = run ? { seed: run.seed, options: run.options, generations: run.generations } : { seed: '00000000', options: 0, generations: 0 };
+  const files = [], when = [];
+  for (const suffix of game === 'xd' ? storyEdits.RUN_DECKS.map(kind => `-deck${kind}`) : ['']) {
+    const file = `${storyTeamsFile(game)}${suffix}`;
+    let text = null, stat = null;
+    try { text = fs.readFileSync(file, 'utf8'); stat = fs.statSync(file); } catch (_) { continue; }
+    const parsed = storyEdits.parseRunTeams(text);
+    if (!parsed || parsed.game !== game || parsed.key !== key || parsed.run.seed !== want.seed || parsed.run.options !== want.options
+      || parsed.run.generations !== want.generations) continue;
+    files.push(parsed);
+    when.push(stat.mtimeMs);
+  }
+  if (!files.length) return { state: 'open' };
+  const { trainers, shadows, decks } = storyEdits.runTeams(data, files);
+  return { state: 'ok', trainers, shadows, decks, when: Math.max(...when) };
 }
 // The version chosen for `game` as the game's file, or null with none chosen (or a game from before the editor). Online
 // co-op (`coop`) plays the disc as it is: the other player's game can't be given the same version (the room carries only
@@ -2777,6 +2811,9 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(heroVehicles ? { COLO_HERO_VEHICLES: heroVehicles } : {}),
     ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
     ...(storyEditsFile ? { COLO_STORY_EDITS: storyEditsFile } : {}),
+    // the trainers' Pokémon as the run battles them, for the Story editor's Your run (storyRunView); not a co-op story's,
+    // which plays with the host's settings
+    ...(!battle && !playingTogether && supports('storyEditor') ? { COLO_STORY_TEAMS: storyTeamsFile(chosen.id), COLO_STORY_TEAMS_KEY: storyTeamsKey(settings) } : {}),
     // The renderer's caches, in the launcher's own folder: its default place is shared with the Sunshine port's.
     // Another game's shaders are its own file.
     SMS_GX_SHADER_CACHE: path.join(cacheFolder, chosen.id === games.DEFAULT ? 'gx-programs.bin' : `gx-programs-${chosen.id}.bin`),
@@ -4078,12 +4115,14 @@ function onlineFeatures(root, id = config.game) {
         // which games this one battles alike (host/battleversion.h, both games): rooms pair games by it (online.buildId)
         battle: battleVersion(bytes),
         // the Story editor's trainers and shops (host/storyedits.c)
-        storyEdits: bytes.includes('story edits: '), storyLater: bytes.includes('story edits: shadows and later species') };
+        storyEdits: bytes.includes('story edits: '), storyLater: bytes.includes('story edits: shadows and later species'),
+        // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
+        storyTeams: bytes.includes('story teams: ') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
-      looks: false, storyEdits: false, storyLater: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
+      looks: false, storyEdits: false, storyLater: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
       randomizerSpread: false, fairy: false, mechanics: false, battle: null };
   }
 }

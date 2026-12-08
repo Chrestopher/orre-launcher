@@ -2259,7 +2259,13 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .se-status[data-kind="warn"] { color: var(--dex-locked-text); background: var(--dex-locked); }
 .se-status[data-kind="saved"] { color: var(--dex-open-text); }
 .dark .se-status[data-kind="error"] { color: #ff8a80; }
-.se-teams-note { flex: none; margin: 0; padding: 7px 16px; font-size: 12px; line-height: 1.45; color: var(--dex-locked-text); background: var(--dex-locked); border-bottom: 1px solid var(--dex-line); }
+.se-teams-note { flex: none; display: flex; align-items: center; gap: 12px; margin: 0; padding: 7px 16px; font-size: 12px; line-height: 1.45; color: var(--dex-locked-text); background: var(--dex-locked); border-bottom: 1px solid var(--dex-line); }
+.se-teams-note[hidden] { display: none; }
+.se-teams-note p { flex: 1; margin: 0; }
+.se-show { flex: none; }
+.se-tile.run { cursor: default; }
+.se-tile.run.changed { background: color-mix(in srgb, var(--dex-selected) 55%, var(--dex-panel)); }
+@media (max-width: 720px) { .se-teams-note { flex-direction: column; align-items: stretch; } }
 .se-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 270px) minmax(0, 1fr); }
 
 /* the left side: what to show, a search, and the places */
