@@ -358,7 +358,8 @@
       "Fixed a Pokémon in XD coming out in its Mega form's model at the start of a battle after it Mega Evolved in the one before, though it hadn't Mega Evolved yet: it now comes out in its own form, and Mega Evolves as before.",
       "Fixed the sound crackling and buzzing during a hitch, such as the first time you enter an area or battle, in both games: the music and sounds now play on while a shader is being made, and a longer pause in the game fades the sound out and back in instead of repeating a scrap of it.",
       "Fixed being stuck on the UFO dock outside VENUS's studio in THE UNDER after saving there with Save anywhere: the UFO had gone back to its main dock when you continued. The UFO now waits at the dock you saved on, in Colosseum.",
-      "A trainer's Pokémon you give its hidden ability in the Story editor battles with it, in Colosseum and XD, when Hidden abilities is on."
+      "A trainer's Pokémon you give its hidden ability in the Story editor battles with it, in Colosseum and XD, when Hidden abilities is on.",
+      "Pokémon sizes: a new switch under Settings → Randomizer (off by default) draws every Pokémon in battle at one of seven sizes, from Microscopic (a third of its usual size, 1 in 100) through Tiny, Small, Normal (the most likely), Big and Humongous to Gigantic (twice its size, 1 in 100). Its personality decides the size, so a Pokémon always has the same one, including the ones you already have, and it holds through coming out of the ball, fainting and changing form. Outside battle Pokémon keep their usual size, and battles play exactly as before, online too. In both Colosseum and XD."
     ]
   },
   "releases": [
