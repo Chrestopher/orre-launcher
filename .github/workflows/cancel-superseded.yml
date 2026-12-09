@@ -1,11 +1,14 @@
 name: Cancel superseded runs
 # When a pull request is merged or closed, cancel its checks that are still
 # queued or running: a merged pull request's builds would only hold runners
-# that main's Beta build needs. pull_request_target so that the token
-# can cancel runs of pull requests from forks too; nothing from the pull
-# request is checked out or run.
+# that main's Beta build needs. pull_request, not pull_request_target: GitHub
+# refuses to start pull_request_target workflows on a public repository by
+# default (every run of this one failed at startup once the repository went
+# public). A pull request from this repository's own branches gets a token
+# that can cancel runs; a fork's gets a read-only one, and its runs are left
+# (a warning each). Nothing from the pull request is checked out or run.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 permissions:
   actions: write
