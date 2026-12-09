@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed the Story editor's shops losing items when you added several in a row: an item you added could vanish when you added the next, so you had to click another shop between each one. The item list also stays on the item you last picked, in every shop.",
       "Fixed Edit Pokémon swapping the names of an XD Shadow Pokémon's Shadow Blitz and Shadow Rush: each shows the name the game gives it.",
       "The Pokémon tab, Shadowtrade, Edit Pokémon and save export see all 32 PC boxes in both games, and Pokémon the launcher puts in your PC can go to any of them.",
       "Fixed Edit Pokémon changing a Pokémon's ability when you saved it under Gen 7 battle rules, such as Pelipper's Drizzle turning into Keen Eye: it keeps the ability you see on the screen.",
