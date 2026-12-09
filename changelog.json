@@ -172,6 +172,7 @@
       "Fixed hero colours leaving the whitest parts white, such as the top of Brendan's hat, the badge on his chest and streaks on May's skirt: they take the colour you choose too, a little lighter where they're lit."
     ],
     "game": [
+      "Fixed Pokémon XD's menus showing no text, and the name screen crashing, with a save made in another language's version of the game.",
       "Fixed Colosseum sometimes crashing right after snagging a Shadow Pokémon, most often with a full party.",
       "Fixed a Shadow Pokémon you added in the Story editor losing the Shadow moves you gave it once you'd battled it in XD: after you snagged it, its summary and its battles had another Shadow Pokémon's moves, such as Shadow Blitz in place of Shadow Bolt.",
       "Fixed the purification ceremony at the Relic Stone and the evolution scene showing a Pokémon's plain look, such as a blue East Sea Shellos turning pink there: they show the same form as its summary and battles, in both games.",
