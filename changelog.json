@@ -1,6 +1,9 @@
 {
   "beta": {
-    "launcher": [],
+    "launcher": [
+      "Fixed a build that failed the same way every time before it got going being blamed on an unstable PC (BIOS, overclock or memory): the launcher now shows the build's own error, and notes it in the activity log each time it tries again, so Send logs shows it too.",
+      "Fixed the dots on the Randomizer tab's dice icon in Settings, which showed as empty rings."
+    ],
     "game": []
   },
   "releases": [

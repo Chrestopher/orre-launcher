@@ -244,11 +244,21 @@ function fewerJobs(jobs) {
   return now > 8 ? Math.max(2, Math.ceil(now / 4)) : 2;
 }
 
-// Whether a build that failed again failed the way a real error does: at the same step, with no crash. A build that
-// stopped at another step each time, or crashed, failed at random, as on a PC whose processor or memory isn't stable.
+// The first line of what an error says, to compare and to log.
+function errorSummary(error) {
+  return String(error?.message ?? error ?? '').split('\n')[0].trim().slice(0, 300);
+}
+
+// Whether a build that failed again failed the way a real error does: at the same step, with no crash; or, where no step
+// failed (the build stopped before Ninja got to one, or never started, as when moving the old build aside fails), with
+// the same error both times. A build that stopped at another step each time, or crashed, failed at random, as on a PC
+// whose processor or memory isn't stable. (Player report 7a003e33, Dec 9: three tries that never logged a step were
+// called an unstable PC, and what they said never reached the log.)
 function failedTheSameWay(previous, error) {
+  if (buildCrashed(error)) return false;
   const step = failedStep(error);
-  return Boolean(step) && step === failedStep(previous) && !buildCrashed(error);
+  if (step) return step === failedStep(previous);
+  return !failedStep(previous) && !buildCrashed(previous) && errorSummary(error) === errorSummary(previous);
 }
 
 // The error to show for a build that kept failing at random steps, even with fewer jobs at once (fewerJobs).
@@ -290,7 +300,8 @@ async function buildSteadily(compile, state, { stopped = () => false, toolsMissi
       const fewer = fewerJobs(state.jobs);
       if (!fewer) throw state.failures.length > 1 ? unstableBuildError(state.failures, state.jobs) : error;
       const step = failedStep(error);
-      log(`The build ${buildCrashed(error) ? 'crashed' : 'stopped'}${step ? ` at ${step.split(/[\\/]/).pop()}` : ''} with ` +
+      // without a step, what it said: the log has nothing else to tell a real error from a random one
+      log(`The build ${buildCrashed(error) ? 'crashed' : 'stopped'}${step ? ` at ${step.split(/[\\/]/).pop()}` : ` (${errorSummary(error)})`} with ` +
         `${state.jobs} jobs at once. Building again with ${fewer}, carrying on from where it stopped…`);
       state.jobs = fewer;
       attempt = 0;
@@ -787,5 +798,5 @@ async function pruneToolsets(userData, keep = [], { platform = process.platform,
 
 module.exports = { TOOLSET, toolsetFor, platformId, rootFor, legacyRootFor, privateReady, missingTools, deletedToolsError, blockedToolError,
   outOfSpace, forkFailed, outOfSpaceError, forkFailedError, dllInitFailed, dllInitFailedError, hintedError,
-  failedStep, buildCrashed, fewerJobs, failedTheSameWay, unstableBuildError, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
+  failedStep, buildCrashed, fewerJobs, failedTheSameWay, errorSummary, unstableBuildError, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
   fetchVerified, hashFile, assetFor, prepare, pruneToolsets, unpackNative, nativeUnpackArgs, renameRetrying, hardLinksWork, unpackScript };
