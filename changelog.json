@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed greyer, washed-out patches on many 3DS models where the 3DS games paint a darker shade of the same colour, such as the pale oval under Furret's chin: that shading is now as rich as the colour round it, while shading painted in a warmer colour (Fennekin's tan fur) still looks like shade. The launcher remakes them by itself, and with HD textures on, the 3DS HD textures download once more to match (about 2 GB).",
       "Fixed an update stopping with \"EPERM: operation not permitted, rename\" when the game folder is on a Desktop or Documents folder OneDrive backs up: the launcher now waits for OneDrive or antivirus to let go of the new files, and if they never do, it says so and how to move the game out of OneDrive.",
       "Fixed the Story editor's shops losing items when you added several in a row: an item you added could vanish when you added the next, so you had to click another shop between each one. The item list also stays on the item you last picked, in every shop.",
       "Fixed Edit Pokémon swapping the names of an XD Shadow Pokémon's Shadow Blitz and Shadow Rush: each shows the name the game gives it.",
