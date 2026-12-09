@@ -788,12 +788,12 @@ function converterJobs(cores, freeMemory) {
 // counts as free: the free pages and its Cached Files (the file-backed and purgeable pages), which macOS gives back
 // without compressing or swapping out any program's own memory. Elsewhere Node's figure is that already (Linux's
 // MemAvailable, Windows' available physical memory).
-function availableMemory(platform = process.platform, vmStat = readVmStat) {
+function availableMemory(platform = process.platform, vmStat = readVmStat, freemem = os.freemem) {
   if (platform === 'darwin') {
     const bytes = macAvailableMemory(vmStat());
     if (bytes > 0) return bytes;
   }
-  return os.freemem();
+  return freemem();
 }
 function readVmStat() {
   try { return require('node:child_process').execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 5000 }); }
