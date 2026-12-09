@@ -424,6 +424,10 @@ test('a rename that stays blocked says why; other errors and systems fail at onc
   const blocked = () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); };
   await assert.rejects(tools.renameRetrying('C:\\tools\\.unpack-x', 'C:\\tools\\windows-x64', { platform: 'win32', attempts: 3, rename: blocked, sleep }),
     error => error.code === 'EPERM' && /couldn't be moved into place \(EPERM\)\. Antivirus/.test(error.message));
+  // a game folder on a Desktop OneDrive backs up (player report b9aca551)
+  const onedrive = 'C:\\Users\\x\\OneDrive\\Desktop\\Games\\Colosseum Game.releases\\d371d95-594f';
+  await assert.rejects(tools.renameRetrying(`${onedrive}.download-1`, onedrive, { platform: 'win32', attempts: 3, rename: blocked, sleep }),
+    error => /\(EPERM\)\. OneDrive syncing .*pause OneDrive.*Change folder under Settings, Manage game\./.test(error.message));
   let calls = 0;
   const missing = () => { calls++; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
   await assert.rejects(tools.renameRetrying('a', 'b', { platform: 'win32', rename: missing, sleep }), { code: 'ENOENT' });

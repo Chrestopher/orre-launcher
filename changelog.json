@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed an update stopping with \"EPERM: operation not permitted, rename\" when the game folder is on a Desktop or Documents folder OneDrive backs up: the launcher now waits for OneDrive or antivirus to let go of the new files, and if they never do, it says so and how to move the game out of OneDrive.",
       "The Pokémon tab, Shadowtrade, Edit Pokémon and save export see all 32 PC boxes in both games, and Pokémon the launcher puts in your PC can go to any of them.",
       "Fixed Edit Pokémon changing a Pokémon's ability when you saved it under Gen 7 battle rules, such as Pelipper's Drizzle turning into Keen Eye: it keeps the ability you see on the screen.",
       "Story editor: each Pokémon's Ability list follows your battle rules, with the abilities later generations gave it, such as Breloom's Poison Heal, and its hidden ability, such as Technician. A trainer's Pokémon battles with its hidden ability when Hidden abilities is on under Settings, Later generations, Customize rules.",
