@@ -534,9 +534,14 @@ async function renameRetrying(from, to, { platform = process.platform, attempts 
     catch (error) {
       if (platform !== 'win32' || !RENAME_BUSY.has(error.code)) throw error;
       if (attempt >= attempts) {
+        // OneDrive syncs every file written to a folder it backs up (Desktop and Documents, often): it holds them too
+        const synced = /[\\/]OneDrive( - [^\\/]+)?[\\/]/i.test(to);
         error.message = `Windows kept ${path.basename(from)} in use, so it couldn't be moved into place ` +
-          `(${error.code}). Antivirus scanning new files usually causes this: try again, or exclude ` +
-          `${path.dirname(to)} from scanning. (${error.message})`;
+          `(${error.code}). ` + (synced
+            ? `OneDrive syncing ${path.dirname(to)} usually causes this: pause OneDrive and try again, or put the game ` +
+              'in a folder OneDrive doesn\'t back up, such as C:\\Games, with Change folder under Settings, Manage game.'
+            : `Antivirus scanning new files usually causes this: try again, or exclude ${path.dirname(to)} from scanning.`) +
+          ` (${error.message})`;
         throw error;
       }
       await sleep(Math.min(delayMs * attempt, 2000));
