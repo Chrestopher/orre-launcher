@@ -11,7 +11,8 @@
       "Fixed double battles where U-turn, Volt Switch or Parting Shot knocked out a foe and the Pokémon coming in had Intimidate: the fainted foe stayed on the field, the next Pokémon appeared in the middle, and the game crashed after the party screen, in both Colosseum and XD.",
       "Fixed XD crashing when the Gateon Port navigator offers his Eevee evolution items, if a Pokémon's ability has no description; the box is left blank instead.",
       "Fixed the game window going Not Responding, and Windows offering to close it, while the game waited a long time for the graphics driver; the window now keeps answering and the game carries on once the driver is done.",
-      "Fixed the game stopping with \"Vulkan: out of memory for a 16384 KiB ring block\" when the PC was short of memory: it now waits and tries smaller pieces, and if it still has to stop it says what to do."
+      "Fixed the game stopping with \"Vulkan: out of memory for a 16384 KiB ring block\" when the PC was short of memory: it now waits and tries smaller pieces, and if it still has to stop it says what to do.",
+      "Fixed Contrary stat changes playing the opposite stat animation (such as a stat-down animation when a move like Bubble raised a Contrary Pokémon's Speed) and showing the wrong \"won't go higher\" or \"won't go lower\" message at the cap, in both Colosseum and XD."
     ]
   },
   "releases": [
