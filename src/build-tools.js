@@ -251,6 +251,36 @@ function failedTheSameWay(previous, error) {
   return Boolean(step) && step === failedStep(previous) && !buildCrashed(error);
 }
 
+// A Python tool's exception in a failed build's output, as "<file>:<line>: <exception>": the innermost frame outside
+// Python's own library (the build's script that raised it, or called the library code that did) and the exception's
+// last line. Null without one.
+//   File "D:/Games/Orre Launcher/Colosseum-Launcher-Portable/game.releases/d15748a-594f/tools/link.py", line 260, in <module>
+//   ...
+// json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+const PYTHON_FRAME = /^\s*File "(.+)", line (\d+)/;
+const PYTHON_LIBRARY = /[\\/]lib[\\/]python\d[\d.]*[\\/]/i;
+const PYTHON_EXCEPTION = /^\s*((?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception))(?::\s.*)?\s*$/;
+function toolException(error) {
+  const lines = Array.isArray(error?.output) ? error.output.map(String) : [];
+  const at = lines.findLastIndex(line => PYTHON_EXCEPTION.test(line));
+  if (at < 0) return null;
+  for (let index = at - 1; index >= 0 && !/^\s*Traceback \(most recent call last\)/.test(lines[index]); index--) {
+    const frame = PYTHON_FRAME.exec(lines[index]);
+    if (frame && !PYTHON_LIBRARY.test(frame[1])) return `${frame[1]}:${frame[2]}: ${lines[at].trim()}`;
+  }
+  return null;
+}
+
+// Whether two failures are one of the build's own scripts raising the same exception at the same line: a real error
+// even at different steps (with fewer jobs, Ninja reaches a different one of several broken units first) or at none
+// (a script run after Ninja, such as the link). A PC that isn't stable fails at random lines with random errors.
+// (Player report c2529cb3, Dec 10: tools/link.py read an empty unit report three times, and was called an unstable PC.)
+function sameToolException(previous, error) {
+  if (buildCrashed(error) || buildCrashed(previous)) return false;
+  const said = toolException(error);
+  return Boolean(said) && said === toolException(previous);
+}
+
 // The error to show for a build that kept failing at random steps, even with fewer jobs at once (fewerJobs).
 function unstableBuildError(errors, jobs) {
   const last = errors[errors.length - 1];
@@ -285,7 +315,7 @@ async function buildSteadily(compile, state, { stopped = () => false, toolsMissi
       }
       if (error?.buildHint) throw error;
       const previous = state.failures[state.failures.length - 1];
-      if (previous && failedTheSameWay(previous, error)) throw error;
+      if (previous && (failedTheSameWay(previous, error) || sameToolException(previous, error))) throw error;
       state.failures.push(error);
       const fewer = fewerJobs(state.jobs);
       if (!fewer) throw state.failures.length > 1 ? unstableBuildError(state.failures, state.jobs) : error;
@@ -787,5 +817,5 @@ async function pruneToolsets(userData, keep = [], { platform = process.platform,
 
 module.exports = { TOOLSET, toolsetFor, platformId, rootFor, legacyRootFor, privateReady, missingTools, deletedToolsError, blockedToolError,
   outOfSpace, forkFailed, outOfSpaceError, forkFailedError, dllInitFailed, dllInitFailedError, hintedError,
-  failedStep, buildCrashed, fewerJobs, failedTheSameWay, unstableBuildError, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
+  failedStep, buildCrashed, fewerJobs, failedTheSameWay, toolException, sameToolException, unstableBuildError, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
   fetchVerified, hashFile, assetFor, prepare, pruneToolsets, unpackNative, nativeUnpackArgs, renameRetrying, hardLinksWork, unpackScript };

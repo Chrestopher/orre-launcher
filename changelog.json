@@ -1,7 +1,8 @@
 {
   "beta": {
     "launcher": [
-      "When the launcher can't find your game disc file, it says which file it looked for and where to choose it again: Settings → Manage game → Your disc file. A file the launcher can't use no longer offers to send logs, as choosing the right file fixes it."
+      "When the launcher can't find your game disc file, it says which file it looked for and where to choose it again: Settings → Manage game → Your disc file. A file the launcher can't use no longer offers to send logs, as choosing the right file fixes it.",
+      "Fixed a build that failed at its very end with the same error every time being blamed on an unstable PC, when a damaged file in the launcher's compiler cache caused it. The launcher now removes such files before building, and a build that keeps failing with the same error from the game's build scripts tries once more without the cache."
     ],
     "game": []
   },
