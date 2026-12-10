@@ -545,7 +545,10 @@ test('a build that stops at random steps runs again with fewer jobs, and a real 
   assert.equal(tools.failedTheSameWay(crashed, crashed), false);
   assert.equal(tools.failedTheSameWay(python, failure(1, `${G}/wazaViewer_candidate_801D5A94.be.ll`, 'TypeError: something else')), true);
   const real = { message: 'x', output: ["host/gx_fifo.cpp:12:3: error: expected ';' before '}' token"] };
-  assert.equal(tools.failedTheSameWay(real, real), false); // no step to compare: tried with fewer jobs too
+  // No step: the same error twice is a real one (the first still runs again with fewer jobs); another error is random.
+  assert.equal(tools.failedTheSameWay(real, real), true);
+  assert.equal(tools.failedTheSameWay(real, { message: 'y', output: [] }), false);
+  assert.equal(tools.failedTheSameWay(real, crashed), false);
 
   const hint = tools.unstableBuildError([python, ownTool, crashed], 2);
   assert.equal(hint.buildHint, 'unstable-pc');
@@ -585,6 +588,19 @@ test('buildSteadily: fewer jobs after random failures, the real error after the 
   assert.deepEqual(r.tried, [21, 6]);
   assert.match(r.error.output[1], /expected ';'/);
   assert.equal(r.error.buildHint, undefined);
+
+  // Player report 7a003e33 (Dec 9): no step ever failed (the build stopped before it ran), the same error each try. It is
+  // logged, tried once with fewer jobs, and then shown as it is, not as an unstable PC.
+  const early = () => new Error("EEXIST: file already exists, open 'C:\\Games\\Colosseum Game\\build.launcher-transaction.json'");
+  r = await run([early(), early(), early()], 12);
+  assert.deepEqual(r.tried, [12, 3]);
+  assert.match(r.said[0], /^The build stopped \(EEXIST: file already exists, open .+\.launcher-transaction\.json'\) with 12 jobs at once\. Building again with 3/);
+  assert.match(r.error.message, /^EEXIST/);
+  assert.equal(r.error.buildHint, undefined);
+  // Different early errors are still random.
+  r = await run([new Error('one'), new Error('two'), new Error('three')], 12);
+  assert.deepEqual(r.tried, [12, 3, 2]);
+  assert.equal(r.error.buildHint, 'unstable-pc');
 
   // One random failure, then through: no word about the PC; a 2-job build has no fewer jobs and shows its error.
   r = await run([fail('a'), 'built']);
