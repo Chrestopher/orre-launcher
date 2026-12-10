@@ -1,6 +1,8 @@
 {
   "beta": {
-    "launcher": [],
+    "launcher": [
+      "When the launcher can't find your game disc file, it says which file it looked for and where to choose it again: Settings → Manage game → Your disc file. A file the launcher can't use no longer offers to send logs, as choosing the right file fixes it."
+    ],
     "game": []
   },
   "releases": [
