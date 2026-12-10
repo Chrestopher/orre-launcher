@@ -729,3 +729,44 @@ test('unpacking without hard links writes each one as a copy of its file', async
     assert.equal(fs.existsSync(path.join(staging, 'other')), false);
   }
 });
+
+test('the same exception from the same line of one of the build\'s scripts is a real error, at any step or none', async () => {
+  // Player report c2529cb3 (Dec 10, Stable 0.7.0 portable): tools/link.py, run after Ninja (no step), read an empty unit
+  // report three times, down to 2 jobs, and the launcher blamed the PC.
+  const R = 'D:/Games/Computer/Orre Launcher/Colosseum-Launcher-Portable';
+  const LIB = `${R}/build-tools/windows-x64-a3a916d192b1/msys64/mingw64/lib/python3.14/json`;
+  const link = () => Object.assign(new Error('Build Pokémon Colosseum exited with code 1: json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0). See the activity log.'), {
+    output: ['link: reading symbols 3.3 s', 'Traceback (most recent call last):',
+      `  File "${R}/game.releases/d15748a-594f/tools/link.py", line 260, in <module>`, '    r = json.load(open(j))',
+      `  File "${LIB}/__init__.py", line 298, in load`, '    return loads(fp.read(),',
+      `  File "${LIB}/decoder.py", line 363, in raw_decode`, '    raise JSONDecodeError("Expecting value", s, err.value) from None',
+      'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'] });
+  assert.equal(tools.toolException(link()),
+    `${R}/game.releases/d15748a-594f/tools/link.py:260: json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)`);
+  assert.equal(tools.sameToolException(link(), link()), true);
+
+  // Several broken units: with fewer jobs Ninja reaches another first, but the script fails at the same line the same way.
+  const befix = (step, why = "KeyError: 'funcaddr'") => Object.assign(new Error('Build exited with code 1'), {
+    output: [`FAILED: [code=1] build/obj/game/${step}.be.ll`, 'Traceback (most recent call last):',
+      '  File "E:/Colosseum Game/tools/befix.py", line 640, in <module>', why, 'ninja: build stopped: subcommand failed.'] });
+  assert.equal(tools.sameToolException(befix('a'), befix('b')), true);
+  assert.equal(tools.sameToolException(befix('a'), befix('b', "KeyError: 'extern'")), false);
+  // Errors inside Python's own library only, or a crash, or no traceback, say nothing about the build's scripts.
+  const stdlibOnly = Object.assign(new Error('x'), { output: ['Traceback (most recent call last):',
+    `  File "${LIB}/re/_parser.py", line 190, in getwidth`, "TypeError: '>' not supported between instances of 'NoneType' and 'int'"] });
+  assert.equal(tools.toolException(stdlibOnly), null);
+  assert.equal(tools.toolException({ message: 'x', output: ["host/gx_fifo.cpp:12:3: error: expected ';' before '}' token"] }), null);
+  const crashed = Object.assign(befix('a'), { output: [...befix('a').output, 'FAILED: [code=3221225477] build/obj/game/c.be.ll'] });
+  assert.equal(tools.sameToolException(befix('a'), crashed), false);
+
+  // buildSteadily: one try with fewer jobs, then the error as it is (so the build runs again without the compiler cache).
+  const tried = [], state = { jobs: 10 };
+  const error = await tools.buildSteadily(async jobs => { tried.push(jobs); throw link(); }, state).catch(caught => caught);
+  assert.deepEqual(tried, [10, 3]);
+  assert.equal(error.buildHint, undefined);
+  assert.match(error.message, /JSONDecodeError/);
+  tried.length = 0;
+  const steps = await tools.buildSteadily(async jobs => { tried.push(jobs); throw befix(`unit${jobs}`); }, { jobs: 21 }).catch(caught => caught);
+  assert.deepEqual(tried, [21, 6]);
+  assert.equal(steps.buildHint, undefined);
+});
