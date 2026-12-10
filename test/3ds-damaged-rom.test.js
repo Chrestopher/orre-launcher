@@ -9,9 +9,10 @@ const DIR = path.join(__dirname, '..', 'scripts', '3ds2pkx');
 const python = ['python3', 'python'].find(name => spawnSync(name, ['--version']).status === 0);
 
 function run(code) {
-  // UTF-8 output, as the launcher runs its converters (main.js launch): a Windows console's code page can't print "→"
-  const result = spawnSync(python, ['-I', '-c', `import sys; sys.path.insert(0, sys.argv[1])\n${code}`, DIR],
-    { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' } });
+  // UTF-8 output, as the launcher runs its converters (main.js launch sets PYTHONUTF8): a Windows console's code page
+  // can't print "→". -X utf8, as -I leaves out the PYTHON* environment variables.
+  const result = spawnSync(python, ['-I', '-X', 'utf8', '-c', `import sys; sys.path.insert(0, sys.argv[1])\n${code}`, DIR],
+    { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.replace(/\r\n/g, '\n').trim();   // (Windows prints \r\n)
 }
