@@ -9,6 +9,7 @@
       "Fixed long notes in What's new being cut off in the middle of a sentence."
     ],
     "game": [
+      "The Vulkan renderer does far less work in fields and battles, which should help most on Intel graphics; if the graphics driver still resets, the log now says more about why.",
       "Fixed Colosseum crashing when you opened a Fairy-type Pokémon in the Strategy Memo.",
       "Fixed Alolan Grimer showing white in Colosseum's Strategy Memo, PC and summary.",
       "Fixed later generations' moves with changing power, such as Heat Crash, Heavy Slam and Gyro Ball, doing almost no damage under Gen 3 rules, in both Colosseum and XD.",
