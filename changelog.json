@@ -7,6 +7,9 @@
       "Fixed the dots on the Randomizer tab's dice icon in Settings, which showed as empty rings."
     ],
     "game": [
+      "Fixed Colosseum crashing when you opened a Fairy-type Pokémon in the Strategy Memo.",
+      "Fixed Alolan Grimer showing white in Colosseum's Strategy Memo, PC and summary.",
+      "Fixed later generations' moves with changing power, such as Heat Crash, Heavy Slam and Gyro Ball, doing almost no damage under Gen 3 rules, in both Colosseum and XD.",
       "Fixed XD crashing after you chose a Pokémon to send out, when Emergency Exit, Wimp Out or an Eject Button was set off by a move with its own camera, such as Earthquake or Surf.",
       "When the game stops responding on Windows, even on the health and safety screen as it starts, the activity log now notes where it stopped after 3 seconds, before Windows offers to close it, so a bug report sent with Send logs shows what froze it even if you close the game straight away.",
       "Fixed double battles where U-turn, Volt Switch or Parting Shot knocked out a foe and the Pokémon coming in had Intimidate: the fainted foe stayed on the field, the next Pokémon appeared in the middle, and the game crashed after the party screen, in both Colosseum and XD.",
