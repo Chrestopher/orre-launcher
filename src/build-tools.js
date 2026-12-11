@@ -76,6 +76,31 @@ const TOOL_FILES = {
     path.join('env', 'lib', 'libSDL2-2.0.so.0'), path.join('env', 'zig', 'zig')]
 };
 
+// Where the Windows toolset's programs and their DLLs are, to find damaged ones (changedPrograms).
+const WINDOWS_PROGRAM_FOLDERS = ['usr/bin', 'mingw64/bin', 'mingw64/x86_64-w64-mingw32/bin',
+  `mingw64/lib/gcc/x86_64-w64-mingw32/${WINDOWS_GCC}`, 'llvm-mingw/bin'].map(folder => path.join('msys64', ...folder.split('/')));
+
+// The programs and DLLs in an installed Windows toolset that aren't what its archive, just unpacked to `fresh`, has:
+// changed on the disk since, missing, or unreadable. Null on other systems, where setup rewrites paths inside them.
+async function changedPrograms(installed, fresh, platform = process.platform) {
+  if (platform !== 'win32') return null;
+  const changed = [];
+  for (const folder of WINDOWS_PROGRAM_FOLDERS) {
+    let names;
+    try { names = fs.readdirSync(path.join(fresh, folder)); } catch (_) { continue; }
+    for (const name of names) {
+      if (!/\.(?:exe|dll)$/i.test(name)) continue;
+      const now = path.join(installed, folder, name), original = path.join(fresh, folder, name);
+      let same = false;
+      try {
+        same = fs.statSync(now).size === fs.statSync(original).size && await hashFile(now) === await hashFile(original);
+      } catch (_) { /* missing, or the disk can't read it */ }
+      if (!same) changed.push(path.join(folder, name));
+    }
+  }
+  return changed;
+}
+
 // The files an installation of this release's tools lacks, or null when
 // there is none (not set up yet, or an older toolset).
 function missingTools(userData, platform = process.platform) {
@@ -216,6 +241,194 @@ function dllInitFailedError(error, platform = process.platform) {
     'MSI Afterburner or RivaTuner, Razer Synapse or Cortex, Nahimic, OBS) or custom Exploit protection settings. ' +
     'Close those programs, or add the launcher\'s folder to your antivirus\'s exclusions, restart the computer, and ' +
     'try again.'), { buildHint: 'dll-init-failed' });
+}
+
+// The step a failed build stopped at: Ninja's "FAILED: [code=N] <output>" line (the last one), or null.
+//   FAILED: [code=1] E:/Games/Colosseum Game/build/obj/game/memo_candidate_8025FF18.be.ll
+function failedStep(error) {
+  const line = errorLines(error).reverse().find(text => /\bFAILED: /.test(text));
+  const match = line && /\bFAILED: (?:\[code=-?\w+\] )?(.+?)\s*$/.exec(line);
+  return match ? match[1] : null;
+}
+
+// Programs that crashed rather than reported an error: an access violation on Windows (0xC0000005, which Ninja
+// prints as 3221225477), a segmentation fault, a compiler that "failed due to signal", or GCC stopping at an
+// "internal compiler error" in a header it compiles fine every other time.
+const CRASHED = /\[code=(?:3221225477|-1073741819|139)\]|\b0xC0000005\b|STATUS_ACCESS_VIOLATION|Segmentation fault|failed due to signal|Illegal instruction|internal compiler error/i;
+
+function buildCrashed(error) {
+  return Boolean(saidLine(CRASHED, error));
+}
+
+// How many jobs to build with after a build that crashed partway with `jobs`: a quarter (at least 2), then 2, then
+// none (null). A PC that becomes unstable under full load often gets through with fewer jobs, and Ninja carries on
+// from where the build stopped.
+function fewerJobs(jobs) {
+  const now = Math.max(1, Math.floor(Number(jobs)) || 1);
+  if (now <= 2) return null;
+  return now > 8 ? Math.max(2, Math.ceil(now / 4)) : 2;
+}
+
+// The first line of what an error says, to compare and to log.
+function errorSummary(error) {
+  return String(error?.message ?? error ?? '').split('\n')[0].trim().slice(0, 300);
+}
+
+// Whether a build that failed again failed the way a real error does: at the same step, with no crash; or, where no step
+// failed (the build stopped before Ninja got to one, or never started, as when moving the old build aside fails), with
+// the same error both times. A build that stopped at another step each time, or crashed, failed at random, as on a PC
+// whose processor or memory isn't stable. (Player report 7a003e33, Dec 9: three tries that never logged a step were
+// called an unstable PC, and what they said never reached the log.)
+function failedTheSameWay(previous, error) {
+  if (buildCrashed(error)) return false;
+  const step = failedStep(error);
+  if (step) return step === failedStep(previous);
+  return !failedStep(previous) && !buildCrashed(previous) && errorSummary(error) === errorSummary(previous);
+}
+
+// A Python tool's exception in a failed build's output, as "<file>:<line>: <exception>": the innermost frame outside
+// Python's own library (the build's script that raised it, or called the library code that did) and the exception's
+// last line. Null without one.
+//   File "D:/Games/Orre Launcher/Colosseum-Launcher-Portable/game.releases/d15748a-594f/tools/link.py", line 260, in <module>
+//   ...
+// json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+const PYTHON_FRAME = /^\s*File "(.+)", line (\d+)/;
+const PYTHON_LIBRARY = /[\\/]lib[\\/]python\d[\d.]*[\\/]/i;
+const PYTHON_EXCEPTION = /^\s*((?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception))(?::\s.*)?\s*$/;
+function toolException(error) {
+  const lines = Array.isArray(error?.output) ? error.output.map(String) : [];
+  const at = lines.findLastIndex(line => PYTHON_EXCEPTION.test(line));
+  if (at < 0) return null;
+  for (let index = at - 1; index >= 0 && !/^\s*Traceback \(most recent call last\)/.test(lines[index]); index--) {
+    const frame = PYTHON_FRAME.exec(lines[index]);
+    if (frame && !PYTHON_LIBRARY.test(frame[1])) return `${frame[1]}:${frame[2]}: ${lines[at].trim()}`;
+  }
+  return null;
+}
+
+// Whether two failures are one of the build's own scripts raising the same exception at the same line: a real error
+// even at different steps (with fewer jobs, Ninja reaches a different one of several broken units first) or at none
+// (a script run after Ninja, such as the link). A PC that isn't stable fails at random lines with random errors.
+// (Player report c2529cb3, Dec 10: tools/link.py read an empty unit report three times, and was called an unstable PC.)
+function sameToolException(previous, error) {
+  if (buildCrashed(error) || buildCrashed(previous)) return false;
+  const said = toolException(error);
+  return Boolean(said) && said === toolException(previous);
+}
+
+// Where GCC crashed, from a line it printed ("<file>:<line>:<col>"), or null.
+//   C:/Users/x/AppData/Roaming/colosseum-launcher/game.releases/64845ae-594f/host/card.c:477:5: internal compiler error: Segmentation fault
+function compilerCrashSite(line) {
+  return /^\s*(\S.*:\d+:\d+): internal compiler error\b/.exec(String(line))?.[1] || null;
+}
+
+// Every place the compiler crashed in a failed build: launch()'s crashSites, which has those of the whole build, and
+// the ones in its last lines.
+function compilerCrashSites(error) {
+  const lines = Array.isArray(error?.output) ? error.output : [];
+  return new Set([...(error?.crashSites || []), ...lines.map(compilerCrashSite).filter(Boolean)]);
+}
+
+// Whether the compiler crashed in both failed builds, at mostly the same places (with fewer jobs, a build can stop
+// before reaching all of them). A PC that isn't stable crashes it at other places each time; the same ones mean the
+// compiler itself is broken: a damaged file of its own, or a program that breaks it from the inside. (Player report
+// 8241827d, Dec 11: GCC crashed at the same 11 places in three tries, and was called an unstable PC.)
+function sameCompilerCrash(previous, error) {
+  const before = compilerCrashSites(previous), now = compilerCrashSites(error);
+  const shared = [...now].filter(site => before.has(site)).length;
+  return shared > 0 && shared * 2 >= Math.min(before.size, now.size);
+}
+
+// "card.c:477, gen4.c:534 and 9 more"
+function crashSiteNames(error) {
+  const names = [...new Set([...compilerCrashSites(error)].map(site => site.split(/[\\/]/).pop().replace(/:\d+$/, '')))];
+  return names.slice(0, 2).join(names.length > 2 ? ', ' : ' and ') + (names.length > 2 ? ` and ${names.length - 2} more` : '');
+}
+
+// The error to show for a compiler that crashes at the same places each time (sameCompilerCrash): `repaired` when it
+// still does after the launcher set the build tools up again, `failed` why that couldn't be done, `own` for a player's
+// own MSYS2 (COLO_MSYS2_ROOT), which the launcher leaves alone. `folder` holds the build tools.
+function compilerCrashError(error, { repaired = false, failed = '', own = false, folder = '' } = {}) {
+  const where = crashSiteNames(error);
+  const message = own
+    ? `The compiler crashed at the same places each time (${where}), so it is most likely damaged. It is in your own MSYS2 ` +
+      '(COLO_MSYS2_ROOT): install its GCC again, or remove COLO_MSYS2_ROOT to use the launcher\'s build tools, then try again.'
+    : repaired
+      ? `The compiler crashes at the same places (${where}) even after the launcher set it up again, so something on this ` +
+        'computer is breaking it. Antivirus or other security software usually causes this, or another program that loads ' +
+        `its own DLLs into every other one (overlays and screen recorders): allow ${folder || 'the build tools folder'} in your ` +
+        'antivirus, close such programs, restart the computer, and try again. If it still crashes, test the memory (such as ' +
+        'with MemTest86), turn off any overclock or XMP/EXPO memory profile, and update your motherboard\'s BIOS.'
+      : `The compiler crashed at the same places each time (${where}), so it is most likely damaged` +
+        (failed ? `, and the launcher could not set the build tools up again: ${failed}` : '. Set up the build tools again, then try again.');
+  return Object.assign(new Error(message), { buildHint: 'damaged-compiler', output: error?.output });
+}
+
+// The error to show for a build that kept failing at random steps, even with fewer jobs at once (fewerJobs).
+function unstableBuildError(errors, jobs) {
+  const last = errors[errors.length - 1];
+  const steps = [...new Set(errors.map(failedStep).filter(Boolean))].length;
+  const said = saidLine(/\bFAILED: |\w+Error: |Segmentation fault|failed due to signal|exited with code/, last);
+  return Object.assign(new Error(`The build kept stopping at a different step each time (${errors.length} tries` +
+    (steps > 1 ? `, ${steps} different steps` : '') + `, down to ${jobs} jobs at once${said ? `; last: ${said}` : ''}). ` +
+    'A build stops at random like this when the computer itself isn\'t stable under full load, not because of the game: ' +
+    'its programs crash or report errors that can\'t happen. Update your motherboard\'s BIOS (Intel 13th and 14th ' +
+    'generation Core processors need Intel\'s 2024 fix), turn off any overclock or XMP/EXPO memory profile, and test ' +
+    'the memory (such as with MemTest86). Then press Install again: the build carries on from where it stopped.'),
+  { buildHint: 'unstable-pc', output: last?.output });
+}
+
+// Runs compile(jobs) until it builds. Windows failing to start one of the build's programs (dllInitFailedError) runs
+// it again with two jobs, up to `dllRetries` times. A build that fails at random (another step each time, or a crash)
+// runs again with fewer jobs (fewerJobs), carrying on where it stopped, until it fails the same way twice (a real
+// error, thrown as it is) or there are no fewer jobs to try (unstableBuildError). A compiler that crashes at the same
+// places twice is damaged: repairTools(error) sets the build tools up again, once, and the build starts over with them
+// (compilerCrashError when it crashes there again). `state` ({ jobs, failures }) carries over to a second call, as when
+// the build runs again without the compiler cache.
+async function buildSteadily(compile, state, { stopped = () => false, toolsMissing = () => false, log = () => {}, dllRetries = 2,
+  repairTools = null, folder = '' } = {}) {
+  state.failures = state.failures || [];
+  state.fullJobs = state.fullJobs || state.jobs;
+  for (let attempt = 1; ; attempt++) {
+    const triedAt = Date.now();
+    try { return await compile(state.jobs); }
+    catch (error) {
+      if (stopped(triedAt) || error?.blockedTool || toolsMissing()) throw error;
+      if (error?.buildHint === 'dll-init-failed') {
+        if (attempt > dllRetries) throw error;
+        log('Windows could not start one of the build\'s programs (0xC0000142). Building again with fewer programs at once…');
+        state.jobs = 2;
+        continue;
+      }
+      if (error?.buildHint) throw error;
+      if ([state.repairedAfter, ...state.failures].some(earlier => sameCompilerCrash(earlier, error))) {
+        if (!repairTools || state.repairedAfter) throw compilerCrashError(error, { repaired: Boolean(state.repairedAfter), folder });
+        log(`The compiler crashed at the same places again (${crashSiteNames(error)}). A computer that isn't stable crashes ` +
+          'at other places each time, so the compiler itself is most likely damaged. Setting the build tools up again…');
+        await repairTools(error);
+        Object.assign(state, { repairedAfter: error, failures: [], jobs: state.fullJobs });
+        attempt = 0;
+        continue;
+      }
+      const previous = state.failures[state.failures.length - 1];
+      if (previous && (failedTheSameWay(previous, error) || sameToolException(previous, error))) throw error;
+      state.failures.push(error);
+      const fewer = fewerJobs(state.jobs);
+      if (!fewer) throw state.failures.length > 1 ? unstableBuildError(state.failures, state.jobs) : error;
+      const step = failedStep(error);
+      // without a step, what it said: the log has nothing else to tell a real error from a random one
+      log(`The build ${buildCrashed(error) ? 'crashed' : 'stopped'}${step ? ` at ${step.split(/[\\/]/).pop()}` : ` (${errorSummary(error)})`} with ` +
+        `${state.jobs} jobs at once. Building again with ${fewer}, carrying on from where it stopped…`);
+      state.jobs = fewer;
+      attempt = 0;
+    }
+  }
+}
+
+// Whether a build that got through had stopped at random first (buildSteadily), so the player hears why it was slow.
+function builtUnsteadily(state) {
+  const failures = state?.failures || [];
+  return failures.length > 1 || failures.some(buildCrashed);
 }
 
 // Whether two folders are on one drive: by device when both exist, otherwise
@@ -448,9 +661,14 @@ async function renameRetrying(from, to, { platform = process.platform, attempts 
     catch (error) {
       if (platform !== 'win32' || !RENAME_BUSY.has(error.code)) throw error;
       if (attempt >= attempts) {
+        // OneDrive syncs every file written to a folder it backs up (Desktop and Documents, often): it holds them too
+        const synced = /[\\/]OneDrive( - [^\\/]+)?[\\/]/i.test(to);
         error.message = `Windows kept ${path.basename(from)} in use, so it couldn't be moved into place ` +
-          `(${error.code}). Antivirus scanning new files usually causes this: try again, or exclude ` +
-          `${path.dirname(to)} from scanning. (${error.message})`;
+          `(${error.code}). ` + (synced
+            ? `OneDrive syncing ${path.dirname(to)} usually causes this: pause OneDrive and try again, or put the game ` +
+              'in a folder OneDrive doesn\'t back up, such as C:\\Games, with Change folder under Settings, Manage game.'
+            : `Antivirus scanning new files usually causes this: try again, or exclude ${path.dirname(to)} from scanning.`) +
+          ` (${error.message})`;
         throw error;
       }
       await sleep(Math.min(delayMs * attempt, 2000));
@@ -576,8 +794,10 @@ async function unpackScript(archive, staging, keep, progress, { copyLinks = fals
   return entries;
 }
 
+// `compared`, for a toolset set up again: called with the installed programs that differ from the archive's
+// (changedPrograms), before the fresh ones take their place.
 async function prepare(userData, { platform = process.platform, run, progress = () => {},
-  forcePrivate = false, source = null, archiveFile = null } = {}) {
+  forcePrivate = false, source = null, archiveFile = null, compared = null } = {}) {
   if (!['linux', 'win32', 'darwin'].includes(platform)) throw new Error('This operating system is not supported.');
   if (platform === 'darwin' ? !['x64', 'arm64'].includes(process.arch) : process.arch !== 'x64')
     throw new Error('Setup tools require a supported 64-bit computer.');
@@ -618,6 +838,10 @@ async function prepare(userData, { platform = process.platform, run, progress = 
         entry === 'THIRD-PARTY-NOTICES.md' || entry.startsWith('package-sources/'), progress, { copyLinks: !links });
     }
     if (!fs.existsSync(path.join(staging, top))) throw new Error('Build tool archive is incomplete.');
+    if (compared && fs.existsSync(root)) {
+      progress(null, 'Checking the installed build tools for damage…');
+      compared(await changedPrograms(root, staging, platform));
+    }
     if (fs.existsSync(root)) { await renameRetrying(root, previous); keptPrevious = true; }
     await renameRetrying(staging, root);
     replaced = true;
@@ -695,5 +919,7 @@ async function pruneToolsets(userData, keep = [], { platform = process.platform,
 }
 
 module.exports = { TOOLSET, toolsetFor, platformId, rootFor, legacyRootFor, privateReady, missingTools, deletedToolsError, blockedToolError,
-  outOfSpace, forkFailed, outOfSpaceError, forkFailedError, dllInitFailed, dllInitFailedError, hintedError, status, environment, environmentAtRoot, check,
+  outOfSpace, forkFailed, outOfSpaceError, forkFailedError, dllInitFailed, dllInitFailedError, hintedError,
+  failedStep, buildCrashed, fewerJobs, failedTheSameWay, errorSummary, toolException, sameToolException, unstableBuildError,
+  compilerCrashSite, compilerCrashSites, sameCompilerCrash, compilerCrashError, changedPrograms, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
   fetchVerified, hashFile, assetFor, prepare, pruneToolsets, unpackNative, nativeUnpackArgs, renameRetrying, hardLinksWork, unpackScript };

@@ -51,9 +51,27 @@ test('a CISO is refused, as the port reads raw disc images only, and other forma
   assert.throws(() => port.validateRom(disc(root, Buffer.from('RVZ\x01padding', 'latin1'))), /RVZ file/);
   assert.throws(() => port.validateRom(disc(root, Buffer.from('PK\x03\x04padding', 'latin1'))), /ZIP archive/);
   assert.throws(() => port.validateRom(disc(root, Buffer.alloc(64))), /isn't a GameCube disc file/);
-  assert.throws(() => port.validateRom(path.join(root, 'missing.iso')), /cannot be found/);
   assert.throws(() => port.validateRom(root), /not a folder/);
-  assert.throws(() => port.validateRom(''), /Choose your own game disc file/);
+});
+
+test('a disc never chosen, or no longer where it was, names the game, the file looked for, and where to choose it', t => {
+  const root = temporary(t), missing = path.join(root, 'Pokemon XD.iso');
+  assert.throws(() => port.validateRom('', 'colosseum'),
+    { message: 'Choose your Pokémon Colosseum disc file first, under Settings → Manage game → Your disc file.', noReport: true });
+  assert.throws(() => port.validateRom(missing, 'xd'), error => error.noReport === true &&
+    error.message === `Your Pokémon XD: Gale of Darkness disc file isn't at ${missing} any more. If you moved or renamed it, choose it again under Settings → Manage game → Your disc file.`);
+  // a folder where the disc's folder was is the same: the file isn't there
+  fs.writeFileSync(path.join(root, 'file'), '');
+  assert.throws(() => port.validateRom(path.join(root, 'file', 'game.iso')), /isn't at .* any more/);
+});
+
+test('a file the player only has to swap for their own disc offers no Send logs; an incomplete one still does', t => {
+  const root = temporary(t);
+  const refused = file => { try { port.validateRom(file); } catch (error) { return error; } assert.fail('accepted'); };
+  assert.equal(refused(disc(root, colosseum('GC6P01'))).noReport, true);
+  assert.equal(refused(disc(root, Buffer.from('PK\x03\x04padding', 'latin1'))).noReport, true);
+  assert.equal(refused(root).noReport, true);
+  assert.equal(refused(disc(root, colosseum().subarray(0, 0x3900))).noReport, undefined);
 });
 
 test('defaults are the port\'s HD settings on every system', () => {
@@ -410,6 +428,20 @@ test('Split-screen co-op is on unless turned off, with player 2\'s hero, layout 
   }
 });
 
+test('Pokemon sizes are off unless turned on, in Colosseum and XD', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_POKEMON_SIZES;
+  delete process.env.COLO_POKEMON_SIZES;
+  try {
+    assert.equal(port.normalizeSettings({}).pokemonSizes, false);
+    assert.equal(env({}, { game: 'xd' }).COLO_POKEMON_SIZES, undefined, 'unset is off in the game');
+    assert.equal(env({ pokemonSizes: true }, { game: 'xd' }).COLO_POKEMON_SIZES, '1');
+    assert.equal(env({ pokemonSizes: true }).COLO_POKEMON_SIZES, '1', 'Colosseum too');
+  } finally {
+    if (saved !== undefined) process.env.COLO_POKEMON_SIZES = saved;
+  }
+});
+
 test('Shadow aura is off unless turned on, in Colosseum and XD, and the game is told either way', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_SHADOW_AURA;
@@ -431,6 +463,12 @@ test('Battle lighting is on unless turned off, in Colosseum and XD', () => {
   delete process.env.COLO_BATTLE_LIGHT;
   try {
     assert.equal(port.normalizeSettings({}).battleLighting, true);
+    // the Pokémon that follows the player: off unless turned on, in both games
+    assert.equal(port.normalizeSettings({}).pokemonFollow, false);
+    assert.equal(env({}).COLO_FOLLOWER, undefined);
+    assert.equal(env({}, { game: 'xd' }).COLO_FOLLOWER, undefined);
+    assert.equal(env({ pokemonFollow: true }).COLO_FOLLOWER, '1');
+    assert.equal(env({ pokemonFollow: true }, { game: 'xd' }).COLO_FOLLOWER, '1');
     assert.equal(env({}).COLO_BATTLE_LIGHT, undefined, 'unset is on in the game');
     assert.equal(env({ battleLighting: false }).COLO_BATTLE_LIGHT, '0');
     assert.equal(env({ battleLighting: false }, { game: 'xd' }).COLO_BATTLE_LIGHT, '0');
@@ -903,8 +941,10 @@ test("on macOS the converters count the memory Activity Monitor calls free, not 
   // a report it can't read falls back to Node's figure, as on other systems
   assert.equal(port.macAvailableMemory(''), 0);
   assert.equal(port.macAvailableMemory('Pages free: 12.'), 0);
-  assert.equal(port.availableMemory('darwin', () => ''), os.freemem());
-  assert.equal(port.availableMemory('linux', () => { throw new Error('not read on Linux'); }), os.freemem());
+  // (Node's figure given as a fixed number: two readings of the real one differ on a busy machine, as on CI's Macs)
+  const freemem = () => 3 * 1024 ** 3;
+  assert.equal(port.availableMemory('darwin', () => '', freemem), 3 * 1024 ** 3);
+  assert.equal(port.availableMemory('linux', () => { throw new Error('not read on Linux'); }, freemem), 3 * 1024 ** 3);
 });
 
 test("the setup guide's settings take only its own keys, and new battle rules start from their preset", () => {

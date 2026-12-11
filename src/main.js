@@ -12,6 +12,8 @@ const gameSettings = require('./game-settings');
 const games = require('./games');
 const pbrDisc = require('./pbr-disc');
 const usumRom = require('./usum-rom');
+const { VERSION: WALK_MOTIONS_VERSION } = require('./walk-motions');
+const { keepParallel: keepWalksParallel } = require('./walk-pool');
 const saves = require('./saves');
 const gciSave = require('./gci-save');
 const buildTools = require('./build-tools');
@@ -34,7 +36,7 @@ const changelog = require('./changelog');
 const onlineVersions = require('./online-versions');
 const { cleanOutputLine, createActivityReader } = require('./progress');
 const { createActivityLog, formatEntry } = require('./activity-log');
-const { observeProcess, exitDescription, failureMessage, gameStopReason, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
+const { observeProcess, exitDescription, failureMessage, gameStopReason, vulkanDeviceLost, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
   spawnFailureMessage } = require('./process-output');
 const { createSessionLog } = require('./session-log');
 const displayScale = require('./display-scale');
@@ -412,6 +414,7 @@ async function exclusive(label, callback, newLog = false) {
     broadcast('log-reset', activityLog.resetSequence());
     sessionLog.reset();
     clearReportOffer(); // the log it would send is gone
+    offerOpengl(null);
   }
   operation = { label, detail: 'Starting…', percent: null, startedAt: Date.now() };
   const startedAt = operation.startedAt;
@@ -771,6 +774,8 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
       percent: null, startedAt: Date.now(), game: isGame };
     broadcast('activity', activityState());
     const recent = [], readActivity = createActivityReader();
+    // Where the compiler crashed (build-tools.js compilerCrashSite): a build can crash at more places than `recent` holds
+    const crashSites = new Set();
     // The crash report's FATAL line can be more than 80 lines back by the time the game has closed
     let stopReason = '';
     // The game's [presence] lines go to Discord, not the activity log; a
@@ -786,6 +791,8 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
       if (!value) return;
       if (isGame && !stopReason) stopReason = gameStopReason(value);
       if (recent.push(value) > 80) recent.shift();
+      const crashSite = isGame ? null : buildTools.compilerCrashSite(value);
+      if (crashSite && crashSites.size < 500) crashSites.add(crashSite);
       const progress = isGame ? null : readActivity(value);
       if (progress && active && active.child === child) {
         Object.assign(active, progress);
@@ -802,7 +809,8 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
       return { ok: true, softReset: true };
     }
     if (code !== 0 || signal) {
-      throw Object.assign(new Error(failureMessage(label, { code, signal }, recent, { game: isGame, stopReason })), { exitCode: code, output: recent.slice() });
+      throw Object.assign(new Error(failureMessage(label, { code, signal }, recent, { game: isGame, stopReason })), { exitCode: code, output: recent.slice(),
+        ...(crashSites.size ? { crashSites: [...crashSites] } : {}) });
     }
     log(`✓ ${label} finished`);
     return { ok: true };
@@ -881,9 +889,30 @@ function requireBuildablePath(root) {
   throw new Error(problem.message);
 }
 
-async function ensureBuildTools() {
-  await prepareBuildTools();
+// `repair` sets the prepared tools up again even when they are there (`compared`: build-tools.js prepare).
+async function ensureBuildTools({ repair = false, compared = null } = {}) {
+  await prepareBuildTools({ repair, compared });
   shieldBuildTools();
+}
+
+// The build tools, set up again once a run of the launcher after their compiler crashed at the same places in two
+// builds (build-tools.js buildSteadily). Throws the error to show when it can't be done, or was before.
+let compilerRepaired = false;
+async function repairBuildTools(error) {
+  const problem = details => buildTools.compilerCrashError(error, { ...details, folder: buildToolsFolder() });
+  if (toolsStatus().mode === 'own') throw problem({ own: true });
+  if (compilerRepaired) throw problem({ repaired: true });
+  let changed = null;
+  try { await ensureBuildTools({ repair: true, compared: files => { changed = files; } }); }
+  catch (caught) { throw hintedError(caught) || problem({ failed: caught.message }); }
+  compilerRepaired = true;
+  if (changed?.length) log(`Damaged build tools replaced: ${changed.slice(0, 8).map(file => path.basename(file)).join(', ')}` +
+    `${changed.length > 8 ? ` and ${changed.length - 8} more` : ''}. Building again…`);
+  else log(changed ? 'None of the build tools\' programs had changed on the disk. Building again with the fresh ones…'
+    : 'The build tools are set up again. Building again…');
+  if (changed && !changed.length) return;
+  // what the damaged compiler did finish may be wrong too
+  await compilerCache.clear(app.getPath('userData')).catch(caught => log(`Could not empty the compiler cache: ${caught.message}`));
 }
 
 // Another program's same-named DLLs in System32 stand in for the build tools'
@@ -915,12 +944,12 @@ function systemDllList(files) {
   return `${names.join(', ')} in ${folders.join(' and ')}`;
 }
 
-async function prepareBuildTools() {
+async function prepareBuildTools({ repair = false, compared = null } = {}) {
   requireBuildablePath();
   if (preparingTools) throw new Error('Wait for build tools to finish preparing.');
   if (active) throw new Error(`Wait for ${active.label} to finish, or stop it first.`);
   const userData = app.getPath('userData');
-  const forcePrivate = process.env.COLO_FORCE_PRIVATE_TOOLS === '1';
+  const forcePrivate = repair || process.env.COLO_FORCE_PRIVATE_TOOLS === '1';
   if (process.platform === 'darwin') {
     preparingTools = true;
     try {
@@ -930,7 +959,7 @@ async function prepareBuildTools() {
     } finally { preparingTools = false; }
   }
   const found = toolsStatus();
-  if (found.mode === 'private' || (!forcePrivate && found.ready)) return;
+  if (!repair && (found.mode === 'private' || (!forcePrivate && found.ready))) return;
   preparingTools = true;
   const startedAt = Date.now();
   log(`Downloading build tools to ${path.dirname(buildTools.rootFor(userData))}.`);
@@ -938,7 +967,7 @@ async function prepareBuildTools() {
   broadcast('activity', { label: active.label, detail: active.detail, percent: null, startedAt });
   try {
     await buildTools.prepare(userData, {
-      forcePrivate,
+      forcePrivate, compared,
       progress(percent, detail) {
         if (!active || active.child) return;
         if (detail && detail !== active.detail) log(detail);
@@ -1118,19 +1147,14 @@ async function build(forceFresh = false) {
           }),
         { source, toolFolder: toolsStatus().mode === 'own' ? null : buildTools.rootFor(app.getPath('userData')) });
     };
-    // Windows sometimes can't start one of the build's programs (0xC0000142: build-tools.js dllInitFailedError), more
-    // often with many starting at once. The build runs again with two jobs, up to twice, before the player is told what
-    // usually causes it; the compiler cache keeps what each try compiled.
-    const compileSteadily = async buildEnv => {
-      for (let attempt = 1; ; attempt++) {
-        const triedAt = Date.now();
-        try { return await compile(attempt === 1 ? buildEnv : { ...buildEnv, JOBS: '2' }); }
-        catch (error) {
-          if (error.buildHint !== 'dll-init-failed' || attempt > DLL_INIT_RETRIES || wasStopped(triedAt)) throw error;
-          log('Windows could not start one of the build\'s programs (0xC0000142). Building again with fewer programs at once…');
-        }
-      }
-    };
+    // Windows failing to start one of the build's programs (0xC0000142), and a build that stops at random steps, as
+    // on a PC that isn't stable under full load, run again with fewer jobs (build-tools.js buildSteadily), and with the
+    // build tools set up again when the compiler crashes at the same places twice; the compiler cache keeps what each
+    // try compiled, and Ninja carries on where it stopped.
+    const steady = { jobs: Number(env.JOBS) || 2, failures: [] };
+    const compileSteadily = buildEnv => buildTools.buildSteadily(jobs => compile({ ...buildEnv, JOBS: String(jobs) }), steady,
+      { stopped: wasStopped, toolsMissing: () => Boolean(buildTools.missingTools(app.getPath('userData'))?.length), log, dllRetries: DLL_INIT_RETRIES,
+        repairTools: repairBuildTools, folder: buildToolsFolder() });
     const startedAt = Date.now();
     try { result = await compileSteadily(env); }
     catch (error) {
@@ -1139,7 +1163,16 @@ async function build(forceFresh = false) {
       if (!env.COLO_UNIT_CACHE || wasStopped(startedAt) || error.blockedTool || error.buildHint || buildTools.missingTools(app.getPath('userData'))?.length) throw error;
       log('The build failed with the compiler cache. Building again without it…');
       result = await compileSteadily(compilerCache.withoutCaches(env));
+      // Through without the caches: something the units' cache gave the build was damaged, and would break the next
+      // build the same way, so it starts again empty (ccache checks its own files).
+      if (!('COLO_UNIT_CACHE' in process.env)) {
+        await compilerCache.clearUnits(app.getPath('userData')).catch(error => log(`Could not empty the compiler cache: ${error.message}`));
+        log('The build got through without the compiler cache, so the cache of compiled game code starts again empty: something in it was damaged.');
+      }
     }
+    if (buildTools.builtUnsteadily(steady)) log(`The build got through with ${steady.jobs} jobs at once after stopping partway ` +
+      `${steady.failures.length === 1 ? 'once' : `${steady.failures.length} times`}. If it keeps doing that, the computer may not be stable under full ` +
+      'load: updating the motherboard\'s BIOS or turning off an overclock or XMP/EXPO memory profile usually helps.');
     // Preferences switch only after a successful build. Closing the app or a
     // failed download/build leaves the last installation selected and playable.
     const earlier = { ...config };
@@ -1165,6 +1198,11 @@ async function build(forceFresh = false) {
 async function withBuildCaches(env, root) {
   if ('COLO_UNIT_CACHE' in process.env) return env;
   const userData = app.getPath('userData');
+  // An entry no build could have written would be put in this build as it is (compiler-cache.js removeDamagedUnits).
+  try {
+    const removed = await compilerCache.removeDamagedUnits(userData);
+    if (removed) log(`Removed ${removed === 1 ? 'a damaged file' : `${removed} damaged files`} from the compiler cache.`);
+  } catch (error) { log(`Could not check the compiler cache: ${error.message}`); }
   try { return compilerCache.environment(env, await compilerCache.prepare(userData, { log }), { userData, root }); }
   catch (error) {
     log(`Building the renderer without the compiler cache: ${error.message}.`);
@@ -1492,6 +1530,7 @@ async function makePbrModels() {
   await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Make Battle Revolution assets');
   const { made } = pbrState();
   log(`Battle Revolution assets: ${made} of ${wanted.length} Pokémon made. They show in the Pokédex, and in your next game.`);
+  ensureWalks();
   await ensureModelTextures();
   return state();
 }
@@ -1553,6 +1592,7 @@ async function makeUsumModels() {
   await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Make 3DS Pokémon assets');
   const { made } = usumState();
   log(`3DS Pokémon assets: ${made} of ${wanted.length} Pokémon made. They show in the Pokédex, and in your next game.`);
+  ensureWalks();
   await ensureModelTextures();
   return state();
 }
@@ -1653,6 +1693,164 @@ async function ensureItemIcons() {
     if (!port.itemIconsReady(itemIconsFolder())) throw new Error('the converter finished without them');
     log('Item pictures are ready from your 3DS Pokémon ROM: the bag and shops show them in your next game.');
   } catch (error) { log(`Item pictures couldn't be made from your 3DS Pokémon ROM (${error.message}); the bag shows none.`); }
+}
+
+// --- The Pokémon's walks (src/walks.js): for the Pokémon that follows the player (COLO_POKEMON_WALKS), and the Pokédex's
+// Walking and Running. The 3DS games' own come from the player's 3DS ROM, read with the build tools' Python in the
+// background (walks.py, a minute or so, once); without one each Pokémon's is made up from its model. Every model the
+// game may show has its walk made once, in the background too, and kept.
+const walksFolder = () => path.join(app.getPath('userData'), 'pokemon-walks');
+const walksFile = () => path.join(walksFolder(), 'pokemon-walks.bin');
+const walkMotionsFile = () => path.join(usumWork(), 'walks.bin');
+// what the ROM's walks were read from, to read them again from another
+function usumRomStamp() {
+  try { const { size, mtimeMs } = fs.statSync(config.usumRom); return `${WALK_MOTIONS_VERSION}\n${config.usumRom}\n${size}\n${mtimeMs}`; } catch { return null; }
+}
+function walkMotionsReady() {
+  try { return usumRomReady() && fs.existsSync(walkMotionsFile()) && fs.readFileSync(`${walkMotionsFile()}.from`, 'utf8') === usumRomStamp(); } catch { return false; }
+}
+const canReadWalkMotions = () => usumRomReady() && fs.existsSync(port.walksScript()) && (process.platform !== 'win32' || toolsStatus().ready);
+// `numbers`: only those Pokémon's
+const walkReaders = new Set();
+function readWalks(out, numbers = []) {
+  const cmd = port.walksCommand(config.usumRom, out, process.platform, toolEnv());
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd.command, [...cmd.args, ...numbers.map(String)], { cwd: cmd.cwd, env: cmd.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    walkReaders.add(child);
+    try { if (child.pid) os.setPriority(child.pid, 10); } catch { /* it reads them all the same */ }
+    let said = '';
+    child.stdout.on('data', data => {
+      const at = /Read (\d+) of (\d+)/.exec(String(data));
+      if (at && !numbers.length) tellWalks({ reading: true, done: Number(at[1]), total: Number(at[2]) });
+    });
+    child.stderr.on('data', data => { said = (said + data).slice(-600); });
+    child.on('error', reject);
+    child.on('close', code => {
+      walkReaders.delete(child);
+      if (code === 0 && fs.existsSync(out)) resolve(); else reject(new Error(said.trim().split('\n').pop() || `it stopped with code ${code}`));
+    });
+  });
+}
+let walkMotionsFailed = '';
+async function ensureWalkMotions() {
+  const from = usumRomStamp();
+  if (walkMotionsReady() || !from || walkMotionsFailed === from || !canReadWalkMotions()) return;
+  try {
+    fs.mkdirSync(usumWork(), { recursive: true });
+    await readWalks(walkMotionsFile());
+    fs.writeFileSync(`${walkMotionsFile()}.from`, from);
+    log('Pokémon walks: read every Pokémon\'s from your 3DS ROM.');
+  } catch (error) {
+    if (quitting) return;
+    walkMotionsFailed = from;
+    log(`Pokémon walks: your 3DS ROM's couldn't be read (${error.message}), so the launcher makes them up.`);
+  }
+}
+// The file one Pokémon's 3DS walk is in, for the Pokédex: everyone's, or its own, read now; null with none
+async function walkMotionsOf(national) {
+  if (walkMotionsReady()) return walkMotionsFile();
+  if (!national || !canReadWalkMotions()) return null;
+  const folder = path.join(usumWork(), 'walks'), file = path.join(folder, `${national}-${WALK_MOTIONS_VERSION}.bin`);
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(folder, { recursive: true });
+    try { await readWalks(file, [national]); } catch (error) { log(`Pokémon walks: #${national}'s couldn't be read from your 3DS ROM (${error.message}).`); return null; }
+  }
+  return file;
+}
+
+let walkWorker = null, walkRequest = 0, walkIdle = null;
+const walkPending = new Map();
+function askWalks(message, told = null) {
+  if (!walkWorker) {
+    const worker = walkWorker = new Worker(path.join(__dirname, 'walk-worker.js'));
+    const fail = error => {
+      if (walkWorker === worker) walkWorker = null;
+      for (const { reject } of walkPending.values()) reject(error);
+      walkPending.clear();
+    };
+    worker.on('message', ({ id, error, result, done, total }) => {
+      const pending = walkPending.get(id);
+      if (!pending) return;
+      if (done !== undefined) { pending.told?.({ done, total }); return; }
+      walkPending.delete(id);
+      if (error) pending.reject(new Error(error)); else pending.resolve(result);
+      // (let go of once nothing has wanted one for a minute)
+      clearTimeout(walkIdle);
+      walkIdle = setTimeout(() => { if (!walkPending.size) { walkWorker?.terminate(); walkWorker = null; } }, 60000);
+      walkIdle.unref?.();
+    });
+    worker.on('error', fail);
+    worker.on('exit', () => { if (walkPending.size && walkWorker === worker) fail(new Error('it stopped')); });
+  }
+  const id = ++walkRequest;
+  return new Promise((resolve, reject) => {
+    walkPending.set(id, { resolve, reject, told });
+    walkWorker.postMessage({ id, ...message });
+  });
+}
+
+// How far the walks are, for the switch's line: { reading, done, total }, or null when there is nothing left to make
+let walksTold = null;
+function tellWalks(status) {
+  walksTold = status;
+  broadcast('walks', status);
+}
+
+// Every model the game may show: the disc's, and those made from Battle Revolution's disc, the 3DS ROM and packs
+function walkModels() {
+  const rom = port.validateRom(config.rom, config.game), jobs = [], archives = new Set();
+  const add = job => { if (fs.existsSync(job.file)) jobs.push(job); };
+  for (const { national, forms } of pokedexData.list(rom)) for (const { id } of forms || []) {
+    const archive = pokedexData.archive(rom, national, id);
+    if (!archives.has(archive)) { archives.add(archive); jobs.push({ rom, archive, national }); }
+  }
+  for (const models of [pbrModels(), usumModels()]) {
+    let names = [];
+    try { names = fs.readdirSync(models).filter(name => /^\d+$/.test(name)); } catch { continue; }
+    for (const name of names) {
+      const folder = path.join(models, name), national = Number(name);
+      add({ file: path.join(folder, pokemonPacks.FILES.model), national });
+      add({ file: path.join(folder, pokemonPacks.FILES.femaleModel), national, female: true });
+      add({ file: path.join(folder, pokemonPacks.FILES.formModel), national, form: 1 });
+      for (const { id } of pokemonPacks.formLooks(folder)) {
+        if (id.endsWith(':shiny')) continue;
+        add({ file: pokemonPacks.formModelFile(folder, id), national, ...pokemonPacks.formNumber(folder, id) });
+      }
+    }
+  }
+  if (supports('pokemonPacks')) {
+    try {
+      const loaded = readPokemonPacks(packsDisc(rom, 'Pokémon packs are read'), config.settings, { respectBinary: false, listing: true });
+      for (const each of loaded.pokemon) if (each.assets?.model) {
+        const file = path.join(pokemonPacksDirectory(), each.pack, each.folder, pokemonPacks.FILES.model);
+        add({ file, national: each.base?.national || 0 });
+      }
+    } catch { /* no packs to read */ }
+  }
+  return jobs;
+}
+
+let walksRun = null, walksAgain = false;
+const activeWalkWorkers = new Set();
+function ensureWalks() {
+  if (!supports('follower') || !config.settings.pokemonFollow || !config.rom || !fs.existsSync(config.rom)) return Promise.resolve();
+  if (walksRun) { walksAgain = true; return walksRun; }
+  walksRun = (async () => {
+    try {
+      await ensureWalkMotions();
+      const { made, problems, kept } = await keepWalksParallel({
+        jobs: walkModels(), folder: walksFolder(), motions: walkMotionsReady() ? walkMotionsFile() : null,
+        out: walksFile(), onProgress: tellWalks, activeWorkers: activeWalkWorkers
+      });
+      if (made) log(`Pokémon walks: ${made} made${problems ? ` (${problems} couldn't be)` : ''}; the Pokémon that follows you has ${kept} to walk by.`);
+    } catch (error) { if (!quitting) log(`Pokémon walks couldn't be made (${error.message}): the Pokémon that follows you plays its idle.`); }
+    finally {
+      walksRun = null;
+      tellWalks(null);
+      if (walksAgain) { walksAgain = false; ensureWalks(); }
+    }
+  })();
+  return walksRun;
 }
 
 // The sprites of each file written that can be HD (pokemonPacks.hdSprites), by the file's path, for makeHdSprites.
@@ -2292,6 +2490,25 @@ function noteCrashReport(error, since) {
   error.message += ' Settings → Launcher can copy its crash report for a bug report.';
 }
 
+// --- OpenGL, offered where the game's error shows after Vulkan lost the graphics device: the message and Send logs each
+// get a button for it. `again` is what the button then plays with: the launcher's own 'play' or 'playPrevious', or null
+// for a game with another player, whose room is gone. Offered for the last stop only, until something else plays.
+let openglOffer = null;
+function offerOpengl(error, again = null) {
+  if (!error && !openglOffer) return;
+  openglOffer = error && { id: logReport.newId(), message: String(error.message || error), again };
+  broadcast('opengl-offer', openglOffer);
+}
+function useOpengl(id) {
+  if (operation || active) throw new Error('Finish the current task before changing settings.');
+  if (!openglOffer || openglOffer.id !== id) throw new Error('Choose OpenGL under Settings → Graphics → Renderer.');
+  config.settings = port.normalizeSettings({ ...config.settings, renderer: 'opengl' });
+  saveConfig();
+  log('The game now draws with OpenGL. Vulkan is under Settings → Graphics → Renderer.');
+  offerOpengl(null);
+  return state();
+}
+
 // --- Send logs (log-report.js): a crashed game or a failed step offers to send the session's log, and the game's crash
 // report, to the developers. One offer at a time, the newest; the player can turn the offers off (offerLogReports).
 let reportOffer = null;
@@ -2862,6 +3079,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
     // B+X+START: the game closes with SOFT_RESET_EXIT and play starts it again (an online battle's game just closes)
     ...(!battle ? { COLO_SOFT_RESET: 'restart' } : {}),
     ...(packsFile ? { COLO_POKEMON_PACKS: packsFile } : {}),
+    // the walks of the Pokémon that follows the player (said with it off too: the game's own Settings turn it on)
+    ...(supports('follower') ? { COLO_POKEMON_WALKS: walksFile() } : {}),
     // the 3DS games' Mega Evolution effect, made with the 3DS models (without it a Pokémon Mega Evolves as Castform changes)
     ...(supports('pbrAssets') && port.megaEffectFile(usumModels()) ? { COLO_MEGA_EFFECT: port.megaEffectFile(usumModels()) } : {}),
     // the bag's item pictures (ensureItemIcons); none made: none looked for
@@ -2896,6 +3115,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
     // Stop game ends it on purpose: that is no failure to report.
     if (!wasStopped(startedAt)) {
       noteCrashReport(error, startedAt);
+      if (own.renderer === 'vulkan' && vulkanDeviceLost(error)) offerOpengl(error,
+        battle || playingTogether ? null : installation && installation === config.previousInstall ? 'playPrevious' : 'play');
       throw error;
     }
     log('Stopped the game.');
@@ -2931,6 +3152,7 @@ function keepGameSettings(file) {
   try {
     saveConfig();
     log(`Kept the settings changed in the game: ${said}.`);
+    if (changes.pokemonFollow) ensureWalks();
   } catch (error) { log(`Could not keep the settings changed in the game: ${error.message}`); }
   broadcast('settings-changed', null);   // the renderer reads the state again
 }
@@ -4958,7 +5180,7 @@ function state() {
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
-    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(),
+    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(), openglOffer,
     // The run on the memory card, and whether the game on disk can play one.
     randomizerSave: rSave, randomizerReady: rReady,
     randomizerApply: rCanApply ? {
@@ -5565,6 +5787,14 @@ function registerHandlers() {
     if (look.doll) return pokedexData.dollClip(rom, Number(index));
     return look.pkx ? hsdModel.parseClip(look.pkx, Number(index)) : pokedexData.clip(rom, look.national, String(form), Number(index));
   });
+  // Its walk or run (src/walks.js), as pokedex-clip gives its battle motions
+  ipcMain.handle('pokedex-walk', async (_event, key, form, which) => {
+    const look = pokedexLook(key, String(form)), rom = port.validateRom(config.rom, config.game), name = String(key);
+    if (look.doll) throw new Error('The Substitute doll doesn\'t walk.');
+    const entry = name.startsWith('pack:') ? pokedexPacks.get(name.slice('pack:'.length)) : null, national = entry ? entry.national || entry.base : Number(name);
+    const which3ds = String(form).startsWith(pokemonPacks.FORM_LOOK) ? pokemonPacks.formNumber(path.join(usumModels(), String(national)), form) : { form: 0, female: /female/i.test(String(form)) };
+    return askWalks({ clip: { pkx: look.pkx || pokedexData.pkx(rom, look.national, String(form)), which: which === 'run' ? 'run' : 'walk', national, ...which3ds }, motions: await walkMotionsOf(national) });
+  });
   // The Jukebox's Purification Chamber dances Ludicolo round the edge and Miror B. in the middle, read straight from the disc's own files (the Pokédex's
   // way would read the whole species list first, which takes a fifth of a second, to find the one file). Miror B. is in XD's disc only (null in Colosseum's).
   const dancerPkxs = new Map();
@@ -5622,8 +5852,10 @@ function registerHandlers() {
     const settings = port.normalizeSettings(input);
     const channelChanged = settings.updateChannel !== config.settings.updateChannel;
     const autoOn = settings.autoUpdate && !config.settings.autoUpdate;
+    const followOn = settings.pokemonFollow && !config.settings.pokemonFollow;
     config.settings = settings;
     saveConfig();
+    if (followOn) ensureWalks();
     if (updater) updater.autoDownload = settings.autoUpdate;
     // Turned on with an update waiting: it downloads now, as it would have.
     if (autoOn && updater && appUpdate.state === 'available' && !channelChanged) {
@@ -5663,6 +5895,7 @@ function registerHandlers() {
   ipcMain.handle('save-guide-settings', (_event, input) => {
     config.settings = port.withGuideSettings(config.settings, input);
     saveConfig();
+    ensureWalks();
     return state();
   });
   ipcMain.handle('update-channels', () => updateChannels());
@@ -5735,6 +5968,7 @@ function registerHandlers() {
       return state();
     }
     config.usumRom = rom.file;
+    setTimeout(ensureWalks, 0);
     usumRomChoice = { ok: true, warning: Boolean(rom.warning), file: rom.file, message: usumRom.describe(rom), at: Date.now() };
     log(`3DS Pokémon ROM chosen: ${rom.file}: ${usumRom.describe(rom)}`);
     saveConfig();
@@ -6048,6 +6282,7 @@ function registerHandlers() {
   });
   ipcMain.handle('report-offer-manual', () => manualReportOffer());
   ipcMain.handle('send-report', (_event, input) => sendReport(input));
+  ipcMain.handle('use-opengl', (_event, id) => useOpengl(id));
   ipcMain.handle('dismiss-report', (_event, input) => dismissReport(input));
   ipcMain.handle('open-crash-reports', () => {
     fs.mkdirSync(crashReports.directory(), { recursive: true });
@@ -6110,6 +6345,8 @@ if (ownsInstance) app.whenReady().then(async () => {
   startShadowtrade();
   openAdoptLink();
   removeOldVersionsInBackground();
+  // (after the window has come up)
+  setTimeout(ensureWalks, 8000);
   // The bundled manifest is the update check. Source downloads and builds
   // start with Update & play, so opening the launcher never changes a game.
 });
@@ -6117,7 +6354,13 @@ if (ownsInstance) app.whenReady().then(async () => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 
+let quitting = false;
 app.on('before-quit', () => {
+  quitting = true;
+  for (const child of walkReaders) { try { child.kill(); } catch (_) { /* done already */ } }
+  for (const worker of activeWalkWorkers) { try { worker.terminate(); } catch (_) { /* done already */ } }
+  activeWalkWorkers.clear();
+  if (walkWorker) { try { walkWorker.terminate(); } catch (_) { /* done already */ } walkWorker = null; }
   flushPartialOutput();
   jukeboxStopWorker();
   // Stop an in-flight compiler before another launcher process can recover it.
