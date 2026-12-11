@@ -1381,7 +1381,7 @@ function refresh(data) {
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
 const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
+const SWITCHES = ['difficultyEvolve', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1484,6 +1484,12 @@ $('reset-game-source').addEventListener('click', () => {
 async function sync() { refresh(await window.colo.state()); }
 // The game's own Settings screen changed some while it runs (main.js keepGameSettings): show them
 window.colo.onSettingsChanged(() => sync().catch(showError));
+// How far the Pokémon's walks are, below their switch (main.js ensureWalks)
+window.colo.onWalks?.(status => {
+  const line = $('follower-progress');
+  line.hidden = !status;
+  if (status) line.textContent = status.reading ? `Reading the walks from your 3DS ROM: ${status.done} of ${status.total} Pokémon.` : `Making your Pokémon's walks: ${status.done} of ${status.total}.`;
+});
 
 function renderMacTools(tools) {
   const requirements = (tools.requirements || []).filter(item => !tools.managed || !item.package);
@@ -2615,7 +2621,7 @@ const GUIDE_PAGES = [
 // each switch, with the game feature it needs
 const GUIDE_GENERATIONS = { generation4Pokemon: 'generations', generation6Pokemon: 'generations', generation7Pokemon: 'generations' };
 const GUIDE_RANDOMIZER = { randomizer: 'randomizer', randomizerShadow: 'randomizer', randomizerStarters: 'randomizer', randomizerTrainers: 'randomizer', randomizerGifts: 'randomizer' };
-const GUIDE_EXTRAS = { expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
+const GUIDE_EXTRAS = { pokemonFollow: 'follower', expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
 const GUIDE_SWITCHES = { ...GUIDE_GENERATIONS, ...GUIDE_RANDOMIZER, ...GUIDE_EXTRAS };
 const GUIDE_RULES = ['3', '4', '6', '7'];
 const guideRules = () => GUIDE_RULES.find(rules => $(`guide-rules-${rules}`).checked) || '3';
