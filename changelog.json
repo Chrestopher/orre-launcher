@@ -4,7 +4,8 @@
       "When the launcher can't find your game disc file, it says which file it looked for and where to choose it again: Settings → Manage game → Your disc file. A file the launcher can't use no longer offers to send logs, as choosing the right file fixes it.",
       "Fixed builds that failed the same way every time being blamed on an unstable PC (BIOS, overclock or memory): the launcher now shows the build's own error and notes it in the activity log each time it tries again, removes damaged files from its compiler cache before building, and tries once more without the cache when the game's build scripts keep failing with the same error.",
       "3DS Pokémon assets: when Pokémon can't be made because part of your 3DS ROM file is damaged, as when it wasn't decrypted or copied completely, the launcher says so and asks you to decrypt it again, instead of asking you to report it.",
-      "Fixed the dots on the Randomizer tab's dice icon in Settings, which showed as empty rings."
+      "Fixed the dots on the Randomizer tab's dice icon in Settings, which showed as empty rings.",
+      "3DS Pokémon models: shiny Pokémon have their own flames and glows, such as shiny Ponyta's blue fire, and Snivy, Pidove and others no longer vanish from the Strategy Memo or look tiny in it. The launcher offers to make the models again."
     ],
     "game": [
       "Fixed XD crashing after you chose a Pokémon to send out, when Emergency Exit, Wimp Out or an Eject Button was set off by a move with its own camera, such as Earthquake or Surf.",
