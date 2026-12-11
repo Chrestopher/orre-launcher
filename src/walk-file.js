@@ -21,12 +21,33 @@ const TOLERANCE = [0.004, 0.004, 0.01];   // of a scale, a turn (radians) and a 
 // The skeleton's hash, as the game works it out: FNV-1a over each joint's turn, scale and place, as they are in the file
 const PRIME = 0x100000001b3n, MASK = (1n << 64n) - 1n;
 function hashOf(datBytes) {
-  const dat = field.readDat(datBytes), joints = field.jointOffsets(dat, field.sceneSet(dat));
-  let hash = 0xcbf29ce484222325n;
-  for (const at of joints) {
-    if (dat.data.readUInt32BE(at + 4) & JOBJ_INSTANCE) throw new Error('This model draws a joint twice.');
-    for (let k = 0x14; k < 0x38; k++) hash = ((hash ^ BigInt(dat.data[at + k])) * PRIME) & MASK;
+  if (datBytes.length < 0x20) throw new Error('A model file ended early.');
+  const size = datBytes.readUInt32BE(0), dataSize = datBytes.readUInt32BE(4), relocations = datBytes.readUInt32BE(8);
+  const table = 0x20 + dataSize + relocations * 4;
+  if (size > datBytes.length || table > size) throw new Error('A model file is damaged.');
+  const data = datBytes.subarray(0x20, 0x20 + dataSize);
+  const pointers = new Set();
+  for (let i = 0; i < relocations; i++) pointers.add(datBytes.readUInt32BE(0x20 + dataSize + i * 4));
+  const pointer = at => (pointers.has(at) ? data.readUInt32BE(at) : 0);
+  const roots = datBytes.readUInt32BE(12), tables = datBytes.subarray(table, size);
+  const strings = tables.subarray((roots + datBytes.readUInt32BE(16)) * 8);
+  let set = 0;
+  for (let i = 0; i < roots; i++) {
+    const name = tables.readUInt32BE(i * 8 + 4);
+    if (strings.toString('latin1', name, strings.indexOf(0, name)) !== 'scene_data') continue;
+    set = pointer(pointer(tables.readUInt32BE(i * 8)));
+    if (set) break;
   }
+  if (!set) throw new Error('A model file has no scene.');
+  let hash = 0xcbf29ce484222325n;
+  const walk = first => {
+    for (let at = first; at; at = pointer(at + 0x0c)) {
+      if (data.readUInt32BE(at + 4) & JOBJ_INSTANCE) throw new Error('This model draws a joint twice.');
+      for (let k = 0x14; k < 0x38; k++) hash = ((hash ^ BigInt(data[at + k])) * PRIME) & MASK;
+      walk(pointer(at + 0x08));
+    }
+  };
+  walk(pointer(set));
   return hash.toString(16).padStart(16, '0');
 }
 

@@ -1,8 +1,10 @@
 'use strict';
-// Makes the Pokémon's walks off the main thread (walks.js): each takes a few tenths of a second. Asked
-// { id, clip: { pkx, which, national, form, female }, motions } for one of the Pokédex's, answers { id, result } or
-// { id, error }; asked { id, keep: [{ national, form, female, file | pkx | rom, archive }], folder, motions, out } for
-// the game's, answers { id, done, total } as it goes, then { id, result: { made, problems, kept } }.
+// Makes the Pokémon's walks off the main thread (walks.js). Asked:
+// - { id, clip: { pkx, which, national, form, female }, motions } for one of the Pokédex's, answers { id, result } or { id, error };
+// - { id, keep: [{ national, form, female, file | pkx | rom, archive }], folder, motions, out? } for the game's,
+//   answers { id, done, total } as it goes, then { id, result: { made, problems, kept? } }. When `out` is omitted
+//   (parallel worker pool mode), skips tidy/compile so workers never race on the compiled file.
+// - { id, compile: true, folder, out } to compile kept walks into `out` off the main thread.
 // `motions`: the file of the 3DS games' (walk-motions.js), or null.
 const fs = require('node:fs');
 const { parentPort } = require('node:worker_threads');
@@ -29,8 +31,12 @@ function fromDisc(rom, archive) {
   return xdDisc.isXd(disc.disc) ? xdDisc.colosseumPkx(pkx) : pkx;
 }
 
-parentPort.on('message', async ({ id, clip, keep, folder, motions, out }) => {
+parentPort.on('message', async ({ id, clip, keep, compile, folder, motions, out }) => {
   try {
+    if (compile) {
+      parentPort.postMessage({ id, result: { kept: walks.compile(folder, out) } });
+      return;
+    }
     const source = motionsIn(motions || null);
     if (clip) {
       const result = walks.clip(Buffer.from(clip.pkx), source && clip.national ? source.find(clip.national, clip.form || 0, Boolean(clip.female)) : null, clip.which);
@@ -38,20 +44,21 @@ parentPort.on('message', async ({ id, clip, keep, folder, motions, out }) => {
       return;
     }
     fs.mkdirSync(folder, { recursive: true });
-    walks.tidy(folder);
-    let made = 0, problems = 0, told = 0;
+    if (out) walks.tidy(folder);
+    let made = 0, problems = 0, told = 0, lastCompiled = 0;
     for (const [i, job] of keep.entries()) {
       try { if (walks.keep(folder, job.pkx ? Buffer.from(job.pkx) : job.file ? fs.readFileSync(job.file) : fromDisc(job.rom, job.archive), job, source && source.find)) made++; }
       catch { problems++; }   // (a model that can't be read plays its idle)
-      if (Date.now() - told > 500) {
+      if (out && Date.now() - told > 500) {
         told = Date.now();
         parentPort.postMessage({ id, done: i + 1, total: keep.length });
         // those made so far, for a game already running
-        if (made && made % 40 === 0) walks.compile(folder, out);
+        if (made - lastCompiled >= 40) { lastCompiled = made; walks.compile(folder, out); }
         await new Promise(resolve => setImmediate(resolve));
       }
     }
-    parentPort.postMessage({ id, result: { made, problems, kept: walks.compile(folder, out) } });
+    const kept = out ? walks.compile(folder, out) : undefined;
+    parentPort.postMessage({ id, result: { made, problems, done: keep.length, ...(kept !== undefined ? { kept } : {}) } });
   } catch (error) {
     parentPort.postMessage({ id, error: String(error?.message || error) });
   }

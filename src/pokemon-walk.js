@@ -37,17 +37,29 @@ function overlay(motionCloud, cloud) {
   return { scale, from, to, size: Math.cbrt(sb[0] * sb[1] * sb[2]), tall: sa[1], place: at => add(times(sub(at, from), scale), to), back: at => add(times(sub(at, to), 1 / scale), from) };
 }
 
-function nearest(points, at, count) {
-  const best = [];
-  for (const point of points) {
-    const x = point.at[0] - at[0], y = point.at[1] - at[1], z = point.at[2] - at[2], far = x * x + y * y + z * z;
-    if (best.length < count || far < best[best.length - 1].far) {
-      best.push({ joint: point.joint, far });
-      best.sort((a, b) => a.far - b.far);
-      if (best.length > count) best.pop();
-    }
+// Pack points [{ joint, at }] sorted by Y for fast exact nearest-neighbor queries
+function packCloud(points) {
+  const n = points.length;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => points[a].at[1] - points[b].at[1]);
+  const coords = new Float64Array(n * 3), joints = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = points[order[i]];
+    coords[i * 3] = p.at[0]; coords[i * 3 + 1] = p.at[1]; coords[i * 3 + 2] = p.at[2];
+    joints[i] = p.joint;
   }
-  return best;
+  return { coords, joints, n };
+}
+
+// Pack plain [x, y, z] points sorted by Y into a flat Float64Array
+function packSorted(points) {
+  const n = points.length;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => points[a][1] - points[b][1]);
+  const arr = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const p = points[order[i]];
+    arr[i * 3] = p[0]; arr[i * 3 + 1] = p[1]; arr[i * 3 + 2] = p[2];
+  }
+  return arr;
 }
 
 // Which side each joint is of: 1 the left, -1 the right, 0 neither. Limbs come in pairs, two much the same on one joint;
@@ -80,16 +92,55 @@ function matchJoints(model, world, cloud, motion, over, parts, near) {
   const { joints } = model, bones = motion.joints, count = joints.length, total = bones.length;
   const there = motion.cloud.map(({ joint, at }) => ({ joint, at: over.place(at) })), soft = (0.04 * over.size) ** 2;
   const own = joints.map(() => new Float64Array(total)), sums = new Float64Array(count);
-  for (const { joint, at } of cloud) for (const point of nearest(there, at, 4)) {
-    const weight = soft / (soft + point.far);
-    own[joint][point.joint] += weight;
-    sums[joint] += weight;
+  const packedThere = packCloud(there), packedCloud = packCloud(cloud);
+  const tCoords = packedThere.coords, tJoints = packedThere.joints, tn = packedThere.n;
+  const cCoords = packedCloud.coords, cJoints = packedCloud.joints, cn = packedCloud.n;
+  if (tn > 0) {
+    let j0 = 0;
+    for (let i = 0; i < cn; i++) {
+      const i3 = i * 3, px = cCoords[i3], py = cCoords[i3 + 1], pz = cCoords[i3 + 2], cj = cJoints[i];
+      while (j0 < tn - 1 && tCoords[j0 * 3 + 1] < py) j0++;
+      let d0 = Infinity, d1 = Infinity, d2 = Infinity, d3 = Infinity;
+      let b0 = -1, b1 = -1, b2 = -1, b3 = -1;
+      for (let j = j0; j < tn; j++) {
+        const j3 = j * 3, dy = tCoords[j3 + 1] - py, dy2 = dy * dy;
+        if (dy2 >= d3) break;
+        const dx = tCoords[j3] - px, dz = tCoords[j3 + 2] - pz, d = dx * dx + dy2 + dz * dz;
+        if (d < d3) {
+          const bj = tJoints[j];
+          if (d < d0) { d3 = d2; b3 = b2; d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d; b0 = bj; }
+          else if (d < d1) { d3 = d2; b3 = b2; d2 = d1; b2 = b1; d1 = d; b1 = bj; }
+          else if (d < d2) { d3 = d2; b3 = b2; d2 = d; b2 = bj; }
+          else { d3 = d; b3 = bj; }
+        }
+      }
+      for (let j = j0 - 1; j >= 0; j--) {
+        const j3 = j * 3, dy = py - tCoords[j3 + 1], dy2 = dy * dy;
+        if (dy2 >= d3) break;
+        const dx = tCoords[j3] - px, dz = tCoords[j3 + 2] - pz, d = dx * dx + dy2 + dz * dz;
+        if (d < d3) {
+          const bj = tJoints[j];
+          if (d < d0) { d3 = d2; b3 = b2; d2 = d1; b2 = b1; d1 = d0; b1 = b0; d0 = d; b0 = bj; }
+          else if (d < d1) { d3 = d2; b3 = b2; d2 = d1; b2 = b1; d1 = d; b1 = bj; }
+          else if (d < d2) { d3 = d2; b3 = b2; d2 = d; b2 = bj; }
+          else { d3 = d; b3 = bj; }
+        }
+      }
+      const row = own[cj];
+      let wsum = 0;
+      if (b0 >= 0) { const w = soft / (soft + d0); row[b0] += w; wsum += w; }
+      if (b1 >= 0) { const w = soft / (soft + d1); row[b1] += w; wsum += w; }
+      if (b2 >= 0) { const w = soft / (soft + d2); row[b2] += w; wsum += w; }
+      if (b3 >= 0) { const w = soft / (soft + d3); row[b3] += w; wsum += w; }
+      sums[cj] += wsum;
+    }
   }
   // with what is on each joint, and each bone
   const all = own.map(row => Float64Array.from(row)), counts = Float64Array.from(sums);
-  for (let j = count - 1; j > 0; j--) if (joints[j].parent >= 0) { const p = joints[j].parent; all[j].forEach((v, b) => { all[p][b] += v; }); counts[p] += counts[j]; }
+  for (let j = count - 1; j > 0; j--) if (joints[j].parent >= 0) { const p = joints[j].parent, src = all[j], dst = all[p]; for (let b = 0; b < total; b++) dst[b] += src[b]; counts[p] += counts[j]; }
   const boneAt = worlds(bones, standOf(motion)).map(m => over.place(place(m)));
   const isOn = bones.map((_, b) => { const set = new Set(); for (let k = b; k >= 0; k = bones[k].parent) set.add(k); return set; });
+  const parentsFirst = bones.every((bone, b) => bone.parent < b);
   // how far down each goes: to the end of what's on it, along the joints
   const down = (list, at, uses, points) => {
     const far = new Float64Array(list.length);
@@ -99,18 +150,27 @@ function matchJoints(model, world, cloud, motion, over, parts, near) {
   };
   const jointAt = world.map(place), reach = down(joints, jointAt, j => counts[j] > 0, cloud), reaches = down(bones, boneAt, b => !spare(bones[b].name), there);
   const sides = sidesOf(joints, jointAt, counts, reach, over.size), itsSides = bones.map(({ name }) => (/^L[A-Z]/.test(name) ? 1 : /^R[A-Z](?!oot)/.test(name) ? -1 : 0));
+  const real = bones.map(({ name }) => !spare(name));
+  const underBuf = new Float64Array(total);
   const costs = joints.map((_, j) => {
-    const row = new Float64Array(total), at = place(world[j]);
+    const row = new Float64Array(total), at = jointAt[j];
     if (!counts[j]) return row;   // (it moves nothing, and nor does what's on it: it goes with its parent)
+    if (parentsFirst) {
+      underBuf.set(all[j]);
+      for (let b = total - 1; b > 0; b--) { const p = bones[b].parent; if (p >= 0) underBuf[p] += underBuf[b]; }
+    } else {
+      underBuf.fill(0);
+      for (let b = 0; b < total; b++) for (let q = 0; q < total; q++) if (isOn[q].has(b)) underBuf[b] += all[j][q];
+    }
+    const sj = sums[j], cj = counts[j], rj = reach[j], sideJ = sides[j], ax = at[0], ay = at[1], az = at[2], invSize = 1 / over.size;
     for (let b = 0; b < total; b++) {
-      if (spare(bones[b].name)) { row[b] = joints[j].parent < 0 ? 0 : 5; continue; }
-      const far = length(sub(boneAt[b], at)) / over.size;
+      if (!real[b]) { row[b] = joints[j].parent < 0 ? 0 : 5; continue; }
+      const ba = boneAt[b], dx = ba[0] - ax, dy = ba[1] - ay, dz = ba[2] - az;
+      const far = Math.sqrt(dx * dx + dy * dy + dz * dz) * invSize;
       // the other side's, or none
-      const across = sides[j] * itsSides[b] < 0 ? 0.4 : sides[j] && !itsSides[b] ? 0.06 : 0;
-      let share = 0, under = 0;
-      if (sums[j] > 0) share = own[j][b] / sums[j];
-      if (counts[j] > 0) for (let q = 0; q < total; q++) if (isOn[q].has(b)) under += all[j][q];
-      row[b] = across + near * Math.min(far, 1) + 0.5 * Math.min(0.3, Math.abs(reach[j] - reaches[b])) + (sums[j] > 0 ? 0.10 * (1 - share) : 0) + (counts[j] > 0 ? 0.12 * (1 - under / counts[j]) : 0);
+      const across = sideJ * itsSides[b] < 0 ? 0.4 : sideJ && !itsSides[b] ? 0.06 : 0;
+      const share = sj > 0 ? own[j][b] / sj : 0;
+      row[b] = across + near * Math.min(far, 1) + 0.5 * Math.min(0.3, Math.abs(rj - reaches[b])) + (sj > 0 ? 0.10 * (1 - share) : 0) + 0.12 * (1 - underBuf[b] / cj);
     }
     return row;
   });
@@ -128,40 +188,69 @@ function matchJoints(model, world, cloud, motion, over, parts, near) {
     if (!some || !some.length) continue;
     for (let b = 0; b < total; b++) if (!some.includes(b)) costs[j][b] += part === 'head' ? 0.35 : part === 'tail' ? 0.25 : 0.12;
   }
-  // how far bone `b` is from being the next after bone `a`: the steps up from a to one b is on, and the bones passed over
-  // from there down to it
-  const real = bones.map(({ name }) => !spare(name));
-  const step = bones.map((_, a) => bones.map((__, b) => {
-    let ups = 0, top = a;
-    for (; top >= 0 && !isOn[b].has(top); top = bones[top].parent) if (bones[top].parent >= 0) ups += 0.01 + Math.min(0.2, 1.5 * length(sub(boneAt[top], boneAt[bones[top].parent])) / over.size);
-    let passed = 0;
-    for (let k = bones[b].parent; k >= 0 && k !== top; k = bones[k].parent) if (real[k]) passed++;
-    return ups + 0.008 * (b === top ? 0 : passed);
-  }));
-  // how far it is along the bones from one to another, which a joint from its parent is much the same
-  const along = bones.map((_, a) => bones.map((__, b) => {
-    let far = 0, top = a;
-    for (; top >= 0 && !isOn[b].has(top); top = bones[top].parent) if (bones[top].parent >= 0) far += length(sub(boneAt[top], boneAt[bones[top].parent]));
-    for (let k = b; k >= 0 && k !== top; k = bones[k].parent) if (bones[k].parent >= 0) far += length(sub(boneAt[k], boneAt[bones[k].parent]));
-    return far / over.size;
-  }));
+  // precompute each bone's edge length to its parent once
+  const edgeLen = new Float64Array(total), edgeUp = new Float64Array(total);
+  for (let b = 0; b < total; b++) {
+    const p = bones[b].parent;
+    if (p >= 0) {
+      const len = length(sub(boneAt[b], boneAt[p]));
+      edgeLen[b] = len;
+      edgeUp[b] = 0.01 + Math.min(0.2, 1.5 * len / over.size);
+    }
+  }
+  // how far bone `b` is from being the next after bone `a`, and distance along bones between them
+  const step = new Array(total), along = new Array(total), invSize = 1 / over.size;
+  for (let a = 0; a < total; a++) {
+    const sRow = step[a] = new Float64Array(total), aRow = along[a] = new Float64Array(total);
+    for (let b = 0; b < total; b++) {
+      let ups = 0, far = 0, top = a;
+      const onB = isOn[b];
+      for (; top >= 0 && !onB.has(top); top = bones[top].parent) { ups += edgeUp[top]; far += edgeLen[top]; }
+      let passed = 0;
+      for (let k = b; k >= 0 && k !== top; k = bones[k].parent) {
+        far += edgeLen[k];
+        if (k !== b && real[k]) passed++;
+      }
+      sRow[b] = ups + 0.008 * (b === top ? 0 : passed);
+      aRow[b] = far * invSize;
+    }
+  }
   const best = joints.map(() => new Float64Array(total)), pick = joints.map(() => new Int16Array(total)), kids = joints.map(() => []);
   joints.forEach(({ parent }, j) => { if (parent >= 0) kids[parent].push(j); });
   for (let j = count - 1; j >= 0; j--) {
+    const ownJ = own[j], costJ = costs[j], kidsJ = kids[j];
     for (let b = 0; b < total; b++) {
-      let sum = costs[j][b];
-      for (const k of kids[j]) sum += best[k][b];
-      own[j][b] = sum;   // (used again: the cost of this joint with bone b, and all on it)
+      let sum = costJ[b];
+      for (let i = 0; i < kidsJ.length; i++) sum += best[kidsJ[i]][b];
+      ownJ[b] = sum;   // (used again: the cost of this joint with bone b, and all on it)
+    }
+    const bestJ = best[j], pickJ = pick[j];
+    if (!counts[j] && !kidsJ.length) {
+      for (let a = 0; a < total; a++) { bestJ[a] = 0; pickJ[a] = a; }
+      continue;
     }
     // two joints apart are likely on two bones
     const off = joints[j].parent >= 0 ? length(sub(jointAt[j], jointAt[joints[j].parent])) / over.size : 0, same = counts[j] ? 0.5 * Math.min(0.08, off) : 0;
-    for (let a = 0; a < total; a++) {
-      let low = Infinity;
-      for (let b = 0; b < total; b++) {
-        const cost = own[j][b] + (counts[j] ? step[a][b] + 0.6 * Math.min(0.4, Math.abs(along[a][b] - off)) : b === a ? 0 : 1) + (b === a ? same : 0);
-        if (cost < low) { low = cost; pick[j][a] = b; }
+    if (counts[j]) {
+      for (let a = 0; a < total; a++) {
+        const sRow = step[a], aRow = along[a];
+        let low = Infinity, chosen = 0;
+        for (let b = 0; b < total; b++) {
+          let diff = aRow[b] - off; if (diff < 0) diff = -diff;
+          const cost = ownJ[b] + sRow[b] + 0.6 * (diff < 0.4 ? diff : 0.4) + (b === a ? same : 0);
+          if (cost < low) { low = cost; chosen = b; }
+        }
+        bestJ[a] = low; pickJ[a] = chosen;
       }
-      best[j][a] = low;
+    } else {
+      // when !counts[j] (with kids): cost is ownJ[b] + (b === a ? 0 : 1), so best is either a itself or global min + 1
+      let minVal = Infinity, minIdx = 0;
+      for (let b = 0; b < total; b++) if (ownJ[b] < minVal) { minVal = ownJ[b]; minIdx = b; }
+      const alt = minVal + 1;
+      for (let a = 0; a < total; a++) {
+        if (ownJ[a] < alt || (ownJ[a] === alt && a <= minIdx)) { bestJ[a] = ownJ[a]; pickJ[a] = a; }
+        else { bestJ[a] = alt; pickJ[a] = minIdx; }
+      }
     }
   }
   const map = new Array(count).fill(-1);
@@ -201,9 +290,13 @@ function exactClip(model, base, motion, clip, lead) {
   return { frames: clip.frames, values };
 }
 
-// What a motion's bones do through a clip, against how they stand: turns, and squashes
+// What a motion's bones do through a clip, against how they stand: turns, and squashes (cached by clip + stand pose)
+const boneMovesCache = new WeakMap();
 function boneMoves(motion, clip) {
-  const bones = motion.joints, count = bones.length, stood = standOf(motion), stand = worlds(bones, stood);
+  const stood = standOf(motion);
+  let byPose = boneMovesCache.get(clip);
+  if (byPose && byPose.has(stood)) return byPose.get(stood);
+  const bones = motion.joints, count = bones.length, stand = worlds(bones, stood);
   const standBack = stand.map(m => transpose3(turnOf(m)));
   const frames = [];
   for (let f = 0; f < clip.frames; f++) {
@@ -211,7 +304,10 @@ function boneMoves(motion, clip) {
     frames.push({ world, turn: world.map((m, b) => mul3(turnOf(m), standBack[b])) });
   }
   const squash = (f, b) => [0, 1, 2].map(c => { const s = stood[b * 9 + c]; return Math.abs(s) > 0.05 ? Math.max(0.6, Math.min(1.6, clip.values[(f * count + b) * 9 + c] / s)) : 1; });
-  return { stand, frames, squash };
+  const result = { stand, frames, squash };
+  if (!byPose) { byPose = new WeakMap(); boneMovesCache.set(clip, byPose); }
+  byPose.set(stood, result);
+  return result;
 }
 
 // The feet: bones that come down to the ground in the clip and slide back along it
@@ -606,49 +702,63 @@ function roundSpeed(legs) {
 // the motion's Pokémon does about the middle of its step. Each joint turns as its bone does from there, the body goes up
 // and down and from side to side as its does, and each foot goes round as its does about where the model's own is, on
 // the ground when that is. `about`: the moves whose middle that is (the walk's, for the run too, which leans into it).
-function stanceClip(model, base, motion, clip, match, over, stands, feet, about, calm = null) {
-  const { joints } = model, count = joints.length, moves = boneMoves(motion, clip), { map, moves: weights } = match;
-  const world = worlds(joints, base), baseTurn = world.map(m => turnOf(m)), baseAt = world.map(place), standAt = moves.stand.map(m => over.place(place(m)));
-  const goes = j => j > 0 && map[j] >= 0 && !spare(motion.joints[map[j]].name), carries = joints.map(({ parent }, j) => goes(j) && !goes(parent));
-  const body = carries.reduce((most, yes, j) => (yes && (most < 0 || weights[j] > weights[most]) ? j : most), -1);
-  if (body < 0) return null;
-  // (a run's feet are the walk's)
-  const round = feet.map(({ bone, name }) => { const at = moves.frames.map(({ world: w }) => place(w[bone])); return { bone, name, at, low: Math.min(...at.map(p => p[1])) }; });
-  const legs = stanceLegs(joints, stands, round, baseAt, standAt, over);
-  const onLeg = new Set(legs.flatMap(({ end, hip }) => { const out = [end]; for (let k = end; k !== hip && joints[k].parent >= 0;) out.push(k = joints[k].parent); return out; }));
-  const mean = motion.joints.map((_, b) => meanTurn(about.frames.map(({ turn }) => turn[b])));
-  const turns = moves.frames.map(({ turn }) => turn.map((t, b) => mul3(t, transpose3(mean[b]))));
-  const meanAt = b => [0, 1, 2].map(k => about.frames.reduce((sum, { world: w }) => sum + w[b][12 + k], 0) / about.frames.length), bodyBone = map[body], from = meanAt(bodyBone);
-  const goesOn = (j, k) => j === k || ancestors(joints, j).includes(k);
-  // how big its steps are to the motion's: by how long its legs are to them
-  for (const leg of legs) {
-    let top = leg.bone;
-    while (motion.joints[top].parent >= 0 && motion.joints[motion.joints[top].parent].name[0] === leg.name[0] && /^[LR][A-Z]/.test(motion.joints[motion.joints[top].parent].name)) top = motion.joints[top].parent;
-    const its = length(sub(standAt[top], standAt[leg.bone]));
-    leg.size = leg.long > 0.05 * over.size && its > 0.02 * over.size ? Math.max(0.35, Math.min(1.2, leg.long / its)) : 0.6;
-    // what's between its foot and the body, where that isn't what its foot is on, points at it
-    leg.thighs = leg.long ? [] : joints.map((_, j) => j).filter(j => goes(j) && new RegExp(`^${leg.name[0]}(Thigh|Leg)`).test(motion.joints[map[j]].name) && weights[j] && !goesOn(j, leg.end) && !goesOn(leg.end, j) && !new RegExp(`^${leg.name[0]}(Thigh|Leg)`).test(motion.joints[map[joints[j].parent]]?.name || ''));
-  }
-  const size = legs.length ? middle(legs.map(leg => leg.size)) : 1, scale = over.scale * size;
+function stanceClip(model, base, motion, clip, match, over, stands, feet, about, calm = null, pre = null) {
+  const { joints } = model, count = joints.length, { map, moves: weights } = match;
+  let moves, world, baseTurn, baseAt, standAt, goes, carries, body, legs, onLeg, turns, bodyBone, from, scale, cloud, ground, back;
+  if (pre) {
+    ({ moves, world, baseTurn, baseAt, standAt, goes, carries, body, legs, onLeg, turns, bodyBone, from, scale, cloud, ground, back } = pre);
+  } else {
+    moves = boneMoves(motion, clip);
+    world = worlds(joints, base); baseTurn = world.map(m => turnOf(m)); baseAt = world.map(place); standAt = moves.stand.map(m => over.place(place(m)));
+    goes = j => j > 0 && map[j] >= 0 && !spare(motion.joints[map[j]].name);
+    carries = joints.map(({ parent }, j) => goes(j) && !goes(parent));
+    body = carries.reduce((most, yes, j) => (yes && (most < 0 || weights[j] > weights[most]) ? j : most), -1);
+    if (body < 0) return null;
+    // (a run's feet are the walk's)
+    const round = feet.map(({ bone, name }) => { const at = moves.frames.map(({ world: w }) => place(w[bone])); return { bone, name, at, low: Math.min(...at.map(p => p[1])) }; });
+    legs = stanceLegs(joints, stands, round, baseAt, standAt, over);
+    onLeg = new Set(legs.flatMap(({ end, hip }) => { const out = [end]; for (let k = end; k !== hip && joints[k].parent >= 0;) out.push(k = joints[k].parent); return out; }));
+    const meanT = motion.joints.map((_, b) => transpose3(meanTurn(about.frames.map(({ turn }) => turn[b]))));
+    turns = moves.frames.map(({ turn }) => turn.map((t, b) => mul3(t, meanT[b])));
+    const meanAt = b => [0, 1, 2].map(k => about.frames.reduce((sum, { world: w }) => sum + w[b][12 + k], 0) / about.frames.length);
+    bodyBone = map[body]; from = meanAt(bodyBone);
+    const goesOn = (j, k) => j === k || ancestors(joints, j).includes(k);
+    // how big its steps are to the motion's: by how long its legs are to them
+    for (const leg of legs) {
+      let top = leg.bone;
+      while (motion.joints[top].parent >= 0 && motion.joints[motion.joints[top].parent].name[0] === leg.name[0] && /^[LR][A-Z]/.test(motion.joints[motion.joints[top].parent].name)) top = motion.joints[top].parent;
+      const its = length(sub(standAt[top], standAt[leg.bone]));
+      leg.size = leg.long > 0.05 * over.size && its > 0.02 * over.size ? Math.max(0.35, Math.min(1.2, leg.long / its)) : 0.6;
+      // what's between its foot and the body, where that isn't what its foot is on, points at it
+      leg.thighs = leg.long ? [] : joints.map((_, j) => j).filter(j => goes(j) && new RegExp(`^${leg.name[0]}(Thigh|Leg)`).test(motion.joints[map[j]].name) && weights[j] && !goesOn(j, leg.end) && !goesOn(leg.end, j) && !new RegExp(`^${leg.name[0]}(Thigh|Leg)`).test(motion.joints[map[joints[j].parent]]?.name || ''));
+    }
+    const size = legs.length ? middle(legs.map(leg => leg.size)) : 1;
+    scale = over.scale * size;
 
-  // where each foot stands: a pair's even, under it; the lower of two a battle stance has apart
-  for (const leg of legs) {
-    const at = baseAt[leg.end], pair = legs.filter(other => other.side !== leg.side).sort((a, b) => Math.abs(baseAt[a.end][2] - at[2]) - Math.abs(baseAt[b.end][2] - at[2]))[0];
-    const other = pair ? baseAt[pair.end] : at;
-    leg.stands = [leg.side * (Math.abs(at[0]) + Math.abs(other[0])) / 2, Math.min(at[1], other[1] + 0.02 * over.size), (at[2] + other[2]) / 2];
-    // its way round, about the middle of where it's down
-    const down = leg.at.filter(p => p[1] < leg.low + 0.25 * (Math.max(...leg.at.map(q => q[1])) - leg.low) + 1e-4), zs = down.map(p => p[2]), xs = leg.at.map(p => p[0]);
-    const z = (Math.max(...zs) + Math.min(...zs)) / 2, x = xs.reduce((sum, v) => sum + v, 0) / xs.length;
-    leg.round = leg.at.map(p => [(p[0] - x) * 0.6 * scale, (p[1] - leg.low) * scale, (p[2] - z) * scale]);
-    leg.lift = Math.max(1e-3, ...leg.round.map(p => p[1]));
-    const low = moves.frames.filter((_, f) => leg.at[f][1] < leg.low + 0.25 * (Math.max(...leg.at.map(q => q[1])) - leg.low) + 1e-4).map(({ turn }) => turn[leg.bone]);
-    leg.flat = transpose3(meanTurn(low));
-  }
-  // what's of each foot, and the ground: its lowest is on that when it's down
-  const cloud = vertices(model, world, 4000), ground = Math.max(-0.02 * over.size, Math.min(0.03 * over.size, boundsOf(cloud).low[1])), back = world.map(m => invert(m));
-  for (const leg of legs) {
-    const on = (j, top) => j === top || ancestors(joints, j).includes(top), low = boundsOf(cloud).low[1] + 0.1 * over.size;
-    leg.sole = cloud.filter(({ joint, at }) => back[joint] && (on(joint, leg.end) || (at[1] < low && leg.hip !== leg.end && on(joint, leg.hip) && joint !== leg.hip))).map(({ joint, at }) => ({ joint, at: apply(back[joint], at) }));
+    // where each foot stands: a pair's even, under it; the lower of two a battle stance has apart
+    for (const leg of legs) {
+      const at = baseAt[leg.end], pair = legs.filter(other => other.side !== leg.side).sort((a, b) => Math.abs(baseAt[a.end][2] - at[2]) - Math.abs(baseAt[b.end][2] - at[2]))[0];
+      const other = pair ? baseAt[pair.end] : at;
+      leg.stands = [leg.side * (Math.abs(at[0]) + Math.abs(other[0])) / 2, Math.min(at[1], other[1] + 0.02 * over.size), (at[2] + other[2]) / 2];
+      // its way round, about the middle of where it's down
+      const maxY = Math.max(...leg.at.map(q => q[1])), thresh = leg.low + 0.25 * (maxY - leg.low) + 1e-4;
+      const down = leg.at.filter(p => p[1] < thresh), zs = down.map(p => p[2]), xs = leg.at.map(p => p[0]);
+      const z = (Math.max(...zs) + Math.min(...zs)) / 2, x = xs.reduce((sum, v) => sum + v, 0) / xs.length;
+      leg.round = leg.at.map(p => [(p[0] - x) * 0.6 * scale, (p[1] - leg.low) * scale, (p[2] - z) * scale]);
+      leg.lift = Math.max(1e-3, ...leg.round.map(p => p[1]));
+      const low = moves.frames.filter((_, f) => leg.at[f][1] < thresh).map(({ turn }) => turn[leg.bone]);
+      leg.flat = transpose3(meanTurn(low));
+    }
+    // what's of each foot, and the ground: its lowest is on that when it's down
+    cloud = vertices(model, world, 4000);
+    const cloudLow = boundsOf(cloud).low[1];
+    ground = Math.max(-0.02 * over.size, Math.min(0.03 * over.size, cloudLow));
+    back = world.map(m => invert(m));
+    const soleLow = cloudLow + 0.1 * over.size;
+    for (const leg of legs) {
+      const on = (j, top) => j === top || ancestors(joints, j).includes(top);
+      leg.sole = cloud.filter(({ joint, at }) => back[joint] && (on(joint, leg.end) || (at[1] < soleLow && leg.hip !== leg.end && on(joint, leg.hip) && joint !== leg.hip))).map(({ joint, at }) => ({ joint, at: apply(back[joint], at) }));
+    }
   }
   const values = new Float32Array(clip.frames * count * 9), wide = legs.length >= 2;
   const at01 = f => moves.frames[f].world[bodyBone];
@@ -667,27 +777,21 @@ function stanceClip(model, base, motion, clip, match, over, stands, feet, about,
         // (an arm or an ear as far as it goes; what the body's made of a little)
         const limit = onLeg.has(j) ? 0 : calm?.has(j) ? 0.1 : j === body ? 0.6 : 1.1, turn = map[j] === bodyBone ? lead : atMost(turns[f][map[j]], limit);
         if (!onLeg.has(j)) {
-          const up = parent >= 0 ? turnOf(w[parent]) : pose.IDENTITY3, near = f ? [3, 4, 5].map(k => values[o - count * 9 + k]) : [3, 4, 5].map(k => base[j * 9 + k]);
-          eulerOf(mul3(transpose3(up), mul3(turn, baseTurn[j])), near).forEach((v, k) => { values[o + 3 + k] = v; });
+          const up = parent >= 0 ? turnOf(w[parent]) : pose.IDENTITY3;
+          const near = f ? [values[o - count * 9 + 3], values[o - count * 9 + 4], values[o - count * 9 + 5]] : [base[j * 9 + 3], base[j * 9 + 4], base[j * 9 + 5]];
+          const eu = eulerOf(mul3(transpose3(up), mul3(turn, baseTurn[j])), near);
+          values[o + 3] = eu[0]; values[o + 4] = eu[1]; values[o + 5] = eu[2];
         }
         if (carries[j]) {
-          const to = add(whole, pose.apply3(lead, sub(baseAt[j], baseAt[body]))), back = parent >= 0 ? invert(w[parent]) : null, mine = parent >= 0 ? back && apply(back, to) : to;
-          if (mine) mine.forEach((v, k) => { values[o + 6 + k] = v; });
+          const to = add(whole, pose.apply3(lead, sub(baseAt[j], baseAt[body]))), inv = parent >= 0 ? invert(w[parent]) : null, mine = parent >= 0 ? inv && apply(inv, to) : to;
+          if (mine) { values[o + 6] = mine[0]; values[o + 7] = mine[1]; values[o + 8] = mine[2]; }
         }
       }
       pose.step(joints, values, at, w, scales, j);
     }
     return w;
   };
-  // how much further than it's long each leg has to reach at its furthest
-  const spare1 = () => {
-    let most = -Infinity;
-    for (let f = 0; f < clip.frames; f++) {
-      const w = place1(f);
-      for (const leg of legs) if (leg.long > 0.05 * over.size) { const [x, y, z] = leg.round[f]; most = Math.max(most, length(sub(add(leg.stands, [x, y, z * stride]), place(w[leg.hip]))) / leg.long); }
-    }
-    return most;
-  };
+  let placedZero = false;
   if (legs.length) {
     // (nor longer steps than its legs are)
     const long = Math.max(...legs.map(leg => leg.long)), far = Math.max(...legs.map(leg => Math.max(...leg.round.map(p => p[2])) - Math.min(...leg.round.map(p => p[2]))));
@@ -695,11 +799,40 @@ function stanceClip(model, base, motion, clip, match, over, stands, feet, about,
     const reach = Math.max(...legs.map(leg => leg.long));
     // (legs as straight as it stands, or near)
     const straight = Math.max(0.99, ...legs.map(leg => Math.min(0.998, length(sub(baseAt[leg.end], baseAt[leg.hip])) / (leg.long || 1)))), whole = stride;
+    // Compute place1(f) ONCE with drop=0: drop only translates carriers (and their descendants) along model Y without changing rotations.
+    const activeLegs = legs.filter(leg => leg.long > 0.05 * over.size);
+    const hipDrops = activeLegs.map(leg => {
+      for (let k = leg.hip; k >= 0; k = joints[k].parent) if (carries[k]) return true;
+      return false;
+    });
+    const hip0 = new Float64Array(clip.frames * activeLegs.length * 3);
+    for (let f = 0; f < clip.frames; f++) {
+      const w = place1(f);
+      for (let li = 0; li < activeLegs.length; li++) {
+        const m = w[activeLegs[li].hip], idx = (f * activeLegs.length + li) * 3;
+        hip0[idx] = m[12]; hip0[idx + 1] = m[13]; hip0[idx + 2] = m[14];
+      }
+    }
+    placedZero = true;
+    const spare1 = () => {
+      let most = -Infinity;
+      for (let f = 0; f < clip.frames; f++) {
+        for (let li = 0; li < activeLegs.length; li++) {
+          const leg = activeLegs[li], [rx, ry, rz] = leg.round[f], st = leg.stands, idx = (f * activeLegs.length + li) * 3;
+          const dx = st[0] + rx - hip0[idx];
+          const dy = st[1] + ry - (hip0[idx + 1] - (hipDrops[li] ? drop : 0));
+          const dz = st[2] + rz * stride - hip0[idx + 2];
+          const ratio = Math.sqrt(dx * dx + dy * dy + dz * dz) / leg.long;
+          if (ratio > most) most = ratio;
+        }
+      }
+      return most;
+    };
     // (a foot comes up a little at the end of a step that's still too long)
     for (let n = 0; n < 16 && spare1() > straight && (stride > 0.75 * whole || drop < 0.11 * reach); n++) { if (drop < 0.11 * reach && (n % 2 || stride <= 0.75 * whole)) drop += 0.022 * reach; else stride *= 0.94; }
   }
   for (let f = 0; f < clip.frames; f++) {
-    place1(f);
+    if (!placedZero || drop !== 0) place1(f);
     if (!legs.length) continue;
     const at = f * count * 9, posed = new pose.Pose(joints, values, at);
     for (const leg of legs) {
@@ -726,16 +859,18 @@ function stanceClip(model, base, motion, clip, match, over, stands, feet, about,
   if (!calm) {
     const still = new Set(), was = new Map();
     for (const { joint, at } of cloud) was.set(joint, Math.min(was.get(joint) ?? Infinity, at[1]));
+    const bodyAnc = new Set(ancestors(joints, body));
     const points = cloud.filter((_, i) => i % 3 === 0 && back[cloud[i].joint]).map(({ joint, at }) => ({ joint, at: apply(back[joint], at) }));
     for (let f = 0; f < clip.frames; f += 2) {
       const w = worlds(joints, values, f * count * 9);
       for (const { joint, at } of points) {
         if (still.has(joint) || onLeg.has(joint)) continue;
         const y = apply(w[joint], at)[1];
-        if (y < Math.min(ground, was.get(joint)) - 0.035 * over.size) for (let k = joint; k > 0 && k !== body && !onLeg.has(k) && !ancestors(joints, body).includes(k); k = joints[k].parent) still.add(k);
+        if (y < Math.min(ground, was.get(joint)) - 0.035 * over.size) for (let k = joint; k > 0 && k !== body && !onLeg.has(k) && !bodyAnc.has(k); k = joints[k].parent) still.add(k);
       }
     }
-    if (still.size) return stanceClip(model, base, motion, clip, match, over, stands, feet, about, still);
+    if (still.size) return stanceClip(model, base, motion, clip, match, over, stands, feet, about, still,
+      { moves, world, baseTurn, baseAt, standAt, goes, carries, body, legs, onLeg, turns, bodyBone, from, scale, cloud, ground, back });
   }
   return { frames: clip.frames, values, legs, stride };
 }
@@ -762,15 +897,33 @@ function evened(cloud) {
   const { low, high } = boundsOf(cloud), size = sizeOf({ low, high }), k = 1 / Math.cbrt(size[0] * size[1] * size[2]);
   return cloud.map(({ at }) => [at[0] * k, (at[1] - low[1]) * k, (at[2] - (low[2] + high[2]) / 2) * k]);
 }
-// How far two such are from each other: the mean from each point to the nearest of the other's
-function farFrom(a, b) {
-  let sum = 0;
-  for (const p of a) {
+// Exact mean nearest-neighbor distance between two Y-sorted flat Float64Array point clouds, with optional early exit
+function fastFarFrom(a, b, limit = Infinity) {
+  const na = a.length / 3, nb = b.length / 3, cap = limit * na;
+  let sum = 0, j0 = 0;
+  for (let i = 0; i < na; i++) {
+    const i3 = i * 3, px = a[i3], py = a[i3 + 1], pz = a[i3 + 2];
+    while (j0 < nb - 1 && b[j0 * 3 + 1] < py) j0++;
     let least = Infinity;
-    for (const q of b) { const x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], d = x * x + y * y + z * z; if (d < least) least = d; }
+    for (let j = j0; j < nb; j++) {
+      const j3 = j * 3, dy = b[j3 + 1] - py, dy2 = dy * dy;
+      if (dy2 >= least) break;
+      const dx = b[j3] - px, dz = b[j3 + 2] - pz, d = dx * dx + dy2 + dz * dz;
+      if (d < least) least = d;
+    }
+    for (let j = j0 - 1; j >= 0; j--) {
+      const j3 = j * 3, dy = py - b[j3 + 1], dy2 = dy * dy;
+      if (dy2 >= least) break;
+      const dx = b[j3] - px, dz = b[j3 + 2] - pz, d = dx * dx + dy2 + dz * dz;
+      if (d < least) least = d;
+    }
     sum += Math.sqrt(least);
+    if (sum >= cap) return Infinity;
   }
-  return sum / a.length;
+  return sum / na;
+}
+function farFrom(a, b) {
+  return fastFarFrom(packSorted(a), packSorted(b));
 }
 
 // The poses that look the most alike, the two most first: of the model's (its battle clips' frames, and as it was made) and the
@@ -782,26 +935,36 @@ function likestPoses(model, motion, clips, bound = boundValues(model)) {
   const stand = Float32Array.from(bones.flatMap(bone => bone.stand)), standBack = worlds(bones, stand).map(m => invert(m));
   const its = [], add = (values, worse) => {
     const world = worlds(bones, values), at = list => list.map(({ joint, at: p }) => ({ joint, at: standBack[joint] ? apply(world[joint], apply(standBack[joint], p)) : p }));
-    its.push({ pose: values, cloud: () => at(motion.cloud), even: evened(at(few)), worse });
+    its.push({ pose: values, cloud: () => at(motion.cloud), even: packSorted(evened(at(few))), worse });
   };
   add(stand, 1);
   add(Float32Array.from(bones.flatMap(bone => bone.rest)), 1.03);
   for (const clip of [motion.walk, motion.run]) if (clip) for (const part of [0, 0.25, 0.5, 0.75]) { const f = Math.floor(part * clip.frames); add(clip.values.slice(f * width, (f + 1) * width), 1.06); }
   const found = [];
   const consider = (values, worse, from) => {
-    let best = null;
+    const at = found.findIndex(other => other.from === from);
+    let best = at >= 0 ? found[at] : null;
     const cloud = vertices(model, worlds(model.joints, values), 200);
     if (!cloud.length) return;
     // (one twisted to a side tells left from right worse)
-    const even = evened(cloud), twist = farFrom(even, even.map(([x, y, z]) => [-x, y, z]));
+    const even = packSorted(evened(cloud));
+    const mirrored = new Float64Array(even.length);
+    for (let i = 0; i < even.length; i += 3) { mirrored[i] = -even[i]; mirrored[i + 1] = even[i + 1]; mirrored[i + 2] = even[i + 2]; }
+    const twist = fastFarFrom(even, mirrored);
+    if (best && 0.2 * twist >= best.far) return;
     for (const each of its) {
-      const far = (farFrom(even, each.even) + farFrom(each.even, even)) / 2 * worse * each.worse + 0.2 * twist;
-      if (!best || far < best.far) best = { far, values, its: each };
+      const mult = worse * each.worse;
+      const maxSum = best ? 2 * (best.far - 0.2 * twist) / mult : Infinity;
+      if (maxSum <= 0) continue;
+      const d1 = fastFarFrom(even, each.even, maxSum);
+      if (d1 >= maxSum) continue;
+      const d2 = fastFarFrom(each.even, even, maxSum - d1);
+      const far = (d1 + d2) / 2 * mult + 0.2 * twist;
+      if (!best || far < best.far) best = { far, values, its: each, from };
     }
     // (the best of each clip's frames)
-    const at = found.findIndex(other => other.from === from);
-    if (at < 0) found.push({ ...best, from });
-    else if (best.far < found[at].far) found[at] = { ...best, from };
+    if (best && at < 0) found.push(best);
+    else if (best && best !== found[at]) found[at] = best;
   };
   clips.forEach((clip, i) => {
     for (const part of i ? [0, 0.2, 0.4, 0.6, 0.8] : [0, 0.5]) { const f = Math.floor(part * clip.frames); consider(clip.values.slice(f * size, (f + 1) * size), i ? 1.08 : 1, i); }
@@ -848,21 +1011,62 @@ function torn(model, base, made) {
 // How far a clip has parts of the model come away from the rest of it that don't as it stands: the mean over its joints
 // of how much further each one's vertices are from any other's, of the model's size
 function adrift(model, base, made) {
-  const size = model.joints.length * 9, gaps = values => {
-    const cloud = vertices(model, worlds(model.joints, values), 900), by = new Map(), out = new Map();
-    for (const { joint, at } of cloud) by.set(joint, [...(by.get(joint) || []), at]);
-    for (const [joint, mine] of by) {
-      let least = Infinity;
-      for (const [other, its] of by) if (other !== joint) for (const a of mine) for (const b of its) { const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2], d = x * x + y * y + z * z; if (d < least) least = d; }
-      out.set(joint, least === Infinity ? 0 : Math.sqrt(least));
+  const size = model.joints.length * 9;
+  const gaps = cloud => {
+    const by = new Map();
+    for (let i = 0; i < cloud.length; i++) {
+      const { joint, at } = cloud[i];
+      let list = by.get(joint);
+      if (!list) { list = []; by.set(joint, list); }
+      list.push(at);
     }
+    const groups = [];
+    for (const [joint, pts] of by) {
+      const n = pts.length, coords = new Float64Array(n * 3);
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const p = pts[i], x = p[0], y = p[1], z = p[2];
+        coords[i * 3] = x; coords[i * 3 + 1] = y; coords[i * 3 + 2] = z;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      groups.push({ joint, coords, n, x0, y0, z0, x1, y1, z1 });
+    }
+    const m = groups.length, least = new Float64Array(m).fill(Infinity);
+    for (let i = 0; i < m; i++) {
+      const gi = groups[i], ci = gi.coords, ni = gi.n;
+      for (let j = i + 1; j < m; j++) {
+        const gj = groups[j];
+        const dxB = gi.x1 < gj.x0 ? gj.x0 - gi.x1 : gj.x1 < gi.x0 ? gi.x0 - gj.x1 : 0;
+        const dyB = gi.y1 < gj.y0 ? gj.y0 - gi.y1 : gj.y1 < gi.y0 ? gi.y0 - gj.y1 : 0;
+        const dzB = gi.z1 < gj.z0 ? gj.z0 - gi.z1 : gj.z1 < gi.z0 ? gi.z0 - gj.z1 : 0;
+        const boxD = dxB * dxB + dyB * dyB + dzB * dzB;
+        if (boxD >= least[i] && boxD >= least[j]) continue;
+        const cj = gj.coords, nj = gj.n;
+        let pairMin = Infinity;
+        for (let a = 0; a < ni; a++) {
+          const a3 = a * 3, ax = ci[a3], ay = ci[a3 + 1], az = ci[a3 + 2];
+          for (let b = 0; b < nj; b++) {
+            const b3 = b * 3, dx = ax - cj[b3], dy = ay - cj[b3 + 1], dz = az - cj[b3 + 2];
+            const d = dx * dx + dy * dy + dz * dz;
+            if (d < pairMin) pairMin = d;
+          }
+        }
+        if (pairMin < least[i]) least[i] = pairMin;
+        if (pairMin < least[j]) least[j] = pairMin;
+      }
+    }
+    const out = new Map();
+    for (let i = 0; i < m; i++) out.set(groups[i].joint, least[i] === Infinity ? 0 : Math.sqrt(least[i]));
     return out;
   };
-  const all = sizeOf(boundsOf(vertices(model, worlds(model.joints, base), 900))), whole = Math.cbrt(all[0] * all[1] * all[2]), still = gaps(base);
+  const baseCloud = vertices(model, worlds(model.joints, base), 900);
+  const all = sizeOf(boundsOf(baseCloud)), whole = Math.cbrt(all[0] * all[1] * all[2]), still = gaps(baseCloud);
   let sum = 0;
   for (const part of [0.15, 0.6]) {
     const f = Math.floor(part * made.frames);
-    for (const [joint, gap] of gaps(made.values.slice(f * size, (f + 1) * size))) sum += Math.min(1, Math.max(0, gap - (still.get(joint) ?? gap) - 0.04 * whole) / whole * 3);
+    for (const [joint, gap] of gaps(vertices(model, worlds(model.joints, made.values, f * size), 900))) sum += Math.min(1, Math.max(0, gap - (still.get(joint) ?? gap) - 0.04 * whole) / whole * 3);
   }
   return still.size ? sum / still.size / 2 : 0;
 }
@@ -889,9 +1093,9 @@ function unlike(model, motion, clip, made, over) {
   let sum = 0;
   for (const part of [0.1, 0.35, 0.6, 0.85]) {
     const f = Math.floor(part * clip.frames), world = worlds(bones, clip.values, f * bones.length * 9);
-    const its = centred(few.map(({ joint, at }) => times(standBack[joint] ? apply(world[joint], apply(standBack[joint], at)) : at, over.scale)));
-    const mine = centred(vertices(model, worlds(model.joints, made.values, f * model.joints.length * 9), 300).map(({ at }) => at));
-    sum += (farFrom(mine, its) + farFrom(its, mine)) / 2;
+    const its = packSorted(centred(few.map(({ joint, at }) => times(standBack[joint] ? apply(world[joint], apply(standBack[joint], at)) : at, over.scale))));
+    const mine = packSorted(centred(vertices(model, worlds(model.joints, made.values, f * model.joints.length * 9), 300).map(({ at }) => at)));
+    sum += (fastFarFrom(mine, its) + fastFarFrom(its, mine)) / 2;
   }
   return sum / 4 / over.size;
 }
@@ -915,7 +1119,7 @@ function seen(motion) {
 
 // Those of `model` (hsd-model.js parseModel) from `motion` (walk-motions.js find), or null without one. `clips` are the
 // model's battle clips ({values, frames}), its idle first.
-function fromMotion(model, motion, clips, parts = [], { pose: which = 0, near = 0.35, turned = true, likes = null, style = 'stance', bound = boundValues(model) } = {}) {
+function fromMotion(model, motion, clips, parts = [], { pose: which = 0, near = 0.35, turned = true, likes = null, style = 'stance', bound = null } = {}) {
   if (!motion || !motion.walk) return null;
   motion = seen(motion);
   const base = clips[0].values.slice(0, model.joints.length * 9), lead = sameSkeleton(model, motion);
@@ -931,6 +1135,13 @@ function fromMotion(model, motion, clips, parts = [], { pose: which = 0, near = 
     };
     return { exact: true, walk: made(motion.walk), run: made(motion.run), stand: made(motion.stand) };
   }
+  if (/own|slither/.test(style)) return { ...ownWalk(model, clips, parts, style), hover: true };
+  const baseStudy = study(model, base, parts);
+  if (style === 'stance' && baseStudy.floats) {
+    const wanted0 = feetOf(motion, boneMoves(motion, motion.walk), sizeOf(boundsOf(motion.cloud))[1]);
+    if (!wanted0.length) return { ...ownWalk(model, clips, parts), hover: true };
+  }
+  bound ||= boundValues(model);
   likes ||= likestPoses(model, motion, clips, bound);
   const like = likes[Math.min(which, likes.length - 1)], posed = { ...motion, pose: like.pose, cloud: like.cloud, stood: motion.cloud };
   const world = worlds(model.joints, like.values), cloud = vertices(model, world, 1500), over = overlay(posed.cloud, cloud), match = matchJoints(model, world, cloud, posed, over, parts, near);
@@ -950,40 +1161,48 @@ function fromMotion(model, motion, clips, parts = [], { pose: which = 0, near = 
   const { map } = match, alone = model.joints.map(() => true);
   for (let j = model.joints.length - 1; j > 0; j--) { const p = model.joints[j].parent; if (map[j] !== map[p] && !face(posed, map[j])) alone[p] = false; if (!alone[j] && p >= 0) alone[p] = false; }
   model.joints.forEach(({ parent }, j) => { if (parent > 0 && alone[j] && (map[j] === map[parent] || face(posed, map[j]))) { own.set(base.slice(j * 9, j * 9 + 9), j * 9); match.map[j] = map[parent]; } });
-  const ownWorld = worlds(model.joints, own), idleAt = worlds(model.joints, base).map(place);
-  // the legs it stands on, as it stands in whichever pose shows as many as the motion's
-  const wanted = feetOf(posed, boneMoves(posed, motion.walk), over.tall);
-  let legsFound = [], hipsAt = idleAt;
-  for (const values of [base, like.values, bound]) {
-    const s = study(model, values, parts), found = s.floats && values !== base ? [] : standsOn(s);
-    if (found.length === wanted.length) { legsFound = found; hipsAt = s.at; break; }
-  }
-  // (one that sits or lies down in its idle stands up)
-  if (style === 'moved') hipsAt = null;
-  const stands = legsFound;
-  const made = clip => {
+  const walkMoves = boneMoves(posed, motion.walk);
+  const wanted = feetOf(posed, walkMoves, over.tall);
+  const walkFeet = wanted.map(({ bone, name }) => ({ bone, name }));
+  const walkLift = liftOf(posed, motion.walk, over.scale);
+  if (style === 'stance' && (!wanted.length || walkLift > 0) && baseStudy.floats) return { ...ownWalk(model, clips, parts), hover: true };
+
+  // Lazy movedClip setup: only evaluated if stance/bound doesn't return or if a run clip needs movedClip fallback
+  let movedSetup = null;
+  const made = (clip, useWalkFeet = false) => {
     if (!clip) return null;
-    const out = movedClip(model, own, posed, clip, match, over, ownWorld, idleAt, stands, hipsAt, turned), stature = out.legs.length ? middle(out.legs.map(leg => leg.size)) : 1;
-    return { ...out, floats: liftOf(posed, clip, over.scale) > 0, speed: speedOf(posed, clip, over, stature) };
+    if (!movedSetup) {
+      const ownWorld = worlds(model.joints, own), idleAt = baseStudy.at;
+      let legsFound = [], hipsAt = idleAt;
+      for (const values of [base, like.values, bound]) {
+        const s = values === base ? baseStudy : study(model, values, parts), found = s.floats && values !== base ? [] : standsOn(s);
+        if (found.length === wanted.length) { legsFound = found; hipsAt = s.at; break; }
+      }
+      if (style === 'moved') hipsAt = null;
+      movedSetup = { ownWorld, idleAt, stands: legsFound, hipsAt };
+    }
+    const src = useWalkFeet ? { ...posed, feet: walkFeet } : posed;
+    const out = movedClip(model, own, src, clip, match, over, movedSetup.ownWorld, movedSetup.idleAt, movedSetup.stands, movedSetup.hipsAt, turned);
+    const stature = out.legs.length ? middle(out.legs.map(leg => leg.size)) : 1;
+    const lift = clip === motion.walk && !useWalkFeet ? walkLift : liftOf(src, clip, over.scale);
+    return { ...out, floats: lift > 0, speed: speedOf(src, clip, over, stature) };
   };
-  const walk = made(motion.walk);
-  posed.feet = wanted.map(({ bone, name }) => ({ bone, name }));
-  if (style === 'stance' && (!wanted.length || liftOf(posed, motion.walk, over.scale) > 0) && study(model, base, parts).floats) return { ...ownWalk(model, clips, parts), hover: true };
-  if (/own|slither/.test(style)) return { ...ownWalk(model, clips, parts, style), hover: true };
-  if (/stance|bound/.test(style) && wanted.length) {
-    const about = boneMoves(posed, motion.walk);
+
+  if (/stance|bound/.test(style) && wanted.length && !(walkLift > 0)) {
+    const posedRun = { ...posed, feet: walkFeet };
     for (const values of style === 'bound' ? [bound] : [base, own, bound]) {
-      const s = study(model, values, parts), mine = s.floats && values === own ? [] : standsOn(s), byBone = limbsByBone(model, s.at, match.moves, match.map, posed.feet, posed.joints, over, s.cloud);
-      const many = posed.feet.length, legs = mine.length === many ? mine : byBone.length === many ? byBone : mine.length < many && mine.length > byBone.length ? mine : byBone.length ? byBone : mine.length <= 8 ? mine : [];
+      const s = values === base ? baseStudy : study(model, values, parts), mine = s.floats && values === own ? [] : standsOn(s), byBone = limbsByBone(model, s.at, match.moves, match.map, walkFeet, posed.joints, over, s.cloud);
+      const many = walkFeet.length, legs = mine.length === many ? mine : byBone.length === many ? byBone : mine.length < many && mine.length > byBone.length ? mine : byBone.length ? byBone : mine.length <= 8 ? mine : [];
       if (legs.length < 2) continue;
-      const still = clip => { const made = stanceClip(model, values, posed, clip, match, over, legs, posed.feet, about); return made && { ...made, floats: false, speed: roundSpeed(made.legs) * made.stride }; };
+      const still = clip => { const m = stanceClip(model, values, posedRun, clip, match, over, legs, walkFeet, walkMoves); return m && { ...m, floats: false, speed: roundSpeed(m.legs) * m.stride }; };
       const stood = still(motion.walk);
-      if (!stood?.legs.length || stood.speed < 0.004 * over.size / motion.walk.frames || liftOf(posed, motion.walk, over.scale) > 0) continue;
-      const runs = motion.run && feetOf(posed, boneMoves(posed, motion.run), over.tall).length ? still(motion.run) : made(motion.run);
-      return { exact: false, stance: values === base ? 'idle' : values === own ? 'other' : 'bound', unlike: 0, torn: torn(model, values, stood), adrift: adrift(model, values, stood), map: match.map, over, walk: stood, run: runs, stand: values === base || !motion.stand ? null : stanceClip(model, values, posed, motion.stand, match, over, legs, posed.feet, boneMoves(posed, motion.stand)) };
+      if (!stood?.legs.length || stood.speed < 0.004 * over.size / motion.walk.frames) continue;
+      const runs = motion.run && feetOf(posedRun, boneMoves(posedRun, motion.run), over.tall).length ? still(motion.run) : made(motion.run, true);
+      return { exact: false, stance: values === base ? 'idle' : values === own ? 'other' : 'bound', unlike: 0, torn: torn(model, values, stood), adrift: adrift(model, values, stood), map: match.map, over, walk: stood, run: runs, stand: values === base || !motion.stand ? null : stanceClip(model, values, posedRun, motion.stand, match, over, legs, walkFeet, boneMoves(posedRun, motion.stand)) };
     }
   }
-  return { exact: false, far: like.far, unlike: unlike(model, posed, motion.walk, walk, over), torn: torn(model, base, walk), adrift: adrift(model, base, walk), askew: askew(model, posed, motion.walk, walk, base, match), map: match.map, over, walk, run: made(motion.run), stand: made(motion.stand) };
+  const walk = made(motion.walk, false);
+  return { exact: false, far: like.far, unlike: unlike(model, posed, motion.walk, walk, over), torn: torn(model, base, walk), adrift: adrift(model, base, walk), askew: askew(model, posed, motion.walk, walk, base, match), map: match.map, over, walk, run: made(motion.run, true), stand: made(motion.stand, true) };
 }
 const face = (motion, b) => b >= 0 && /Jaw|Tongue|Beak|Mouth|Eye|Lip/.test(motion.joints[b].name);
 

@@ -6,9 +6,10 @@
 // games, a Pokémon's shiny look and every version of the game share it. walk-worker.js does the work off the main thread.
 const fs = require('node:fs');
 const path = require('node:path');
+const { threadId } = require('node:worker_threads');
 const hsd = require('./hsd-model');
 const walk = require('./pokemon-walk');
-const { ownWalk } = require('./own-walk');
+const { ownWalk, study } = require('./own-walk');
 const walkFile = require('./walk-file');
 const snag = require('./hero-snag');
 const pose = require('./walk-pose');
@@ -26,14 +27,17 @@ const VERSION = 1;
 // Pokémon based on another
 const UNLIKE = 0.26, TORN = 0.08, ADRIFT = 0.07, EITHER = 0.28;
 
-// A .pkx's model and its battle clips, its idle first
-function read(pkx) {
-  const model = hsd.parseModel(pkx), idle = model.motions.find(motion => motion.kind === 'idle') || { index: 0 };
-  const others = model.motions.filter(motion => motion !== idle && motion.kind !== 'faint');
-  let clips = null;
-  return { pkx, model, get clips() {
-    return clips ||= [idle, ...others].map(({ index }) => hsd.parseClip(pkx, index));
-  }, get idle() { return clips ? clips[0] : hsd.parseClip(pkx, idle.index); } };
+// A .pkx's model and its battle clips, its idle first. With `materials`, the idle includes its material/alpha tracks
+// (for the Pokédex viewer); game walk files only need joint geometry and joint tracks.
+function read(pkx, { materials = false } = {}) {
+  const { model, clip: readClip } = hsd.openModel(pkx, { geometryOnly: true });
+  const idleDesc = model.motions.find(motion => motion.kind === 'idle') || { index: 0 };
+  const others = model.motions.filter(motion => motion !== idleDesc && motion.kind !== 'faint');
+  let idleClip = null, clips = null;
+  const getIdle = () => (idleClip ||= readClip(idleDesc.index, { materials }));
+  return { pkx, model, get idle() { return getIdle(); }, get clips() {
+    return clips ||= [getIdle(), ...others.map(({ index }) => readClip(index, { materials: false }))];
+  } };
 }
 
 // A clip with its model turned half round
@@ -57,20 +61,31 @@ function make(source, motion, hash) {
   const { model, pkx } = source, rig = model.joints.some(joint => joint.constraint?.limb) ? snag.rigOf(pkx) : null;
   // (a model whose limbs the game bends itself: as it bends them)
   const bent = clip => (rig ? { ...clip, ...snag.withLimbsSet(model, rig, clip, { pins: true }) } : clip);
+  let bentIdle = null, bentClips = null;
+  const getIdle = () => (bentIdle ||= bent(source.idle));
+  const getClips = () => (bentClips ||= [getIdle(), ...source.clips.slice(1).map(bent)]);
   let made = null;
-  if (motion && walk.sameSkeleton(model, motion) >= 0) made = walk.fromMotion(model, motion, [bent(source.idle)]);
-  const clips = made ? null : source.clips.map(bent), parts = walk.partsOf(pkx, model.joints.length);
+  if (motion && walk.sameSkeleton(model, motion) >= 0) made = walk.fromMotion(model, motion, [getIdle()]);
+  const parts = walk.partsOf(pkx, model.joints.length);
   if (!made && motion) {
-    const [which = 0, near = 0.35, turned = 1, hint = 'stance'] = HINTS[hash] || [], style = hint.replace(/-.*/, '');
+    const [which = 0, near = 0.35, turned = 1, hint = 'stance'] = HINTS[hash] || [], style = hint.replace(/-.*/, ''), back = /-back/.test(hint);
+    // Skip parsing extra battle clips when ownWalk will be used directly (own/slither, or a floating model whose 3DS walk has no feet)
+    const idleOnly = /own|slither/.test(style) || (style === 'stance' && !back && (() => {
+      const idle0 = getIdle();
+      if (!study(model, idle0.values.subarray(0, model.joints.length * 9), parts).floats) return false;
+      const seenM = walk.seen(motion);
+      return !walk.feetOf(seenM, walk.boneMoves(seenM, seenM.walk), walk.tallOf(seenM)).length;
+    })());
+    const clips = idleOnly ? [getIdle()] : getClips();
     // (one that shows its back in battle turns round)
-    const faced = /-back/.test(hint) ? clips.map(each => turnedRound(model, each)) : clips;
+    const faced = back ? clips.map(each => turnedRound(model, each)) : clips;
     made = walk.fromMotion(model, motion, faced, parts, { pose: which, near, turned: Boolean(turned), ...(faced !== clips && { bound: turnedRound(model, { frames: 1, values: pose.boundValues(model) }).values }), style });
     if (made && (made.unlike > UNLIKE || made.torn > TORN || made.adrift > ADRIFT || made.unlike + made.adrift > EITHER)) made = null;
     if (made && faced !== clips) made.stand ||= faced[0];
     // (one that doesn't run as the 3DS games' does walks faster)
     if (made && /-walks/.test(hint)) made.run = null;
   }
-  made ||= ownWalk(model, clips || source.clips.map(bent), parts);
+  made ||= ownWalk(model, [getIdle()], parts);
   if (rig) {
     const all = () => true;
     for (const each of ['walk', 'run', 'stand']) if (made[each]) made[each] = { ...made[each], values: snag.withTargets(model, rig, { ...made[each], samples: made[each].frames }, all).values };
@@ -82,7 +97,7 @@ function make(source, motion, hash) {
 
 // A clip of a model's walk or run as hsd-model.js parseClip gives the others, its face and flames as in its idle
 function clip(pkx, motion, which) {
-  const source = read(pkx), made = make(source, motion, hashOf(pkx)), { idle } = source;
+  const source = read(pkx, { materials: true }), made = make(source, motion, hashOf(pkx)), { idle } = source;
   const chosen = made[which] || made.walk, { frames, values } = chosen;
   const looped = (from, each) => {
     const out = new Float32Array(frames * each);
@@ -109,8 +124,15 @@ function keep(folder, pkx, { national = 0, form = 0, female = false } = {}, find
   const stands = (made.stand || source.idle).values.subarray(0, source.model.joints.length * 9);
   const bounds = pose.boundsOf(pose.vertices(source.model, pose.worlds(source.model.joints, stands), 600));
   const blob = walkFile.blobOf(source.model, made, source.idle, bounds);
-  fs.writeFileSync(`${file}.part`, blob);
-  fs.renameSync(`${file}.part`, file);
+  // Unique temp file per worker thread so two workers hitting the same skeleton hash never collide on rename
+  const part = `${file}.${process.pid}.${threadId}.part`;
+  fs.writeFileSync(part, blob);
+  try { fs.renameSync(part, file); }
+  catch (error) {
+    try { fs.rmSync(part, { force: true }); } catch { /* already gone */ }
+    if (!fs.existsSync(file)) throw error;
+    return false;
+  }
   return true;
 }
 
@@ -143,7 +165,7 @@ function tidy(folder) {
   for (const name of names) {
     const found = KEPT.exec(name);
     if (found && Number(found[2]) === VERSION && (!found[3] || Number(found[3]) === MOTIONS_VERSION)) continue;
-    if (found || name.endsWith('.walk.part')) { try { fs.rmSync(path.join(folder, name), { force: true }); } catch { /* in use */ } }
+    if (found || /\.walk(?:\.\d+\.\d+)?\.part$/.test(name)) { try { fs.rmSync(path.join(folder, name), { force: true }); } catch { /* in use */ } }
   }
 }
 

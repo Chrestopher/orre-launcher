@@ -286,9 +286,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Every Pokémon's battle model is drawn at the size its personality gives it, in both games, Microscopic to Gigantic
     // (host/pokemonsize.c). Off unless turned on.
     pokemonSizes: Boolean(input.pokemonSizes),
-    // The first Pokémon in the party walks after the player in the field, in both games (host/follower.c). On unless
-    // turned off.
-    pokemonFollow: input.pokemonFollow !== false,
+    // The first Pokémon in the party walks after the player in the field, in both games (host/follower.c). Off unless
+    // turned on.
+    pokemonFollow: Boolean(input.pokemonFollow),
     // XD: a Poké Spot draws from every Pokémon a player could find in the wild, not only its own three. Off unless chosen.
     pokeSpotPool: input.pokeSpotPool !== false,
     // A New Game asks who to play as (Wes, or a Game Boy Advance hero Mt. Battle shows) before the name, and the save
@@ -939,6 +939,7 @@ const ITEM_ICONS_VERSION = 1;   // item_icons.py VERSION: they're made again whe
 function walksScript() { return launcherScript(path.join('3ds2pkx', 'walks.py')); }
 function walksCommand(rom, out, platform = process.platform, environment = process.env) {
   const args = [walksScript(), rom, out];
+  environment = withConverterJobs(environment, 'WALKS_JOBS');
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
   const { msys } = msysBash(environment);
   return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };

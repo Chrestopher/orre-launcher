@@ -13,6 +13,7 @@ const games = require('./games');
 const pbrDisc = require('./pbr-disc');
 const usumRom = require('./usum-rom');
 const { VERSION: WALK_MOTIONS_VERSION } = require('./walk-motions');
+const { keepParallel: keepWalksParallel } = require('./walk-pool');
 const saves = require('./saves');
 const gciSave = require('./gci-save');
 const buildTools = require('./build-tools');
@@ -1830,13 +1831,17 @@ function walkModels() {
 }
 
 let walksRun = null, walksAgain = false;
+const activeWalkWorkers = new Set();
 function ensureWalks() {
   if (!supports('follower') || !config.settings.pokemonFollow || !config.rom || !fs.existsSync(config.rom)) return Promise.resolve();
   if (walksRun) { walksAgain = true; return walksRun; }
   walksRun = (async () => {
     try {
       await ensureWalkMotions();
-      const { made, problems, kept } = await askWalks({ keep: walkModels(), folder: walksFolder(), motions: walkMotionsReady() ? walkMotionsFile() : null, out: walksFile() }, tellWalks);
+      const { made, problems, kept } = await keepWalksParallel({
+        jobs: walkModels(), folder: walksFolder(), motions: walkMotionsReady() ? walkMotionsFile() : null,
+        out: walksFile(), onProgress: tellWalks, activeWorkers: activeWalkWorkers
+      });
       if (made) log(`Pokémon walks: ${made} made${problems ? ` (${problems} couldn't be)` : ''}; the Pokémon that follows you has ${kept} to walk by.`);
     } catch (error) { if (!quitting) log(`Pokémon walks couldn't be made (${error.message}): the Pokémon that follows you plays its idle.`); }
     finally {
@@ -6353,6 +6358,9 @@ let quitting = false;
 app.on('before-quit', () => {
   quitting = true;
   for (const child of walkReaders) { try { child.kill(); } catch (_) { /* done already */ } }
+  for (const worker of activeWalkWorkers) { try { worker.terminate(); } catch (_) { /* done already */ } }
+  activeWalkWorkers.clear();
+  if (walkWorker) { try { walkWorker.terminate(); } catch (_) { /* done already */ } walkWorker = null; }
   flushPartialOutput();
   jukeboxStopWorker();
   // Stop an in-flight compiler before another launcher process can recover it.

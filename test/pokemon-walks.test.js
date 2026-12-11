@@ -13,6 +13,8 @@ const walk = require('../src/pokemon-walk');
 const walkFile = require('../src/walk-file');
 const walks = require('../src/walks');
 const motions = require('../src/walk-motions');
+const { walkWorkerCount } = require('../src/walk-pool');
+const port = require('../src/port');
 const { ownWalk } = require('../src/own-walk');
 
 // A Pokémon on two legs: each joint's name, the one it's on, and its place. Thighs, shins and feet, a body, a head.
@@ -272,5 +274,29 @@ test('the walks kept: the 3DS games\' before a made-up one, and none an older la
     assert.equal(fs.readFileSync(out)[0x20], 2);
     walks.tidy(folder);
     assert.deepEqual(fs.readdirSync(folder).filter(name => name.endsWith('.walk')).sort(), [walks.keptName(hash, true), walks.keptName(hash, false)].sort());
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('parallel walk worker sizing matches model making and honors WALKS_JOBS', () => {
+  assert.equal(walkWorkerCount(0, {}), 0);
+  assert.equal(walkWorkerCount(1, {}), 1);
+  assert.equal(walkWorkerCount(10, { WALKS_JOBS: '3' }), 3);
+  assert.equal(walkWorkerCount(2, { WALKS_JOBS: '8' }), 2);
+  assert.equal(walkWorkerCount(50, { WALKS_JOBS: '32' }), 16);
+  const cmd = port.walksCommand('/tmp/rom.3ds', '/tmp/walks.bin', 'linux', {});
+  assert.ok(Number(cmd.env.WALKS_JOBS) >= 1 && Number(cmd.env.WALKS_JOBS) <= 16);
+  const explicit = port.walksCommand('/tmp/rom.3ds', '/tmp/walks.bin', 'linux', { WALKS_JOBS: '2' });
+  assert.equal(explicit.env.WALKS_JOBS, '2');
+});
+
+test('tidy removes stale per-worker partial walk files', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'walks-'));
+  try {
+    const keep = walks.keptName('00000000000000ab', true);
+    fs.writeFileSync(path.join(folder, keep), Buffer.alloc(16));
+    fs.writeFileSync(path.join(folder, `${keep}.part`), Buffer.alloc(8));
+    fs.writeFileSync(path.join(folder, `${keep}.1234.2.part`), Buffer.alloc(8));
+    walks.tidy(folder);
+    assert.deepEqual(fs.readdirSync(folder), [keep]);
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
