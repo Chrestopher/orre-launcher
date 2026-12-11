@@ -1893,7 +1893,16 @@ function formModelFile(folder, look) {
   return path.join(folder, 'forms', name, shiny ? FILES.modelShiny : FILES.model);
 }
 
-module.exports = { DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
+// Which of the 3DS games' forms a look formLooks gave is: { form, female }
+function formNumber(folder, look) {
+  const name = String(look).slice(FORM_LOOK.length).split(':')[0];
+  let listed = [];
+  try { listed = JSON.parse(fs.readFileSync(path.join(folder, 'forms', 'forms.json'), 'utf8')); } catch (_) { /* none made */ }
+  const each = Array.isArray(listed) ? listed.find(item => item?.folder === name) : null;
+  return { form: Number(each?.form) || 0, female: Boolean(each?.female) };
+}
+
+module.exports = { formNumber, DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
   decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
   exportSpec, packTables, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's

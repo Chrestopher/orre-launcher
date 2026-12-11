@@ -463,6 +463,12 @@ test('Battle lighting is on unless turned off, in Colosseum and XD', () => {
   delete process.env.COLO_BATTLE_LIGHT;
   try {
     assert.equal(port.normalizeSettings({}).battleLighting, true);
+    // the Pokémon that follows the player: off unless turned on, in both games
+    assert.equal(port.normalizeSettings({}).pokemonFollow, false);
+    assert.equal(env({}).COLO_FOLLOWER, undefined);
+    assert.equal(env({}, { game: 'xd' }).COLO_FOLLOWER, undefined);
+    assert.equal(env({ pokemonFollow: true }).COLO_FOLLOWER, '1');
+    assert.equal(env({ pokemonFollow: true }, { game: 'xd' }).COLO_FOLLOWER, '1');
     assert.equal(env({}).COLO_BATTLE_LIGHT, undefined, 'unset is on in the game');
     assert.equal(env({ battleLighting: false }).COLO_BATTLE_LIGHT, '0');
     assert.equal(env({ battleLighting: false }, { game: 'xd' }).COLO_BATTLE_LIGHT, '0');

@@ -178,7 +178,7 @@ function generationSettings(input) {
 // save them while the game is being set up. Only these are taken from the input; new battle rules start from their
 // preset, as Settings does.
 const GUIDE_SETTINGS = ['generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'battleRules', 'randomizer', 'randomizerShadow', 'randomizerStarters',
-  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'expAll', 'healAfterBattle',
+  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'pokemonFollow', 'expAll', 'healAfterBattle',
   'infiniteTms', 'skipMovies', 'chooseHero', 'chooseStarters', 'moveRelearner', 'coop', 'ownModels', 'gen4Models', 'laterModels'];
 function withGuideSettings(settings, input = {}, platform = process.platform, arch = gameArch()) {
   const merged = { ...settings };
@@ -286,6 +286,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Every Pokémon's battle model is drawn at the size its personality gives it, in both games, Microscopic to Gigantic
     // (host/pokemonsize.c). Off unless turned on.
     pokemonSizes: Boolean(input.pokemonSizes),
+    // The first Pokémon in the party walks after the player in the field, in both games (host/follower.c). Off unless
+    // turned on.
+    pokemonFollow: Boolean(input.pokemonFollow),
     // XD: a Poké Spot draws from every Pokémon a player could find in the wild, not only its own three. Off unless chosen.
     pokeSpotPool: input.pokeSpotPool !== false,
     // A New Game asks who to play as (Wes, or a Game Boy Advance hero Mt. Battle shows) before the name, and the save
@@ -512,6 +515,7 @@ const FEATURE_ENVIRONMENT = {
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
   pokemonSizes: ['COLO_POKEMON_SIZES'],
+  follower: ['COLO_FOLLOWER', 'COLO_POKEMON_WALKS'],
   muteAlarm: ['COLO_MUTE_ALARM'],
   mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
@@ -604,6 +608,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
   if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
+  if (settings.pokemonFollow) env.COLO_FOLLOWER = '1';
   if (settings.pokeSpotPool === false) env.COLO_POKESPOT_POOL = '0';
   if (settings.chooseHero === false) env.COLO_CHOOSE_HERO = '0';
   env.COLO_COOP = settings.coop === false ? '0' : '1';
@@ -929,6 +934,17 @@ function usumModelsCommand(rom, work, numbers, platform = process.platform, envi
 // The bag's and shops' item pictures (the port's host/itemsprites.c, COLO_ITEM_SPRITES), from the same 3DS ROM:
 // scripts/3ds2pkx/item_icons.py writes them to `out`, item-icons-version.txt last, which says they're made.
 const ITEM_ICONS_VERSION = 1;   // item_icons.py VERSION: they're made again when it changes
+// Every Pokémon's walk and run in the player's 3DS ROM (scripts/3ds2pkx/walks.py), for the Pokémon that follows the
+// player and the Pokédex (src/walks.js)
+function walksScript() { return launcherScript(path.join('3ds2pkx', 'walks.py')); }
+function walksCommand(rom, out, platform = process.platform, environment = process.env) {
+  const args = [walksScript(), rom, out];
+  environment = withConverterJobs(environment, 'WALKS_JOBS');
+  if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
+  const { msys } = msysBash(environment);
+  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
+}
+
 function itemIconsScript() { return launcherScript(path.join('3ds2pkx', 'item_icons.py')); }
 function itemIconsReady(out) {
   try { return parseInt(fs.readFileSync(path.join(out, 'item-icons-version.txt'), 'utf8'), 10) === ITEM_ICONS_VERSION; }
@@ -1012,4 +1028,4 @@ module.exports = { difficultyValue, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, US
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
   gameBuildEnvironment, buildCommand, buildJobs, converterJobs, availableMemory, macAvailableMemory, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
-  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
+  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, walksScript, walksCommand, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };

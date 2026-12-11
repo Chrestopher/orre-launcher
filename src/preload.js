@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld('colo', {
   battleData: () => ipcRenderer.invoke('battle-data'),
   pokedexModel: (key, form) => ipcRenderer.invoke('pokedex-model', key, form),
   pokedexClip: (key, form, index) => ipcRenderer.invoke('pokedex-clip', key, form, index),
+  pokedexWalk: (key, form, which) => ipcRenderer.invoke('pokedex-walk', key, form, which),
   jukeboxLudicoloModel: () => ipcRenderer.invoke('jukebox-ludicolo-model'),
   jukeboxLudicoloClip: index => ipcRenderer.invoke('jukebox-ludicolo-clip', index),
   jukeboxGame: () => ipcRenderer.invoke('jukebox-game'),
@@ -189,5 +190,6 @@ contextBridge.exposeInMainWorld('colo', {
   onAppUpdate: callback => ipcRenderer.on('app-update', (_event, value) => callback(value)),
   onUsage: callback => ipcRenderer.on('usage', (_event, value) => callback(value)),
   onOnline: callback => ipcRenderer.on('online', (_event, value) => callback(value)),
+  onWalks: callback => ipcRenderer.on('walks', (_event, status) => callback(status)),
   onSettingsChanged: callback => ipcRenderer.on('settings-changed', () => callback()),
 });
