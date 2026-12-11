@@ -771,6 +771,8 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
       percent: null, startedAt: Date.now(), game: isGame };
     broadcast('activity', activityState());
     const recent = [], readActivity = createActivityReader();
+    // Where the compiler crashed (build-tools.js compilerCrashSite): a build can crash at more places than `recent` holds
+    const crashSites = new Set();
     // The crash report's FATAL line can be more than 80 lines back by the time the game has closed
     let stopReason = '';
     // The game's [presence] lines go to Discord, not the activity log; a
@@ -786,6 +788,8 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
       if (!value) return;
       if (isGame && !stopReason) stopReason = gameStopReason(value);
       if (recent.push(value) > 80) recent.shift();
+      const crashSite = isGame ? null : buildTools.compilerCrashSite(value);
+      if (crashSite && crashSites.size < 500) crashSites.add(crashSite);
       const progress = isGame ? null : readActivity(value);
       if (progress && active && active.child === child) {
         Object.assign(active, progress);
@@ -802,7 +806,8 @@ async function launch(command, args, options = {}, label = 'Task', isGame = fals
       return { ok: true, softReset: true };
     }
     if (code !== 0 || signal) {
-      throw Object.assign(new Error(failureMessage(label, { code, signal }, recent, { game: isGame, stopReason })), { exitCode: code, output: recent.slice() });
+      throw Object.assign(new Error(failureMessage(label, { code, signal }, recent, { game: isGame, stopReason })), { exitCode: code, output: recent.slice(),
+        ...(crashSites.size ? { crashSites: [...crashSites] } : {}) });
     }
     log(`✓ ${label} finished`);
     return { ok: true };
@@ -881,9 +886,30 @@ function requireBuildablePath(root) {
   throw new Error(problem.message);
 }
 
-async function ensureBuildTools() {
-  await prepareBuildTools();
+// `repair` sets the prepared tools up again even when they are there (`compared`: build-tools.js prepare).
+async function ensureBuildTools({ repair = false, compared = null } = {}) {
+  await prepareBuildTools({ repair, compared });
   shieldBuildTools();
+}
+
+// The build tools, set up again once a run of the launcher after their compiler crashed at the same places in two
+// builds (build-tools.js buildSteadily). Throws the error to show when it can't be done, or was before.
+let compilerRepaired = false;
+async function repairBuildTools(error) {
+  const problem = details => buildTools.compilerCrashError(error, { ...details, folder: buildToolsFolder() });
+  if (toolsStatus().mode === 'own') throw problem({ own: true });
+  if (compilerRepaired) throw problem({ repaired: true });
+  let changed = null;
+  try { await ensureBuildTools({ repair: true, compared: files => { changed = files; } }); }
+  catch (caught) { throw hintedError(caught) || problem({ failed: caught.message }); }
+  compilerRepaired = true;
+  if (changed?.length) log(`Damaged build tools replaced: ${changed.slice(0, 8).map(file => path.basename(file)).join(', ')}` +
+    `${changed.length > 8 ? ` and ${changed.length - 8} more` : ''}. Building again…`);
+  else log(changed ? 'None of the build tools\' programs had changed on the disk. Building again with the fresh ones…'
+    : 'The build tools are set up again. Building again…');
+  if (changed && !changed.length) return;
+  // what the damaged compiler did finish may be wrong too
+  await compilerCache.clear(app.getPath('userData')).catch(caught => log(`Could not empty the compiler cache: ${caught.message}`));
 }
 
 // Another program's same-named DLLs in System32 stand in for the build tools'
@@ -915,12 +941,12 @@ function systemDllList(files) {
   return `${names.join(', ')} in ${folders.join(' and ')}`;
 }
 
-async function prepareBuildTools() {
+async function prepareBuildTools({ repair = false, compared = null } = {}) {
   requireBuildablePath();
   if (preparingTools) throw new Error('Wait for build tools to finish preparing.');
   if (active) throw new Error(`Wait for ${active.label} to finish, or stop it first.`);
   const userData = app.getPath('userData');
-  const forcePrivate = process.env.COLO_FORCE_PRIVATE_TOOLS === '1';
+  const forcePrivate = repair || process.env.COLO_FORCE_PRIVATE_TOOLS === '1';
   if (process.platform === 'darwin') {
     preparingTools = true;
     try {
@@ -930,7 +956,7 @@ async function prepareBuildTools() {
     } finally { preparingTools = false; }
   }
   const found = toolsStatus();
-  if (found.mode === 'private' || (!forcePrivate && found.ready)) return;
+  if (!repair && (found.mode === 'private' || (!forcePrivate && found.ready))) return;
   preparingTools = true;
   const startedAt = Date.now();
   log(`Downloading build tools to ${path.dirname(buildTools.rootFor(userData))}.`);
@@ -938,7 +964,7 @@ async function prepareBuildTools() {
   broadcast('activity', { label: active.label, detail: active.detail, percent: null, startedAt });
   try {
     await buildTools.prepare(userData, {
-      forcePrivate,
+      forcePrivate, compared,
       progress(percent, detail) {
         if (!active || active.child) return;
         if (detail && detail !== active.detail) log(detail);
@@ -1119,11 +1145,13 @@ async function build(forceFresh = false) {
         { source, toolFolder: toolsStatus().mode === 'own' ? null : buildTools.rootFor(app.getPath('userData')) });
     };
     // Windows failing to start one of the build's programs (0xC0000142), and a build that stops at random steps, as
-    // on a PC that isn't stable under full load, run again with fewer jobs (build-tools.js buildSteadily); the compiler
-    // cache keeps what each try compiled, and Ninja carries on where it stopped.
+    // on a PC that isn't stable under full load, run again with fewer jobs (build-tools.js buildSteadily), and with the
+    // build tools set up again when the compiler crashes at the same places twice; the compiler cache keeps what each
+    // try compiled, and Ninja carries on where it stopped.
     const steady = { jobs: Number(env.JOBS) || 2, failures: [] };
     const compileSteadily = buildEnv => buildTools.buildSteadily(jobs => compile({ ...buildEnv, JOBS: String(jobs) }), steady,
-      { stopped: wasStopped, toolsMissing: () => Boolean(buildTools.missingTools(app.getPath('userData'))?.length), log, dllRetries: DLL_INIT_RETRIES });
+      { stopped: wasStopped, toolsMissing: () => Boolean(buildTools.missingTools(app.getPath('userData'))?.length), log, dllRetries: DLL_INIT_RETRIES,
+        repairTools: repairBuildTools, folder: buildToolsFolder() });
     const startedAt = Date.now();
     try { result = await compileSteadily(env); }
     catch (error) {

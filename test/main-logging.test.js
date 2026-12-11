@@ -38,7 +38,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     } }),
     setTimeout, setInterval, module: { exports: {} } };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') +
-    '\nmodule.exports = { launch, capture, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
+    '\nmodule.exports = { launch, capture, repairBuildTools, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
   return { ...context.module.exports, root, appEvents, processEvents, consoleEvents, handlers, copied };
 }
 
@@ -344,4 +344,41 @@ test('every call of crossLater passes the room\'s rules', () => {
   const calls = [...source.matchAll(/(?<!function )crossLater\(([^)]*)\)/g)].map(match => match[1].trim());
   assert.ok(calls.length >= 3);
   assert.deepEqual(calls.filter(argument => !argument), []);
+});
+
+test('a failed build says every place the compiler crashed, past the lines its error keeps', async t => {
+  const runtime = main(t);
+  const script = "for (let i = 0; i < 20; i++) { console.log(`/game/host/file${i}.c:${i}:5: internal compiler error: Segmentation fault`); for (let j = 0; j < 8; j++) console.log('note'); } process.exit(1);";
+  await assert.rejects(runtime.launch(process.execPath, ['-e', script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }, 'Build Pokémon Colosseum'), error => {
+    assert.equal(error.output.length, 80);
+    assert.equal(error.crashSites.length, 20);
+    assert.equal(error.crashSites[0], '/game/host/file0.c:0:5');
+    return true;
+  });
+});
+
+test('damaged build tools are set up again once a run, and what could not be done is said', async t => {
+  const tools = require('../src/build-tools');
+  const prepared = [], { prepare } = tools;
+  t.after(() => { tools.prepare = prepare; });
+  const crash = Object.assign(new Error('x'), { output: ['C:/game/host/card.c:477:5: internal compiler error: Segmentation fault'] });
+  const runtime = main(t, { platform: 'win32' });
+  runtime.setConfig({ settings: {} });
+
+  tools.prepare = async () => { throw new Error('build tool download timed out.'); };
+  await assert.rejects(runtime.repairBuildTools(crash), error => error.buildHint === 'damaged-compiler' &&
+    /\(card\.c:477\).+could not set the build tools up again: build tool download timed out\./.test(error.message));
+
+  const cached = path.join(runtime.root, 'compiler-cache', 'units', 'ab', 'unit.o');
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached, 'made by the damaged compiler');
+  tools.prepare = async (userData, options) => { prepared.push(options.forcePrivate); options.compared([path.join('msys64', 'mingw64', 'cc1.exe')]); };
+  await runtime.repairBuildTools(crash);
+  assert.deepEqual(prepared, [true]);
+  assert.equal(runtime.activityLog.snapshot().at(-1).text, 'Damaged build tools replaced: cc1.exe. Building again…');
+  assert.equal(fs.existsSync(cached), false);
+
+  // Another build in the same run doesn't download them a second time.
+  await assert.rejects(runtime.repairBuildTools(crash), /even after the launcher set it up again/);
+  assert.deepEqual(prepared, [true]);
 });
