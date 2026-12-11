@@ -7,7 +7,8 @@
       "Fixed the dots on the Randomizer tab's dice icon in Settings, which showed as empty rings.",
       "3DS Pokémon models: shiny Pokémon have their own flames and glows, such as shiny Ponyta's blue fire, and Snivy, Pidove and others no longer vanish from the Strategy Memo or look tiny in it. The launcher offers to make the models again.",
       "Fixed long notes in What's new being cut off in the middle of a sentence.",
-      "When the compiler crashes at the same places every time it builds the game, the launcher no longer blames an unstable PC: its build tools are damaged, so it downloads and sets them up again, then builds once more."
+      "When the compiler crashes at the same places every time it builds the game, the launcher no longer blames an unstable PC: its build tools are damaged, so it downloads and sets them up again, then builds once more.",
+      "When the graphics driver stops and resets under Vulkan (\"the device was lost\"), the error and Send logs now have a Use OpenGL and play again button, which changes the renderer for you."
     ],
     "game": [
       "Fixed Colosseum crashing when you opened a Fairy-type Pokémon in the Strategy Memo.",

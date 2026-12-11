@@ -30,7 +30,7 @@
       </div>
     </header>
 
-    <div id="message" class="message" role="status" hidden><span id="message-text"></span><button id="message-view-log" class="message-log-button" hidden>View activity</button><button id="message-close" class="message-close" aria-label="Dismiss message">×</button></div>
+    <div id="message" class="message" role="status" hidden><span id="message-text"></span><button id="message-opengl" class="solid message-action" hidden>Use OpenGL and play again</button><button id="message-view-log" class="message-log-button" hidden>View activity</button><button id="message-close" class="message-close" aria-label="Dismiss message">×</button></div>
     <nav class="nav-bar" aria-label="Launcher">
       <button id="nav-play" class="nav-tab active" aria-current="page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg><span>Play</span></button>
       <button id="nav-saves" class="nav-tab" title="Saved games"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h10l3 3v11H4z"/><path d="M7 3v4h6V3M7 17v-5h7v5"/></svg><span>Saves</span></button>
@@ -937,6 +937,7 @@
       <div class="modal-body">
         <label id="report-logs-note-box" class="report-logs-field report-logs-note"><span id="report-logs-note-label">What were you doing when it happened?</span><small>A sentence or two tells the developers where to look in the log.</small><textarea id="report-logs-note" rows="4" maxlength="1500"></textarea></label>
         <pre id="report-logs-error" class="report-logs-error" hidden></pre>
+        <div id="report-logs-opengl" class="report-logs-fix" hidden><span>OpenGL may run better on this computer. You can change it back under Settings → Graphics → Renderer.</span><button id="report-logs-use-opengl" class="solid">Use OpenGL and play again</button></div>
         <label class="report-logs-field"><span>Your Discord name, if you'd like a reply <small>Optional</small></span><input id="report-logs-contact" type="text" maxlength="100" autocomplete="off" spellcheck="false"></label>
         <p id="report-logs-includes" class="report-logs-includes"></p>
         <label id="report-logs-never-row" class="report-logs-never"><input id="report-logs-never" type="checkbox"> Don't offer to send logs again (Settings → Launcher can turn it back on)</label>

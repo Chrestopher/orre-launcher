@@ -34,7 +34,7 @@ const changelog = require('./changelog');
 const onlineVersions = require('./online-versions');
 const { cleanOutputLine, createActivityReader } = require('./progress');
 const { createActivityLog, formatEntry } = require('./activity-log');
-const { observeProcess, exitDescription, failureMessage, gameStopReason, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
+const { observeProcess, exitDescription, failureMessage, gameStopReason, vulkanDeviceLost, taskEnvironment, spawnFailed, inspectProgram, spawnDetails,
   spawnFailureMessage } = require('./process-output');
 const { createSessionLog } = require('./session-log');
 const displayScale = require('./display-scale');
@@ -412,6 +412,7 @@ async function exclusive(label, callback, newLog = false) {
     broadcast('log-reset', activityLog.resetSequence());
     sessionLog.reset();
     clearReportOffer(); // the log it would send is gone
+    offerOpengl(null);
   }
   operation = { label, detail: 'Starting…', percent: null, startedAt: Date.now() };
   const startedAt = operation.startedAt;
@@ -2327,6 +2328,25 @@ function noteCrashReport(error, since) {
   error.message += ' Settings → Launcher can copy its crash report for a bug report.';
 }
 
+// --- OpenGL, offered where the game's error shows after Vulkan lost the graphics device: the message and Send logs each
+// get a button for it. `again` is what the button then plays with: the launcher's own 'play' or 'playPrevious', or null
+// for a game with another player, whose room is gone. Offered for the last stop only, until something else plays.
+let openglOffer = null;
+function offerOpengl(error, again = null) {
+  if (!error && !openglOffer) return;
+  openglOffer = error && { id: logReport.newId(), message: String(error.message || error), again };
+  broadcast('opengl-offer', openglOffer);
+}
+function useOpengl(id) {
+  if (operation || active) throw new Error('Finish the current task before changing settings.');
+  if (!openglOffer || openglOffer.id !== id) throw new Error('Choose OpenGL under Settings → Graphics → Renderer.');
+  config.settings = port.normalizeSettings({ ...config.settings, renderer: 'opengl' });
+  saveConfig();
+  log('The game now draws with OpenGL. Vulkan is under Settings → Graphics → Renderer.');
+  offerOpengl(null);
+  return state();
+}
+
 // --- Send logs (log-report.js): a crashed game or a failed step offers to send the session's log, and the game's crash
 // report, to the developers. One offer at a time, the newest; the player can turn the offers off (offerLogReports).
 let reportOffer = null;
@@ -2931,6 +2951,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
     // Stop game ends it on purpose: that is no failure to report.
     if (!wasStopped(startedAt)) {
       noteCrashReport(error, startedAt);
+      if (own.renderer === 'vulkan' && vulkanDeviceLost(error)) offerOpengl(error,
+        battle || playingTogether ? null : installation && installation === config.previousInstall ? 'playPrevious' : 'play');
       throw error;
     }
     log('Stopped the game.');
@@ -4993,7 +5015,7 @@ function state() {
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
-    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(),
+    crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(), openglOffer,
     // The run on the memory card, and whether the game on disk can play one.
     randomizerSave: rSave, randomizerReady: rReady,
     randomizerApply: rCanApply ? {
@@ -6083,6 +6105,7 @@ function registerHandlers() {
   });
   ipcMain.handle('report-offer-manual', () => manualReportOffer());
   ipcMain.handle('send-report', (_event, input) => sendReport(input));
+  ipcMain.handle('use-opengl', (_event, id) => useOpengl(id));
   ipcMain.handle('dismiss-report', (_event, input) => dismissReport(input));
   ipcMain.handle('open-crash-reports', () => {
     fs.mkdirSync(crashReports.directory(), { recursive: true });

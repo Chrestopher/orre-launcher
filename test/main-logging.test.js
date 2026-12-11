@@ -17,7 +17,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     clipboard: { writeText: text => copied.push(text) },
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
     app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} }, on: (name, handler) => { appEvents[name] = handler; },
-    whenReady: () => ({ then() {} }), getPath: () => root },
+    whenReady: () => ({ then() {} }), getPath: () => root, getVersion: () => '0.0.0' },
     screen: { getPrimaryDisplay: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), getDisplayMatching: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), on() {} } };
   electron.BrowserWindow = class {
     webContents = { send() {}, setWindowOpenHandler() {}, on: (name, handler) => { consoleEvents[name] = handler; } };
@@ -38,7 +38,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     } }),
     setTimeout, setInterval, module: { exports: {} } };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') +
-    '\nmodule.exports = { launch, capture, repairBuildTools, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
+    '\nmodule.exports = { launch, capture, repairBuildTools, offerOpengl, loadConfig, getConfig: () => config, getOffer: () => openglOffer, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
   return { ...context.module.exports, root, appEvents, processEvents, consoleEvents, handlers, copied };
 }
 
@@ -381,4 +381,24 @@ test('damaged build tools are set up again once a run, and what could not be don
   // Another build in the same run doesn't download them a second time.
   await assert.rejects(runtime.repairBuildTools(crash), /even after the launcher set it up again/);
   assert.deepEqual(prepared, [true]);
+});
+
+test('Use OpenGL saves the renderer, for the stop it was offered for only', t => {
+  const runtime = main(t);
+  runtime.registerHandlers();
+  runtime.loadConfig();
+  runtime.getConfig().settings.renderer = 'vulkan';
+  const use = id => runtime.handlers['use-opengl'](null, id);
+  assert.throws(() => use('a1'), /Settings → Graphics → Renderer/);
+  runtime.offerOpengl(new Error('Vulkan: the device was lost'), 'play');
+  const offer = runtime.getOffer();
+  assert.deepEqual({ message: offer.message, again: offer.again }, { message: 'Vulkan: the device was lost', again: 'play' });
+  assert.throws(() => use('another'), /Settings → Graphics → Renderer/);
+  assert.equal(runtime.getConfig().settings.renderer, 'vulkan');
+  const state = use(offer.id);
+  assert.equal(state.config.settings.renderer, 'opengl');
+  assert.equal(state.openglOffer, null);
+  runtime.loadConfig();
+  assert.equal(runtime.getConfig().settings.renderer, 'opengl');
+  assert.throws(() => use(offer.id), /Settings → Graphics → Renderer/);
 });
