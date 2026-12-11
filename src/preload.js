@@ -168,6 +168,8 @@ contextBridge.exposeInMainWorld('colo', {
   openCrashReports: () => ipcRenderer.invoke('open-crash-reports'),
   manualReportOffer: () => ipcRenderer.invoke('report-offer-manual'),
   sendReport: input => ipcRenderer.invoke('send-report', input),
+  useOpengl: id => ipcRenderer.invoke('use-opengl', id),
+  onOpenglOffer: callback => ipcRenderer.on('opengl-offer', (_event, offer) => callback(offer)),
   dismissReport: input => ipcRenderer.invoke('dismiss-report', input),
   onReportOffer: callback => ipcRenderer.on('report-offer', (_event, offer) => callback(offer)),
   checkAppUpdate: () => ipcRenderer.invoke('check-app-update'),

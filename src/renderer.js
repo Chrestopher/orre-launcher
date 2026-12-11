@@ -6,6 +6,7 @@ let changing = false;
 let wizardStep = null;
 // The failure of a game `--play` started, shown once when the launcher opens instead.
 let directPlayShown = null;
+let openglOffer = null; // main.js offerOpengl
 let setupPending = false;
 // The setup guide's page, and what finishing it does next (openSetupGuide)
 let guidePage = 0, guideThen = null;
@@ -720,6 +721,7 @@ function setMessage(text, error = false) {
   const box = $('message');
   $('message-text').textContent = text || '';
   $('message-view-log').hidden = !error || !text;
+  renderOpenglOffer();
   box.hidden = !text;
   box.classList.toggle('error', error);
   if (text && error) {
@@ -1339,6 +1341,7 @@ function refresh(data) {
   $('graphicsPreset').value = config.settings.graphicsPreset || 'custom';
   renderPreset();
   renderCrashReports(data.crashReports);
+  if (data.openglOffer) { openglOffer = data.openglOffer; renderOpenglOffer(); }
   if (data.reportOffer) showReportOffer(data.reportOffer);
   if (data.directPlayFailure && data.directPlayFailure !== directPlayShown) setMessage(directPlayShown = data.directPlayFailure, true);
   renderTheme();
@@ -2388,6 +2391,7 @@ function showReportOffer(offer) {
     : 'Sending the logs to the developers helps them find and fix it. Nothing is sent unless you choose Send logs.';
   $('report-logs-error').hidden = !offer.message;
   $('report-logs-error').textContent = offer.message || '';
+  renderOpenglOffer();
   $('report-logs-note').value = '';
   const [noteLabel, notePlaceholder] = REPORT_NOTE[offer.kind] || REPORT_NOTE.step;
   $('report-logs-note-label').textContent = noteLabel;
@@ -2443,6 +2447,34 @@ $('report-logs-send').addEventListener('click', async () => {
     $('report-logs-send').disabled = false;
   }
 });
+
+// Use OpenGL, after Vulkan lost the graphics device (main.js offerOpengl): a button beside the error it was offered for,
+// in the message and in Send logs.
+function renderOpenglOffer() {
+  const offeredFor = text => Boolean(openglOffer && text === openglOffer.message);
+  for (const id of ['message-opengl', 'report-logs-use-opengl']) $(id).textContent = openglOffer?.again ? 'Use OpenGL and play again' : 'Use OpenGL';
+  $('message-opengl').hidden = !offeredFor($('message-text').textContent);
+  $('report-logs-opengl').hidden = !offeredFor(reportOffer?.message);
+}
+async function useOpengl() {
+  const offer = openglOffer;
+  if (!offer) return;
+  openglOffer = current.openglOffer = null;
+  if ($('report-logs').open) $('report-logs').close();
+  setMessage('');
+  try { refresh(await window.colo.useOpengl(offer.id)); }
+  catch (error) { showError(error); return; }
+  if (offer.again) await action(offer.again);
+  else setMessage('The game now draws with OpenGL.');
+}
+$('message-opengl').addEventListener('click', useOpengl);
+$('report-logs-use-opengl').addEventListener('click', useOpengl);
+window.colo.onOpenglOffer(offer => {
+  openglOffer = offer;
+  if (current) current.openglOffer = offer;
+  renderOpenglOffer();
+});
+
 $('send-logs').addEventListener('click', () => window.colo.manualReportOffer().then(showReportOffer).catch(showError));
 window.colo.onReportOffer(offer => showReportOffer(offer));
 $('get-installer').addEventListener('click', () => window.colo.openReleasesPage().catch(showError));
