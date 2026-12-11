@@ -11,6 +11,7 @@
       "When the graphics driver stops and resets under Vulkan (\"the device was lost\"), the error and Send logs now have a Use OpenGL and play again button, which changes the renderer for you."
     ],
     "game": [
+      "The Vulkan renderer does far less work in fields and battles, which should help most on Intel graphics; if the graphics driver still resets, the log now says more about why.",
       "Fixed Colosseum crashing when you opened a Fairy-type Pokémon in the Strategy Memo.",
       "Fixed Alolan Grimer showing white in Colosseum's Strategy Memo, PC and summary.",
       "Fixed later generations' moves with changing power, such as Heat Crash, Heavy Slam and Gyro Ball, doing almost no damage under Gen 3 rules, in both Colosseum and XD.",
