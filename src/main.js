@@ -4313,6 +4313,7 @@ function onlineState() {
   return { setup: config.online, mine: myOnlineVersions(), ready: onlineReadiness(), build: binaryReady() ? gameBuild().build : null, result: battleResult,
     story: storyState(), rulesSupported: binaryReady() && onlineFeatures(config.repo).rules,
     timersSupported: binaryReady() && onlineFeatures(config.repo).timers,
+    pickTimeSupported: binaryReady() && Boolean(onlineFeatures(config.repo).pickTime),
     // rooms for both games, with this game's build for them; Platinum's rules; the game's short name
     crossBuild: binaryReady() && onlineFeatures(config.repo).crossplay ? gameBuild(true).build : null,
     platinumSupported: !binaryReady() || onlineFeatures(config.repo).platinum, game: games.get(config.game).shortName,
@@ -4358,6 +4359,8 @@ function onlineFeatures(root, id = config.game) {
         // turn and battle timers, with the battle's clock shared between the games
         // (XD's own strings: an XD from before them logged Colosseum's without having either)
         timers: xd ? bytes.includes('online: XD turn timer') : bytes.includes('online: turn timer'),
+        // the room's time to choose with team preview (rules picktime=, both games), where it was always 90 seconds
+        pickTime: bytes.includes('online: time to choose'),
         // the screens around a battle, where the players pick their Pokémon with team preview
         picks: xd ? bytes.includes('online: XD picks, ') : bytes.includes('online: picks, '),
         // Pokémon Platinum's battle rules (src/generations.js), from the room's rules file: Colosseum's game has always
@@ -4785,7 +4788,7 @@ async function dressPlayers(start) {
 function sessionFeatures(cross) {
   const features = onlineFeatures(config.repo);
   // a room for both games is two games of one port commit, which have the same screens (host/xd/online.c and online.c)
-  return { rules: features.rules, picks: features.picks, crossplay: cross };
+  return { rules: features.rules, picks: features.picks, pickTime: features.pickTime, crossplay: cross };
 }
 
 function requireOnlineReady() {
@@ -4881,7 +4884,8 @@ function watchSession(session) {
     if (!battle) return;
     noteSet(message);
     battle.status = 'picking';
-    battle.preview = { players: message.players, size: message.rules.size, picked: null, deadline: Date.now() + PICK_SECONDS * 1000 };
+    const seconds = formats.normalize(message.rules).pickTime;
+    battle.preview = { players: message.players, size: message.rules.size, picked: null, deadline: seconds ? Date.now() + seconds * 1000 : null };
     battleResult = null;
     broadcastOnline();
     // the game that waited closes: the picks are here
@@ -4921,9 +4925,6 @@ function withProblems(error) {
   return error;
 }
 
-// How long each player has to pick, with team preview: then the first of their party go.
-const PICK_SECONDS = 90;
-
 function pickPokemon(order) {
   if (!battle?.preview || battle.preview.picked) return onlineState();
   const party = battle.preview.players[battle.side].party;
@@ -4942,7 +4943,8 @@ async function createRoom() {
   // a game from before timers would play without them: the room says so
   // (and without the Fairy type, unless the game has it)
   const asked = onlineFeatures(config.repo).fairy ? setup : { ...setup, fairy: false };
-  const rules = onlineFeatures(config.repo).timers ? parties.roomRules(asked) : formats.withoutTimers(parties.roomRules(asked));
+  const timed = onlineFeatures(config.repo).timers ? parties.roomRules(asked) : formats.withoutTimers(parties.roomRules(asked));
+  const rules = onlineFeatures(config.repo).pickTime ? timed : formats.usualPickTime(timed);
   const chosen = partyFor(rules, { cross });
   const session = new online.Session({ features: sessionFeatures(cross), dress: dressPlayers });
   battleResult = null;
