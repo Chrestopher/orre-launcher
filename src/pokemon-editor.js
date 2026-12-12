@@ -296,7 +296,7 @@
     }
     variant.disabled = !looks.length && (draft.variant === null || draft.variant === undefined);
     variant.title = looks.length ? 'How it looks in the game: its natural look (a female Pokémon\'s female model), or one of its forms\' looks, kept whatever its gender'
-      : 'Choose your 3DS ROM under Settings → Gameplay for the looks of this Pokémon\'s forms.';
+      : 'Choose your 3DS ROM under Settings → Later generations for the looks of this Pokémon\'s forms.';
     variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); drawPortrait(); });
 
     const changeBtn = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Change Pokémon' });

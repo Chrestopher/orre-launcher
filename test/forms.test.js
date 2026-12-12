@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const forms = require('../src/forms');
 const generations = require('../src/generations');
+const tradeConvert = require('../src/trade-convert');
 
 const data = generations.load(6);
 // a Colosseum Pokémon of 0x138 bytes: species, personality, level, moves, stats, EVs, IVs, ability slot
@@ -49,4 +50,35 @@ test('a form\'s own move takes its place: Kyurem\'s fusion moves, Rotom\'s appli
   const hoopa = colosseum(720 + 26, 70, [593 + 3, 0, 0, 0]);
   forms.changeForm(hoopa, 'colosseum', 10773, data);
   assert.equal(hoopa.readUInt16BE(0x78), 621 + 3);
+});
+
+test('Hoenn Pokémon are in the GBA games\' order: Volbeat (386 in the save) has no forms, Deoxys (410) has its Formes', () => {
+  const VOLBEAT = 386, DEOXYS = 410;   // (National 313 and 386)
+  assert.equal(forms.numberOf(VOLBEAT), 313);
+  assert.equal(forms.changerOf(forms.numberOf(VOLBEAT), data), null, 'no Meteorite for Volbeat');
+  assert.equal(forms.changerOf(forms.numberOf(DEOXYS), data).by, 'Meteorite');
+  const xdVolbeat = Buffer.alloc(0xc4);   // (XD numbers its Hoenn Pokémon as Colosseum does)
+  xdVolbeat.writeUInt16BE(VOLBEAT, 0); xdVolbeat[0x11] = 30;
+  for (const [game, b] of [['colosseum', colosseum(VOLBEAT, 30, [33, 0, 0, 0])], ['xd', xdVolbeat]]) {
+    const before = Buffer.from(b);
+    assert.throws(() => forms.changeForm(b, game, 10748, data, tradeConvert), /can't change/, game);
+    assert.deepEqual(b, before, `${game}'s Volbeat is left as it is`);
+  }
+  const deoxys = colosseum(DEOXYS, 50, [33, 0, 0, 0]);
+  assert.equal(forms.changeForm(deoxys, 'colosseum', 10748, data).name, 'Deoxys-Attack');
+  assert.equal(deoxys.readUInt16BE(0), 748);
+  forms.changeForm(deoxys, 'colosseum', 386, data);
+  assert.equal(deoxys.readUInt16BE(0), DEOXYS, 'back to Deoxys, not Volbeat');
+  const xdDeoxys = Buffer.alloc(0xc4);
+  xdDeoxys.writeUInt16BE(DEOXYS, 0); xdDeoxys[0x11] = 50;
+  forms.changeForm(xdDeoxys, 'xd', 10749, data, tradeConvert);
+  assert.equal(xdDeoxys.readUInt16BE(0), 749 + 2, 'Deoxys-Defense, in XD\'s numbers');
+  forms.changeForm(xdDeoxys, 'xd', 386, data, tradeConvert);
+  assert.equal(xdDeoxys.readUInt16BE(0), DEOXYS, 'and back in XD too');
+});
+
+test('every species number agrees with the save importer\'s, both ways', () => {
+  const { nationalOf, speciesFromNational } = require('../src/save-import');
+  for (let species = 1; species <= 887; species++) assert.equal(forms.numberOf(species), nationalOf(species), `species ${species}`);
+  for (let national = 1; national <= 807; national++) if (speciesFromNational(national)) assert.equal(forms.gameSpecies(national), speciesFromNational(national), `National ${national}`);
 });

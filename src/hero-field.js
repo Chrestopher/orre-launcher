@@ -670,8 +670,9 @@ function matchSpine(match, michael, hero) {
   return { michael: m, hero: h };
 }
 
-function prepare(heroBattlePkxXd, michaelPeople) {
-  const heroPkx = colosseumPkx(heroBattlePkxXd), heroDat = heroPkx.subarray(PKX_HEADER, PKX_HEADER + heroPkx.readUInt32BE(0));
+// (`heroPkx`: a model in Colosseum's layout to use instead of the XD battle pkx: an imported character's, imported-hero.js)
+function prepare(heroBattlePkxXd, michaelPeople, heroPkxGiven = null) {
+  const heroPkx = heroPkxGiven || colosseumPkx(heroBattlePkxXd), heroDat = heroPkx.subarray(PKX_HEADER, PKX_HEADER + heroPkx.readUInt32BE(0));
   const hero = hsd.parseModel(heroPkx), michael = hsd.parseModel(asPkx(michaelPeople));
   const slots = clipSlots(michaelPeople);
   if (slots.length !== CLIP_SLOTS) throw new Error('Michael\'s field model isn\'t as expected.');
@@ -680,8 +681,8 @@ function prepare(heroBattlePkxXd, michaelPeople) {
 
 // Where the field model's numbers differ from Michael's: the hero's joints for his neck and chest, and how much
 // further the hero's feet go than his (scale his PeopleInfo walk and run lengths by it).
-function fieldInfo(heroBattlePkxXd, michaelPeople) {
-  const { rig } = prepare(heroBattlePkxXd, michaelPeople);
+function fieldInfo(heroBattlePkxXd, michaelPeople, { heroPkx = null } = {}) {
+  const { rig } = prepare(heroBattlePkxXd, michaelPeople, heroPkx);
   return { neck: rig.torso.hero.head, chest: rig.torso.hero.chest, legScale: rig.legScale };
 }
 
@@ -693,8 +694,10 @@ function fieldInfo(heroBattlePkxXd, michaelPeople) {
 // and jump off a crate (34), timed by their lengths. The hero's one model stands in for all of Michael's
 // (host/xd/player.c), so it carries every clip any of his has: each slot from the first model, in the order given, that
 // has that slot, fitted from that model's own skeleton.
-function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more = [] } = {}) {
-  const { heroDat, hero, michael, slots, rig } = prepare(heroBattlePkxXd, michaelPeople);
+// `replace`: clips of the hero's own to play at some slots instead (a Map of slot to { frames, values } on the hero's
+// skeleton: an imported character's own animations, imported-moves.js).
+function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more = [], heroPkx = null, replace = new Map() } = {}) {
+  const { heroDat, hero, michael, slots, rig } = prepare(heroBattlePkxXd, michaelPeople, heroPkx);
   const rest = restValues(hero);
   const lists = [slots, ...more.map(people => {
     const other = clipSlots(people);
@@ -711,6 +714,11 @@ function buildFieldModel(heroBattlePkxXd, michaelPeople, { compact = true, more 
   const clips = from.map((k, index) => {
     if (k < 0) return null;
     const source = sources[k], slot = source.slots[index];
+    if (replace.has(index)) {
+      const own = replace.get(index), values = Float32Array.from(own.values);
+      steadyTurns(values, own.frames, rest);
+      return { samples: own.frames, values, end: own.frames === Math.ceil(slot.end) + 1 ? slot.end : own.frames - 1, flags: slot.flags };
+    }
     // the costumes without the Snag Machine (rinto_0100, rinto_1100, rinto_2100: the letter read in Phenac, the Snag
     // Machine put on) bend their arms and legs themselves, as his battle models do: their clips move targets the limbs
     // reach for, not the limbs, which as keyed stand in the T-pose; the limbs are put where the game draws them first
@@ -735,7 +743,11 @@ function clipSources(lists) {
 module.exports = {
   VERSION, CLIP_SLOTS, buildFieldModel, fieldInfo, clipSources,
   // for hero-snag.js, which moves Michael's battle clips onto the heroes' battle models as these move his field clips
-  rigFor, fieldClip, addClip, readDat, writeDat, Added, reader, sceneSet, jointOffsets, worlds, restValues, steadyTurns,
+  rigFor, fieldClip, addClip, prepare, readDat, writeDat, Added, reader, sceneSet, jointOffsets, worlds, restValues, steadyTurns,
   // for the tests
   fieldDat, compactDat, clipSlots, encodeTrack, keyFrames, movedChannels, softReach, placeGroups, legJoints, matchPlaces, asPkx,
+  // for imported-hero.js, which moves Wes's field and battle clips onto an imported character
+  longerClips,
+  // for hero-vehicle.js, which puts a hero on Colosseum's motorcycle and XD's scooter
+  rigEdits, objectsOf,
 };

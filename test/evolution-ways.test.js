@@ -43,6 +43,9 @@ test('an item or place evolution made a level says how Platinum has it', () => {
   assert.match(ways.platinumWay(686, 687), /upside down/);
   assert.match(ways.platinumWay(133, 700), /Affection/);
   assert.equal(ways.describe(20, 212).text, 'Level up holding NeverMeltIce');
+  // Cosmoem's: a level in the row's second byte
+  assert.deepEqual(ways.describeBytes(Buffer.from([20, 53, 0, 93, 0x03, 0x17]), 0), { text: 'Level 53 holding a Sun Stone', level: 53 });
+  assert.match(ways.platinumWay(790, 792), /Lunala from level 53 holding a Moon Stone/);
   assert.equal(ways.describe(21, 18).text, 'High friendship, knowing a Fairy-type move');
   assert.equal(ways.describe(22, 32).text, 'Level 32, a Dark type in the party');
 });
