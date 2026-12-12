@@ -1,7 +1,7 @@
 'use strict';
 
 // Battle mechanics, each a choice of its own: what a later generation changed about how a battle plays, by name. A
-// generation's battle rules (Settings → Gameplay → Battle rules, a room's Rules) are a preset of them, and a player can
+// generation's battle rules (Settings → Later generations → Battle rules, a room's Rules) are a preset of them, and a player can
 // turn any of them on or off on top (Mechanics). Shared by the main process, the settings page, the Online page and the
 // room server (which keeps a copy of src/formats.js and this file), so it needs nothing but itself.
 //

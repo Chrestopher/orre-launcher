@@ -102,3 +102,19 @@ test('the learnset files still say which moves each Pokémon can learn, and now 
   assert.ok(pichu.moves.get(344).R > 0, 'Pichu has Volt Tackle one of a kind in generation 7');
   assert.equal(gen7Learnsets.sources(100000), null);
 });
+
+test('forms only inherit moves from a base whose learnset they share', () => {
+  for (const gen of [6, 7]) {
+    const data = require(`../src/gen${gen}-learnsets`);
+    for (const cloak of [751, 752]) {
+      assert.equal(data.learns(cloak, 450), false); // Grass Knot
+      assert.equal(data.learns(cloak, 94), true);   // Psychic
+    }
+    for (const fusion of [764, 765]) {
+      assert.equal(data.learns(fusion, 184), false); // Scary Face
+      assert.equal(data.learns(fusion, 552), false); // Glaciate
+    }
+    assert.equal(data.learns(753, 85), true); // Heat Rotom inherits Thunderbolt
+  }
+  assert.equal(gen7Learnsets.learns(878, 532), false); // Midnight Lycanroc, Drill Run
+});

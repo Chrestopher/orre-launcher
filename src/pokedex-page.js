@@ -18,6 +18,10 @@ const FILTERS = [
 // Clips this short are held poses the game blends into, not motions to watch (for a model whose header lists none).
 const SHORTEST_MOTION = 20;
 // What each kind of battle motion (hsd-model.js readHeader) is called here.
+// The Pokémon's walk and run (src/walks.js), which its model has no motions for: chosen as its battle motions are, after
+// its idle, and stays chosen from one Pokémon to the next
+const WALKS = { walk: 'Walking', run: 'Running' };
+let going = null;
 const MOTION_LABEL = { idle: 'Idle', physical: 'Physical move', special: 'Special move', hit: 'Hit', faint: 'Faint', extra: 'Extra' };
 
 let species = null, packProblems = [], canMakePacks = false, loading = null, visible = false, filter = 'all', selected = null, form = null, viewer = null;
@@ -90,7 +94,8 @@ function renderFilters() {
     button.dataset.filter = item.id;
     button.setAttribute('aria-pressed', String(item.id === filter));
     const count = document.createElement('span');
-    count.textContent = species.filter(item.matches).length;
+    // (a form with a row of its own is counted under its base, as it's listed)
+    count.textContent = species.filter(entry => !isFormRow(entry) && item.matches(entry)).length;
     button.append(`${item.label} `, count);
     button.addEventListener('click', () => {
       filter = item.id;
@@ -135,18 +140,26 @@ function renderEntry(entry) {
 
 const isFormRow = entry => entry.status?.kind === 'generation' && entry.national >= 10000;
 function renderList() {
-  const disc = species.filter(entry => !entry.pack), available = disc.filter(entry => !entry.status.locked).length;
   // (a form with stats of its own, 10000 on, is its base's: shown under its base's Look, not as an entry of its own)
-  const listed = species.filter(entry => !isFormRow(entry));
-  const packs = species.filter(entry => entry.status.kind === 'pack').length, later = listed.filter(entry => entry.status.kind === 'generation').length;
-  $('pokedex-summary').textContent = `${disc.length} Pokémon on your disc. ${available} can be obtained in the game; the rest are locked away.` +
-    (later ? ` ${later} more from later generations.` : '') +
-    (packs ? ` ${packs} from your Pokémon packs.` : '');
+  const listed = species.filter(entry => !isFormRow(entry)), disc = listed.filter(entry => !entry.pack);
+  const packs = listed.filter(entry => entry.status.kind === 'pack').length, later = listed.filter(entry => entry.status.kind === 'generation').length;
+  $('pokedex-summary').textContent = summary(listed, disc.length, later, packs);
   $('pokedex-pack-problems').hidden = !packProblems.length;
   $('pokedex-pack-problem-list').replaceChildren(...packProblems.map(text => Object.assign(document.createElement('li'), { textContent: text })));
   renderFilters();
   $('pokedex-list').replaceChildren(...listed.map(renderEntry));
   applyFilter();
+}
+
+// What the list holds, and how many of them the player can have: in the story (status.story: snagged, given, caught or
+// evolved), and with the settings' ways (pokedex.js availability: Choose starters, the randomizer).
+function summary(listed, disc, later, packs) {
+  const story = listed.filter(entry => entry.status.story).length, had = listed.filter(entry => !entry.status.locked).length;
+  const from = [`${disc} on your disc`, later && `${later} from later generations`, packs && `${packs} from your Pokémon packs`].filter(Boolean);
+  const head = `${listed.length} Pokémon: ${from.length > 1 ? `${from.slice(0, -1).join(', ')} and ${from.at(-1)}` : from[0]}.`;
+  const rest = had === listed.length ? (had > story ? ' Your settings give you every other one.' : '')
+    : had > story ? ` Your settings give you ${had - story} more; the rest are locked away.` : ' The rest are locked away.';
+  return `${head} ${story} can be had in the story.${rest}`;
 }
 
 // --- The chosen Pokémon --------------------------------------------------------------
@@ -313,6 +326,7 @@ function motionsOf(model) {
 let motions = [];
 function renderMotions(model, chosen) {
   motions = motionsOf(model);
+  if (motions.length && form !== 'doll') motions.splice(1, 0, ...Object.entries(WALKS).map(([index, label]) => ({ index, kind: index, label })));
   $('pokedex-motion-field').hidden = motions.length < 2;
   $('pokedex-motion').replaceChildren(...motions.map(motion => new Option(motion.label, motion.index)));
   $('pokedex-motion').value = chosen;
@@ -353,6 +367,7 @@ async function showModel(entry) {
     viewer.setModel(model, clip, { blink, shiny: model.shinyFilter ? model.shiny : null });
     viewer.setClip(clip, { blinks: blinksIn(motion) });
     showPlayback(clip);
+    if (going && motions.some(each => each.index === going)) playMotion(going).catch(() => { /* it stands */ });
     setStatus(model.shinyFilter && !model.shiny ? `${entry.name} looks the same when shiny.` : '');
     requestAnimationFrame(() => requestAnimationFrame(() => $('pokedex-stage').classList.add('ready')));
   } catch (error) {
@@ -370,8 +385,8 @@ function select(entry, wanted = null) {
   for (const [key, button] of entries) button.classList.toggle('selected', key === entry.key);
   renderInfo(asLook(entry, form));
   renderForms(entry);
-  // Make a pack: for the game's own Pokémon (a pack's is one already)
-  $('pokedex-make-pack').hidden = !canMakePacks || !/^\d+$/.test(entry.key);
+  // Make a pack: for the game's own Pokémon and the later generations' (a pack's is one already)
+  $('pokedex-make-pack').hidden = !canMakePacks || !(/^\d+$/.test(entry.key) || /^pack:generation:\d+$/.test(entry.key));
   $('pokedex-save-model').hidden = !form;
   if (form) showModel(entry);
   else setStatus(`${entry.name} has no model on this disc.`);
@@ -386,7 +401,9 @@ function combine(disc, packs) {
     list.push({ ...entry, key: String(entry.national), evolutions: entry.evolutions.map(String) });
     for (const each of packs) if (each.national === entry.national) list.push(pack(each));
   }
-  for (const each of packs.filter(entry => !numbers.has(entry.national)).sort((a, b) => a.national - b.national)) list.push(pack(each));
+  // (a later generation's Pokémon before the packs based on it)
+  const later = entry => /^pack:generation:/.test(entry.key) ? 0 : 1;
+  for (const each of packs.filter(entry => !numbers.has(entry.national)).sort((a, b) => a.national - b.national || later(a) - later(b))) list.push(pack(each));
   return list;
 }
 
@@ -458,17 +475,23 @@ $('pokedex-form').addEventListener('change', event => {
   showLook();
 });
 $('pokedex-motion').addEventListener('change', async event => {
-  const mine = ++request;
-  try {
-    const index = Number(event.target.value), clip = await window.colo.pokedexClip(selected.key, form, index);
-    if (mine === request && viewer) {
-      viewer.setClip(clip, { blinks: blinksIn(index) });
-      showPlayback(clip);
-    }
-  } catch (error) {
-    if (mine === request) setStatus(message(error), { retry: true });
-  }
+  const index = WALKS[event.target.value] ? event.target.value : Number(event.target.value);
+  going = WALKS[index] ? index : null;
+  try { await playMotion(index); }
+  catch (error) { setStatus(message(error), { retry: true }); }
 });
+async function playMotion(index) {
+  const mine = ++request, walks = Boolean(WALKS[index]);
+  try {
+    const clip = walks ? await window.colo.pokedexWalk(selected.key, form, index) : await window.colo.pokedexClip(selected.key, form, index);
+    if (mine !== request || !viewer) return;
+    $('pokedex-motion').value = String(index);
+    viewer.setClip(clip, { blinks: blinksIn(index), walks });
+    showPlayback(clip);
+  } catch (error) {
+    if (mine === request) throw error;
+  }
+}
 $('pokedex-open-packs').addEventListener('click', () => window.colo.openPokemonPacks().catch(error => setStatus(message(error))));
 // The chosen Pokémon as a pack of the player's own: made in the packs folder (which opens), then shown in the list.
 $('pokedex-make-pack').addEventListener('click', async () => {

@@ -26,6 +26,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Dex } = require('@pkmn/dex');
+const { inheritsBase } = require('./form-learnsets');
 
 const OUT = path.join(__dirname, '..', '..', 'src', 'generations');
 const POKEAPI = process.argv[2] || path.join(__dirname, '..', '..', '..', 'ref', 'pokeapi');
@@ -87,13 +88,14 @@ function moveEntry(move) {
 }
 
 // An evolution of generation 7's as gen4.json writes one (src/generations.js evolutionOf turns it into the game's). The
-// GameCube games have no clock and no versions: Lycanroc's Midnight Form (Moon) and Lunala come by levelling up holding a
-// Moon Stone, Solgaleo holding a Sun Stone; a place is a level or an item (gen7-colosseum.json, as gen4's).
+// GameCube games have no clock and no versions: Lycanroc's Midnight Form (night) and Lunala (Moon) come by levelling up
+// holding a Moon Stone, Solgaleo (Sun) holding a Sun Stone, from their own levels (25 and 53); a place is a level or an
+// item (gen7-colosseum.json, as gen4's).
 function evolutionOf(name, dex, formNumber) {
   const s = dex.species.get(name), out = { into: s.forme ? formNumber(s.name) : s.num };
-  if (s.name === 'Lycanroc-Midnight') return { ...out, heldItem: 'Moon Stone', time: 'any' };
-  if (s.name === 'Solgaleo') return { ...out, heldItem: 'Sun Stone', time: 'any' };
-  if (s.name === 'Lunala') return { ...out, heldItem: 'Moon Stone', time: 'any' };
+  if (s.name === 'Lycanroc-Midnight') return { ...out, heldItem: 'Moon Stone', level: s.evoLevel, time: 'any' };
+  if (s.name === 'Solgaleo') return { ...out, heldItem: 'Sun Stone', level: s.evoLevel, time: 'any' };
+  if (s.name === 'Lunala') return { ...out, heldItem: 'Moon Stone', level: s.evoLevel, time: 'any' };
   // (the disc spells it as one word, as the third generation did)
   const item = name => (name === 'Thunder Stone' ? 'Thunderstone' : name);
   if (s.evoType === 'useItem') return { ...out, item: item(s.evoItem) };
@@ -231,9 +233,8 @@ async function main() {
     const s = dex.species.get(name), base = species[s.num], old = gen6.species[number];
     if (!s.exists || !base) throw new Error(`no form ${name}`);
     const own = await learnsetOf(s), baseOwn = learnsets[s.num] || { levelUp: [] };
-    // (an Alola form learns its own moves only: Alolan Vulpix has no Fire moves; another form its own and its base's)
-    const alola = s.forme === 'Alola';
-    const merged = kind => [...new Set([...(alola ? [] : baseOwn[kind] || []), ...(own.kinds[kind] || [])])].sort((a, b) => a - b);
+    const inherit = inheritsBase(s, 7);
+    const merged = kind => [...new Set([...(inherit ? baseOwn[kind] || [] : []), ...(own.kinds[kind] || [])])].sort((a, b) => a - b);
     const levelUp = own.levelUp.length ? own.levelUp : old?.levelUp?.length ? old.levelUp : baseOwn.levelUp;
     const kinds = Object.fromEntries(['tm', 'tutor', 'egg', 'event'].map(kind => [kind, merged(kind)]).filter(([, list]) => list.length));
     const folder = old ? old.folder : GEN7_FORMS.find(([each]) => each === name)[1];

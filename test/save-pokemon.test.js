@@ -188,16 +188,49 @@ test('Colosseum: boxes 4 to 10 are edited in the .boxes file, named by a new sta
   const dir = folder(t);
   const extra = Buffer.alloc(7 * 0x24a4);
   MAKUHITA.copy(extra, 2 * 0x24a4 + 0x14 + 7 * 0x138);   // box 6, slot 8
-  colosseumCard(dir, [{ party: [UMBREON] }], extra);
+  colosseumCard(dir, [{ party: [UMBREON] }], extra);   // as a build with 10 boxes leaves it: no boxes 11 to 32
   let save = sp.readCard(dir, 'colosseum');
-  assert.equal(save.boxes.length, 10);
+  assert.equal(save.boxes.length, 32, 'boxes 11 to 32 are there, empty, as the game shows them');
   assert.equal(save.boxes[5].pokemon[7].nickname, 'MAKUHITA');
+  assert.deepEqual([save.boxes[10].name, save.boxes[31].name], ['BOX11', 'BOX32']);
+  assert.ok(save.boxes.slice(10).every(box => box.pokemon.length === 30 && box.pokemon.every(p => p === null)));
   const done = sp.editCard(dir, 'colosseum', ctx => sp.takeFrom(ctx, { species: 296, rnd: 0x1234, trainer: OT }, { area: 'box', box: 5, slot: 7 }));
   assert.deepEqual([done.area, done.box, done.slot], ['box', 5, 7]);
   save = sp.readCard(dir, 'colosseum');
-  assert.equal(save.boxes.length, 10, 'the new stamp names boxes the file has');
+  assert.equal(save.boxes.length, 32, 'the new stamp names boxes the file has');
   assert.equal(save.boxes[5].pokemon[7], null);
-  assert.equal(pcBoxes.extraBoxPokemon(dir, gciSave.newestPlain(fs.readFileSync(path.join(dir, 'pokemon_colosseum.dat'))).plain), 0);
+  const newest = gciSave.newestPlain(fs.readFileSync(path.join(dir, 'pokemon_colosseum.dat'))).plain;
+  assert.equal(pcBoxes.extraBoxPokemon(dir, newest), 0);
+  assert.equal(pcBoxes.stampedHash(newest, pcBoxes.BANKS.colosseum[1]), null, 'boxes 11 to 32 untouched: no stamp for them');
+  assert.ok(!fs.existsSync(path.join(dir, 'pokemon_colosseum.boxes2')));
+});
+
+test('Colosseum: a Pokémon given with boxes 1 to 10 full goes to box 11, kept in .boxes2 beside the 10-box file', t => {
+  const dir = folder(t);
+  const extra = Buffer.alloc(7 * 0x24a4);
+  const boxes = {};
+  for (let box = 0; box < 3; box++) for (let slot = 0; slot < 30; slot++) boxes[`${box}:${slot}`] = colosseumPokemon({ species: 10, rnd: 0x1000 + box * 30 + slot });
+  for (let box = 0; box < 7; box++) for (let slot = 0; slot < 30; slot++)
+    colosseumPokemon({ species: 13, rnd: 0x2000 + box * 30 + slot }).copy(extra, box * 0x24a4 + 0x14 + slot * 0x138);
+  colosseumCard(dir, [{ party: [UMBREON, ESPEON, ESPEON, ESPEON, ESPEON, ESPEON], boxes }], extra);
+  const tenBox = fs.readFileSync(path.join(dir, 'pokemon_colosseum.boxes'));
+  const done = sp.editCard(dir, 'colosseum', ctx => sp.giveTo(ctx, colosseumPokemon({ species: 25, rnd: 0x77, nickname: 'PIKACHU' })));
+  assert.deepEqual([done.area, done.box, done.slot], ['box', 10, 0]);
+  const newest = gciSave.newestPlain(fs.readFileSync(path.join(dir, 'pokemon_colosseum.dat'))).plain;
+  const second = pcBoxes.BANKS.colosseum[1];
+  const data = pcBoxes.boxesFor(dir, pcBoxes.stampedHash(newest, second), second);
+  assert.equal(data.length, 22 * 0x24a4);
+  assert.equal(data.readUInt16BE(0x14), 25, 'box 11, slot 1');
+  assert.equal(String.fromCharCode(...[0, 2, 4, 6, 8].map(i => data.readUInt16BE(i))), 'BOX11');
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'pokemon_colosseum.boxes')), tenBox, 'boxes 4 to 10 unchanged, as builds with 10 boxes read them');
+  assert.notEqual(pcBoxes.stampedHash(newest), null, 'their stamp kept');
+  assert.equal(pcBoxes.extraBoxPokemon(dir, newest), 7 * 30 + 1);
+  const save = sp.readCard(dir, 'colosseum');
+  assert.equal(save.boxes[10].pokemon[0].nickname, 'PIKACHU');
+  // taking it back out edits only the second bank
+  sp.editCard(dir, 'colosseum', ctx => sp.takeFrom(ctx, { species: 25, rnd: 0x77, trainer: OT }, { area: 'box', box: 10, slot: 0 }));
+  assert.equal(sp.readCard(dir, 'colosseum').boxes[10].pokemon[0], null);
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'pokemon_colosseum.boxes')), tenBox);
 });
 
 test('a save takes every story id while it has an entry free', t => {
@@ -219,12 +252,12 @@ function xdPokemon({ species, rnd = 7, trainer = XD_OT, nickname = 'EEVEE', hp =
   utf16(p, 0x4e, nickname); p.writeUInt16BE(hp, 0x90); p.writeUInt16BE(shadowId, 0xba);
   return p;
 }
-const SECTIONS = { hero: 0x5000, pcBox: 0x6000, darkPokemon: 0x100, dayCare: 0x12000, chamber: 0x13000 };
-function xdCard(dir, { party = [], boxes = {}, records = {} }) {
+const SECTIONS = { hero: 0x5000, pcBox: 0x6000, darkPokemon: 0x100, dayCare: 0x12000, chamber: 0x13000, reserve1: 0x14000 };
+function xdCard(dir, { party = [], boxes = {}, records = {}, extra = null }) {
   const plain = Buffer.alloc(xdSave.PACK_SIZE);
   [0x1234, 0xbeef, 0x42, 0xf00d].forEach((key, i) => plain.writeUInt16BE(key, i * 2));
   const place = (table, at) => { plain.writeUInt16BE(at & 0xffff, table); plain.writeUInt16BE(at >>> 16, table + 2); };
-  place(0x3c, SECTIONS.hero); place(0x40, SECTIONS.pcBox); place(0x54, SECTIONS.darkPokemon); place(0x48, SECTIONS.dayCare); place(0x70, SECTIONS.chamber);
+  place(0x3c, SECTIONS.hero); place(0x40, SECTIONS.pcBox); place(0x54, SECTIONS.darkPokemon); place(0x48, SECTIONS.dayCare); place(0x70, SECTIONS.chamber); place(0x60, SECTIONS.reserve1);
   const at = s => xdSave.BODY + SECTIONS[s];
   utf16(plain, at('hero'), 'MICHAEL');
   plain.writeUInt32BE(XD_OT, at('hero') + 0x2c);
@@ -240,6 +273,8 @@ function xdCard(dir, { party = [], boxes = {}, records = {} }) {
     plain.writeUInt16BE(Number(n), rec + 0x3e);
     plain[rec + 0x13] = r.index ?? 0;
   }
+  const bank = pcBoxes.BANKS.xd[0];
+  if (extra) pcBoxes.writeStamp(plain, pcBoxes.fnv64(extra), bank);
   const card = Buffer.alloc(43 * 0x2000);
   for (const [i, start] of xdSave.SLOTS.entries()) {
     card[start] = 1; card[start + 1] = 1; card[start + 2] = 1;
@@ -247,6 +282,14 @@ function xdCard(dir, { party = [], boxes = {}, records = {} }) {
     xdSave.encipher(plain).copy(card, start + xdSave.PACK);
   }
   fs.writeFileSync(path.join(dir, 'PokemonXD.dat'), card);
+  if (extra) pcBoxes.writeEntries(dir, [{ hash: pcBoxes.fnv64(extra), data: extra }], [], bank);
+}
+
+// XD's boxes 9 to 32 as host/xd/pcboxes.c keeps them, with these Pokémon in them ({ 'box:slot': pokemon }, box from 8)
+function xdExtra(pokemon = {}) {
+  const extra = pcBoxes.emptyBank(pcBoxes.BANKS.xd[0]);
+  for (const [where, p] of Object.entries(pokemon)) { const [box, slot] = where.split(':').map(Number); p.copy(extra, (box - 8) * 0x170c + 0x14 + slot * 0xc4); }
+  return extra;
 }
 
 const EEVEE = xdPokemon({ species: 133 });
@@ -378,8 +421,8 @@ test('Colosseum: a form reads as its row however the card keeps it, and is writt
   assert.deepEqual([plain.readUInt16BE(at(2)), ...plain.subarray(at(2) + 0x135, at(2) + 0x138)], [672, 0x46, 0x56, 2]);
   save = sp.readCard(dir, 'colosseum');
   assert.deepEqual(save.party.slice(0, 4).map(p => p.species), [197, 753, 764, 25]);
-  assert.equal(save.boxes[3].pokemon[0].species, 748, 'boxes 4 to 10 as they were (no change there)');
-  // boxes 4 to 10 changed: written the new way too
+  assert.equal(save.boxes[3].pokemon[0].species, 748, 'boxes 4 to 32 as they were (no change there)');
+  // boxes changed: written the new way too
   sp.editCard(dir, 'colosseum', ctx => sp.takeFrom(ctx, { species: 25, rnd: 0x54, trainer: OT }, { area: 'party', box: 0, slot: 3 }) && sp.giveTo(ctx, colosseumPokemon({ species: 25, rnd: 0x55, nickname: 'PIKA' })));
   const newest = gciSave.newestPlain(fs.readFileSync(path.join(dir, 'pokemon_colosseum.dat'))).plain;
   const boxes = pcBoxes.boxesFor(dir, pcBoxes.stampedHash(newest));
@@ -405,4 +448,43 @@ test('XD: a form reads as its row however the card keeps it, and is written as i
   assert.deepEqual([plain.readUInt16BE(party1), ...plain.subarray(party1 + 0xc1, party1 + 0xc4)], [507, 0x46, 0x56, 1]);
   save = sp.readCard(dir, 'xd');
   assert.deepEqual(save.party.map(p => p?.species).slice(0, 3), [133, 755, 25]);
+});
+
+test('XD: boxes 9 to 32 are read from PokemonXD.boxes, and a Pokémon given with boxes 1 to 8 full goes to box 9', t => {
+  const dir = folder(t);
+  const boxes = {};
+  for (let box = 0; box < 8; box++) for (let slot = 0; slot < 30; slot++) boxes[`${box}:${slot}`] = xdPokemon({ species: 10, rnd: 0x1000 + box * 30 + slot });
+  xdCard(dir, { party: [EEVEE, EEVEE, EEVEE, EEVEE, EEVEE, EEVEE], boxes, extra: xdExtra({ '31:29': xdPokemon({ species: 25, rnd: 0x31, nickname: 'PIKACHU' }) }) });
+  let save = sp.readCard(dir, 'xd');
+  assert.equal(save.boxes.length, 32);
+  assert.deepEqual([save.boxes[8].name, save.boxes[31].name], ['BOX 9', 'BOX 32']);
+  assert.equal(save.boxes[31].pokemon[29].nickname, 'PIKACHU');
+  const plain = xdSave.newestPack(fs.readFileSync(path.join(dir, 'PokemonXD.dat'))).plain;
+  const stamp = xdSave.stampAt(plain) + 0x60;
+  plain[stamp + 20] = 31;   // the box last looked at, which the game keeps in its stamp (its check covers it)
+  plain.writeUInt32BE(pcBoxes.fnv32(plain.subarray(stamp, stamp + 28)), stamp + 28);
+  fs.writeFileSync(path.join(dir, 'PokemonXD.dat'), (() => {   // (that byte, in the card)
+    const card = fs.readFileSync(path.join(dir, 'PokemonXD.dat'));
+    for (const start of xdSave.SLOTS) xdSave.encipher(plain).copy(card, start + xdSave.PACK);
+    return card;
+  })());
+  // a Shadowtrade arrival (another player's Ursaring, story id 2) goes to the first box with room: box 9
+  const theirs = xdPokemon({ species: 217, rnd: 0x88, trainer: 0x4444, nickname: 'URSARING', shadowId: 2 });
+  const record = Buffer.alloc(0x48); record.writeUInt32BE((3 << 29 | 1 << 22 | 4 << 15) >>> 0, 0); record.writeInt32BE(777, 0x24); record[0x40] = 3; record.writeUInt16BE(2, 0x3e);
+  const done = sp.editCard(dir, 'xd', ctx => sp.giveTo(ctx, theirs, record));
+  assert.ok(!done.refused, JSON.stringify(done));
+  assert.deepEqual([done.area, done.box, done.slot], ['box', 8, 0]);
+  save = sp.readCard(dir, 'xd');
+  assert.equal(save.boxes[8].pokemon[0].nickname, 'URSARING');
+  const rec = sp.cardCopies(dir, 'xd').copies[0].ctx.plain.subarray(xdSave.BODY + SECTIONS.darkPokemon + done.entry * 0x48);
+  assert.deepEqual([(rec.readUInt32BE(0) >>> 15) & 7, rec[0x11]], [2, 8], 'its record: in box 9');
+  assert.equal(save.boxes[31].pokemon[29].nickname, 'PIKACHU');
+  const after = xdSave.newestPack(fs.readFileSync(path.join(dir, 'PokemonXD.dat'))).plain;
+  assert.equal(pcBoxes.extraBoxPokemon(dir, after, 'xd'), 2);
+  assert.equal(after.readUInt32BE(xdSave.stampAt(after) + 0x60 + 4), 2 << 16 | 24);
+  assert.equal(after[xdSave.stampAt(after) + 0x60 + 20], 31, 'the box last looked at is kept');
+  // a save from before (no stamp) has only the original game's 8
+  const plainDir = folder(t);
+  xdCard(plainDir, { party: [EEVEE] });
+  assert.equal(sp.readCard(plainDir, 'xd').boxes.length, 8);
 });

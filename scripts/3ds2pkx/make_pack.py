@@ -22,11 +22,14 @@ player chose the 3DS games' models for it too (the launcher's Pokémon models), 
 import json
 import os
 import sys
+import traceback
 
 import convert
 import cries
 import rom3ds
 import usumdata
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 CREDITS = (
     "StarsMmd: the models are written by his Blender-Addon-Gamecube-Models (GPL-3.0). "
@@ -105,7 +108,7 @@ def write(path, blob):
 def make_forms(n, folder, lines):
     """Every other model of the Pokémon (rom3ds.variations) into forms/, each in a folder named after it."""
     rom, game, base = here['rom'], here['game'], here['folders'][n]
-    stale, listing, used = outdated(folder, n), [], {slug(game.species(n)['name']), FORMS}
+    stale, listing, used, voice = outdated(folder, n), [], {slug(game.species(n)['name']), FORMS}, {}
     for form, female, _asset in rom.variations(n):
         own = FORM_NAMES.get(n, [])
         name = 'Female' if female else own[form - 1] if form <= len(own) else game.form_name(n, form) or 'Form %d' % form
@@ -124,6 +127,18 @@ def make_forms(n, folder, lines):
         listing.append(entry)
         sub = os.path.join(folder, FORMS, key)
         battle = not female and BATTLE_FORMS.get(n) == form
+        # its own cry, where the ROM has one for the form (Shaymin's Sky Forme): else it cries as its species does
+        if not female and (stale or not here['keep'] or not os.path.exists(os.path.join(sub, 'cry.wav'))):
+            if 'label' not in voice:
+                voice['label'] = cries.cry_label(rom, here['cry_map'], n)
+            # (the ROM labels a form's voice with its form number after its species': PV492_F01, PVNJ_829_F02; each sits
+            # right after its species' in the wave archives)
+            entry_id = here['cry_map'].get('%s_F%02d' % (voice['label'], form)) if voice['label'] else None
+            if entry_id is not None:
+                wav_bytes, seconds = cries.cry_wav(rom.garc('/a/0/7/3').get_entry(entry_id, decomp=False))
+                os.makedirs(sub, exist_ok=True)
+                write(os.path.join(sub, 'cry.wav'), wav_bytes)
+                lines.append('  %s/%s/cry.wav: %.2f s' % (FORMS, key, seconds))
         tops = [os.path.join(folder, 'model-form1.pkx'), os.path.join(folder, 'model-form1-shiny.pkx')] if battle else []
         if here['keep'] and not stale and all(os.path.exists(p) for p in [os.path.join(sub, f) for f in FORM_FILES] + tops):
             continue
@@ -299,25 +314,121 @@ def main():
         json.dump({'name': pack_name, 'author': '3ds2pkx, from Pokémon Ultra Sun / Ultra Moon',
                    'credits': CREDITS}, f, indent=2, ensure_ascii=False)
 
-    # Precompute cry map and pokepic index once in parent so workers skip scanning /a/0/7/3 and /a/2/4/4
+    # Precompute cry map once in parent so workers skip scanning /a/0/7/3.
+    # Pokepic index (/a/2/4/4) stays lazy: portrait.py draws icons itself and only falls back on error.
     with rom3ds.Rom3DS(rom_path) as rom:
+        # Sun and Moon stop at #802: #803 to #807 came in Ultra Sun and Ultra Moon (player report Dec 7, a Sun ROM)
+        last = len(rom.model_index()[0])
+        missing = [n for n in numbers if n > last]
+        if missing:
+            print('This ROM has no models past #%d, so #%s keep their stand-ins (Ultra Sun and Ultra Moon have them)'
+                  % (last, ', #'.join(map(str, missing))), flush=True)
+            numbers = [n for n in numbers if n <= last]
         cry_map = cries.build_cry_map(rom)
-        pokepic_index = usumdata.USUMData(rom).pokepic_index()
+        weights = {
+            n: len(rom.variations(n)) + (1 if (n >= FIRST_3DS or n in whole) else 0) + (1 if n in BASE_FORMS else 0)
+            for n in numbers
+        }
+    pokepic_index = None
 
-    count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(4, os.cpu_count() or 1)
+    # (the launcher sets USUM2PKX_JOBS by the memory free: each worker holds a model or two of its own)
+    count = int(os.environ.get('USUM2PKX_JOBS') or 0) or min(16, os.cpu_count() or 1)
+    if not numbers:
+        return
     count = max(1, min(count, len(numbers)))
     setup = (rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole)
-    if count == 1:
-        start(setup)
-        done = map(make_one, numbers)
-    else:
-        from concurrent.futures import ProcessPoolExecutor
-        pool = ProcessPoolExecutor(count, initializer=start, initargs=(setup,))
-        done = pool.map(make_one, numbers)
-    for i, lines in enumerate(done, 1):
-        print('\n'.join(lines + ['Made %d of %d Pokémon' % (i, len(numbers))]), flush=True)
-    if count > 1:
-        pool.shutdown()
+    # Heavy multi-form Pokémon first, so the workers stay balanced to the end
+    left = sorted(numbers, key=lambda n: -weights.get(n, 1))
+    done, errors, damage = [0], {}, {}
+
+    def finished(n, ok, lines, damaged=()):
+        if ok:
+            done[0] += 1
+            print('\n'.join(lines + ['Made %d of %d Pokémon' % (done[0], len(numbers))]), flush=True)   # the launcher's progress
+        else:
+            errors[n] = lines
+            damage[n] = list(damaged)
+
+    # A Pokémon that fails is made again, with half the workers, then alone: a run of hundreds stopped at the first one,
+    # and a computer short of memory for so many workers failed one in a different way each time (a MemoryError, then
+    # Python's own "Executing a cache", "'cell' and 'float'", player report Dec 6)
+    while left:
+        errors = {}
+        if count == 1:
+            if not here:
+                start(setup)
+            for n in left:
+                finished(*make_or_say(n))
+        else:
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+            with ProcessPoolExecutor(count, initializer=start, initargs=(setup,)) as pool:
+                futures = {pool.submit(make_or_say, n): n for n in left}
+                for fut in as_completed(futures):
+                    try:
+                        finished(*fut.result())
+                    except Exception as error:   # noqa: BLE001 (a worker that died: BrokenProcessPool, and the rest after it)
+                        errors[futures[fut]] = ['#%d: %s: %s' % (futures[fut], type(error).__name__, error)]
+        failed = [n for n in left if n in errors]
+        if failed and count > 1:
+            print('%d Pokémon weren\'t made with %d at once; making them again with %d' % (len(failed), count, max(1, count // 2)), flush=True)
+        elif failed:
+            for n in failed:
+                print('\n'.join(errors[n]), flush=True)
+            raise SystemExit(failure_summary(failed, damage))
+        left, count = failed, max(1, count // 2)
+
+
+def gigabytes(offset):
+    return '%.2f GB' % (offset / 1e9)
+
+
+def damaged_parts(n):
+    """The damaged byte ranges of the ROM file (rom3ds.damaged) among what Pokémon n and its forms are made from."""
+    rom = here['rom']
+    forms = [(BASE_FORMS.get(n, 0), False)] + [(form, female) for form, female, _ in rom.variations(n)]
+    return rom3ds.merge_ranges(r for form, female in forms for r in rom.pokemon_damaged(n, form, female))
+
+
+def failure_summary(failed, damage):
+    """What the run ends with when Pokémon couldn't be made: a damaged ROM file says so, and what to do."""
+    listed = ', '.join('#%d' % n for n in failed)
+    ranges = [r for n in failed for r in damage.get(n, [])]
+    if not ranges:
+        return '%d Pokémon couldn\'t be made (%s); the others were. Please report it.' % (len(failed), listed)
+    hurt = [n for n in failed if damage.get(n)]
+    where = 'from %s to %s into the file' % (gigabytes(min(r[0] for r in ranges)), gigabytes(max(r[1] for r in ranges)))
+    told = ('%d Pokémon couldn\'t be made (%s): your 3DS ROM file is damaged where %s models are, %s. Its data there '
+            'doesn\'t match the checksums the ROM itself holds, as when a ROM wasn\'t decrypted or copied completely. '
+            'Decrypt your cartridge\'s ROM again, choose the new file under Settings → Later generations, and make them again.'
+            % (len(failed), listed, 'their' if len(hurt) == len(failed) else '%d of their' % len(hurt), where))
+    return told if len(hurt) == len(failed) else told + ' The rest failed for another reason: please report it.'
+
+
+def make_or_say(n):
+    """make_one, or where this Pokémon can't be made, a line that says why (n, made, its lines, the damaged parts of the
+    ROM file it's made from): a damaged ROM file, or the error and the line of these scripts it came from."""
+    try:
+        lines = make_one(n)
+        # made, but partly from a damaged part of the file (player report 9328a928: Dwebble's shiny textures and motions)
+        try:
+            damaged = damaged_parts(n)
+        except Exception:   # noqa: BLE001 (the check is only for a better message)
+            damaged = []
+        if damaged:
+            lines.append('  but your 3DS ROM file is damaged where some of it is kept (%s), so it may look wrong until '
+                         'it is made again from a good copy' % ', '.join('bytes 0x%x to 0x%x' % r for r in damaged))
+        return n, True, lines
+    except Exception as error:   # noqa: BLE001 (any converter error is one Pokémon's)
+        try:
+            damaged = damaged_parts(n)
+        except Exception:   # noqa: BLE001 (the check is only for a better message)
+            damaged = []
+        if damaged:
+            return n, False, ['#%d: couldn\'t be made: your 3DS ROM file is damaged where it\'s kept (%s)'
+                              % (n, ', '.join('bytes 0x%x to 0x%x' % r for r in damaged))], damaged
+        ours = [frame for frame in traceback.extract_tb(error.__traceback__)[1:] if os.path.dirname(os.path.abspath(frame.filename)) == HERE]
+        at = ' (%s line %d)' % (os.path.basename(ours[-1].filename), ours[-1].lineno) if ours else ''
+        return n, False, ['#%d: couldn\'t be made: %s: %s%s' % (n, type(error).__name__, error, at)], []
 
 
 if __name__ == '__main__':

@@ -63,18 +63,42 @@ def program(regs, gf_mat):
             k = tuple((k >> (8 * j) & 0xFF) / 255.0 for j in range(4))
         stages.append((src, op, cmb, k, sc))
     bufcol = regs.get(0xFD, 0)
-    return stages, regs.get(0xE0, 0), tuple((bufcol >> (8 * j) & 0xFF) / 255.0 for j in range(4))
+    return tuple(stages), regs.get(0xE0, 0), tuple((bufcol >> (8 * j) & 0xFF) / 255.0 for j in range(4))
 
 
 def _rgb(colour, operand):
     r, g, b, a = colour
-    return {0: (r, g, b), 1: (1 - r, 1 - g, 1 - b), 2: (a, a, a), 3: (1 - a,) * 3, 4: (r, r, r), 5: (1 - r,) * 3,
-            8: (g, g, g), 9: (1 - g,) * 3, 12: (b, b, b), 13: (1 - b,) * 3}.get(operand, (r, g, b))
+    if operand == 0: return (r, g, b)
+    if operand == 1: return (1.0 - r, 1.0 - g, 1.0 - b)
+    if operand == 2: return (a, a, a)
+    if operand == 3:
+        ia = 1.0 - a
+        return (ia, ia, ia)
+    if operand == 4: return (r, r, r)
+    if operand == 5:
+        ir = 1.0 - r
+        return (ir, ir, ir)
+    if operand == 8: return (g, g, g)
+    if operand == 9:
+        ig = 1.0 - g
+        return (ig, ig, ig)
+    if operand == 12: return (b, b, b)
+    if operand == 13:
+        ib = 1.0 - b
+        return (ib, ib, ib)
+    return (r, g, b)
 
 
 def _alpha(colour, operand):
-    r, g, b, a = colour
-    return {0: a, 1: 1 - a, 2: r, 3: 1 - r, 4: g, 5: 1 - g, 6: b, 7: 1 - b}.get(operand, a)
+    if operand == 0: return colour[3]
+    if operand == 1: return 1.0 - colour[3]
+    if operand == 2: return colour[0]
+    if operand == 3: return 1.0 - colour[0]
+    if operand == 4: return colour[1]
+    if operand == 5: return 1.0 - colour[1]
+    if operand == 6: return colour[2]
+    if operand == 7: return 1.0 - colour[2]
+    return colour[3]
 
 
 def _combine(mode, a, b, c):
@@ -144,26 +168,146 @@ def alpha_lit(prog):
     return any(s in (0, 1, 2) for s, _part in a)
 
 
+_COMPILED_CACHE = {}
+
+
+def _src_exprs(src_id, k_vals):
+    """Return 4 Python float expressions (r, g, b, a) for a TEV input source."""
+    if src_id == 0:
+        return ('prim0', 'prim1', 'prim2', 'prim3')
+    if src_id == 1:
+        return ('fprim0', 'fprim1', 'fprim2', 'fprim3')
+    if src_id == 2:
+        return ('fsec0', 'fsec1', 'fsec2', 'fsec3')
+    if src_id == 3:
+        return ('t0_0', 't0_1', 't0_2', 't0_3')
+    if src_id == 4:
+        return ('t1_0', 't1_1', 't1_2', 't1_3')
+    if src_id == 5:
+        return ('t2_0', 't2_1', 't2_2', 't2_3')
+    if src_id == 13:
+        return ('br', 'bg', 'bb', 'ba')
+    if src_id == 14:
+        return tuple(repr(float(v)) for v in k_vals)
+    return ('pr', 'pg', 'pb', 'pa')
+
+
+def _rgb_exprs(rgba, operand):
+    r, g, b, a = rgba
+    if operand == 0: return (r, g, b)
+    if operand == 1: return (f'(1.0 - {r})', f'(1.0 - {g})', f'(1.0 - {b})')
+    if operand == 2: return (a, a, a)
+    if operand == 3:
+        ia = f'(1.0 - {a})'
+        return (ia, ia, ia)
+    if operand == 4: return (r, r, r)
+    if operand == 5:
+        ir = f'(1.0 - {r})'
+        return (ir, ir, ir)
+    if operand == 8: return (g, g, g)
+    if operand == 9:
+        ig = f'(1.0 - {g})'
+        return (ig, ig, ig)
+    if operand == 12: return (b, b, b)
+    if operand == 13:
+        ib = f'(1.0 - {b})'
+        return (ib, ib, ib)
+    return (r, g, b)
+
+
+def _alpha_expr(rgba, operand):
+    r, g, b, a = rgba
+    if operand == 0: return a
+    if operand == 1: return f'(1.0 - {a})'
+    if operand == 2: return r
+    if operand == 3: return f'(1.0 - {r})'
+    if operand == 4: return g
+    if operand == 5: return f'(1.0 - {g})'
+    if operand == 6: return b
+    if operand == 7: return f'(1.0 - {b})'
+    return a
+
+
+def _combine_expr(mode, a, b, c):
+    if mode == 0: return a
+    if mode == 1: return f'({a} * {b})'
+    if mode == 2: return f'({a} + {b})'
+    if mode == 3: return f'({a} + {b} - 0.5)'
+    if mode == 4: return f'({a} * {c} + {b} * (1.0 - {c}))'
+    if mode == 5: return f'({a} - {b})'
+    if mode == 8: return f'({a} * {b} + {c})'
+    if mode == 9: return f'((1.0 if ({a} + {b}) > 1.0 else ({a} + {b})) * {c})'
+    return a
+
+
+def compile_program(prog):
+    """Compile a TEV program into a specialized straight-line Python function:
+    fn(t0, t1, t2, prim, fprim, fsec) -> (r, g, b, a)."""
+    stages, updates, buf = prog
+    key = (tuple(stages), updates, buf)
+    fn = _COMPILED_CACHE.get(key)
+    if fn is not None:
+        return fn
+
+    lines = [
+        'def _tev_fn(t0, t1, t2, prim=(1.0, 1.0, 1.0, 0.5), fprim=(1.0, 1.0, 1.0, 1.0), fsec=(0.0, 0.0, 0.0, 0.0)):',
+        '    t0_0, t0_1, t0_2, t0_3 = t0',
+        '    t1_0, t1_1, t1_2, t1_3 = t1',
+        '    t2_0, t2_1, t2_2, t2_3 = t2',
+        '    prim0, prim1, prim2, prim3 = prim',
+        '    fprim0, fprim1, fprim2, fprim3 = fprim',
+        '    fsec0, fsec1, fsec2, fsec3 = fsec',
+        '    pr = pg = pb = pa = 0.0',
+        f'    br, bg, bb, ba = {buf[0]!r}, {buf[1]!r}, {buf[2]!r}, {buf[3]!r}',
+    ]
+    for i, (src, op, cmb, k, sc) in enumerate(stages):
+        rgb_mode, a_mode = cmb & 15, (cmb >> 16) & 15
+        rgb_scale, a_scale = 1 << min(2, sc & 3), 1 << min(2, (sc >> 16) & 3)
+        upd_rgb = (i < 4) and bool((updates >> (8 + i)) & 1)
+        upd_a = (i < 4) and bool((updates >> (12 + i)) & 1)
+        # Skip pure pass-through stages (prev -> prev with scale 1 and no buffer update)
+        if (rgb_mode == 0 and a_mode == 0 and rgb_scale == 1 and a_scale == 1
+                and (src & 15) == 15 and ((src >> 16) & 15) == 15
+                and (op & 15) == 0 and ((op >> 12) & 15) == 0
+                and not upd_rgb and not upd_a):
+            continue
+
+        r_in = [_rgb_exprs(_src_exprs((src >> (4 * j)) & 15, k), (op >> (4 * j)) & 15) for j in range(3)]
+        a_in = [_alpha_expr(_src_exprs((src >> (16 + 4 * j)) & 15, k), (op >> (12 + 4 * j)) & 15) for j in range(3)]
+        if rgb_mode in (6, 7):
+            d_expr = (f'(4.0 * (({r_in[0][0]} - 0.5) * ({r_in[1][0]} - 0.5) + '
+                      f'({r_in[0][1]} - 0.5) * ({r_in[1][1]} - 0.5) + '
+                      f'({r_in[0][2]} - 0.5) * ({r_in[1][2]} - 0.5)))')
+            lines.append(f'    _d = {d_expr}')
+            c_exprs = ('_d', '_d', '_d')
+        else:
+            c_exprs = tuple(_combine_expr(rgb_mode, r_in[0][c], r_in[1][c], r_in[2][c]) for c in range(3))
+        a_expr = c_exprs[0] if rgb_mode == 7 else _combine_expr(a_mode, a_in[0], a_in[1], a_in[2])
+
+        def _clamp(expr, scale):
+            v = f'({expr} * {scale})' if scale != 1 else expr
+            return f'(0.0 if _v < 0.0 else 1.0 if _v > 1.0 else _v)'
+
+        # Emit into temp vars so stage inputs reading pr/pg/pb/pa aren't clobbered mid-stage
+        for var, expr, scale in (('_nr', c_exprs[0], rgb_scale), ('_ng', c_exprs[1], rgb_scale),
+                                 ('_nb', c_exprs[2], rgb_scale), ('_na', a_expr, a_scale)):
+            sv = f'({expr} * {scale})' if scale != 1 else expr
+            lines.append(f'    _v = {sv}; {var} = 0.0 if _v < 0.0 else 1.0 if _v > 1.0 else _v')
+        lines.append('    pr, pg, pb, pa = _nr, _ng, _nb, _na')
+        if upd_rgb:
+            lines.append('    br, bg, bb = pr, pg, pb')
+        if upd_a:
+            lines.append('    ba = pa')
+    lines.append('    return (pr, pg, pb, pa)')
+    ns = {}
+    exec('\n'.join(lines), ns)
+    fn = ns['_tev_fn']
+    if len(_COMPILED_CACHE) > 512:
+        _COMPILED_CACHE.clear()
+    _COMPILED_CACHE[key] = fn
+    return fn
+
+
 def run(prog, textures, prim=(1.0, 1.0, 1.0, 0.5), fprim=(1.0, 1.0, 1.0, 1.0), fsec=(0.0, 0.0, 0.0, 0.0)):
     """One fragment: `textures` the three units' RGBA (0..1). Returns RGBA."""
-    stages, updates, buf = prog
-    prev = (0.0, 0.0, 0.0, 0.0)
-    buffer = buf
-    for i, (src, op, cmb, k, sc) in enumerate(stages):
-        inputs = {0: prim, 1: fprim, 2: fsec, 3: textures[0], 4: textures[1], 5: textures[2], 13: buffer, 14: k, 15: prev}
-        rgb_in = [_rgb(inputs.get(src >> (4 * j) & 15, prev), op >> (4 * j) & 15) for j in range(3)]
-        a_in = [_alpha(inputs.get(src >> (16 + 4 * j) & 15, prev), op >> (12 + 4 * j) & 15) for j in range(3)]
-        rgb_scale, a_scale = 1 << min(2, sc & 3), 1 << min(2, sc >> 16 & 3)
-        rgb_mode, a_mode = cmb & 15, cmb >> 16 & 15
-        if rgb_mode in (6, 7):   # dot3
-            d = 4 * sum((rgb_in[0][c] - 0.5) * (rgb_in[1][c] - 0.5) for c in range(3))
-            rgb = (d, d, d)
-        else:
-            rgb = tuple(_combine(rgb_mode, rgb_in[0][c], rgb_in[1][c], rgb_in[2][c]) for c in range(3))
-        a = rgb[0] if rgb_mode == 7 else _combine(a_mode, *a_in)
-        out = tuple(min(1.0, max(0.0, v * rgb_scale)) for v in rgb) + (min(1.0, max(0.0, a * a_scale)),)
-        # the buffer the next stage reads: this stage's output where its update bit is set (stages 0-3)
-        if i < 4:
-            buffer = (out[:3] if updates >> (8 + i) & 1 else buffer[:3]) + ((out[3],) if updates >> (12 + i) & 1 else (buffer[3],))
-        prev = out
-    return prev
+    return compile_program(prog)(textures[0], textures[1], textures[2], prim, fprim, fsec)

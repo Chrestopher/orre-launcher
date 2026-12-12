@@ -18,7 +18,7 @@ const gen7 = require('../../src/generations/gen7.json');
 
 const COUNT = Number(process.argv[2]) || 2000;
 let seed = Number(process.argv[3]) || 1;
-const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 2147483648; };
 const pick = list => list[Math.floor(random() * list.length)];
 const RULES = { 3: { format: 'gen3ou', lastMove: 354 }, 4: { format: 'gen4ou', lastMove: 470 }, 6: { format: 'gen6ou', lastMove: 624 }, 7: { format: 'gen7ou', lastMove: 745 } };
 const NATIONAL_OF_HOENN = new Map(Object.entries(transfer.species).map(([national, game]) => [game, Number(national)]));

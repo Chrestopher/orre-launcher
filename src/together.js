@@ -139,7 +139,7 @@ function wireLiveHost(link, { game, getHello, createRelay, copy = () => {}, onSt
       return { code: active.code, gamePort: active.gamePort };
     }
     if (opening) return opening;
-    opening = (async () => {
+    const attempt = (async () => {
       const hello = await getHello(overrideName, { listed: requestedListed });
       const listed = requestedListed !== undefined ? requestedListed : Boolean(hello.listed);
       const relay = createRelay();
@@ -179,7 +179,11 @@ function wireLiveHost(link, { game, getHello, createRelay, copy = () => {}, onSt
         opening = null;
       }
     })();
-    return opening;
+    // (a room this story can't host, such as one played with Story editor edits, can be asked for again later, even
+    // when getHello refused before anything was awaited)
+    opening = attempt;
+    attempt.catch(() => { if (opening === attempt) opening = null; });
+    return attempt;
   }
 
   link.on('message:coop-host', ({ fields } = {}) => {
