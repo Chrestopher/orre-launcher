@@ -24,7 +24,7 @@ function host(platform) { return { linux: 'linux', macos: 'darwin', windows: 'wi
 
 async function renderer(data = state(), copyError = null, notes = { releases: [], unseen: [], current: '0.1.39' }, extra = {}) {
   const changelogSeen = [], calls = [], elements = new Map(), listeners = {}, gamepad = {}, featured = [];
-  let logCallback, resetCallback, activityCallback, settingsCallback, appUpdateCallback;
+  let logCallback, resetCallback, activityCallback, settingsCallback, appUpdateCallback, reportOfferCallback, openglOfferCallback;
   const text = node => typeof node === 'string' ? node : node.textContent + node.children.map(text).join(' ');
   function element(classes = '') {
     const names = new Set(classes.split(' ')), listeners = new Map();
@@ -62,6 +62,13 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     toggleFullScreen: async () => { calls.push('toggleFullScreen'); return { fullscreen: true }; },
     onLog(callback) { logCallback = callback; }, onActivity(callback) { activityCallback = callback; }, onSettingsChanged(callback) { settingsCallback = callback; }, onAppUpdate(callback) { appUpdateCallback = callback; }, onWindowState() {},
     onLogReset(callback) { resetCallback = callback; },
+    onReportOffer(callback) { reportOfferCallback = callback; },
+    onOpenglOffer(callback) { openglOfferCallback = callback; },
+    useOpengl: async id => { calls.push(['useOpengl', id]); data.openglOffer = null;
+      data.config = { ...data.config, settings: { ...data.config.settings, renderer: 'opengl' } }; return data; },
+    sendReport: async input => { calls.push(['sendReport', input]); return { id: input.id }; },
+    dismissReport: async input => { calls.push(['dismissReport', input]); return true; },
+    manualReportOffer: async () => ({ id: 'manual01', kind: 'manual', label: '', message: '', logSize: 2048 }),
     saveActivityLog: async () => { calls.push('saveActivityLog'); },
     copyActivityLog: async () => { calls.push('copyActivityLog'); if (copyError) throw copyError; },
     saveSettings: async value => { calls.push(['saveSettings', value]); return { ...data, config: { ...data.config, settings: port.normalizeSettings(value, host(data.platform)) } }; },
@@ -104,6 +111,8 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     async resetLog(sequence) { resetCallback(sequence); await new Promise(setImmediate); },
     async emitActivity(active) { activityCallback(active); await new Promise(setImmediate); },
     async emitAppUpdate(value) { appUpdateCallback(value); await new Promise(setImmediate); },
+    async emitReportOffer(offer) { reportOfferCallback(offer); await new Promise(setImmediate); },
+    async emitOpenglOffer(offer) { openglOfferCallback(offer); await new Promise(setImmediate); },
     async emitSettingsChanged() { settingsCallback(); await new Promise(setImmediate); await new Promise(setImmediate); },
     async refresh() { vm.runInContext('refresh(current)', context); },
     run: code => vm.runInContext(code, context),
@@ -285,7 +294,7 @@ test('Generation 4 left on auto in the setup guide stays auto; a range chosen as
   assert.equal(ui.elements.get('guide-source-usum').hidden, true);
   assert.equal(ui.elements.get('guide-source-pbr').hidden, false);
   for (let page = 0; page < 3; page++) await ui.click('guide-next');
-  assert.match(ui.elements.get('guide-summary-models').textContent, /^Generation 4 Pokémon are Substitute dolls until you choose your Battle Revolution disc, under Settings → Gameplay → Pokémon models\. Generation 5 and 6 Pokémon are Substitute dolls\.$/);
+  assert.match(ui.elements.get('guide-summary-models').textContent, /^Generation 4 Pokémon are Substitute dolls until you choose your Battle Revolution disc, under Settings → Later generations → Pokémon models\. Generation 5 and 6 Pokémon are Substitute dolls\.$/);
   assert.equal(ui.elements.get('guide-summary-models').classList.contains('warn'), true);
   await ui.click('guide-next');
   const [settings] = saved(ui);
@@ -972,10 +981,59 @@ test("the What's new tab lists every release and opens on the newest", async () 
   assert.equal(empty.elements.get('changelog-head').hidden, true);
 });
 
+test('Settings gives the Randomizer, Battles, later generations and co-op tabs of their own, and Gameplay keeps the everyday settings', async () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../src/index.html'), 'utf8');
+  const pane = name => html.slice(html.indexOf(`<section id="pane-${name}"`), html.indexOf('</section>', html.indexOf(`<section id="pane-${name}"`)));
+  const where = id => ['gameplay', 'battles', 'randomizer', 'generations', 'coop'].filter(name => pane(name).includes(`id="${id}"`));
+  for (const [id, tab] of [['skipMovies', 'gameplay'], ['fastForward', 'gameplay'], ['chooseHero', 'gameplay'], ['shinyOdds', 'gameplay'], ['language', 'gameplay'],
+    ['open-setup-guide', 'gameplay'], ['battleSpeed', 'battles'], ['expAll', 'battles'], ['difficultyLevels', 'battles'], ['randomizer', 'randomizer'],
+    ['randomizerSeed', 'randomizer'], ['randomizer-apply', 'randomizer'], ['battleRules', 'generations'], ['mechanics-panel', 'generations'], ['pbr-row', 'generations'],
+    ['usum-row', 'generations'], ['coop', 'coop'], ['coopPads', 'coop']]) assert.deepEqual(where(id), [tab], id);
+  const ui = await renderer(state());
+  const { elements } = ui;
+  await ui.click('settings-cog');
+  await ui.click('tab-randomizer');
+  assert.equal(elements.get('pane-randomizer').hidden, false);
+  assert.equal(elements.get('pane-gameplay').hidden, true);
+  assert.equal(elements.get('tab-randomizer')['aria-selected'], 'true');
+  // Online's split-screen button opens the Co-op tab
+  ui.window.coloOpenSplitSettings();
+  assert.equal(elements.get('pane-coop').hidden, false);
+  assert.equal(elements.get('pane-randomizer').hidden, true);
+});
+
+test('searching Settings leaves the tabs, and Escape brings back the tab it was on', async () => {
+  const ui = await renderer(state());
+  const { elements } = ui;
+  await ui.click('settings-cog');
+  await ui.click('tab-battles');
+  const search = elements.get('settings-search');
+  search.value = 'nothing like this';
+  search.dispatch('input');
+  assert.equal(elements.get('settings-panes').classList.contains('searching'), true);
+  assert.equal(elements.get('settings-search-empty').hidden, false);
+  assert.equal(elements.get('tab-battles')['aria-selected'], 'false');
+  const keys = { key: 'Escape', preventDefault() { this.prevented = true; }, stopPropagation() {} };
+  search.dispatch('keydown', keys);
+  assert.equal(keys.prevented, true);
+  assert.equal(search.value, '');
+  assert.equal(elements.get('settings-panes').classList.contains('searching'), false);
+  assert.equal(elements.get('settings-search-empty').hidden, true);
+  assert.equal(elements.get('pane-battles').hidden, false);
+  assert.equal(elements.get('tab-battles')['aria-selected'], 'true');
+  // emptying the box does the same
+  search.value = 'speed';
+  search.dispatch('input');
+  search.value = '';
+  search.dispatch('input');
+  assert.equal(elements.get('settings-panes').classList.contains('searching'), false);
+  assert.equal(elements.get('pane-battles').hidden, false);
+});
+
 test('controller buttons open settings, step through its tabs, go back and pause while the game runs', async () => {
   const view = await renderer(state());
   const { elements, gamepad } = view;
-  const tabs = ['gameplay', 'display', 'graphics', 'controls', 'manage', 'launcher'];
+  const tabs = ['gameplay', 'battles', 'randomizer', 'generations', 'coop', 'display', 'graphics', 'sound', 'controls', 'gba', 'manage', 'launcher'];
   const shown = () => tabs.filter(name => !elements.get(`pane-${name}`).hidden);
   assert.equal(gamepad.paused(), false);
   gamepad.actions.menu();
@@ -985,8 +1043,8 @@ test('controller buttons open settings, step through its tabs, go back and pause
   gamepad.actions.previous();
   assert.deepEqual(shown(), ['gameplay']);
   gamepad.actions.next();
-  assert.deepEqual(shown(), ['display']);
-  for (let i = 0; i < 10; i++) gamepad.actions.next();
+  assert.deepEqual(shown(), ['battles']);
+  for (let i = 0; i < 12; i++) gamepad.actions.next();
   assert.deepEqual(shown(), ['launcher']);
   assert.equal(elements.get('tab-launcher')['aria-selected'], 'true');
   assert.equal(elements.get('tab-gameplay')['aria-selected'], 'false');
@@ -1037,6 +1095,42 @@ test('a controller the launcher cannot see still gets its buttons changed, from 
   assert.deepEqual({ ...ui.calls.at(-1)[1].padBindings }, { A: ['PAD_B'], B: ['PAD_A'] });
   await choose('A', true, 'PAD_LB');
   assert.deepEqual([...ui.calls.at(-1)[1].padBindings.A], ['PAD_B', 'PAD_LB']);
+});
+
+test('the stick rows show the sticks in controller mode, lit while a stick is pushed their way', async () => {
+  const ui = await renderer();
+  await ui.click('settings-cog');
+  await ui.click('tab-controls');
+  ui.run(`globalThis.testPad = { index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [] }; navigator.getGamepads = () => [testPad];`);
+  const frames = async () => { for (let i = 0; i < 4; i++) await new Promise(setImmediate); };
+  const keysOf = id => ui.elements.get('binding-list').replaced[ui.run(`ColoBindings.CONTROLS.findIndex(control => control.id === ${JSON.stringify(id)})`)].children[1];
+  const chip = id => keysOf(id).replaced?.find(item => item.className === 'binding-fixed');
+  // the keyboard's rows: keys, no sticks
+  ui.run('renderBindings()');
+  assert.equal(chip('STICK_UP'), undefined);
+  ui.run(`bindingMode = 'controller'; $('binding-note').textContent = bindingNote(); renderBindings()`);
+  assert.match(ui.elements.get('binding-note').textContent, /left stick always moves and the right stick is the C-Stick: they light up below as you move them/);
+  assert.equal(chip('STICK_UP').textContent, 'Left stick');
+  assert.equal(chip('CSTICK_LEFT').textContent, 'Right stick');
+  assert.match(chip('STICK_UP').title, /can't be changed/);
+  assert.equal(chip('A'), undefined);
+  assert.notEqual(keysOf('STICK_UP').textContent, 'None');
+  const lit = () => ['STICK_UP', 'STICK_DOWN', 'STICK_LEFT', 'STICK_RIGHT', 'CSTICK_UP', 'CSTICK_DOWN', 'CSTICK_LEFT', 'CSTICK_RIGHT'].filter(id => chip(id).classList.contains('pushed'));
+  await frames();
+  assert.deepEqual(lit(), []);
+  ui.run('testPad.axes = [0, -0.9, 0.8, 0]');
+  await frames();
+  assert.deepEqual(lit(), ['STICK_UP', 'CSTICK_RIGHT']);
+  ui.run('testPad.axes = [0, 0, 0, 0]');
+  await frames();
+  assert.deepEqual(lit(), []);
+  // a button added to a stick's direction shows after the stick
+  ui.run(`padBindings = { STICK_UP: ['PAD_DPUP'] }; renderBindings()`);
+  assert.deepEqual(keysOf('STICK_UP').replaced.map(item => item.textContent), ['Left stick', 'D-pad up']);
+  // no controller seen: nothing polled or lit
+  ui.run('navigator.getGamepads = () => []; testPad.axes = [0, -1, 0, 0]');
+  await frames();
+  assert.deepEqual(lit(), []);
 });
 
 test('the tabs show one page at a time and mark it', async () => {
@@ -1799,4 +1893,113 @@ test('applying or reverting randomizer settings on the active save opens the con
   assert.equal(xdUi.elements.get('randomizer-apply-title').textContent, 'Remove randomizer from your save?');
   assert.match(xdUi.elements.get('randomizer-apply-lead').textContent, /Shadow Monitor/);
   assert.equal(xdUi.elements.get('randomizer-apply-go').textContent, 'Remove from save');
+});
+
+test('a crash offers to send its logs once; Send sends the note, and Not now lets it go', async () => {
+  const ui = await renderer();
+  const modal = ui.elements.get('report-logs');
+  await ui.emitReportOffer({ id: 'c0ffee01', kind: 'crash', label: 'Play Pokémon Colosseum', message: 'The game closed (exit code 139).',
+    game: 'Pokémon Colosseum', crashReport: true, logSize: 12 * 1048576 });
+  assert.equal(modal.open, true);
+  assert.equal(ui.elements.get('report-logs-title').textContent, 'Pokémon Colosseum crashed');
+  assert.equal(ui.elements.get('report-logs-error').textContent, 'The game closed (exit code 139).');
+  assert.match(ui.elements.get('report-logs-includes').textContent, /12\.0 MB, compressed and cut down to fit.*crash report/);
+  // the failed step's error comes just after: it doesn't close the offer
+  ui.run('showError(new Error("The game closed (exit code 139)."))');
+  assert.equal(modal.open, true);
+  assert.equal(ui.elements.get('report-logs-note-label').textContent, 'What were you doing when it happened?');
+  // an empty note is asked for once before anything is sent
+  await ui.click('report-logs-send');
+  assert.equal(ui.calls.some(call => call[0] === 'sendReport'), false);
+  assert.match(ui.elements.get('report-logs-status').textContent, /quick sentence/);
+  assert.equal(ui.elements.get('report-logs-note-box').classList.contains('wanted'), true);
+  ui.elements.get('report-logs-note').value = 'Opened the PC';
+  await ui.click('report-logs-send');
+  assert.deepEqual({ ...ui.calls.find(call => call[0] === 'sendReport')[1] }, { id: 'c0ffee01', note: 'Opened the PC', contact: '' });
+  assert.match(ui.elements.get('report-logs-status').textContent, /Sent.*c0ffee01/);
+  assert.equal(ui.elements.get('report-logs-send').hidden, true);
+  modal.close(); modal.dispatch('close');
+  await new Promise(setImmediate);
+  assert.equal(ui.calls.some(call => call[0] === 'dismissReport'), false);
+  // the same offer again (a page refresh) isn't shown twice
+  await ui.emitReportOffer({ id: 'c0ffee01', kind: 'crash', message: 'x' });
+  assert.equal(modal.open, false);
+
+  await ui.emitReportOffer({ id: 'beef0002', kind: 'step', label: 'Build game', message: 'make failed' });
+  assert.equal(ui.elements.get('report-logs-title').textContent, "Build game didn't finish");
+  assert.equal(ui.elements.get('report-logs-note-box').classList.contains('wanted'), false);
+  // with no note, the second Send logs sends anyway
+  await ui.click('report-logs-send');
+  await ui.click('report-logs-send');
+  assert.deepEqual({ ...ui.calls.filter(call => call[0] === 'sendReport')[1][1] }, { id: 'beef0002', note: '', contact: '' });
+  await ui.emitReportOffer({ id: 'beef0003', kind: 'step', label: 'Build game', message: 'make failed again' });
+  ui.elements.get('report-logs-never').checked = true;
+  await ui.click('report-logs-skip');
+  modal.dispatch('close');
+  await new Promise(setImmediate);
+  assert.deepEqual({ ...ui.calls.find(call => call[0] === 'dismissReport')[1] }, { id: 'beef0003', never: true });
+});
+
+test('after Vulkan loses the graphics device, the error and Send logs offer OpenGL and playing again', async () => {
+  const message = 'the graphics driver stopped and reset (Vulkan: the device was lost). Choose OpenGL under Settings, Graphics, Renderer, then play again.';
+  const ui = await renderer();
+  const button = ui.elements.get('message-opengl'), box = ui.elements.get('report-logs-opengl');
+  assert.equal(button.hidden, true);
+  await ui.emitOpenglOffer({ id: 'a1', message, again: 'play' });
+  await ui.emitReportOffer({ id: 'c0ffee01', kind: 'crash', label: 'Play Pokémon Colosseum', message, game: 'Pokémon Colosseum' });
+  ui.run(`showError(new Error(${JSON.stringify(`Error invoking remote method 'play': Error: ${message}`)}))`);
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Use OpenGL and play again');
+  assert.equal(box.hidden, false);
+  await ui.click('report-logs-use-opengl');
+  await new Promise(setImmediate);
+  assert.deepEqual(ui.calls.find(call => call[0] === 'useOpengl'), ['useOpengl', 'a1']);
+  assert.equal(ui.calls.filter(call => call === 'play').length, 1);
+  assert.equal(ui.elements.get('report-logs').open, false);
+  assert.equal(ui.elements.get('renderer').value, 'opengl');
+  assert.equal(button.hidden, true);
+  // an error of something else has no such button, nor does a later offer once the message is dismissed
+  ui.run('showError(new Error("Something else."))');
+  assert.equal(button.hidden, true);
+  await ui.emitOpenglOffer({ id: 'a2', message, again: null });
+  assert.equal(button.hidden, true);
+  // a game with another player isn't started again
+  ui.run(`showError(new Error(${JSON.stringify(message)}))`);
+  assert.equal(button.textContent, 'Use OpenGL');
+  await ui.click('message-opengl');
+  assert.equal(ui.calls.filter(call => call === 'play').length, 1);
+  assert.match(ui.elements.get('message-text').textContent, /now draws with OpenGL/);
+  // the player plays again first: gone
+  await ui.emitOpenglOffer({ id: 'a3', message, again: 'play' });
+  ui.run(`showError(new Error(${JSON.stringify(message)}))`);
+  assert.equal(button.hidden, false);
+  await ui.emitOpenglOffer(null);
+  assert.equal(button.hidden, true);
+});
+
+test('a game from Steam that lost the graphics device opens the launcher with the OpenGL offer', async () => {
+  const data = state();
+  data.directPlayFailure = 'Vulkan: the device was lost.';
+  data.openglOffer = { id: 'a1', message: 'Vulkan: the device was lost.', again: 'play' };
+  const ui = await renderer(data);
+  assert.equal(ui.elements.get('message-opengl').hidden, false);
+});
+
+test('Settings can send logs any time, and has the switch for the offers', async () => {
+  const ui = await renderer();
+  assert.equal(ui.elements.get('offerLogReports').checked, true);
+  await ui.click('send-logs');
+  assert.equal(ui.elements.get('report-logs').open, true);
+  assert.equal(ui.elements.get('report-logs-title').textContent, 'Send logs to the developers');
+  assert.equal(ui.elements.get('report-logs-never-row').hidden, true);
+  assert.equal(ui.elements.get('report-logs-error').hidden, true);
+  assert.equal(ui.elements.get('report-logs-note-label').textContent, "What's wrong?");
+  // with nothing failed, the note is all there is to go by: Send logs waits for one
+  await ui.click('report-logs-send');
+  await ui.click('report-logs-send');
+  assert.equal(ui.calls.some(call => call[0] === 'sendReport'), false);
+  assert.match(ui.elements.get('report-logs-status').textContent, /Say what's wrong first/);
+  ui.elements.get('report-logs-note').value = 'The music stops.';
+  await ui.click('report-logs-send');
+  assert.equal(ui.calls.filter(call => call[0] === 'sendReport').length, 1);
 });
