@@ -185,6 +185,7 @@
   function openEditor(party, from = null, name = null, fromGeneration = 3) {
     const generation = party?.generation || (from ? fromGeneration : setup.battleRules >= 6 ? 6 : setup.battleRules >= 4 ? 4 : 3);
     builder().open(party, { name: name || `Party ${setup.parties.length + 1}`, level: setup.level, battleRules: setup.battleRules, generation, from, done: keepParty,
+      gen6Moves: F.chosenMechanics(currentRules()).includes('moves'),
       remove: () => { setup.parties = setup.parties.filter(item => item.id !== party.id); save(); } });
   }
 

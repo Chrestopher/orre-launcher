@@ -1381,6 +1381,8 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .tb-remaining.done { color: #187657; }
 .dark .tb-remaining.done { color: #93e0c1; }
 .dark .text-button { color: #ffc75a; }
+.tb-power-picker { grid-template-columns: minmax(110px, 1fr) minmax(240px, 2fr); }
+.tb-power-picker select { width: 100%; font-variant-numeric: tabular-nums; }
 .tb-hidden-power { width: auto; align-self: flex-start; border-color: var(--tb-line); background: var(--tb-panel); }
 .dark .tb-hidden-power { color: #f1e4ed; }
 /* the list under a move or item field */
