@@ -4,7 +4,8 @@
       "First-time setup unpacks the build tools much faster on Mac and Linux.",
       "In Difficulty, you can turn on Smarter trainers in Colosseum and XD with or without Competitive movesets.",
       "Fixed a crash when loading a save with some custom characters imported through Customize.",
-      "Pokédex: Walking and Running, in the Motion list, show any Pokémon walking and running, whether its model is the GameCube's, Battle Revolution's or the 3DS games'. With your 3DS ROM chosen it moves as it does in the 3DS games."
+      "Pokédex: Walking and Running, in the Motion list, show any Pokémon walking and running, whether its model is the GameCube's, Battle Revolution's or the 3DS games'. With your 3DS ROM chosen it moves as it does in the 3DS games.",
+      "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
       "Fixed Smarter trainers wasting Helping Hand on moves like Trick Room and sending attacks such as Scald into Water Absorb when they had another option.",
