@@ -10,6 +10,12 @@
 
   const capitalize = text => text ? text[0].toUpperCase() + text.slice(1) : text;
 
+  // A name with a colon in it (Type: Null) is no tag and no place to cut: its colon is hidden while
+  // the line is split, then put back.
+  const NAMED_COLON = /\bType: Null\b/g, HIDDEN_COLON = '\uE000';
+  const hideNamedColons = text => text.replace(NAMED_COLON, match => match.replace(': ', HIDDEN_COLON));
+  const showNamedColons = text => text && text.split(HIDDEN_COLON).join(': ');
+
   // The first ", " far enough in to make a headline, outside brackets: "tabs (Gameplay, Display)" stays whole.
   function clauseEnd(sentence) {
     let depth = 0;
@@ -22,7 +28,7 @@
   }
 
   function splitChange(text) {
-    text = String(text || '').trim();
+    text = hideNamedColons(String(text || '').trim());
     let tag = null, rest = text;
     const prefix = text.match(TAG);
     if (prefix) { tag = prefix[1]; rest = capitalize(prefix[2]); }
@@ -45,7 +51,7 @@
       body = '';
     }
     if (!runOn) headline = headline.replace(/\.$/, '');
-    return { tag, fix, headline, runOn, body };
+    return { tag: showNamedColons(tag), fix, headline: showNamedColons(headline), runOn: showNamedColons(runOn), body: showNamedColons(body) };
   }
 
   const api = { splitChange };

@@ -51,3 +51,15 @@ test('the defaults match the port\'s bindings.txt', { skip: !fs.existsSync(proce
   }
   assert.ok(path.isAbsolute(process.env.COLO_PORT_BINDINGS));
 });
+
+test('the sticks\' directions are fixed: the left stick moves, the right stick is the C-Stick, read from the standard mapping', () => {
+  assert.deepEqual(bindings.CONTROLS.filter(({ id }) => bindings.stickFor(id)).map(({ id }) => [id, bindings.stickFor(id).stick]), [
+    ['STICK_UP', 'Left stick'], ['STICK_DOWN', 'Left stick'], ['STICK_LEFT', 'Left stick'], ['STICK_RIGHT', 'Left stick'],
+    ['CSTICK_UP', 'Right stick'], ['CSTICK_DOWN', 'Right stick'], ['CSTICK_LEFT', 'Right stick'], ['CSTICK_RIGHT', 'Right stick']]);
+  assert.equal(bindings.stickFor('A'), null);
+  const pad = axes => ({ mapping: 'standard', axes });
+  assert.deepEqual([...bindings.sticksPushed([pad([0, -0.9, 0, 0])])], ['STICK_UP']);
+  assert.deepEqual([...bindings.sticksPushed([null, pad([0.8, 0, -0.7, 0.6])])].sort(), ['CSTICK_DOWN', 'CSTICK_LEFT', 'STICK_RIGHT']);
+  assert.deepEqual([...bindings.sticksPushed([pad([0.3, -0.2, 0.1, 0])])], [], 'a stick resting a little off centre');
+  assert.deepEqual([...bindings.sticksPushed([{ mapping: '', axes: [0, -1, 0, 0] }])], [], 'axes of a controller without the standard mapping mean anything');
+});

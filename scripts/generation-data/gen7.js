@@ -87,13 +87,14 @@ function moveEntry(move) {
 }
 
 // An evolution of generation 7's as gen4.json writes one (src/generations.js evolutionOf turns it into the game's). The
-// GameCube games have no clock and no versions: Lycanroc's Midnight Form (Moon) and Lunala come by levelling up holding a
-// Moon Stone, Solgaleo holding a Sun Stone; a place is a level or an item (gen7-colosseum.json, as gen4's).
+// GameCube games have no clock and no versions: Lycanroc's Midnight Form (night) and Lunala (Moon) come by levelling up
+// holding a Moon Stone, Solgaleo (Sun) holding a Sun Stone, from their own levels (25 and 53); a place is a level or an
+// item (gen7-colosseum.json, as gen4's).
 function evolutionOf(name, dex, formNumber) {
   const s = dex.species.get(name), out = { into: s.forme ? formNumber(s.name) : s.num };
-  if (s.name === 'Lycanroc-Midnight') return { ...out, heldItem: 'Moon Stone', time: 'any' };
-  if (s.name === 'Solgaleo') return { ...out, heldItem: 'Sun Stone', time: 'any' };
-  if (s.name === 'Lunala') return { ...out, heldItem: 'Moon Stone', time: 'any' };
+  if (s.name === 'Lycanroc-Midnight') return { ...out, heldItem: 'Moon Stone', level: s.evoLevel, time: 'any' };
+  if (s.name === 'Solgaleo') return { ...out, heldItem: 'Sun Stone', level: s.evoLevel, time: 'any' };
+  if (s.name === 'Lunala') return { ...out, heldItem: 'Moon Stone', level: s.evoLevel, time: 'any' };
   // (the disc spells it as one word, as the third generation did)
   const item = name => (name === 'Thunder Stone' ? 'Thunderstone' : name);
   if (s.evoType === 'useItem') return { ...out, item: item(s.evoItem) };

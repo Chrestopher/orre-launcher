@@ -67,6 +67,18 @@ test('setup interrupted by closing the app recovers the earlier game on the next
   assert.equal(game.recoverBuild(root), false);
 });
 
+test('a disc carried into a build that was interrupted goes back with the earlier game', t => {
+  const { root, binary, directory } = fixture(t);
+  const previous = `${directory}.previous-0f8fad5b-d9cb-469f-a165-70867728950e`;
+  fs.renameSync(directory, previous);
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, 'Colosseum.iso'), 'disc');
+  fs.writeFileSync(`${directory}.launcher-transaction.json`, JSON.stringify({ directory, previous }));
+  assert.equal(game.recoverBuild(root), true);
+  assert.equal(fs.readFileSync(binary, 'utf8'), 'previous playable game');
+  assert.equal(fs.readFileSync(path.join(directory, 'Colosseum.iso'), 'utf8'), 'disc');
+});
+
 test('a recovery record pointing elsewhere is refused', t => {
   const { root, directory } = fixture(t);
   fs.writeFileSync(`${directory}.launcher-transaction.json`, JSON.stringify({ directory, previous: '/somewhere/else' }));
@@ -86,6 +98,61 @@ test('what a rebuild left beside the build is removed, unless a build is under w
   assert.deepEqual(await game.pruneBuildLeftovers(root), []);
   fs.rmSync(`${directory}.launcher-transaction.json`);
   assert.deepEqual(await game.pruneBuildLeftovers(root), [kept]);
+});
+
+test('a disc or ROM in a replaced build stays where it was, and a rebuild carries it to the new build', async t => {
+  const { root, binary, directory, saves } = fixture(t);
+  fs.writeFileSync(path.join(directory, 'Colosseum.iso'), 'disc');
+  // The build reads the disc where the player put it.
+  await build(root, saves, async () => {
+    assert.equal(fs.readFileSync(path.join(directory, 'Colosseum.iso'), 'utf8'), 'disc');
+    fs.writeFileSync(binary, 'new game');
+  });
+  assert.equal(fs.readFileSync(path.join(directory, 'Colosseum.iso'), 'utf8'), 'disc');
+  // A build that fails leaves it with the build put back.
+  await assert.rejects(build(root, saves, async () => { throw new Error('compiler failed'); }), /compiler failed/);
+  assert.equal(fs.readFileSync(path.join(directory, 'Colosseum.iso'), 'utf8'), 'disc');
+  assert.equal(fs.readFileSync(binary, 'utf8'), 'new game');
+  const failed = fs.readdirSync(root).find(name => name.startsWith('build.failed-'));
+  assert.ok(failed);
+  assert.deepEqual(fs.readdirSync(path.join(root, failed)), []);
+  // One left in a replaced build (a launcher from before carried none) stays, with its folder.
+  const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const leftover = path.join(root, `build.previous-${id}`);
+  fs.mkdirSync(path.join(leftover, 'gba'), { recursive: true });
+  fs.writeFileSync(path.join(leftover, 'gba', 'Emerald.gba'), 'pak');
+  fs.writeFileSync(path.join(leftover, 'game.o'), 'object');
+  const kept = [];
+  // The builds the rebuilds replaced or left, their disc carried out of them, go; the one with a ROM stays.
+  const removed = await game.pruneBuildLeftovers(root, [], undefined, undefined, file => kept.push(file));
+  assert.deepEqual(removed.map(item => path.basename(item).replace(/-[0-9a-f-]{36}$/, '')).sort(), ['build.failed', 'build.previous']);
+  assert.notEqual(removed[0], leftover);
+  assert.equal(fs.existsSync(leftover), true);
+  assert.deepEqual(kept, [path.join(leftover, 'gba', 'Emerald.gba')]);
+  assert.equal(fs.readFileSync(kept[0], 'utf8'), 'pak');
+  assert.equal(fs.existsSync(path.join(leftover, 'game.o')), false);
+});
+
+test('an old game version or the first install keeps every disc and ROM in it', async t => {
+  const home = folder(t, 'colo prune roms-');
+  const base = path.join(home, 'game');
+  const current = path.join(`${base}.releases`, 'c-current'), oldest = path.join(`${base}.releases`, 'a-oldest');
+  for (const root of [current, oldest, base]) fs.mkdirSync(path.join(root, 'build'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'launcher-source.json'), '{}');
+  fs.writeFileSync(path.join(base, 'build', 'game.exe'), 'game');
+  // A disc the player kept in the first install, and a Battle Revolution disc and a 3DS ROM in an old version:
+  // none of them the disc the launcher plays.
+  fs.writeFileSync(path.join(base, 'Pokemon Colosseum.iso'), 'disc');
+  fs.mkdirSync(path.join(oldest, 'discs'));
+  fs.writeFileSync(path.join(oldest, 'discs', 'Battle Revolution.iso'), 'pbr');
+  fs.writeFileSync(path.join(oldest, 'Ultra Moon.3ds'), 'usum');
+  const kept = [];
+  assert.deepEqual(await game.pruneSnapshots(base, [current], [], undefined, undefined, file => kept.push(file)), []);
+  assert.deepEqual(kept.sort(), [path.join(oldest, 'Ultra Moon.3ds'), path.join(oldest, 'discs', 'Battle Revolution.iso'), path.join(base, 'Pokemon Colosseum.iso')].sort());
+  for (const file of kept) assert.equal(fs.existsSync(file), true);
+  assert.deepEqual(fs.readdirSync(base), ['Pokemon Colosseum.iso']);
+  assert.deepEqual(fs.readdirSync(oldest).sort(), ['Ultra Moon.3ds', 'discs']);
+  assert.equal(fs.existsSync(current), true);
 });
 
 test('a new version shares the HD textures of the one before', t => {

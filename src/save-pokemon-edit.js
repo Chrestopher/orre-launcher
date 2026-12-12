@@ -69,11 +69,12 @@ const C_RUNTIME_PID = id => 0x1b020 + 0xc * id + 4;
 // XD's darkPokemon record (shadow-convert.js XD_RECORD): ball nibble in +4 bits 8..11, IVs at +0x0b, personality at +0x1c.
 const XD_RECORD_IVS = 0x0b, XD_RECORD_PID = 0x1c;
 
-// Colosseum's Shadow Rush is 356; XD's Shadow moves are 356..373 (355 and 374 unused).
+// Colosseum's Shadow Rush is 356; XD's Shadow moves are 356..373 (355 and 374 unused), as XD's disc names them: its
+// 356 is Shadow Blitz and 357 Shadow Rush.
 const SHADOW_MOVE_NAMES = {
   colosseum: { 356: 'Shadow Rush' },
   xd: {
-    356: 'Shadow Rush', 357: 'Shadow Blitz', 358: 'Shadow Break', 359: 'Shadow End',
+    356: 'Shadow Blitz', 357: 'Shadow Rush', 358: 'Shadow Break', 359: 'Shadow End',
     360: 'Shadow Wave', 361: 'Shadow Rave', 362: 'Shadow Storm', 363: 'Shadow Fire',
     364: 'Shadow Bolt', 365: 'Shadow Chill', 366: 'Shadow Blast', 367: 'Shadow Sky',
     368: 'Shadow Hold', 369: 'Shadow Mist', 370: 'Shadow Panic', 371: 'Shadow Down',
@@ -342,11 +343,11 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
     const wanted = Number(changes.species);
     if (!speciesAllowed(game, wanted, { receiver, allowedPackSpecies, originalSpecies: current.species }))
       throw new Error(within(GEN7_SPECIES, wanted)
-        ? 'Turn on Generation 7 Pokémon under Settings → Gameplay to use that Pokémon.'
+        ? 'Turn on Generation 7 Pokémon under Settings → Later generations to use that Pokémon.'
         : within(GEN6_SPECIES, wanted)
-        ? 'Turn on Generation 5 and 6 Pokémon under Settings → Gameplay to use that Pokémon.'
+        ? 'Turn on Generation 5 and 6 Pokémon under Settings → Later generations to use that Pokémon.'
         : within(LATER_SPECIES, wanted)
-          ? 'Turn on Generation 4 Pokémon under Settings → Gameplay to use that Pokémon.'
+          ? 'Turn on Generation 4 Pokémon under Settings → Later generations to use that Pokémon.'
           : 'That Pokémon isn\'t available in this game.');
     nextSpecies = wanted;
   }
@@ -392,15 +393,15 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
     } else if (wantedItem !== current.item) {
       if (!Number.isInteger(wantedItem) || wantedItem < 0 || wantedItem > 0xffff) throw new Error('Invalid held item.');
       if (wantedItem > 0 && within(LATER_ITEMS, wantedItem) && !receiver.laterItems)
-        throw new Error('Turn on Generation 4 battle rules under Settings → Gameplay to hold a Generation 4 item.');
+        throw new Error('Turn on Generation 4 battle rules under Settings → Later generations to hold a Generation 4 item.');
       if (wantedItem > 0 && within(MEGA_ITEMS, wantedItem) && !receiver.gen6Items && !receiver.megaItems)
-        throw new Error('Turn on X and Y battle rules (or Mega Evolution) under Settings → Gameplay to hold a Mega Stone or orb.');
+        throw new Error('Turn on X and Y battle rules (or Mega Evolution) under Settings → Later generations to hold a Mega Stone or orb.');
       if (wantedItem > 0 && within(Z_ITEMS, wantedItem) && !receiver.gen6Items && !receiver.zItems)
-        throw new Error('Turn on Z-Moves under Settings → Gameplay to hold a Z-Crystal.');
+        throw new Error('Turn on Z-Moves under Settings → Later generations to hold a Z-Crystal.');
       if (wantedItem > 0 && within(GEN6_ITEMS, wantedItem) && !within(MEGA_ITEMS, wantedItem) && !within(Z_ITEMS, wantedItem) && !receiver.gen6Items)
-        throw new Error('Turn on X and Y battle rules (or Gen 6 items) under Settings → Gameplay to hold a Generation 5 or 6 item.');
+        throw new Error('Turn on X and Y battle rules (or Gen 6 items) under Settings → Later generations to hold a Generation 5 or 6 item.');
       if (wantedItem > 0 && within(GEN7_ITEMS, wantedItem) && !receiver.gen7Items)
-        throw new Error('Turn on Sun and Moon battle rules (or Gen 7 items) under Settings → Gameplay to hold a Generation 7 item.');
+        throw new Error('Turn on Sun and Moon battle rules (or Gen 7 items) under Settings → Later generations to hold a Generation 7 item.');
       nextRawItem = wantedItem ? convert.itemFromColosseum(game, wantedItem) : 0;
     }
   }
@@ -428,13 +429,13 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
     if (!id) continue;
     if (!moveAllowed(id, { receiver, originalMoves: origNormalIds }))
       throw new Error(FAIRY_MOVES.includes(id)
-        ? 'Turn on Gen 6 types, Generation 5 and 6 Pokémon, or X and Y battle rules under Settings → Gameplay to teach that move.'
+        ? 'Turn on Gen 6 types, Generation 5 and 6 Pokémon, or X and Y battle rules under Settings → Later generations to teach that move.'
         : within(GEN7_MOVES, id)
-          ? 'Turn on Generation 7 Pokémon or Sun and Moon battle rules under Settings → Gameplay to teach that move.'
+          ? 'Turn on Generation 7 Pokémon or Sun and Moon battle rules under Settings → Later generations to teach that move.'
         : within(GEN6_MOVES, id)
-          ? 'Turn on Generation 5 and 6 Pokémon or X and Y battle rules under Settings → Gameplay to teach that move.'
+          ? 'Turn on Generation 5 and 6 Pokémon or X and Y battle rules under Settings → Later generations to teach that move.'
           : within(LATER_MOVES, id)
-            ? 'Turn on Generation 4 Pokémon or battle rules under Settings → Gameplay to teach that move.'
+            ? 'Turn on Generation 4 Pokémon or battle rules under Settings → Later generations to teach that move.'
             : `Move #${id} isn't available in this game.`);
     const k = `n:${id}`;
     if (seen.has(k)) continue;

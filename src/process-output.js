@@ -17,7 +17,9 @@ const WINDOWS_STATUSES = new Map([
   [0xC0000142, 'DLL initialization failed'],
   [0xC0000374, 'heap corruption'],
   [0xC0000409, 'fast-fail'],
-  [0xC0000602, 'fail-fast exception']
+  [0xC0000602, 'fail-fast exception'],
+  // the status Windows ends a program with when it stopped responding and the player chose to close it
+  [0xCFFFFFFF, 'stopped responding and was closed']
 ]);
 
 // Windows programs print in UTF-8 (MSYS2's tools, addr2line) or in the
@@ -162,6 +164,14 @@ function gameStopReason(value) {
   return match ? match[1].trim() : '';
 }
 
+// Whether a game that stopped had lost its graphics device under Vulkan: the driver stopped and reset. Its FATAL line
+// says so, or, from a game without one, the last lines it printed.
+//   [sms_gx] Vulkan: vkQueueSubmit failed (-4): the device was lost
+function vulkanDeviceLost(error) {
+  return [error?.message, ...(Array.isArray(error?.output) ? error.output : [])]
+    .some(line => /\bVulkan\b.*\bthe device was lost\b/i.test(String(line ?? '')));
+}
+
 function failureMessage(label, result, recent, { game = false, platform = process.platform, stopReason = '' } = {}) {
   // The game's own words, when it stopped itself for a reason (play adds where its crash report is)
   if (game && stopReason) return /[.!?]$/.test(stopReason) ? stopReason : `${stopReason}.`;
@@ -257,5 +267,5 @@ function taskEnvironment(env) {
   return rest;
 }
 
-module.exports = { observeProcess, exitDescription, failureMessage, gameStopReason, codePageDecoder, taskEnvironment,
+module.exports = { observeProcess, exitDescription, failureMessage, gameStopReason, vulkanDeviceLost, codePageDecoder, taskEnvironment,
   spawnFailed, inspectProgram, spawnDetails, spawnFailureMessage };

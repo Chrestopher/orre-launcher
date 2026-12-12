@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const bindings = require('./bindings');
 const prompts = require('./prompts');
 const presets = require('./presets');
@@ -86,33 +87,42 @@ const megabytes = bytes => `${Math.round(bytes / 1048576).toLocaleString('en-US'
 // names what they are and what to do instead. `game` is the game it's for
 // (games.js); a disc of another game here says so, and names that game in the
 // error's otherGame when it's the release that game plays.
+// Where the player chooses their disc again, named in the errors that only need them to.
+const CHOOSE_DISC_AT = 'Settings → Manage game → Your disc file';
+// Errors the player fixes by choosing another file: no Send logs offer comes with them (main.js offerReport), as a
+// log can't help. An incomplete disc file may be the launcher misreading it, so that one still offers.
+const choose = message => Object.assign(new Error(message), { noReport: true });
+
 function validateRom(file, gameId = games.DEFAULT) {
   const game = games.get(gameId), OWN_DISC = ownDisc(game), OTHER_FORMATS = otherFormats(OWN_DISC);
-  if (!file || typeof file !== 'string') throw new Error('Choose your own game disc file first.');
+  if (!file || typeof file !== 'string')
+    throw choose(`Choose your ${game.name} disc file first, under ${CHOOSE_DISC_AT}.`);
   const absolute = path.resolve(file);
   let stat;
   try { stat = fs.statSync(absolute); }
   catch (error) {
-    if (error.code === 'ENOENT') throw new Error('That game file cannot be found. Choose it again.');
+    // the file it looked for, so the player (and a log) can tell a moved or renamed disc from a drive not plugged in
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+      throw choose(`Your ${game.name} disc file isn't at ${absolute} any more. If you moved or renamed it, choose it again under ${CHOOSE_DISC_AT}.`);
     throw error;
   }
-  if (!stat.isFile()) throw new Error('Choose a game disc file, not a folder.');
+  if (!stat.isFile()) throw choose(`Choose a game disc file, not a folder, under ${CHOOSE_DISC_AT}.`);
   const disc = describe(absolute);
-  if (OTHER_FORMATS[disc.format]) throw new Error(OTHER_FORMATS[disc.format]);
+  if (OTHER_FORMATS[disc.format]) throw choose(OTHER_FORMATS[disc.format]);
   if (game.regions[disc.gameId])
-    throw new Error(`This is the ${game.regions[disc.gameId]} release of ${game.name} (${disc.gameId}). ${OWN_DISC}`);
+    throw choose(`This is the ${game.regions[disc.gameId]} release of ${game.name} (${disc.gameId}). ${OWN_DISC}`);
   const known = disc.gameId !== game.discId && games.identifyDisc(disc.gameId);
   if (known) {
-    const error = new Error(known.region
+    const error = choose(known.region
       ? `This is the ${known.region} release of ${known.game.name} (${disc.gameId}), not ${game.name}. ${OWN_DISC}`
       : `This is ${known.game.name} (${disc.gameId}), not ${game.name}. Choose ${known.game.shortName} on the Play page to play it. ${OWN_DISC}`);
     if (!known.region) error.otherGame = known.game.id;
     throw error;
   }
   if (disc.gameId !== game.discId)
-    throw new Error(`This is ${disc.title ? `"${disc.title}"` : 'another game'} (${disc.gameId}), not ${game.name}. ${OWN_DISC}`);
+    throw choose(`This is ${disc.title ? `"${disc.title}"` : 'another game'} (${disc.gameId}), not ${game.name}. ${OWN_DISC}`);
   if (disc.revision !== game.revision)
-    throw new Error(`This is revision ${disc.revision} of ${game.name}; the game needs the original release (${game.discId}, revision ${game.revision}). ${OWN_DISC}`);
+    throw choose(`This is revision ${disc.revision} of ${game.name}; the game needs the original release (${game.discId}, revision ${game.revision}). ${OWN_DISC}`);
   const again = 'It may not have finished copying. Copy it from your disc again, and choose the new file.';
   if (disc.needed === null) throw new Error(`This game disc file is incomplete or damaged. ${again}`);
   if (disc.size < disc.needed)
@@ -168,7 +178,7 @@ function generationSettings(input) {
 // save them while the game is being set up. Only these are taken from the input; new battle rules start from their
 // preset, as Settings does.
 const GUIDE_SETTINGS = ['generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'battleRules', 'randomizer', 'randomizerShadow', 'randomizerStarters',
-  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'expAll', 'healAfterBattle',
+  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'pokemonFollow', 'expAll', 'healAfterBattle',
   'infiniteTms', 'skipMovies', 'chooseHero', 'chooseStarters', 'moveRelearner', 'coop', 'ownModels', 'gen4Models', 'laterModels'];
 function withGuideSettings(settings, input = {}, platform = process.platform, arch = gameArch()) {
   const merged = { ...settings };
@@ -224,13 +234,16 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A won battle's prize money and the Poké Coupons the game gives, times this: 1, the original game's, unless chosen.
     prizeMoney: REWARD_MULTIPLIERS.includes(Number(input.prizeMoney)) ? Number(input.prizeMoney) : 1,
     pokeCoupons: REWARD_MULTIPLIERS.includes(Number(input.pokeCoupons)) ? Number(input.pokeCoupons) : 1,
-    // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams. All
-    // off unless chosen, so the game plays as it always has.
+    // Difficulty, for the story's trainers: higher levels, evolved to fit their level, more Pokémon on small teams, and
+    // for every trainer's Pokémon the moves Showdown's players use most (difficultySets). All off unless chosen, so the
+    // game plays as it always has.
     difficultyLevels: DIFFICULTY_LEVELS.includes(Number(input.difficultyLevels)) ? Number(input.difficultyLevels) : 0,
     difficultyLevelsFrom: DIFFICULTY_LEVELS_FROM.includes(input.difficultyLevelsFrom) ? input.difficultyLevelsFrom : 'game',
     difficultyEvolve: Boolean(input.difficultyEvolve),
     difficultyTeam: DIFFICULTY_TEAMS.includes(Number(input.difficultyTeam)) ? Number(input.difficultyTeam) : 0,
     difficultyShadows: DIFFICULTY_SHADOWS.includes(Number(input.difficultyShadows)) ? Number(input.difficultyShadows) : 0,
+    difficultySets: Boolean(input.difficultySets),
+    smartTrainers: Boolean(input.smartTrainers),
     // A New Game asks whether to begin with Espeon and Umbreon, or two Pokémon the player picks. On unless turned off.
     chooseStarters: input.chooseStarters !== false,
     // The bag and shops list a TM by its move (Thunderbolt), its number in a tab over the description. On unless turned off.
@@ -271,6 +284,12 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A Shadow Pokémon's black aura stays on it all battle once you know it's one (host/shadowaura.c), in both games. Off
     // unless turned on.
     shadowAura: Boolean(input.shadowAura),
+    // Every Pokémon's battle model is drawn at the size its personality gives it, in both games, Microscopic to Gigantic
+    // (host/pokemonsize.c). Off unless turned on.
+    pokemonSizes: Boolean(input.pokemonSizes),
+    // The first Pokémon in the party walks after the player in the field, in both games (host/follower.c). Off unless
+    // turned on.
+    pokemonFollow: Boolean(input.pokemonFollow),
     // XD: a Poké Spot draws from every Pokémon a player could find in the wild, not only its own three. Off unless chosen.
     pokeSpotPool: input.pokeSpotPool !== false,
     // A New Game asks who to play as (Wes, or a Game Boy Advance hero Mt. Battle shows) before the name, and the save
@@ -312,6 +331,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     shareUsage: input.shareUsage !== false,
     // While the game runs, Discord shows where the player is (src/presence.js).
     discordPresence: input.discordPresence !== false,
+    // A crashed game or a failed step offers to send its logs to the developers (src/log-report.js).
+    offerLogReports: input.offerLogReports !== false,
     darkMode: Boolean(input.darkMode),
     // Keys and controller buttons the player changed in Settings → Controls; the rest stay the game's defaults.
     keyBindings: bindings.normalize(input.keyBindings),
@@ -440,8 +461,9 @@ function pbrTexturesInstalled(work, pack = PBR_TEXTURE_PACK) {
 function pbrTextureFolder(work, pack = PBR_TEXTURE_PACK) { return path.join(pbrTextureDirectory(work), pack.folder); }
 
 // Images a published Battle Revolution HD pack has that the model draws better on its own (pbr-texture-pack.json
-// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, and Doduo's
-// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines). Removed before
+// `leaveOut`: Skarmory's 16x16 reflection map, which the upscaler hardened into black and white bands, Doduo's
+// feathers, its body and heads, normal and shiny, which it flattened into smooth orange cut by lines, and Bidoof's and
+// Bibarel's PC box pictures, whose eyes and red nose it smoothed away: the box shows their own 64x64 ones). Removed before
 // launch and before the Pokédex reads the pack, so players needn't download the pack again.
 function dropLeftOutPbrTextures(work, pack = PBR_TEXTURE_PACK) {
   if (!pack?.leaveOut?.length || !pbrTexturesInstalled(work, pack)) return [];
@@ -480,7 +502,7 @@ const FEATURE_ENVIRONMENT = {
   shinyStarters: ['COLO_SHINY_STARTERS'],
   shinyOdds: ['COLO_SHINY_ODDS'],
   rewards: ['COLO_PRIZE_MONEY', 'COLO_POKE_COUPONS'],
-  difficulty: ['COLO_DIFFICULTY'],
+  difficulty: ['COLO_DIFFICULTY', 'COLO_SMART_TRAINERS'],
   starters: ['COLO_CHOOSE_STARTERS'],
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
@@ -493,11 +515,13 @@ const FEATURE_ENVIRONMENT = {
   partnerPass: ['COLO_PARTNER_PASS'],
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
+  pokemonSizes: ['COLO_POKEMON_SIZES'],
+  follower: ['COLO_FOLLOWER', 'COLO_POKEMON_WALKS'],
   muteAlarm: ['COLO_MUTE_ALARM'],
   mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
   coop: ['COLO_COOP', 'COLO_COOP_HERO', 'COLO_COOP_SPLIT', 'COLO_COOP_PADS'],
-  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER'],
+  playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER', 'COLO_HERO_MODEL', 'COLO_HERO_VEHICLES'],
   battleSpeed: ['COLO_BATTLE_SPEED'],
   quickMoves: ['COLO_QUICK_MOVES', 'COLO_FAST_STATUS', 'SMS_BUTTON_PROMPTS', 'SMS_BUTTON_PROMPT_PAD'],
   hdText: ['COLO_HD_TEXT'],
@@ -565,9 +589,11 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Unset is x1 in the game, as on the disc.
   if (settings.prizeMoney && settings.prizeMoney !== 1) env.COLO_PRIZE_MONEY = String(settings.prizeMoney);
   if (settings.pokeCoupons && settings.pokeCoupons !== 1) env.COLO_POKE_COUPONS = String(settings.pokeCoupons);
-  // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY, unset when all are off (the game as on the disc)
-  if (settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows)
-    env.COLO_DIFFICULTY = `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}`;
+  // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS, unset when all are off (the game as on the disc). A game from before SETS reads
+  // the first five.
+  if (difficultyValue(settings)) env.COLO_DIFFICULTY = difficultyValue(settings);
+  // Move selection doesn't change the teams the Story editor reads through difficultyValue.
+  if (settings.smartTrainers) env.COLO_SMART_TRAINERS = '1';
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
@@ -584,6 +610,8 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.battleLighting === false) env.COLO_BATTLE_LIGHT = '0';
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
+  if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
+  if (settings.pokemonFollow) env.COLO_FOLLOWER = '1';
   if (settings.pokeSpotPool === false) env.COLO_POKESPOT_POOL = '0';
   if (settings.chooseHero === false) env.COLO_CHOOSE_HERO = '0';
   env.COLO_COOP = settings.coop === false ? '0' : '1';
@@ -762,6 +790,46 @@ function buildJobs(cores, totalMemory) {
   return Math.max(2, Math.min(Math.max(1, cores || 1), byMemory || 2));
 }
 
+// How many Pokémon the model converters (Battle Revolution's and the 3DS games') make at once: one a core, to 16, but
+// no more than the memory free now holds, about 600 MB each (a 3DS worker peaks near 320 MB, Python's own copy of the
+// ROM's tables and a model or two). Started with one a core on a computer short of memory, workers failed with a
+// MemoryError and then in Python's own odd ways, a different Pokémon each try (player report, Dec 6). Never fewer than one.
+const CONVERTER_JOB_MEMORY = 600 * 1024 ** 2;
+function converterJobs(cores, freeMemory) {
+  const byMemory = Math.floor((freeMemory || 0) * 0.8 / CONVERTER_JOB_MEMORY);
+  return Math.max(1, Math.min(Math.max(1, cores || 1), 16, byMemory));
+}
+// The memory a program can have now, in bytes. On macOS, os.freemem() counts only pages nothing uses at all, often under
+// 100 MB of 24 GB, as macOS keeps files it read in memory until something wants it, which held the converters to one
+// Pokémon at a time on every Mac (player report, Dec 7: 22 of 807 in 3 minutes). There it's what Activity Monitor
+// counts as free: the free pages and its Cached Files (the file-backed and purgeable pages), which macOS gives back
+// without compressing or swapping out any program's own memory. Elsewhere Node's figure is that already (Linux's
+// MemAvailable, Windows' available physical memory).
+function availableMemory(platform = process.platform, vmStat = readVmStat, freemem = os.freemem) {
+  if (platform === 'darwin') {
+    const bytes = macAvailableMemory(vmStat());
+    if (bytes > 0) return bytes;
+  }
+  return freemem();
+}
+function readVmStat() {
+  try { return require('node:child_process').execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 5000 }); }
+  catch { return ''; }
+}
+// vm_stat's report in bytes free (0 where it can't be read): its "page size of N bytes" header, then "Pages free: N."
+function macAvailableMemory(text) {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(text || '')?.[1]);
+  const pages = label => Number(new RegExp(`^${label}:\\s+(\\d+)\\.`, 'm').exec(text)?.[1]);
+  const free = pages('Pages free'), fileBacked = pages('File-backed pages'), purgeable = pages('Pages purgeable');
+  if (!pageSize || !Number.isFinite(free) || !Number.isFinite(fileBacked)) return 0;
+  return (free + fileBacked + (purgeable || 0)) * pageSize;
+}
+// the converter's environment with its worker count (a player's own USUM2PKX_JOBS or PBR2PKX_JOBS stands)
+function withConverterJobs(environment, name) {
+  if (environment[name]) return environment;
+  return { ...environment, [name]: String(converterJobs(os.cpus().length, availableMemory())) };
+}
+
 // install-textures.py: downloads the pinned pack, checks it and unpacks it, reporting as it goes. A pack too big for
 // one release file (XD's, xd-texture-pack.json) lists its zips in parts; the first part's SHA-256 is the pack's. A
 // pack's `patch` (fixed images, unpacked over it) is all that downloads when the pack is there already.
@@ -824,6 +892,7 @@ function packsFileLimit(root) {
 // (tools/pbr2pkx/particles.py); an older converter doesn't read it
 function pbrModelsCommand(root, disc, work, numbers, platform = process.platform, environment = process.env, gamecube = null) {
   const args = [pbrModelsScript(root), disc, work, ...numbers.map(String)];
+  environment = withConverterJobs(environment, 'PBR2PKX_JOBS');
   if (gamecube) environment = { ...environment, PBR2PKX_GAMECUBE_DISC: gamecube };
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
   const { msys } = msysBash(environment);
@@ -859,6 +928,7 @@ function megaEffectFile(models) {
 }
 function usumModelsCommand(rom, work, numbers, platform = process.platform, environment = process.env) {
   const args = [usumModelsScript(), rom, work, ...numbers.map(String)];
+  environment = withConverterJobs(environment, 'USUM2PKX_JOBS');
   if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
   const { msys } = msysBash(environment);
   return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
@@ -867,6 +937,17 @@ function usumModelsCommand(rom, work, numbers, platform = process.platform, envi
 // The bag's and shops' item pictures (the port's host/itemsprites.c, COLO_ITEM_SPRITES), from the same 3DS ROM:
 // scripts/3ds2pkx/item_icons.py writes them to `out`, item-icons-version.txt last, which says they're made.
 const ITEM_ICONS_VERSION = 1;   // item_icons.py VERSION: they're made again when it changes
+// Every Pokémon's walk and run in the player's 3DS ROM (scripts/3ds2pkx/walks.py), for the Pokémon that follows the
+// player and the Pokédex (src/walks.js)
+function walksScript() { return launcherScript(path.join('3ds2pkx', 'walks.py')); }
+function walksCommand(rom, out, platform = process.platform, environment = process.env) {
+  const args = [walksScript(), rom, out];
+  environment = withConverterJobs(environment, 'WALKS_JOBS');
+  if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
+  const { msys } = msysBash(environment);
+  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
+}
+
 function itemIconsScript() { return launcherScript(path.join('3ds2pkx', 'item_icons.py')); }
 function itemIconsReady(out) {
   try { return parseInt(fs.readFileSync(path.join(out, 'item-icons-version.txt'), 'utf8'), 10) === ITEM_ICONS_VERSION; }
@@ -939,9 +1020,15 @@ function gameRuntimeFolders(environment = process.env) {
   return [path.join(environment.MSYS2_ROOT || 'C:\\msys64', 'mingw64', 'bin')];
 }
 
-module.exports = { PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
+// COLO_DIFFICULTY's value for these settings (LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS), or '' with all of them off
+function difficultyValue(settings = {}) {
+  if (!(settings.difficultyLevels || settings.difficultyEvolve || settings.difficultyTeam || settings.difficultyShadows || settings.difficultySets)) return '';
+  return `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
+}
+
+module.exports = { difficultyValue, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
-  gameBuildEnvironment, buildCommand, buildJobs, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
-  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
+  gameBuildEnvironment, buildCommand, buildJobs, converterJobs, availableMemory, macAvailableMemory, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
+  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, walksScript, walksCommand, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };

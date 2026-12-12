@@ -15,6 +15,8 @@ const SCENE_LIGHTS = [{ direction: [-0.6, 1.4, 1.6], color: [0.78, 0.78, 0.76] }
 const BLINK_TICK = 1000 / 60, BLINK_RATE = 0.5;
 const blinkChance = ticks => (ticks < 10 ? 0 : ticks < 60 ? ((ticks - 10) / 50) * (2 - (ticks - 10) / 50) / 60 : ticks < 180 ? 1 / 60 : 1);
 const VIEW = { yaw: -0.45, pitch: 0.12 }, FOV = 30;
+// A portrait (the Story editor's trainers): nearly face on, framed on the top of the model, its head and shoulders
+const PORTRAIT = { yaw: -0.3, pitch: 0.06, span: 0.4, margin: 1.08 };
 // Some drivers give out under a steady load, so the model moves for this long after the
 // player last did something, then holds still until they come back to it.
 const IDLE_MS = 15000;
@@ -24,8 +26,9 @@ const PARTICLE_RATE = 60, PARTICLE_WARMUP = 60, PARTICLE_CATCH_UP = 6;
 
 // --- The 3D view ---------------------------------------------------------------------
 
-// `onFrame(frame, frames)` hears each frame of the motion drawn, for a page that shows where it is.
-export function createViewer(canvas, { onFrame = null } = {}) {
+// `onFrame(frame, frames)` hears each frame of the motion drawn, for a page that shows where it is. A `portrait` viewer
+// never draws by itself: it frames each model on its head and shoulders, and portraitPicture() draws it and gives the picture.
+export function createViewer(canvas, { onFrame = null, portrait = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -36,7 +39,13 @@ export function createViewer(canvas, { onFrame = null } = {}) {
   lighting.ambientLight.value.setRGB(...AMBIENT_LIGHT);
   SCENE_LIGHTS.forEach(({ color }, i) => lighting.lightColor.value[i].setRGB(...color));
 
-  const view = { ...VIEW, distance: 10, min: 4, max: 30, home: 10 };
+  // The ground a walking Pokémon goes over: lines across it, sliding back under its feet as fast as it goes forward
+  const GROUND_LINES = 13, ground = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8f97a8, transparent: true, opacity: 0.32, depthWrite: false }));
+  ground.visible = false;
+  ground.renderOrder = -1;
+  turntable.add(ground);
+
+  const view = { ...(portrait ? { yaw: PORTRAIT.yaw, pitch: PORTRAIT.pitch } : VIEW), distance: 10, min: 4, max: 30, home: 10 };
   let shown = null, disposed = false, dragging = null;
   const turn = (yaw, pitch) => {
     view.yaw += yaw;
@@ -128,6 +137,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       if (texture.image instanceof ImageBitmap) texture.image.close();
     }
     shown = null;
+    ground.visible = false;
   }
 
   // `data` is hsd-model.js's model, `clip` its opening motion; `blink` the eye animation the game plays over its idle,
@@ -139,7 +149,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     // A material's shader depends on its mesh too (vertex colours, bump vectors): one for each kind it's used with
     const materials = data.materials.map(() => []), variants = new Map();
     const materialFor = shape => {
-      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}`;
+      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}:${shape.farSide ? 1 : 0}`;
       if (!variants.has(key)) {
         const source = data.materials[shape.material], material = createMaterial(source, textures, lighting, { shape, shiny });
         source.layers.forEach((layer, i) => { if (material.uniforms[`xform${i}`]) placeTexture(material.uniforms[`xform${i}`].value, layer, layer.translate[0], layer.translate[1], layer.scale[0], layer.scale[1]); });
@@ -148,7 +158,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       }
       return variants.get(key);
     };
-    const makeMesh = shape => {
+    const makeMesh = (shape, index) => {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.position.length), 3).setUsage(THREE.DynamicDrawUsage));
       geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(shape.normal.length), 3).setUsage(THREE.DynamicDrawUsage));
@@ -161,6 +171,12 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       geometry.setIndex(new THREE.BufferAttribute(shape.index, 1));
       const mesh = new THREE.Mesh(geometry, materialFor(shape));
       mesh.frustumCulled = false;
+      // The game's passes in its order (HSD_JObjDispAll): solid parts, then cut-out and see-through ones that write
+      // the depth, then those that don't (RENDER_XLU | RENDER_NO_ZUPDATE). Sorted only by distance, Gastly's gas was
+      // drawn over the puffs around it. In each pass the parts go in the model's order, as the game draws them, not
+      // nearest last: sorted by distance, Venomoth's pupils showed through the pale shell the game draws over them.
+      const source = data.materials[shape.material];
+      mesh.renderOrder = (!source.xlu ? 0 : source.zUpdate ? 1 : 2) * 0x10000 + index;
       turntable.add(mesh);
       return { shape, mesh, geometry };
     };
@@ -182,6 +198,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       each.geometry.computeBoundingBox();
       box.union(each.geometry.boundingBox);
     }
+    shown.seen = box.isEmpty() ? rig.meshes : rig.meshes.filter(seen);
     if (box.isEmpty()) for (const { geometry } of rig.meshes) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
     // its flames too, once they're going (Rapidash's mane rises well above its head)
     if (shown.particles) {
@@ -190,7 +207,12 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       shown.particles.step(PARTICLE_WARMUP);
       shown.particles.extend(box);
     }
-    const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), radius = Math.max(size.x, size.y, size.z) / 2;
+    const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    let radius = Math.max(size.x, size.y, size.z) / 2;
+    if (portrait) {
+      radius = size.y * PORTRAIT.span / 2;
+      center.y = box.max.y - radius;
+    }
     centered.makeTranslation(-center.x, -center.y, -center.z);
     for (const { mesh } of rig.meshes) mesh.position.copy(center).negate();
     if (shown.particles) {
@@ -198,22 +220,32 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       turntable.add(shown.particles.group);
     }
     shown.radius = radius;
-    const half = THREE.MathUtils.degToRad(FOV / 2);
-    view.home = view.distance = radius / Math.tan(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * 1.3;
-    view.min = view.home * 0.35;
-    view.max = view.home * 2.2;
-    camera.near = view.home / 50;
-    camera.far = view.home * 12;
-    camera.updateProjectionMatrix();
+    shown.center = center;
+    view.home = 0;
+    standBack(radius);
     frame = 0;
     wake();
     redraw();
   }
 
-  // `blinks`: whether the game would blink in this motion (its idle)
-  function setClip(clip, { blinks = false } = {}) {
+  // The camera as far off as shows a model this big; as near to that as it was before, when the player has zoomed
+  function standBack(radius) {
+    const half = THREE.MathUtils.degToRad(FOV / 2), home = radius / Math.tan(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * (portrait ? PORTRAIT.margin : 1.3);
+    view.distance = view.home ? view.distance * home / view.home : home;
+    view.home = home;
+    view.min = home * 0.35;
+    view.max = home * 2.2;
+    camera.near = home / 50;
+    camera.far = home * 12;
+    camera.updateProjectionMatrix();
+  }
+
+  // `blinks`: whether the game would blink in this motion (its idle). `walks`: it goes forward as it plays, over a ground
+  // that slides back under it (the clip's speed, in the model's units a frame; 0 for one that doesn't touch it)
+  function setClip(clip, { blinks = false, walks = false } = {}) {
     if (!shown) return;
     shown.clip = clip;
+    layGround(walks && clip ? clip : null);
     shown.blinks = blinks;
     shown.blinking = null;
     frame = 0;
@@ -224,6 +256,36 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     }
     wake();
     redraw();
+  }
+
+  function layGround(clip) {
+    const { center, rig } = shown, middle = center.clone();
+    let { radius } = shown;
+    ground.visible = Boolean(clip);
+    if (clip) {
+      // where it is all through it: a bird that flies higher in its idle is in the middle as it walks, too, and a snake
+      // that coils up in it is all in view stretched out
+      const box = new THREE.Box3();
+      for (const part of [0, 0.25, 0.5, 0.75]) {
+        showFrame(Math.floor(part * clip.frames));
+        for (const { geometry } of shown.seen) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
+      }
+      showFrame(0);
+      if (!box.isEmpty()) {
+        const size = box.getSize(new THREE.Vector3());
+        box.getCenter(middle);
+        radius = Math.max(radius, Math.max(size.x, size.y, size.z) / 2);
+      }
+      const step = radius * 0.4, wide = radius * 1.3, at = [];
+      for (let k = 0; k < GROUND_LINES; k++) at.push(-wide, 0, (k - (GROUND_LINES - 1) / 2) * step, wide, 0, (k - (GROUND_LINES - 1) / 2) * step);
+      ground.geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+      ground.position.set(0, -middle.y, 0);
+      shown.ground = { step, speed: clip.speed || radius * 0.05 };
+    }
+    standBack(radius);
+    for (const { mesh } of rig.meshes) mesh.position.copy(middle).negate();
+    shown.particles?.group.position.copy(middle).negate();
+    centered.makeTranslation(-middle.x, -middle.y, -middle.z);
   }
 
   // The game's blink: the chance is rolled each 60th of a second while it isn't blinking
@@ -298,6 +360,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       }
       stepParticles(now, paused);
     }
+    if (clip && ground.visible) ground.position.z = -(((paused ? frame : (now - started) / 1000 * clip.fps) * shown.ground.speed) % shown.ground.step);
     if (clip && onFrame) onFrame(frame, clip.frames);
     renderer.render(scene, camera);
     lastDraw = now;
@@ -309,6 +372,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
     requestAnimationFrame(tick);
   }
   function wake() {
+    if (portrait) return;
     lastActive = performance.now();
     if (running || background || disposed) return;
     running = true;
@@ -317,6 +381,7 @@ export function createViewer(canvas, { onFrame = null } = {}) {
   }
   // One frame for a change made while the model holds still.
   function redraw() {
+    if (portrait) return;
     wake();
     if (running || redrawQueued || disposed) return;
     redrawQueued = true;
@@ -379,6 +444,43 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       camera.updateProjectionMatrix();
       return png;
     },
+
+    // The shown model drawn now, as a PNG data URL with a clear background (a portrait viewer's picture), or null with
+    // none shown. The game's opaque materials write whatever alpha they work out, often none, so the canvas's own alpha
+    // isn't what's covered: it's drawn over black and over white, and what the model lets through of each says that.
+    portraitPicture() {
+      if (!shown || disposed) return null;
+      place();
+      showFrame(frame);
+      const gl = renderer.getContext(), width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+      const drawnOver = color => {
+        renderer.setClearColor(color, 1);
+        renderer.render(scene, camera);
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+      };
+      // (a model's first frame can be drawn before all of its textures are in, so that one isn't used)
+      drawnOver(0x000000);
+      const black = drawnOver(0x000000), white = drawnOver(0xffffff);
+      renderer.setClearColor(0x000000, 0);
+      const picture = document.createElement('canvas');
+      picture.width = width;
+      picture.height = height;
+      const context = picture.getContext('2d'), image = context.createImageData(width, height);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const from = ((height - 1 - y) * width + x) * 4, to = (y * width + x) * 4;   // (read from the bottom row up)
+          const through = Math.max(white[from] - black[from], white[from + 1] - black[from + 1], white[from + 2] - black[from + 2], 0);
+          const alpha = 255 - through;
+          if (!alpha) continue;
+          for (let c = 0; c < 3; c++) image.data[to + c] = Math.min(255, Math.round(black[from + c] * 255 / alpha));
+          image.data[to + 3] = alpha;
+        }
+      }
+      context.putImageData(image, 0, 0);
+      return picture.toDataURL('image/png');
+    },
     // Frees every GPU resource and the WebGL context itself.
     dispose() {
       disposed = true;
@@ -386,6 +488,8 @@ export function createViewer(canvas, { onFrame = null } = {}) {
       listening.abort();
       observer.disconnect();
       clearModel();
+      ground.geometry.dispose();
+      ground.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
