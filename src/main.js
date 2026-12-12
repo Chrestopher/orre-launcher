@@ -4361,6 +4361,9 @@ function onlineFeatures(root, id = config.game) {
         spectate: bytes.includes(xd ? 'online: XD spectating' : 'online: spectating'),
         // replays (host/replay.c, both games): a spectator's game plays a saved battle, and goes to a turn
         replays: bytes.includes('replay: a saved battle of'),
+        // and plays one a turn at a time (`step`, `next`), its bar without the turn count (`spoilers 0`)
+        replaySteps: bytes.includes('replay: a turn at a time'),
+        replayPrivacy: bytes.includes('replay: hidden turn numbers'),
         // each player's hero in their colours (look lines)
         looks: bytes.includes(xd ? 'online: XD side %d battles as hero' : 'battles as hero'),
         // the randomizer (host/randomizer.c), which XD's game has once it prints its run
@@ -5030,14 +5033,47 @@ function recordReplay(session, role, cross) {
     catch (error) { log(`The battle's replay wasn't saved: ${error.message}`); }
   };
   session.on('end', result => { recorder.end(session.game, result); keep(); });
-  session.on('set', set => { recorder.finishSet(set); keep(); });
   session.on('end-session', keep);
 }
 
 function replaysState() {
-  return { folder: replaysFolder(), keep: replays.KEEP, replays: replays.list(replaysFolder()),
+  const options = replayOptions();
+  const entries = replays.list(replaysFolder());
+  // Legacy files may still contain results. Keep them out of the page until requested.
+  if (!options.spoilers) for (const entry of entries) {
+    delete entry.set;
+    delete entry.result;
+    delete entry.games;
+    delete entry.turns;
+  }
+  return { folder: replaysFolder(), keep: replays.KEEP, replays: entries,
     build: binaryReady() ? gameBuild().build : null, crossBuild: binaryReady() && onlineFeatures(config.repo).crossplay ? gameBuild(true).build : null,
-    game: config.game };
+    game: config.game, options, privacy: binaryReady() && Boolean(onlineFeatures(config.repo).replayPrivacy),
+    steps: binaryReady() && Boolean(onlineFeatures(config.repo).replaySteps) };
+}
+
+// How replays play, the Replays tab's two switches: a turn at a time (for someone talking over a battle), and whether
+// the launcher and the game show how a battle ends (its result, how many turns and games it has). Off and off.
+function replayOptions() {
+  const saved = config.replays || {};
+  return { step: saved.step === true, spoilers: saved.spoilers === true };
+}
+
+function setReplayOptions(value) {
+  const options = { ...replayOptions() };
+  if (typeof value?.step === 'boolean') options.step = value.step;
+  if (typeof value?.spoilers === 'boolean') options.spoilers = value.spoilers;
+  if (battle?.role === 'replay' && !options.spoilers && !onlineFeatures(config.repo).replayPrivacy)
+    throw new Error('Update the game to hide turn numbers.');
+  config.replays = options;
+  saveConfig();
+  const session = battle?.role === 'replay' ? battle.session : null;
+  if (session && session.step !== options.step) session.setStep(options.step);
+  if (session && session.spoilers !== options.spoilers) {
+    if (!options.spoilers) battleResult = null;
+    session.setSpoilers(options.spoilers);
+  }
+  return replaysState();
 }
 
 // How a replay's game ended, as the page says it
@@ -5061,15 +5097,20 @@ async function watchReplay(file) {
     throw new Error(`That replay is of a battle in ${games.get(replay.game)?.shortName || 'another game'}. Choose that game on the Play page to watch it.`);
   if (replay.cross && !onlineFeatures(config.repo).crossplay) throw new Error('That replay is of a room for both games, which this version of the game can\'t play. Update it from the Play page.');
   const sameBuild = gameBuild(replay.cross).build === replay.build;
-  const session = new replays.ReplaySession(replay, { features: sessionFeatures(replay.cross), dress: dressPlayers });
+  const options = replayOptions();
+  const features = onlineFeatures(config.repo);
+  if (!features.replayPrivacy && !options.spoilers) throw new Error('Update the game to hide turn numbers or turn on Show results and turn counts.');
+  const session = new replays.ReplaySession(replay, { features: sessionFeatures(replay.cross), dress: dressPlayers,
+    ...options, step: options.step && features.replaySteps });
   battleResult = null;
   battle = { session, status: 'replay', role: 'replay', rules: replay.rules, bestOf: replay.games.length > 1 ? replay.bestOf : 1, code: null, opponent: null,
     players: replay.players, game: replay.games[0].game, wins: [0, 0],
-    replay: { file, name: path.basename(file), version: replay.version, sameBuild, set: replay.set } };
+    replay: { file, name: path.basename(file), version: replay.version, sameBuild } };
   session.on('progress', () => broadcastOnline());
   session.on('start', message => { if (battle?.session === session) { battle.game = message.game; battleResult = null; broadcastOnline(); showPresence(); } });
   session.on('end', result => {
-    const outcome = replayOutcome(result, replay, sameBuild);
+    const outcome = session.spoilers ? replayOutcome(result, replay, sameBuild)
+      : result.reason === 'desync' ? { message: 'The replay stopped because the game fell out of sync.' } : null;
     if (outcome) battleResult = { ...outcome, opponent: null };
     broadcastOnline();
   });
@@ -5079,13 +5120,14 @@ async function watchReplay(file) {
   return onlineState();
 }
 
-// The page's controls for the replay that plays: seek (a turn, and the game of a set), speed (tenths), pause
+// The page's controls for the replay that plays: seek (a turn, and the game of a set), speed (tenths), pause, next (a turn at a time)
 function replayControl(control) {
   const session = battle?.role === 'replay' ? battle.session : null;
   if (!session) return onlineState();
   if (control?.action === 'seek') session.seek(Number(control.turn) || 0, Number.isInteger(control.index) ? control.index : session.index);
   else if (control?.action === 'speed') session.setSpeed(Number(control.value));
   else if (control?.action === 'pause') session.setPaused(Boolean(control.value));
+  else if (control?.action === 'next') session.next();
   return onlineState();
 }
 
@@ -5579,6 +5621,7 @@ function registerHandlers() {
   ipcMain.handle('replays-list', () => replaysState());
   ipcMain.handle('replays-watch', (_event, file) => watchReplay(String(file)));
   ipcMain.handle('replays-control', (_event, control) => replayControl(control));
+  ipcMain.handle('replays-options', (_event, value) => setReplayOptions(value));
   ipcMain.handle('replays-keep', (_event, file, kept) => { replays.setKept(replaysFolder(), String(file), kept); return replaysState(); });
   ipcMain.handle('replays-delete', (_event, file) => { replays.remove(replaysFolder(), String(file)); return replaysState(); });
   ipcMain.handle('replays-import', (_event, paths) => importReplays(Array.isArray(paths) ? paths.map(String) : null));
