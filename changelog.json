@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Online rooms with Only legal Pokémon now explain which egg, event or transfer moves a Pokémon cannot have together and check each form’s own moves.",
       "First-time setup unpacks the build tools much faster on Mac and Linux.",
       "In Difficulty, you can turn on Smarter trainers in Colosseum and XD with or without Competitive movesets.",
       "Fixed a crash when loading a save with some custom characters imported through Customize.",
