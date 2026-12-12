@@ -32,10 +32,21 @@ const OWN_MOVES = [
 ];
 const ROTOM_FORMS = [10753, 10754, 10755, 10756, 10757], THUNDER_SHOCK = 84;
 
-// the game's (Colosseum's) number of a National or form number, and back
+// the game's (Colosseum's) number of a National or form number, and back. The games keep the Hoenn Pokémon in the GBA
+// games' own order (277 to 411: Volbeat is 386 and Deoxys 410), not the National Pokédex's.
 const FIRST_FORM = 10000;   // (a form's number is its row plus this: src/generations.js)
-const gameSpecies = number => (number >= FIRST_FORM ? number - FIRST_FORM : number >= 387 ? number + SPECIES_OFFSET : number);
-const numberOf = species => (species > 721 + SPECIES_OFFSET ? species + FIRST_FORM : species >= 387 + SPECIES_OFFSET ? species - SPECIES_OFFSET : species);
+const FIRST_HOENN = 277, LAST_HOENN = 411, LAST_FORM_ROW = 765 + SPECIES_OFFSET, GEN7_OFFSET = 70, LAST_GEN7_ROW = 887;   // (src/save-import.js)
+const HOENN_OF_NATIONAL = new Map(Object.entries(require('./generations/gen4-transfer.json').species).map(([national, game]) => [Number(national), game]));
+const NATIONAL_OF_HOENN = new Map([...HOENN_OF_NATIONAL].map(([national, game]) => [game, national]));
+const gameSpecies = number => (number >= FIRST_FORM ? number - FIRST_FORM : HOENN_OF_NATIONAL.get(number)
+  ?? (number > 721 ? number + GEN7_OFFSET : number >= 387 ? number + SPECIES_OFFSET : number));
+const numberOf = species => (species <= 251 ? species
+  : species >= FIRST_HOENN && species <= LAST_HOENN ? NATIONAL_OF_HOENN.get(species) || 0
+  : species >= 387 + SPECIES_OFFSET && species <= 721 + SPECIES_OFFSET ? species - SPECIES_OFFSET
+  : species > 721 + SPECIES_OFFSET && species <= LAST_FORM_ROW ? species + FIRST_FORM
+  : species > LAST_FORM_ROW && species <= 807 + GEN7_OFFSET ? species - GEN7_OFFSET
+  : species > 807 + GEN7_OFFSET && species <= LAST_GEN7_ROW ? species + FIRST_FORM
+  : 0);
 const gameMove = national => (national >= 355 ? national + MOVE_OFFSET : national);
 
 // The forms of `number` (a National or form number) a player can change it into, with what canon changes them with:

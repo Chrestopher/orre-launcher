@@ -6,6 +6,7 @@ let changing = false;
 let wizardStep = null;
 // The failure of a game `--play` started, shown once when the launcher opens instead.
 let directPlayShown = null;
+let openglOffer = null; // main.js offerOpengl
 let setupPending = false;
 // The setup guide's page, and what finishing it does next (openSetupGuide)
 let guidePage = 0, guideThen = null;
@@ -31,7 +32,7 @@ function closeModal() {
 // --- Pages: the tabs along the top pick one; Play is the home page. Each page can run code as it shows and hides.
 const pages = {
   play: { section: 'page-home', nav: 'nav-play' }, saves: { section: 'page-saves', nav: 'nav-saves' }, online: { section: 'page-online', nav: 'nav-online' }, pokedex: { section: 'page-pokedex', nav: 'nav-pokedex' }, pokemon: { section: 'page-pokemon', nav: 'nav-pokemon' }, jukebox: { section: 'page-jukebox', nav: 'nav-jukebox' },
-  customize: { section: 'page-customize', nav: 'nav-customize' },
+  customize: { section: 'page-customize', nav: 'nav-customize' }, story: { section: 'page-story', nav: 'nav-story' },
   changelog: { section: 'changelog', nav: 'open-changelog' }, settings: { section: 'page-settings', nav: 'settings-cog' }
 };
 const pageOrder = Object.keys(pages);
@@ -65,15 +66,22 @@ onPage('pokedex', { show: () => window.coloPokedex?.show(), hide: () => window.c
 onPage('pokemon', { show: () => window.coloPokemon?.show(), hide: () => window.coloPokemon?.hide() });
 // Customize (customize-page.js), the same: its 3D view is let go while it's hidden.
 onPage('customize', { show: () => window.coloCustomize?.show(), hide: () => window.coloCustomize?.hide() });
+// The Story editor (story-editor-page.js) reads the disc's trainers and shops as it first shows, and again for another game.
+onPage('story', { show: () => window.coloStoryEditor?.show(), hide: () => window.coloStoryEditor?.hide() });
 // The Jukebox (jukebox-page.js) renders a song from the disc when it is played; its player stays under every page after that.
 onPage('jukebox', { show: () => window.coloJukebox?.show(), hide: () => window.coloJukebox?.hide() });
 // Online (online-page.js) asks for the room list only while it's showing.
 onPage('online', { show: () => window.coloOnline?.show(), hide: () => window.coloOnline?.hide() });
 
-// Settings is one page with a tab per section; it reopens on the last one shown.
-const settingsTabs = ['gameplay', 'display', 'graphics', 'sound', 'controls', 'gba', 'manage', 'launcher'];
+// Settings is one page with a tab per section; it reopens on the last one shown. The big choices (Battles and
+// Difficulty, the Randomizer, later generations, co-op) have tabs of their own, so Gameplay keeps only the everyday ones.
+const settingsTabs = ['gameplay', 'battles', 'randomizer', 'generations', 'coop', 'display', 'graphics', 'sound', 'controls', 'gba', 'manage', 'launcher'];
 let settingsTab = 'gameplay';
-function showSettingsTab(name) {
+// a tab this game has (a game without GBA link, say, has no Game Boy Advance tab)
+const settingsTabShown = tab => !$(`tab-${tab}`).classList.contains('feature-off') && !$(`tab-${tab}`).hidden;
+function showSettingsTab(name, row) {
+  clearSettingsSearch();
+  if (!settingsTabShown(name)) name = 'gameplay';
   if (settingsTab === 'controls' && name !== 'controls') stopCapture();
   settingsTab = name;
   for (const tab of settingsTabs) {
@@ -84,14 +92,126 @@ function showSettingsTab(name) {
   $('settings-panes').scrollTop = 0;
   if (name === 'controls') { renderBindings(); loadGcAdapter(); }
   if (name === 'launcher') loadUpdateChannels();
+  clampDescriptions($(`pane-${name}`));
+  // row: an element to bring into view, for a button elsewhere that sends the player to one setting
+  if (row) $(row)?.closest?.('.field, .switch, .settings-group')?.scrollIntoView?.({ block: 'center' });
 }
 for (const tab of settingsTabs) $(`tab-${tab}`).addEventListener('click', () => showSettingsTab(tab));
 window.coloOpenSplitSettings = () => {
   showPage('settings');
-  showSettingsTab('gameplay');
-  const el = $('coop');
-  if (el) el.closest('.settings-group')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showSettingsTab('coop');
 };
+
+// Search: every tab at once, keeping the rows whose text has all the words typed. A group's title (or a tab's name)
+// matching keeps all of it, and a game's hidden features stay hidden. Clearing it, Escape, or a tab brings the tabs back.
+// (a box of rows, like the Randomizer's choices or Customize rules, shows when a row in it does, or all of it when its
+// summary matches)
+const SETTINGS_ROWS = '.settings-group > .field, .settings-group > .switch, .settings-group > .path-row, .settings-group > .actions, .settings-group > details, .randomizer-options, .randomizer-options > *, .mechanics-panel > .switch, .mechanics-list > *';
+function clearSettingsSearch() {
+  const box = $('settings-search');
+  if (!box.value && !$('settings-panes').classList.contains('searching')) return;
+  box.value = '';
+  $('settings-panes').classList.remove('searching');
+  for (const el of $('settings-panes').querySelectorAll('.search-miss')) el.classList.remove('search-miss');
+  $('settings-search-empty').hidden = true;
+}
+// a hidden element or a feature this game hasn't got, between el and its pane
+function settingsHidden(el, pane) {
+  for (let node = el; node && node !== pane; node = node.parentElement) if (node.hidden || node.classList.contains('feature-off')) return true;
+  return false;
+}
+function searchSettings() {
+  const query = $('settings-search').value.trim().toLowerCase(), panes = $('settings-panes');
+  if (!query) { showSettingsTab(settingsTab); return; }
+  panes.classList.add('searching');
+  const words = query.split(/\s+/), matches = text => words.every(word => text.toLowerCase().includes(word));
+  let any = false;
+  for (const tab of settingsTabs) {
+    const pane = $(`pane-${tab}`), tabName = $(`tab-${tab}`).textContent;
+    pane.dataset.title = tabName;
+    pane.hidden = false;
+    let shown = 0, title = null, wholeTitle = false;
+    // a pane is headings, notes and groups in order; a heading's matching keeps its group whole
+    for (const el of pane.children) {
+      if (el.classList.contains('group-title')) { title = el; wholeTitle = matches(el.textContent); el.classList.add('search-miss'); continue; }
+      if (!el.classList.contains('settings-group')) { el.classList.add('search-miss'); continue; }
+      const whole = matches(tabName) || wholeTitle;
+      const all = [...el.querySelectorAll(SETTINGS_ROWS)];
+      const boxes = all.filter(row => all.some(other => other !== row && row.contains(other)));
+      const rows = all.filter(row => !boxes.includes(row));
+      const wholeBox = row => boxes.some(box => box.contains(row) && matches(box.querySelector('summary')?.textContent || ''));
+      let hits = 0;
+      for (const row of rows) {
+        const hit = whole || wholeBox(row) || matches(row.textContent);
+        row.classList.toggle('search-miss', !hit);
+        if (hit && !settingsHidden(row, pane)) hits++;
+      }
+      for (const box of boxes) box.classList.toggle('search-miss', !rows.some(row => box.contains(row) && !row.classList.contains('search-miss')));
+      // a hit that's hidden for now (the Randomizer's seed while it's off, say) shows the group's first row instead
+      if (!hits && rows.some(row => !row.classList.contains('search-miss')) && rows[0] && !settingsHidden(rows[0], pane)) { rows[0].classList.remove('search-miss'); hits = 1; }
+      // a group with no rows of its own (the Game Boy Advance's saves, say) goes by its text
+      if (!rows.length && (whole || matches(el.textContent)) && !settingsHidden(el, pane)) hits = 1;
+      el.classList.toggle('search-miss', !hits);
+      if (hits && title) title.classList.remove('search-miss');
+      shown += hits;
+    }
+    pane.hidden = !settingsTabShown(tab) || !shown;
+    any ||= !pane.hidden;
+    if (!pane.hidden) clampDescriptions(pane);
+  }
+  for (const tab of settingsTabs) { $(`tab-${tab}`).classList.remove('active'); $(`tab-${tab}`).setAttribute('aria-selected', 'false'); }
+  $('settings-search-empty').hidden = any;
+  panes.scrollTop = 0;
+}
+$('settings-search').addEventListener('input', searchSettings);
+$('settings-search').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !$('settings-search').value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showSettingsTab(settingsTab);
+});
+// Ctrl+F (Cmd+F on a Mac) on Settings goes to the search box.
+window.addEventListener('keydown', event => {
+  if (page !== 'settings' || !(event.ctrlKey || event.metaKey) || event.key?.toLowerCase() !== 'f') return;
+  event.preventDefault();
+  $('settings-search').focus();
+  $('settings-search').select?.();
+});
+
+// A setting's description shows two lines, with More for the rest, so a tab reads as a list of settings rather than a
+// wall of text. The More button goes when the text fits (a note that changes is measured again when its size does).
+const clampWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => { for (const entry of entries) clampMore(entry.target); }) : null;
+function clampMore(small) {
+  const more = small.nextElementSibling?.classList.contains('more-toggle') ? small.nextElementSibling : null;
+  if (!more || small.classList.contains('open')) return;
+  more.hidden = small.scrollHeight <= small.clientHeight + 1;
+}
+function clampDescriptions(pane) {
+  for (const row of pane?.querySelectorAll?.('.settings-group > .switch, .settings-group > .field, .randomizer-options > .switch, .randomizer-options > .field, .mechanics-panel > .switch') || []) {
+    const small = [...row.querySelectorAll(':scope > span > small')].find(each => !each.classList.contains('locked-note'));
+    if (!small || small.classList.contains('clamp')) { if (small) clampMore(small); continue; }
+    small.classList.add('clamp');
+    // A span, not a <button>: a button is labelable, and as the first one in the row's <label> it would become the
+    // label's control, so a click anywhere on the row pressed More instead of toggling the switch.
+    const more = document.createElement('span');
+    more.setAttribute('role', 'button');
+    more.tabIndex = 0;
+    more.className = 'more-toggle';
+    more.textContent = 'More';
+    more.hidden = true;
+    const toggle = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const open = small.classList.toggle('open');
+      more.textContent = open ? 'Less' : 'More';
+    };
+    more.addEventListener('click', toggle);
+    more.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') toggle(event); });
+    small.after(more);
+    clampWatch?.observe(small);
+    clampMore(small);
+  }
+}
 onPage('settings', {
   show() {
     showSettingsTab(settingsTab);
@@ -136,6 +256,7 @@ async function gbaAction(call) {
   try {
     const result = await call();
     if (result && result.config) refresh(result);
+    if (result && result.message) setMessage(result.message);
   } catch (error) { showError(error); }
 }
 function gbaNote(id, item) {
@@ -173,6 +294,8 @@ function gbaSaveRow(socket, entry) {
   const problem = save?.error || save?.problem || '';
   if (problem) text.append(gbaElement('span', `small-path gba-note${save.error ? ' rom-error' : ''}`, problem));
   const actions = gbaElement('div', 'actions');
+  // the Bonus Disc's gift, into a save the launcher can read (WISHMAKER Jirachi: src/wishmaker.js)
+  if (save && !save.error) gbaButton(actions, 'Receive Jirachi', () => window.colo.receiveJirachi(socket));
   if (save) gbaButton(actions, 'Remove', () => window.colo.clearGbaFile('save', socket));
   gbaButton(actions, save ? 'Change save' : 'Choose save', () => window.colo.chooseGbaFile('save', socket));
   row.append(text, actions);
@@ -256,7 +379,8 @@ $('gba-backups-open').addEventListener('click', () => gbaAction(() => window.col
 
 function bindingNote() {
   return bindingMode === 'controller'
-    ? 'Choose Change, then press a button on your controller, or hold two together, or pick the button from the list. Esc cancels. The sticks always move the sticks.'
+    ? 'Choose Change, then press a button on your controller, or hold two together, or pick the button from the list. Esc cancels. '
+      + 'In the game the left stick always moves and the right stick is the C-Stick: they light up below as you move them (press a button first if they don\'t, so the launcher sees the controller), and buttons can be added to them too.'
     : 'Choose Change, then press a key. Esc cancels.';
 }
 
@@ -298,7 +422,7 @@ function watchPad(baseline, chord = [], rest = stickAxes()) {
   if (!capture) return;
   const held = heldPadButtons();
   if (!chord.length && [...stickAxes()].some(([axis, value]) => Math.abs(value) > 0.7 && Math.abs(value - (rest.get(axis) ?? 0)) > 0.5))
-    $('binding-note').textContent = 'The sticks always move the sticks, and can\'t be bound. Press a button, or Esc to cancel.';
+    $('binding-note').textContent = 'The sticks can\'t be changed: in the game the left stick always moves and the right stick is the C-Stick. Press a button, or Esc to cancel.';
   for (const entry of held) {
     if (baseline.has(entry) || chord.some(item => item.entry === entry)) continue;
     const pad = ColoBindings.padFromIndex(Number(entry.split(':')[1]));
@@ -405,6 +529,21 @@ function renderPrompts() {
   window.colo.savePrompts(images).catch(error => { sentPrompts = ''; showError(error); });
 }
 
+// The stick rows' "Left stick" and "Right stick" in controller mode, lit while that stick is pushed their way on a
+// controller the launcher sees, so moving a stick shows it's read (the game reads it, whatever is bound). Polled only
+// while one is seen: Chromium shows a controller once a button is pressed on it, which starts it again.
+let stickLabels = [], stickPoll = 0;
+function watchSticks() {
+  cancelAnimationFrame(stickPoll);
+  if ($('pane-controls').hidden || bindingMode !== 'controller' || !stickLabels.length || !padsSeen()) {
+    for (const label of stickLabels) label.classList.toggle('pushed', false);
+    return;
+  }
+  const pushed = ColoBindings.sticksPushed(navigator.getGamepads ? navigator.getGamepads() : []);
+  for (const label of stickLabels) label.classList.toggle('pushed', pushed.has(label.dataset.stick));
+  stickPoll = requestAnimationFrame(watchSticks);
+}
+
 function renderBindings() {
   renderPrompts();
   if (!globalThis.ColoBindings || $('pane-controls').hidden) return;
@@ -412,6 +551,7 @@ function renderBindings() {
   for (const button of document.querySelectorAll('[data-binding-mode]'))
     button.setAttribute('aria-pressed', String(button.dataset.bindingMode === bindingMode));
   const changed = controller ? padBindings : keyBindings;
+  stickLabels = [];
   $('binding-list').replaceChildren(...ColoBindings.CONTROLS.map(({ id, label }) => {
     const row = document.createElement('div');
     row.className = `binding-row${changed[id] ? ' changed' : ''}${capture?.id === id ? ' capturing' : ''}`;
@@ -425,10 +565,17 @@ function renderBindings() {
       keys.textContent = controller && !padsSeen() ? 'No controller seen yet: press a button on it…'
         : capture.add ? `Press ${press} to add…` : controller ? 'Press a button, or two together…' : `Press ${press}…`;
       if (controller) keys.append(padChoice());
-    } else if (!items.length) { keys.textContent = 'None'; keys.classList.add('binding-none'); }
-    else keys.replaceChildren(...items.map(text => {
-      const item = document.createElement('kbd'); item.textContent = text; return item;
-    }));
+    } else {
+      // (a stick's direction: the stick, which can't be changed, then any buttons added)
+      const stick = controller && ColoBindings.stickFor(id);
+      const fixed = stick ? [Object.assign(document.createElement('kbd'), { className: 'binding-fixed', textContent: stick.stick,
+        title: `The ${stick.stick.toLowerCase()} always does this in the game, and can't be changed. Buttons added here do it too.` })] : [];
+      for (const item of fixed) { item.dataset.stick = id; stickLabels.push(item); }
+      if (!items.length && !fixed.length) { keys.textContent = 'None'; keys.classList.add('binding-none'); }
+      else keys.replaceChildren(...fixed, ...items.map(text => {
+        const item = document.createElement('kbd'); item.textContent = text; return item;
+      }));
+    }
     const actions = document.createElement('span'); actions.className = 'binding-actions';
     const button = (text, onClick, title) => {
       const item = document.createElement('button'); item.className = 'subtle'; item.textContent = text; item.title = title;
@@ -446,7 +593,9 @@ function renderBindings() {
   }));
   // The button list takes focus, so the keyboard can pick from it too.
   if (capture && controller) $('binding-list').querySelector('.pad-choice')?.focus();
+  watchSticks();
 }
+window.addEventListener('gamepadconnected', () => watchSticks());
 
 // GameCube adapter in Wii U mode (src/gc-adapter.js): shown while one is
 // plugged in. The game reads it directly, so the controller bindings above and
@@ -572,6 +721,7 @@ function setMessage(text, error = false) {
   const box = $('message');
   $('message-text').textContent = text || '';
   $('message-view-log').hidden = !error || !text;
+  renderOpenglOffer();
   box.hidden = !text;
   box.classList.toggle('error', error);
   if (text && error) {
@@ -825,8 +975,8 @@ function renderGame(data) {
   // split-screen co-op's player 2: Michael is XD's own hero; Colosseum's game picks another for a save made in XD
   $('coop-michael').hidden = chosen.id !== 'xd';
   if (chosen.id !== 'xd' && $('coopHero').value === 'michael') $('coopHero').value = 'auto';
-  if (!gameHas(data, 'gbaLink') && settingsTab === 'gba') settingsTab = 'gameplay';
-  if (pages[page] && !gameHas(data, { pokedex: 'pokedex', jukebox: 'jukebox', online: 'online', customize: 'customize' }[page] || '')) showPage('play');
+  if (!settingsTabShown(settingsTab)) settingsTab = 'gameplay';
+  if (pages[page] && !gameHas(data, { pokedex: 'pokedex', jukebox: 'jukebox', online: 'online', customize: 'customize', story: 'storyEditor' }[page] || '')) showPage('play');
 }
 
 // Later generations, as each game has them: Colosseum's own, with packs and Battle Revolution assets; another game's are
@@ -1191,6 +1341,8 @@ function refresh(data) {
   $('graphicsPreset').value = config.settings.graphicsPreset || 'custom';
   renderPreset();
   renderCrashReports(data.crashReports);
+  if (data.openglOffer) { openglOffer = data.openglOffer; renderOpenglOffer(); }
+  if (data.reportOffer) showReportOffer(data.reportOffer);
   if (data.directPlayFailure && data.directPlayFailure !== directPlayShown) setMessage(directPlayShown = data.directPlayFailure, true);
   renderTheme();
   keyBindings = config.settings.keyBindings || {};
@@ -1229,7 +1381,7 @@ function refresh(data) {
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
 const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'darkMode'];
+const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1332,6 +1484,12 @@ $('reset-game-source').addEventListener('click', () => {
 async function sync() { refresh(await window.colo.state()); }
 // The game's own Settings screen changed some while it runs (main.js keepGameSettings): show them
 window.colo.onSettingsChanged(() => sync().catch(showError));
+// How far the Pokémon's walks are, below their switch (main.js ensureWalks)
+window.colo.onWalks?.(status => {
+  const line = $('follower-progress');
+  line.hidden = !status;
+  if (status) line.textContent = status.reading ? `Reading the walks from your 3DS ROM: ${status.done} of ${status.total} Pokémon.` : `Making your Pokémon's walks: ${status.done} of ${status.total}.`;
+});
 
 function renderMacTools(tools) {
   const requirements = (tools.requirements || []).filter(item => !tools.managed || !item.package);
@@ -1443,7 +1601,12 @@ $('check-mac-tools').addEventListener('click', async () => {
 function errorText(error) {
   return String(error?.message || error).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 }
-function showError(error) { closeModal(); setMessage(errorText(error), true); }
+// (Send logs stays open: its offer arrives just before the failed step's error does.)
+function showError(error) {
+  for (const dialog of document.querySelectorAll('.launcher-modal'))
+    if (dialog.open && dialog.id !== 'report-logs') dialog.close();
+  setMessage(errorText(error), true);
+}
 
 // Actions that build the game or need its build tools. Play only builds when
 // the game isn't set up, needs HD visuals, or updates automatically.
@@ -1705,8 +1868,8 @@ function renderPbrBanner(data) {
     : pbr.outdated ? 'Your Battle Revolution assets need making again'
     : !missing && pbr.noCry ? 'Your Generation 4 Pokémon can have their own cries' : 'Some Battle Revolution assets aren\'t made yet';
   $('pbr-banner-detail').textContent = (pbr.discProblem && pbr.discFound
-    ? `${pbr.discProblem} Choose it under Settings → Gameplay.`
-    : !pbr.discFound ? `Your Battle Revolution disc isn't where it was. Choose it again under Settings → Gameplay, then make them.`
+    ? `${pbr.discProblem} Choose it under Settings → Later generations.`
+    : !pbr.discFound ? `Your Battle Revolution disc isn't where it was. Choose it again under Settings → Later generations, then make them.`
     : pbr.outdated ? `A fix changed ${count(pbr.outdated, `${who}'s model`, `${who}'s models`)}. Until they're made again, they look as they did before the fix.`
       : !missing && pbr.noCry ? `${count(pbr.noCry, 'Generation 4 Pokémon cries', 'Generation 4 Pokémon cry')} with a Colosseum Pokémon's voice. Battle Revolution's own is on your disc.`
         : `${count(missing, `${who} has`, `${who} have`)} no ${who === 'Pokémon' ? 'Battle Revolution model' : 'model of its own'} yet.`);
@@ -1787,8 +1950,8 @@ function renderUsumBanner(data) {
     : usum.outdated ? 'Your 3DS Pokémon assets need making again'
     : !missing && usum.noCry ? 'Your 3DS Pokémon can have their own cries' : 'Some 3DS Pokémon assets aren\'t made yet';
   $('usum-banner-detail').textContent = usum.romProblem && usum.romFound
-    ? `${usum.romProblem} Choose it under Settings → Gameplay.`
-    : !usum.romFound ? 'Your 3DS Pokémon ROM isn\'t where it was. Choose it again under Settings → Gameplay, then make them.'
+    ? `${usum.romProblem} Choose it under Settings → Later generations.`
+    : !usum.romFound ? 'Your 3DS Pokémon ROM isn\'t where it was. Choose it again under Settings → Later generations, then make them.'
     : usum.outdated ? `A fix changed ${count(usum.outdated, 'Pokémon\'s model', 'Pokémon\'s models')}. Until they're made again, they look as they did before the fix.`
     : !missing && usum.noCry ? `${count(usum.noCry, 'Pokémon cries', 'Pokémon cry')} with a stand-in voice.`
     : `${count(missing, 'Pokémon has', 'Pokémon have')} no 3DS model made yet.`;
@@ -2205,6 +2368,121 @@ $('copy-crash-report').addEventListener('click', async () => {
   catch (error) { showError(error); }
 });
 $('open-crash-reports').addEventListener('click', () => window.colo.openCrashReports().catch(showError));
+
+// Send logs (log-report.js): the main process offers them when the game crashes or a step fails, and Settings → Launcher
+// can send them any time. Each offer is shown once; Not now and the close button let it go.
+let reportOffer = null, reportSent = false, reportAsked = false;
+// What the note's box suggests, for what went wrong.
+const REPORT_NOTE = {
+  crash: ['What were you doing when it happened?', "For example: I'd just beaten Miror B. and opened the PC, and the game closed."],
+  step: ['What were you doing when it happened?', 'For example: I turned on HD textures and clicked Update & play.'],
+  manual: ["What's wrong?", 'For example: the music stops after I leave the Pokémon Center in Phenac.']
+};
+const reportOffersShown = new Set();
+const megabytes = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+function showReportOffer(offer) {
+  if (!offer) {
+    // a new log started: the one offered is gone
+    if (reportOffer && !reportSent && $('report-logs').open) $('report-logs').close();
+    return;
+  }
+  if (reportOffersShown.has(offer.id)) return;
+  reportOffersShown.add(offer.id);
+  reportOffer = offer;
+  reportSent = false;
+  $('report-logs-title').textContent = offer.kind === 'crash' ? `${offer.game || 'The game'} crashed`
+    : offer.kind === 'step' ? `${offer.label || 'A step'} didn't finish` : 'Send logs to the developers';
+  $('report-logs-lead').textContent = offer.kind === 'manual'
+    ? 'Something not right? The log of this session shows the developers what the launcher and game did.'
+    : 'Sending the logs to the developers helps them find and fix it. Nothing is sent unless you choose Send logs.';
+  $('report-logs-error').hidden = !offer.message;
+  $('report-logs-error').textContent = offer.message || '';
+  renderOpenglOffer();
+  $('report-logs-note').value = '';
+  const [noteLabel, notePlaceholder] = REPORT_NOTE[offer.kind] || REPORT_NOTE.step;
+  $('report-logs-note-label').textContent = noteLabel;
+  $('report-logs-note').placeholder = notePlaceholder;
+  $('report-logs-note-box').classList.remove('wanted');
+  reportAsked = false;
+  $('report-logs-includes').textContent = `Sends the activity log of this session${offer.logSize ? ` (${megabytes(offer.logSize)}${offer.logSize > 9 * 1048576 ? ', compressed and cut down to fit' : ''})` : ''}`
+    + `${offer.crashReport ? ', the game\'s crash report' : ''}, your launcher settings, and your launcher, game and system versions`
+    + ' to the developers on Discord. Your user folder is taken out of file paths.';
+  $('report-logs-never-row').hidden = offer.kind === 'manual';
+  $('report-logs-never').checked = false;
+  $('report-logs-status').textContent = '';
+  $('report-logs-send').disabled = false;
+  $('report-logs-send').hidden = false;
+  $('report-logs-skip').textContent = 'Not now';
+  if (!$('report-logs').open) $('report-logs').showModal();
+  $('report-logs-note').focus();
+}
+// Closed without sending (Not now, ×, Escape): this offer isn't made again.
+$('report-logs').addEventListener('close', () => {
+  const offer = reportOffer;
+  reportOffer = null;
+  if (!offer || reportSent) return;
+  const never = $('report-logs-never').checked && offer.kind !== 'manual';
+  window.colo.dismissReport({ id: offer.id, never }).then(() => { if (never) return sync(); }).catch(showError);
+});
+$('report-logs-skip').addEventListener('click', () => $('report-logs').close());
+$('report-logs-send').addEventListener('click', async () => {
+  const offer = reportOffer;
+  if (!offer) return;
+  // An empty note is asked for once (Send logs again sends without it); logs sent from Settings need one, with no error to go by.
+  const noteBox = $('report-logs-note-box');
+  if (!$('report-logs-note').value.trim() && (offer.kind === 'manual' || !reportAsked)) {
+    reportAsked = true;
+    noteBox.classList.add('wanted');
+    $('report-logs-status').textContent = offer.kind === 'manual'
+      ? 'Say what\'s wrong first, so the developers know what to look for in the log.'
+      : 'A quick sentence about what you were doing helps a lot. Click Send logs again to send without one.';
+    $('report-logs-note').focus();
+    return;
+  }
+  noteBox.classList.remove('wanted');
+  $('report-logs-send').disabled = true;
+  $('report-logs-status').textContent = 'Sending…';
+  try {
+    const sent = await window.colo.sendReport({ id: offer.id, note: $('report-logs-note').value, contact: $('report-logs-contact').value });
+    reportSent = true;
+    $('report-logs-status').textContent = `Sent. Thank you! If you ask about it on Discord, mention report ${sent.id}.`;
+    $('report-logs-send').hidden = true;
+    $('report-logs-skip').textContent = 'Close';
+  } catch (error) {
+    $('report-logs-status').textContent = errorText(error);
+    $('report-logs-send').disabled = false;
+  }
+});
+
+// Use OpenGL, after Vulkan lost the graphics device (main.js offerOpengl): a button beside the error it was offered for,
+// in the message and in Send logs.
+function renderOpenglOffer() {
+  const offeredFor = text => Boolean(openglOffer && text === openglOffer.message);
+  for (const id of ['message-opengl', 'report-logs-use-opengl']) $(id).textContent = openglOffer?.again ? 'Use OpenGL and play again' : 'Use OpenGL';
+  $('message-opengl').hidden = !offeredFor($('message-text').textContent);
+  $('report-logs-opengl').hidden = !offeredFor(reportOffer?.message);
+}
+async function useOpengl() {
+  const offer = openglOffer;
+  if (!offer) return;
+  openglOffer = current.openglOffer = null;
+  if ($('report-logs').open) $('report-logs').close();
+  setMessage('');
+  try { refresh(await window.colo.useOpengl(offer.id)); }
+  catch (error) { showError(error); return; }
+  if (offer.again) await action(offer.again);
+  else setMessage('The game now draws with OpenGL.');
+}
+$('message-opengl').addEventListener('click', useOpengl);
+$('report-logs-use-opengl').addEventListener('click', useOpengl);
+window.colo.onOpenglOffer(offer => {
+  openglOffer = offer;
+  if (current) current.openglOffer = offer;
+  renderOpenglOffer();
+});
+
+$('send-logs').addEventListener('click', () => window.colo.manualReportOffer().then(showReportOffer).catch(showError));
+window.colo.onReportOffer(offer => showReportOffer(offer));
 $('get-installer').addEventListener('click', () => window.colo.openReleasesPage().catch(showError));
 
 // Steam, the banner on Play: Add to Steam while the launcher can add
@@ -2343,7 +2621,7 @@ const GUIDE_PAGES = [
 // each switch, with the game feature it needs
 const GUIDE_GENERATIONS = { generation4Pokemon: 'generations', generation6Pokemon: 'generations', generation7Pokemon: 'generations' };
 const GUIDE_RANDOMIZER = { randomizer: 'randomizer', randomizerShadow: 'randomizer', randomizerStarters: 'randomizer', randomizerTrainers: 'randomizer', randomizerGifts: 'randomizer' };
-const GUIDE_EXTRAS = { expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
+const GUIDE_EXTRAS = { pokemonFollow: 'follower', expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
 const GUIDE_SWITCHES = { ...GUIDE_GENERATIONS, ...GUIDE_RANDOMIZER, ...GUIDE_EXTRAS };
 const GUIDE_RULES = ['3', '4', '6', '7'];
 const guideRules = () => GUIDE_RULES.find(rules => $(`guide-rules-${rules}`).checked) || '3';
@@ -2554,7 +2832,7 @@ function renderGuideSummary() {
     return `${text[0].toUpperCase()}${text.slice(1)} Pokémon`;
   };
   const lines = sources.map(kind => guideSourceStatus(kind).kind === 'ok' ? `${whoOf(kind)} get their models from ${GUIDE_SOURCES[kind].name}.`
-    : `${whoOf(kind)} are Substitute dolls until you choose ${GUIDE_SOURCES[kind].name}, under Settings → Gameplay → Pokémon models.`);
+    : `${whoOf(kind)} are Substitute dolls until you choose ${GUIDE_SOURCES[kind].name}, under Settings → Later generations → Pokémon models.`);
   const dolls = [guideOn('generation4Pokemon') && guideRange('gen4') === 'substitute' && 'Generation 4', guideLaterOn() && guideRange('later') === 'substitute' && guideGenerations(['generation6Pokemon', 'generation7Pokemon'])].filter(Boolean);
   if (dolls.length) lines.push(`${dolls.join(' and ')} Pokémon are Substitute dolls.`);
   $('guide-summary-models').hidden = !lines.length || !gameHas(current, 'pbrAssets');
@@ -2757,7 +3035,8 @@ $('export-gci-save').addEventListener('click', async () => {
       const warning = result.damaged ? ' Its newest progress could not be read, so the game will load the copy before it.' : '';
       const randomized = result.randomized ? ' This is a randomizer run: your team comes with it, but Dolphin plays the rest as the normal game.' : '';
       const n = result.extraBoxPokemon;
-      const boxes = n ? ` Dolphin's game has 3 PC boxes, so ${n === 1 ? 'the Pokémon' : `the ${n} Pokémon`} in boxes 4 to 10 ${n === 1 ? 'is' : 'are'} not in this file.` : '';
+      const retail = result.retailBoxes || 3;
+      const boxes = n ? ` Dolphin's game has ${retail} PC boxes, so ${n === 1 ? 'the Pokémon' : `the ${n} Pokémon`} in boxes ${retail + 1} to 32 ${n === 1 ? 'is' : 'are'} not in this file.` : '';
       resultText.textContent = `Exported ${result.trainer ? `${result.trainer}'s save` : 'the save'} to ${result.file}.${warning}${randomized}${boxes}`;
     }
   } catch (error) { resultText.textContent = errorText(error); }
@@ -2784,14 +3063,14 @@ $('make-pbr-models').addEventListener('click', () => action('makePbrModels'));
 $('pbr-check-close').addEventListener('click', () => { pbrCheckDismissed = $('pbr-check').dataset.key; $('pbr-check').hidden = true; });
 $('pbr-banner-make').addEventListener('click', () => {
   if (pbrDiscUsable(current?.pbr)) action('makePbrModels');
-  else { showPage('settings'); showSettingsTab('gameplay'); }
+  else { showPage('settings'); showSettingsTab('generations', 'pbr-row'); }
 });
 $('choose-usum-rom').addEventListener('click', chooseUsumRom);
 $('make-usum-models').addEventListener('click', () => action('makeUsumModels'));
 $('usum-check-close').addEventListener('click', () => { usumCheckDismissed = $('usum-check').dataset.key; $('usum-check').hidden = true; });
 $('usum-banner-make').addEventListener('click', () => {
   if (usumRomUsable(current?.usum)) action('makeUsumModels');
-  else { showPage('settings'); showSettingsTab('gameplay'); }
+  else { showPage('settings'); showSettingsTab('generations', 'usum-row'); }
 });
 $('open-languages').addEventListener('click', () => window.colo.openLanguages().catch(showError));
 const MODEL_SELECTS = ['ownModels', 'gen4Models', 'laterModels'];
@@ -3275,7 +3554,8 @@ const openDialog = () => [...document.querySelectorAll('.launcher-modal[open]')]
 function stepPage(step) {
   if (openDialog()) return;
   if (page === 'settings') {
-    const target = settingsTabs[settingsTabs.indexOf(settingsTab) + step];
+    const shown = settingsTabs.filter(settingsTabShown);
+    const target = shown[shown.indexOf(settingsTab) + step];
     if (!target) return;
     showSettingsTab(target);
     $(`tab-${target}`).focus();

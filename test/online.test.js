@@ -623,3 +623,22 @@ test('looks that fail to be made leave the game its usual trainers', async () =>
   assert.deepEqual(session.looks, []);
   session.close();
 });
+
+test('custom singles still send the preview clock when every other game rule is off', async () => {
+  for (const pickTime of [0, 30, 90]) {
+    const session = new online.Session({ url: 'http://rooms.test', WebSocket: FakeSocket, features: { rules: true, picks: true, pickTime: true } });
+    const rules = formats.normalize({ format: 'hoenn', pickTime, turnTime: 0, battleTime: 0, sleep: 'off',
+      freeze: false, selfKO: false, lastMon: false, hideHp: false });
+    const joined = session.join({ ...details, code: 'KQ7M2D' });
+    await new Promise(resolve => setImmediate(resolve));
+    const ws = FakeSocket.last;
+    assert.equal(ws.messages()[0].pickTimer, true);
+    ws.receive({ ...START, rules, gamePicks: true, side: 1 });
+    await joined;
+    const make = fakeBridge();
+    await session.attachGame(make);
+    await session.again();
+    assert.ok(make({}).lines[0].endsWith(` picktime=${pickTime} pick=1`));
+    session.close();
+  }
+});

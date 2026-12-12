@@ -110,10 +110,14 @@ function indexFolders(folders) {
   return index;
 }
 
-// The pack image for a texture, or null: { name, file }.
+// The pack image for a texture, or null: { name, file }. A texture's names are kept with it, as the same disc
+// textures (the Pokédex's sprites) are looked up each time a list is read and hashing them is most of the time.
+const namesOf = new WeakMap();
 function findReplacement(index, texture) {
-  if (!index?.size) return null;
-  for (const name of textureNames(texture)) if (index.has(name)) return { name, file: index.get(name) };
+  if (!index?.size || !texture) return null;
+  let names = namesOf.get(texture);
+  if (!names) namesOf.set(texture, names = textureNames(texture));
+  for (const name of names) if (index.has(name)) return { name, file: index.get(name) };
   return null;
 }
 

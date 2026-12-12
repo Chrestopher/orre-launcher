@@ -51,9 +51,27 @@ test('a CISO is refused, as the port reads raw disc images only, and other forma
   assert.throws(() => port.validateRom(disc(root, Buffer.from('RVZ\x01padding', 'latin1'))), /RVZ file/);
   assert.throws(() => port.validateRom(disc(root, Buffer.from('PK\x03\x04padding', 'latin1'))), /ZIP archive/);
   assert.throws(() => port.validateRom(disc(root, Buffer.alloc(64))), /isn't a GameCube disc file/);
-  assert.throws(() => port.validateRom(path.join(root, 'missing.iso')), /cannot be found/);
   assert.throws(() => port.validateRom(root), /not a folder/);
-  assert.throws(() => port.validateRom(''), /Choose your own game disc file/);
+});
+
+test('a disc never chosen, or no longer where it was, names the game, the file looked for, and where to choose it', t => {
+  const root = temporary(t), missing = path.join(root, 'Pokemon XD.iso');
+  assert.throws(() => port.validateRom('', 'colosseum'),
+    { message: 'Choose your Pokémon Colosseum disc file first, under Settings → Manage game → Your disc file.', noReport: true });
+  assert.throws(() => port.validateRom(missing, 'xd'), error => error.noReport === true &&
+    error.message === `Your Pokémon XD: Gale of Darkness disc file isn't at ${missing} any more. If you moved or renamed it, choose it again under Settings → Manage game → Your disc file.`);
+  // a folder where the disc's folder was is the same: the file isn't there
+  fs.writeFileSync(path.join(root, 'file'), '');
+  assert.throws(() => port.validateRom(path.join(root, 'file', 'game.iso')), /isn't at .* any more/);
+});
+
+test('a file the player only has to swap for their own disc offers no Send logs; an incomplete one still does', t => {
+  const root = temporary(t);
+  const refused = file => { try { port.validateRom(file); } catch (error) { return error; } assert.fail('accepted'); };
+  assert.equal(refused(disc(root, colosseum('GC6P01'))).noReport, true);
+  assert.equal(refused(disc(root, Buffer.from('PK\x03\x04padding', 'latin1'))).noReport, true);
+  assert.equal(refused(root).noReport, true);
+  assert.equal(refused(disc(root, colosseum().subarray(0, 0x3900))).noReport, undefined);
 });
 
 test('defaults are the port\'s HD settings on every system', () => {
@@ -186,6 +204,18 @@ test('the shiny settings are on unless turned off, and on leaves them to the gam
   }
 });
 
+test('Smarter trainers changes decisions independently of team generation in both games', () => {
+  for (const game of ['colosseum', 'xd']) {
+    const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
+    assert.equal(env({}).COLO_SMART_TRAINERS, undefined);
+    assert.equal(env({ smartTrainers: true }).COLO_SMART_TRAINERS, '1');
+    assert.equal(env({ smartTrainers: true }).COLO_DIFFICULTY, undefined);
+    const both = env({ smartTrainers: true, difficultySets: true });
+    assert.equal(both.COLO_SMART_TRAINERS, '1');
+    assert.equal(both.COLO_DIFFICULTY, '0:0:0:0:0:1');
+  }
+});
+
 test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_SHINY_ODDS;
@@ -194,14 +224,17 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
     assert.equal(env({}).COLO_DIFFICULTY, undefined, 'Difficulty is off unless chosen');
     const off = port.normalizeSettings({});
     assert.deepEqual([off.difficultyLevels, off.difficultyEvolve, off.difficultyTeam, off.difficultyShadows], [0, false, 0, 0]);
-    assert.equal(env({ difficultyLevels: '20' }).COLO_DIFFICULTY, '20:0:0:0:0', 'the list saves a string');
-    assert.equal(env({ difficultyEvolve: true, difficultyTeam: 4 }).COLO_DIFFICULTY, '0:35:4:0:0');
-    assert.equal(env({ difficultyShadows: '24' }).COLO_DIFFICULTY, '0:0:0:24:0');
-    assert.equal(env({ difficultyLevels: 30, difficultyEvolve: true, difficultyTeam: 6, difficultyShadows: 48 }, { game: 'xd' }).COLO_DIFFICULTY, '30:35:6:48:0');
+    assert.equal(env({ difficultyLevels: '20' }).COLO_DIFFICULTY, '20:0:0:0:0:0', 'the list saves a string');
+    assert.equal(env({ difficultyEvolve: true, difficultyTeam: 4 }).COLO_DIFFICULTY, '0:35:4:0:0:0');
+    assert.equal(env({ difficultyShadows: '24' }).COLO_DIFFICULTY, '0:0:0:24:0:0');
+    assert.equal(env({ difficultyLevels: 30, difficultyEvolve: true, difficultyTeam: 6, difficultyShadows: 48 }, { game: 'xd' }).COLO_DIFFICULTY, '30:35:6:48:0:0');
     assert.equal(port.normalizeSettings({ difficultyShadows: 30 }).difficultyShadows, 0);
     assert.equal(off.difficultyLevelsFrom, 'game');
-    assert.equal(env({ difficultyLevels: 20, difficultyLevelsFrom: 'party' }).COLO_DIFFICULTY, '20:0:0:0:1', 'levels over your strongest Pokémon');
+    assert.equal(env({ difficultyLevels: 20, difficultyLevelsFrom: 'party' }).COLO_DIFFICULTY, '20:0:0:0:1:0', 'levels over your strongest Pokémon');
     assert.equal(port.normalizeSettings({ difficultyLevelsFrom: 'average' }).difficultyLevelsFrom, 'game');
+    assert.equal(off.difficultySets, false, 'Competitive movesets are off unless chosen');
+    assert.equal(env({ difficultySets: true }).COLO_DIFFICULTY, '0:0:0:0:0:1', 'Competitive movesets alone');
+    assert.equal(env({ difficultyLevels: 10, difficultySets: true }, { game: 'xd' }).COLO_DIFFICULTY, '10:0:0:0:0:1');
     assert.equal(port.normalizeSettings({ difficultyLevels: 25, difficultyTeam: 7 }).difficultyLevels, 0, 'only the listed choices');
     assert.equal(port.normalizeSettings({ difficultyTeam: 7 }).difficultyTeam, 0);
     assert.equal(port.normalizeSettings({}).gbaTradeAnytime, true, 'GBA trades from the start unless turned off');
@@ -407,6 +440,20 @@ test('Split-screen co-op is on unless turned off, with player 2\'s hero, layout 
   }
 });
 
+test('Pokemon sizes are off unless turned on, in Colosseum and XD', () => {
+  const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
+  const saved = process.env.COLO_POKEMON_SIZES;
+  delete process.env.COLO_POKEMON_SIZES;
+  try {
+    assert.equal(port.normalizeSettings({}).pokemonSizes, false);
+    assert.equal(env({}, { game: 'xd' }).COLO_POKEMON_SIZES, undefined, 'unset is off in the game');
+    assert.equal(env({ pokemonSizes: true }, { game: 'xd' }).COLO_POKEMON_SIZES, '1');
+    assert.equal(env({ pokemonSizes: true }).COLO_POKEMON_SIZES, '1', 'Colosseum too');
+  } finally {
+    if (saved !== undefined) process.env.COLO_POKEMON_SIZES = saved;
+  }
+});
+
 test('Shadow aura is off unless turned on, in Colosseum and XD, and the game is told either way', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_SHADOW_AURA;
@@ -428,6 +475,12 @@ test('Battle lighting is on unless turned off, in Colosseum and XD', () => {
   delete process.env.COLO_BATTLE_LIGHT;
   try {
     assert.equal(port.normalizeSettings({}).battleLighting, true);
+    // the Pokémon that follows the player: off unless turned on, in both games
+    assert.equal(port.normalizeSettings({}).pokemonFollow, false);
+    assert.equal(env({}).COLO_FOLLOWER, undefined);
+    assert.equal(env({}, { game: 'xd' }).COLO_FOLLOWER, undefined);
+    assert.equal(env({ pokemonFollow: true }).COLO_FOLLOWER, '1');
+    assert.equal(env({ pokemonFollow: true }, { game: 'xd' }).COLO_FOLLOWER, '1');
     assert.equal(env({}).COLO_BATTLE_LIGHT, undefined, 'unset is on in the game');
     assert.equal(env({ battleLighting: false }).COLO_BATTLE_LIGHT, '0');
     assert.equal(env({ battleLighting: false }, { game: 'xd' }).COLO_BATTLE_LIGHT, '0');
@@ -864,8 +917,44 @@ test('the build runs a job a core, but no more than about 1.5 GB of memory each,
   assert.equal(port.buildJobs(8, 32 * GB), 8);
   assert.equal(port.buildJobs(16, 8 * GB), 5);
   assert.equal(port.buildJobs(4, 2 * GB), 2);
+  // the model converters: one a core to 16, as the free memory holds at 600 MB each, never none
+  assert.equal(port.converterJobs(8, 32 * GB), 8);
+  assert.equal(port.converterJobs(32, 64 * GB), 16);
+  assert.equal(port.converterJobs(16, 3 * GB), 4);
+  assert.equal(port.converterJobs(16, 0.2 * GB), 1);
+  assert.equal(port.usumModelsCommand('/r.3ds', '/w', [494], 'linux', { USUM2PKX_JOBS: '2' }).env.USUM2PKX_JOBS, '2');
+  assert.match(port.usumModelsCommand('/r.3ds', '/w', [494], 'linux', {}).env.USUM2PKX_JOBS, /^\d+$/);
   assert.equal(port.buildJobs(1, 16 * GB), 2);
   assert.equal(port.buildJobs(0, 0), 2);
+});
+
+test("on macOS the converters count the memory Activity Monitor calls free, not only untouched pages", () => {
+  // a 24 GB M4's vm_stat (player report, Dec 7): os.freemem() said 78 MB, which held the converters to one worker
+  const vmStat = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    'Pages free:                               41002.',
+    'Pages active:                            570718.',
+    'Pages inactive:                          565322.',
+    'Pages speculative:                         8714.',
+    'Pages throttled:                              0.',
+    'Pages wired down:                        204359.',
+    'Pages purgeable:                          14161.',
+    '"Translation faults":               12926560552.',
+    'File-backed pages:                       492425.',
+    'Anonymous pages:                         652329.',
+    'Pages stored in compressor:              479325.',
+  ].join('\n');
+  // free + file-backed + purgeable pages: (41002 + 492425 + 14161) × 16 KB, about 8.4 GB
+  assert.equal(port.macAvailableMemory(vmStat), 547588 * 16384);
+  assert.equal(port.availableMemory('darwin', () => vmStat), 547588 * 16384);
+  assert.equal(port.converterJobs(10, port.availableMemory('darwin', () => vmStat)), 10);
+  // a report it can't read falls back to Node's figure, as on other systems
+  assert.equal(port.macAvailableMemory(''), 0);
+  assert.equal(port.macAvailableMemory('Pages free: 12.'), 0);
+  // (Node's figure given as a fixed number: two readings of the real one differ on a busy machine, as on CI's Macs)
+  const freemem = () => 3 * 1024 ** 3;
+  assert.equal(port.availableMemory('darwin', () => '', freemem), 3 * 1024 ** 3);
+  assert.equal(port.availableMemory('linux', () => { throw new Error('not read on Linux'); }, freemem), 3 * 1024 ** 3);
 });
 
 test("the setup guide's settings take only its own keys, and new battle rules start from their preset", () => {

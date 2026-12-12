@@ -1,6 +1,6 @@
 'use strict';
 
-// Later generations, which the player opts into under Settings → Gameplay: their battle rules, and their Pokémon and
+// Later generations, which the player opts into under Settings → Later generations: their battle rules, and their Pokémon and
 // moves. Each is a file of src/generations (gen<N>.json, made from Pokémon Showdown's data and, for moves, Pokémon
 // Platinum's by scripts/generation-data/make.js) and how Colosseum plays what it lacks (gen<N>-colosseum.json, written
 // by hand).
@@ -392,16 +392,31 @@ function fallbackLevel(data, fromNumber, level) {
   return pre && level <= pre ? Math.ceil((pre + 6) / 5) * 5 : level;
 }
 
+// Whether an item is one of the game's that a Pokémon can evolve holding (evolution-ways.js ITEMS)
+const gameHoldsItem = name => Object.values(require('./evolution-ways').ITEMS).includes(name);
+
+// The Pokémon that evolve only when traded for one species, by their National Pokédex numbers: Karrablast for a Shelmet
+// and Shelmet for a Karrablast (the port's kind 23, host/evolutions.c: the game checks the Pokémon it was traded for)
+const TRADED_FOR = { 588: 616, 616: 588 };
+// The fourth generation's items a Pokémon evolves traded holding, which the game has with Gen 4 battle rules
+// (generations/gen4-items.json): without them it evolves at a level instead (gen4-colosseum.json evolutionItems)
+const GEN4_TRADE_ITEMS = ['Protector', 'Electirizer', 'Magmarizer', 'Dubious Disc', 'Reaper Cloth'];
+
 function evolutionOf(data, evolution, usable, fromNumber = 0) {
   const into = intoOf(evolution.into), gender = evolution.gender ? { gender: evolution.gender } : {};
   if (evolution.other) return null;   // the third generation's, which the game's own Pokémon have as it has them
+  // levelling up holding an item the game has, from a level where there is one (the port's kind 20: Cosmoem into Solgaleo
+  // holding a Sun Stone and Lunala holding a Moon Stone from 53, Rockruff into the Midnight Form holding a Moon Stone
+  // from 25); a later generation's item is a level instead, below
+  if (evolution.heldItem && data.colosseum.evolutionItems[evolution.heldItem] === undefined && gameHoldsItem(evolution.heldItem))
+    return { into, heldItem: evolution.heldItem, ...(evolution.level ? { level: evolution.level } : {}) };
   if (evolution.level) return { into, level: evolution.level, ...gender, ...(evolution.partyType ? { partyType: evolution.partyType } : {}) };
   // (Sylveon: high friendship knowing a Fairy move, as generation 8 has it for generation 6's affection)
   if (evolution.friendship && evolution.knowsType) return { into, friendship: true, knowsType: evolution.knowsType };
   if (evolution.friendship) return { into, friendship: true };
   if (evolution.knowsMove) { const move = usable(evolution.knowsMove); return move ? { into, knowsMove: move } : null; }
   if (evolution.withPokemon) return { into, withPokemon: intoOf(evolution.withPokemon) };
-  if (evolution.trade === true) return { into, trade: true };
+  if (evolution.trade === true) return { into, trade: true, ...(TRADED_FOR[fromNumber] ? { tradeFor: intoOf(TRADED_FOR[fromNumber]) } : {}) };
   const item = evolution.item || evolution.heldItem || evolution.trade;
   if (item) {
     const level = data.colosseum.evolutionItems[item];
@@ -424,8 +439,10 @@ function evolutionOf(data, evolution, usable, fromNumber = 0) {
 // Ancient Power, Murkrow into Honchkrow). [{ id, national, levelUp, evolutions }], as src/pokemon-packs.js ownRows
 // writes them into the game's rows.
 // `data` is the generation whose level-up moves they learn, `evolveData` the one whose Pokémon are imported (their
-// evolutions into those: none without).
-function ownSpecies(tables, data, moves, evolveData = data) {
+// evolutions into those: none without). With `heldItems` (Gen 4 battle rules: the game has the fourth generation's
+// items), a Pokémon that evolves at a level for a trade holding one of them (Rhydon at 45, for a Protector) also
+// evolves traded holding it.
+function ownSpecies(tables, data, moves, evolveData = data, heldItems = false) {
   const playable = new Set(moves.map(move => move.number));
   const usable = n => n < FIRST_NEW_MOVE ? n : playable.has(n) ? colosseumMove(n) : null;
   const out = [];
@@ -434,7 +451,8 @@ function ownSpecies(tables, data, moves, evolveData = data) {
     if (!entry || !each.row) continue;
     const evolveFrom = evolveData?.species[each.national];
     const evolutions = (evolveFrom?.evolutions || []).filter(evolution => evolution.into > 386 || evolution.trade === 'Prism Scale')
-      .map(evolution => evolutionOf(evolveData, evolution, usable, each.national)).filter(Boolean);
+      .flatMap(evolution => [evolutionOf(evolveData, evolution, usable, each.national),
+        ...(heldItems && GEN4_TRADE_ITEMS.includes(evolution.trade) ? [{ into: intoOf(evolution.into), trade: evolution.trade }] : [])]).filter(Boolean);
     out.push({ id: each.id, national: each.national, levelUp: levelUpMoves(entry, usable), evolutions });
   }
   return out;
@@ -536,9 +554,43 @@ const laterStats = (chosen, number) => (statsGeneration(chosen) ? load(statsGene
 
 const withoutFairy = types => types.includes('Fairy') ? (types.filter(type => type !== 'Fairy').length ? types.filter(type => type !== 'Fairy') : ['Normal']) : types;
 
+// Egg Moves follow the level-up learnset setting. A later species absent from that
+// generation uses its debut learnset file (Gen 6 includes Gen 5). Gen 4's family
+// tree also covers Gen 3, where we only walk through species present in Gen 3.
+function eggMoves(generation, moves, species = []) {
+  const playable = new Set(moves.map(move => move.number));
+  const families = new Map(), result = new Map();
+  function family(gen) {
+    if (!families.has(gen)) {
+      const learned = require(`./generations/gen${gen}-learnsets.json`).species;
+      const parent = new Map();
+      for (const [from, entry] of Object.entries(load(Math.max(4, gen)).species)) {
+        if (!learned[from]) continue;
+        for (const evolution of entry.evolutions || []) parent.set(evolution.into, Number(from));
+      }
+      families.set(gen, { learned, parent });
+    }
+    return families.get(gen);
+  }
+  function add(national, fallback) {
+    const { learned, parent } = family(family(generation).learned[national] ? generation : fallback);
+    const list = new Set();
+    for (let n = national, depth = 0; n && depth < 3; n = parent.get(n), depth++) {
+      for (const move of learned[n]?.egg || [])
+        if (move < FIRST_NEW_MOVE || playable.has(move)) list.add(colosseumMove(move));
+    }
+    if (list.size) result.set(national, [...list]);
+  }
+  for (let n = 1; n <= 386; n++) add(n, generation);
+  for (const each of species) add(baseNational(each.number), each.generation);
+  return result;
+}
+
 function build(tables, settings) {
   const chosen = normalize(settings), out = { rules: null, moves: [], abilities: [], species: [], ownSpecies: [], types: null,
-    speciesChanges: [], mechanics: chosen.mechanics, notes: [] };
+    speciesChanges: [], mechanics: chosen.mechanics, notes: [],
+    // the fourth generation's held items are the game's with its battle rules (main.js tradeReceiver's laterItems)
+    laterItems: chosen.battleRules >= 4 };
   // With the Fairy type, the game has a 19th type, after Dark
   if (chosen.fairyType) tables = { ...tables, types: [...tables.types.slice(0, FAIRY_TYPE), key(loadFairy().type)] };
   const learned = learnsetGeneration(chosen);
@@ -586,7 +638,7 @@ function build(tables, settings) {
   // the game's own Pokémon learn (and evolve) as the chosen learnsets' generation has them
   if (learnData) {
     const evolveData = chosen.generationPokemon.length ? load(Math.max(...chosen.generationPokemon)) : null;
-    out.ownSpecies = ownSpecies(tables, learnData, out.moves, evolveData);
+    out.ownSpecies = ownSpecies(tables, learnData, out.moves, evolveData, out.laterItems);
     // only into the Pokémon imported (generations 5 and 6's without the fourth's: no Magnezone)
     const imported = new Set(out.species.map(each => intoOf(each.number)));
     for (const each of out.ownSpecies) each.evolutions = each.evolutions.filter(evolution => typeof evolution.into !== 'string' || imported.has(evolution.into));
@@ -634,5 +686,67 @@ function build(tables, settings) {
   return out;
 }
 
-module.exports = { gameName, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
+// Every later generation's move and ability (and the Fairy type's moves), for a pack's pokemon.json to name: by name and
+// by its own number (the same in every game from Ruby and Sapphire on), each with the game's number and whether `built`
+// (build's, for the settings) gives the game it. An ability it doesn't has its stand-in among the disc's (the
+// generation's colosseum file's), where there is one.
+//   { moves: { names: Map, numbers: Map }, abilities: { names: Map, numbers: Map }, each to { id, name, loaded, standIn } }
+function laterNames(built) {
+  const loose = text => key(text).replace(/[\s-]/g, '');
+  const loadedMoves = new Set((built?.moves || []).map(move => move.id)), loadedAbilities = new Set((built?.abilities || []).map(([, id]) => id));
+  const moves = { names: new Map(), numbers: new Map() }, abilities = { names: new Map(), numbers: new Map() };
+  const add = (into, number, entry) => { into.numbers.set(number, entry); into.names.set(loose(entry.name), entry); };
+  for (const { generation } of available()) {
+    const data = load(generation);
+    for (let number = data.newMoves[0]; number <= data.newMoves[1]; number++) {
+      const move = data.moves[number];
+      if (move) add(moves, number, { id: colosseumMove(number), name: move.name, loaded: loadedMoves.has(colosseumMove(number)) });
+    }
+    for (let number = data.newAbilities[0]; number <= data.newAbilities[1]; number++) {
+      const ability = data.abilities[number];
+      if (ability) add(abilities, number, { id: colosseumAbility(number), name: ability.name, loaded: loadedAbilities.has(colosseumAbility(number)),
+        standIn: data.colosseum.abilities?.[ability.name] || null });
+    }
+  }
+  for (const [number, move] of Object.entries(loadFairy().newMoves))
+    add(moves, Number(number), { id: colosseumMove(Number(number)), name: move.name, loaded: loadedMoves.has(colosseumMove(Number(number))) });
+  // their Pokémon (and forms, FIRST_FORM on), as build makes them: { number, generation (its file's), name }; and the
+  // items they evolve by that the game hasn't, each the level the game evolves them at instead (Dusk Stone at 35)
+  const species = { names: new Map(), numbers: new Map() }, itemLevels = new Map();
+  for (const { generation } of available()) {
+    const data = load(generation), numbers = [];
+    for (let number = data.newSpecies[0]; number <= data.newSpecies[1]; number++) numbers.push(number);
+    const forms = data.gen7Forms || data.forms;
+    if (forms) for (let number = forms[0]; number <= forms[1]; number++) numbers.push(number);
+    for (const number of numbers) if (data.species[number]) {
+      const entry = { number, generation, name: data.species[number].name };
+      species.numbers.set(number, entry);
+      if (!species.names.has(loose(entry.name))) species.names.set(loose(entry.name), entry);
+    }
+    for (const [item, level] of Object.entries(data.colosseum.evolutionItems || {})) if (Number.isInteger(level)) itemLevels.set(key(item), level);
+  }
+  const find = into => value => (typeof value === 'string' ? into.names.get(loose(value)) : Number.isInteger(value) ? into.numbers.get(value) : null) || null;
+  const byId = into => { const ids = new Map([...into.numbers.values()].map(entry => [entry.id, entry.name])); return id => ids.get(id) ?? null; };
+  // (laterItems: the game has the fourth generation's held items, so a pack's Pokémon can evolve traded holding one)
+  return { moves, abilities, move: find(moves), ability: find(abilities), moveName: byId(moves), abilityName: byId(abilities),
+    species: find(species), itemLevel: item => itemLevels.get(key(item)) ?? null, laterItems: Boolean(built?.laterItems) };
+}
+
+// One of a later generation's Pokémon (laterNames' species) as build makes it with its generation turned on, under the
+// settings `built` is for: { id, number, generation, spec }, for generationPokemon. A pack's base can be one whose
+// generation isn't on.
+function oneSpecies(tables, built, number, later = laterNames(built)) {
+  const generation = later.species(number)?.generation;
+  if (!generation) return null;
+  const data = load(generation), moves = built?.moves || [], abilities = built?.abilities || [];
+  const spec = speciesSpec(tables, data, number, moves, name => abilities.some(([each]) => key(each) === key(name)));
+  if (built?.typeNames) {
+    const fairy = loadFairy();
+    if (fairy.species[number]) spec.types = [...fairy.species[number]];
+    spec.moves = withFairyMoves(spec.moves, number);
+  } else spec.types = withoutFairy(spec.types);
+  return { id: speciesId(number), number, generation, spec };
+}
+
+module.exports = { eggMoves, gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
   newMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };
