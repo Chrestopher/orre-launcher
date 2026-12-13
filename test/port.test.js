@@ -767,6 +767,27 @@ test('builds run the launcher\'s script, through MSYS2\'s shell on Windows', t =
   assert.throws(() => port.buildCommand('C:\\game', 'win32', { MSYS2_ROOT: path.join(root, 'none') }), /build tools are missing/);
 });
 
+test('Windows host compilers follow the job limit on each build attempt for both games', t => {
+  const msys = path.join(temporary(t), 'msys64');
+  fs.mkdirSync(path.join(msys, 'usr', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(msys, 'usr', 'bin', 'bash.exe'), '');
+  const base = { MSYS2_ROOT: msys, Path: 'C:\\WINDOWS' };
+  for (const game of ['colosseum', 'xd']) {
+    for (const JOBS of ['21', '6', '2', '1']) {
+      const env = port.buildCommand('C:\\game', 'win32', { ...base, JOBS }, game).env;
+      assert.equal(env.JOBS, JOBS);
+      assert.equal(env.PYTHON, `python3 -X utf8 -X cpu_count=${JOBS}`);
+      assert.equal(env.COLO_GAME, game === 'xd' ? 'xd' : undefined);
+    }
+  }
+  const custom = { ...base, PYTHON: 'python -B', JOBS: '2' };
+  assert.equal(port.buildCommand('C:\\game', 'win32', custom).env.PYTHON, 'python -B -X cpu_count=2');
+  assert.equal(custom.PYTHON, 'python -B');
+  assert.equal(port.buildCommand('/game', 'linux', custom).env.PYTHON, 'python -B');
+  for (const JOBS of [undefined, '0', '2 -c unexpected'])
+    assert.equal(port.buildCommand('C:\\game', 'win32', { ...base, JOBS }).env.PYTHON, undefined);
+});
+
 test('the texture installer gets the pinned pack', () => {
   const { args } = port.textureCommand('/game', 'linux', {});
   assert.equal(path.basename(args[0]), 'install-textures.py');
