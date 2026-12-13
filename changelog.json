@@ -25,6 +25,11 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "In XD, Poké Spot visitors now eat one Poké Snack when they arrive and stay until you meet them, leaving the other snacks for future visitors.",
+      "Vitamins can now raise each stat to 252 EVs in both games, with the same limit of 510 EVs in total.",
+      "In Colosseum, Shadow Pokémon now save 80% of the EXP they earn for purification, even with a full heart gauge, just as they do in XD.",
+      "With Pokémon sizes on, battle sizes now range from 0.30× to 2.00× in steps of 0.01×, so your existing Pokémon may look bigger or smaller.",
+      "In XD, you can now see each Pokémon’s size below its held item on the summary screen when Pokémon sizes is on.",
       "Colosseum and XD now use your Story editor battle quotes, shiny opponents, chest contents and TM moves, and XD uses your visitor lists for new Poké Spot encounters.",
       "The Bag in Colosseum and XD now holds up to 184 different TMs, keeping TM01 through TM50 and giving each extra move a permanent number.",
       "Buy coins, play the slots and trade for TMs from your active generations at Realgam Tower.",
