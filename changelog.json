@@ -1,6 +1,8 @@
 {
   "beta": {
     "launcher": [
+      "In the Story editor, write battle quotes, make opponents shiny, edit chests and TM01–50, and choose Poké Spot visitors in XD.",
+      "You can now put Game Corner TMs and Poké Balls in shops and chests in the Story editor.",
       "Changing an existing save to a Generation 7 only randomizer run now keeps that choice and its TM pool.",
       "The launcher makes Miror B.’s slot symbol from your own game disc and saves it locally for offline play.",
       "The Pokémon tab, trades and team builder now recognize Dusk, Heal, Quick and Cherish Balls.",
@@ -23,6 +25,7 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Colosseum and XD now use your Story editor battle quotes, shiny opponents, chest contents and TM moves, and XD uses your visitor lists for new Poké Spot encounters.",
       "The Bag in Colosseum and XD now holds up to 184 different TMs, keeping TM01 through TM50 and giving each extra move a permanent number.",
       "Buy coins, play the slots and trade for TMs from your active generations at Realgam Tower.",
       "Trade coins for 15 kinds of Poké Balls at Realgam Tower in both games, including Ultra Balls for 60 coins and Luxury Balls for 150 coins.",
