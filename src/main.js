@@ -1209,10 +1209,8 @@ async function build(forceFresh = false) {
           }),
         { source, toolFolder: toolsStatus().mode === 'own' ? null : buildTools.rootFor(app.getPath('userData')) });
     };
-    // Windows failing to start one of the build's programs (0xC0000142), and a build that stops at random steps, as
-    // on a PC that isn't stable under full load, run again with fewer jobs (build-tools.js buildSteadily), and with the
-    // build tools set up again when the compiler crashes at the same places twice; the compiler cache keeps what each
-    // try compiled, and Ninja carries on where it stopped.
+    // Build again with fewer jobs after crashes. Recreate the command each time so the Windows host compiler
+    // pool gets the new job count too. The compiler cache can reuse work across attempts.
     const steady = { jobs: Number(env.JOBS) || 2, failures: [] };
     const compileSteadily = buildEnv => buildTools.buildSteadily(jobs => compile({ ...buildEnv, JOBS: String(jobs) }), steady,
       { stopped: wasStopped, toolsMissing: () => Boolean(buildTools.missingTools(app.getPath('userData'))?.length), log, dllRetries: DLL_INIT_RETRIES,
@@ -1232,9 +1230,8 @@ async function build(forceFresh = false) {
         log('The build got through without the compiler cache, so the cache of compiled game code starts again empty: something in it was damaged.');
       }
     }
-    if (buildTools.builtUnsteadily(steady)) log(`The build got through with ${steady.jobs} jobs at once after stopping partway ` +
-      `${steady.failures.length === 1 ? 'once' : `${steady.failures.length} times`}. If it keeps doing that, the computer may not be stable under full ` +
-      'load: updating the motherboard\'s BIOS or turning off an overclock or XMP/EXPO memory profile usually helps.');
+    if (buildTools.builtUnsteadily(steady)) log(`The build finished with ${steady.jobs === 1 ? 'one job at a time' : `${steady.jobs} jobs at once`} ` +
+      `after stopping partway ${steady.failures.length === 1 ? 'once' : `${steady.failures.length} times`}.`);
     // Preferences switch only after a successful build. Closing the app or a
     // failed download/build leaves the last installation selected and playable.
     const earlier = { ...config };

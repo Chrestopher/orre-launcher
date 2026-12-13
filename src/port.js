@@ -785,8 +785,13 @@ function buildCommand(root, platform = process.platform, base = process.env, gam
   const script = launcherScript('build-colosseum.sh');
   if (platform !== 'win32') return { command: '/bin/sh', args: [script, root], cwd: root, env: environment };
   const { msys, bash } = msysBash(environment);
+  const env = msysEnvironment(msys, environment);
+  // The port's tools/link.py sizes its host compiler and objcopy pools with os.cpu_count(), ignoring Ninja's JOBS.
+  // Its tools/env.sh reads PYTHON as a command. Use the bundled Python 3.14's command-line override because the
+  // port runs it with -I, which ignores PYTHON_CPU_COUNT. Recompute this for each retry, including a single job.
+  if (/^[1-9]\d*$/.test(env.JOBS)) env.PYTHON = `${env.PYTHON || 'python3 -X utf8'} -X cpu_count=${env.JOBS}`;
   return { command: bash, args: ['-c', 'exec sh "$(cygpath -u "$1")" "$(cygpath -u "$2")"', 'colosseum-launcher', script, root],
-    cwd: root, env: msysEnvironment(msys, environment) };
+    cwd: root, env };
 }
 
 // How many build jobs run at once: one a core, but no more than the memory holds, about 1.5 GB each, as compiling
