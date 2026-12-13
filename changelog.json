@@ -14,6 +14,10 @@
       "Pokédex: Walking and Running, in the Motion list, show any Pokémon walking and running, whether its model is the GameCube's, Battle Revolution's or the 3DS games'. With your 3DS ROM chosen it moves as it does in the 3DS games."
     ],
     "game": [
+      "Fixed the game crashing at start on Windows with a large number of Pokémon packs.",
+      "Fixed XD's Shadow Monitor crashing when sorted by location with a Shadow Pokémon in PC box 9 or later.",
+      "Fixed a crash in the starter picker and other Pokémon menus on some modified discs: a Pokémon picture missing from the disc is now left blank.",
+      "The Mega Evolution effect's file is read the first time a Mega Evolution shows, not as the game starts, so it no longer takes memory in games without one.",
       "Smarter trainers now wait until Last Resort is ready and can use Beat Up, Surf or Discharge to help a partner with the right ability.",
       "Fixed Left moving the cursor right at the edge of online team preview in Colosseum and XD.",
       "Fixed Smarter trainers wasting Helping Hand on moves like Trick Room and sending attacks such as Scald into Water Absorb when they had another option.",
