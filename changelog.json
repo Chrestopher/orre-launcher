@@ -27,6 +27,8 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Fixed Windows taking Colosseum and XD as Not Responding, and covering them in white, after you went to another window and back while the game kept running.",
+      "Fixed the game failing to build on Linux and macOS in a folder whose name has brackets, such as Pokemon Colosseum (USA).",
       "Primal Groudon and Primal Kyogre now wait for the jewel to break before appearing with their own animation and cry.",
       "Mega-Evolved Pokémon stay hidden until the white sphere breaks open, then strike their own pose and cry in Colosseum and XD.",
       "Fixed Shadow Pokémon in XD ignoring the ability, nature, gender, IVs and EVs you chose in the Story editor.",
