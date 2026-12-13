@@ -1,6 +1,9 @@
 {
   "beta": {
     "launcher": [
+      "Changing an existing save to a Generation 7 only randomizer run now keeps that choice and its TM pool.",
+      "The launcher makes Miror B.’s slot symbol from your own game disc and saves it locally for offline play.",
+      "The Pokémon tab, trades and team builder now recognize Dusk, Heal, Quick and Cherish Balls.",
       "Fixed Install HD textures and Make 3DS Pokémon assets stopping with \"unknown encoding: idna\" on Windows: the launcher now checks the build tools' Python first and sets the build tools up again when antivirus has removed part of it.",
       "After an update, gold dots on Settings and its tabs point to new options such as Smarter trainers under Battles, marked New until you see them.",
       "In the team builder, choose a Hidden Power type and an IV spread for maximum stats, minimum Attack, minimum Speed or both.",
@@ -20,6 +23,12 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "The Bag in Colosseum and XD now holds up to 184 different TMs, keeping TM01 through TM50 and giving each extra move a permanent number.",
+      "Buy coins, play the slots and trade for TMs from your active generations at Realgam Tower.",
+      "Trade coins for 15 kinds of Poké Balls at Realgam Tower in both games, including Ultra Balls for 60 coins and Luxury Balls for 150 coins.",
+      "Line up three Miror B. symbols on the Realgam Tower slots to win 100 coins.",
+      "In XD, talk to the Realgam Tower clerk and choose Play Battle Bingo from the same menu as coins and prizes.",
+      "Get a random TM for 100 coins at the right end of the Realgam Tower casino counter or for ₽3,000 at the Poké Marts in Phenac and Agate.",
       "Fixed Heal Pulse healing an opponent when your partner had fainted in a Double Battle.",
       "Fixed Pursuit losing its Dark type when it hits a Pokémon switching out.",
       "Fixed the game crashing at start on Windows with a large number of Pokémon packs.",

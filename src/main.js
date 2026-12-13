@@ -59,6 +59,7 @@ const storyParty = require('./story-party');
 const crossplay = require('./crossplay');
 const pokedexNames = require('./pokedex');
 const heroLook = require('./hero-look');
+const { prepareMirorIcon } = require('./miror-icon');
 const importStore = require('./model-import-store');
 const modelImport = require('./model-import');
 const heroBake = require('./hero-bake');
@@ -3173,6 +3174,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
   if (storyHero) log(`The story plays as ${heroColors.hero(storyHero).label} (Customize).`);
   // the heroes in their Customize colours in the story (an online battle has each player's own: hero-bake.js)
   const storyColors = !battle && supports('customize') ? await makeStoryColors(rom, chosen.id, settings, root) : null;
+  const mirorIcon = !battle && process.env.COLO_GAME_CORNER !== '0' ? await prepareMirorIcon(rom, chosen.id, cacheFolder, log) : null;
   // The game's own Settings screen writes its changes here (src/game-settings.js), each as it is made: they are kept as
   // they come, while the game runs, and one left by a game that crashed is kept now
   const gameSettingsFile = path.join(cacheFolder, 'game-settings.json');
@@ -3203,6 +3205,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     ...(!battle && supports('ecard') && config.ecardFolder ? { COLO_ECARD: config.ecardFolder, COLO_ECARD_NEXT: ecardNextFile() } : {}),
     ...(supports('randomizer') ? { COLO_RANDOMIZER_LOG: spoilerFile() } : {}),
     ...(heroFields ? { [chosen.id === 'xd' ? 'COLO_HERO_FIELD' : 'COLO_HERO_SNAG']: heroFields } : {}),
+    ...(mirorIcon ? { COLO_MIROR_ICON: mirorIcon } : {}),
     ...(heroVehicles ? { COLO_HERO_VEHICLES: heroVehicles } : {}),
     ...(importedHero ? { COLO_PLAYER: 'wes', COLO_HERO_MODEL: importedHero } : storyHero ? { COLO_PLAYER: storyHero } : {}),
     ...(storyEditsFile ? { COLO_STORY_EDITS: storyEditsFile } : {}),
