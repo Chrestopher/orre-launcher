@@ -25,6 +25,7 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Fixed Shadow Pokémon in XD ignoring the ability, nature, gender, IVs and EVs you chose in the Story editor.",
       "In XD, Poké Spot visitors now eat one Poké Snack when they arrive and stay until you meet them, leaving the other snacks for future visitors.",
       "Vitamins can now raise each stat to 252 EVs in both games, with the same limit of 510 EVs in total.",
       "In Colosseum, Shadow Pokémon now save 80% of the EXP they earn for purification, even with a full heart gauge, just as they do in XD.",
