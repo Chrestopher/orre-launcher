@@ -902,24 +902,75 @@ async function ensureBuildTools({ repair = false, compared = null } = {}) {
   shieldBuildTools();
 }
 
-// The build tools, set up again once a run of the launcher after their compiler crashed at the same places in two
-// builds (build-tools.js buildSteadily). Throws the error to show when it can't be done, or was before.
-let compilerRepaired = false;
-async function repairBuildTools(error) {
-  const problem = details => buildTools.compilerCrashError(error, { ...details, folder: buildToolsFolder() });
+// The build tools, set up again once a run of the launcher when they are damaged: their compiler crashed at the same
+// places in two builds (build-tools.js buildSteadily), or their Python is missing part of its own library
+// (ensureToolPython). `problem(details)` is the error to throw when it can't be done, or was before
+// (compilerCrashError, damagedPythonError); `again` says what runs next. Returns the files that had changed on the
+// disk (build-tools.js changedPrograms), or null where they can't be compared.
+let toolsRepaired = false;
+async function setUpToolsAgain(problem, again) {
   if (toolsStatus().mode === 'own') throw problem({ own: true });
-  if (compilerRepaired) throw problem({ repaired: true });
+  if (toolsRepaired) throw problem({ repaired: true });
   let changed = null;
   try { await ensureBuildTools({ repair: true, compared: files => { changed = files; } }); }
   catch (caught) { throw hintedError(caught) || problem({ failed: caught.message }); }
-  compilerRepaired = true;
+  toolsRepaired = true;
+  toolPythonChecked = '';
   if (changed?.length) log(`Damaged build tools replaced: ${changed.slice(0, 8).map(file => path.basename(file)).join(', ')}` +
-    `${changed.length > 8 ? ` and ${changed.length - 8} more` : ''}. Building again…`);
-  else log(changed ? 'None of the build tools\' programs had changed on the disk. Building again with the fresh ones…'
-    : 'The build tools are set up again. Building again…');
+    `${changed.length > 8 ? ` and ${changed.length - 8} more` : ''}. ${again}…`);
+  else log(changed ? `None of the build tools' files had changed on the disk. ${again} with the fresh ones…`
+    : `The build tools are set up again. ${again}…`);
+  return changed;
+}
+
+async function repairBuildTools(error) {
+  const changed = await setUpToolsAgain(details => buildTools.compilerCrashError(error, { ...details, folder: buildToolsFolder() }),
+    'Building again');
   if (changed && !changed.length) return;
   // what the damaged compiler did finish may be wrong too
   await compilerCache.clear(app.getPath('userData')).catch(caught => log(`Could not empty the compiler cache: ${caught.message}`));
+}
+
+// The Windows build tools' Python, before the launcher's Python scripts run with it: one that can't load the parts of its
+// own library they download and unpack with (build-tools.js toolPythonProblem), as when antivirus took a file out of it,
+// sets the build tools up again (setUpToolsAgain). Checked once a run for each toolset. (Player reports 4ff172cb and
+// a7e50d06, Dec 13: "LookupError: unknown encoding: idna" stopped Install HD textures and Make 3DS Pokémon assets.)
+let toolPythonChecked = '';
+async function ensureToolPython() {
+  if (process.platform !== 'win32') return;
+  const own = toolsStatus().mode === 'own';
+  const root = own ? process.env.COLO_MSYS2_ROOT : buildTools.rootFor(app.getPath('userData'));
+  if (toolPythonChecked === root) return;
+  const check = () => { const python = port.toolPython(process.platform, toolEnv()); return buildTools.toolPythonProblem(python.command, python.env); };
+  let said = await check();
+  if (said) {
+    log(`The build tools' Python can't load part of its own library (${said}), so some of its files are missing or damaged.` +
+      `${own ? '' : ' Setting the build tools up again…'}`);
+    await setUpToolsAgain(details => buildTools.damagedPythonError(said, { ...details, folder: buildToolsFolder() }), 'Checking them again');
+    said = await check();
+    if (said) throw buildTools.damagedPythonError(said, { repaired: true, folder: buildToolsFolder() });
+  }
+  toolPythonChecked = root;
+}
+
+// Runs one of the launcher's Python scripts: `command()` is its port.js command (cmd.command, args, cwd, env), made again
+// for each try. The build tools are set up first, their Python checked (ensureToolPython), and set up again once if the
+// script still stops because that Python's own library is missing a part (build-tools.js brokenPython).
+async function runToolScript(command, label) {
+  await ensureBuildTools();
+  await ensureToolPython();
+  for (let again = false; ; again = true) {
+    const cmd = command();
+    try { return await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, label); }
+    catch (error) {
+      const said = buildTools.brokenPython(error);
+      if (!said) throw error;
+      const damaged = details => buildTools.damagedPythonError(said, { ...details, folder: buildToolsFolder() });
+      if (again || process.platform !== 'win32' || toolsStatus().mode === 'own') throw damaged({ repaired: again, own: toolsStatus().mode === 'own' });
+      log(`${label} stopped because the build tools' Python is missing part of its own library (${said}). Setting the build tools up again…`);
+      await setUpToolsAgain(damaged, 'Trying again');
+    }
+  }
 }
 
 // Another program's same-named DLLs in System32 stand in for the build tools'
@@ -1072,8 +1123,7 @@ async function installTextures(root = requireRepo()) {
   if (!supports('hdTextures')) return { installed: true };
   await ensureBuildTools();
   if (config.settings.textures && !port.texturePackInstalled(root, config.game)) {
-    const cmd = port.textureCommand(root, process.platform, toolEnv(), config.game);
-    await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Install HD textures');
+    await runToolScript(() => port.textureCommand(root, process.platform, toolEnv(), config.game), 'Install HD textures');
     if (!port.texturePackInstalled(root, config.game)) throw new Error('Texture installer finished without a usable texture pack.');
   } else if (config.settings.textures) log('HD textures are already installed.');
   log('HD visuals are ready for the next game launch.');
@@ -1533,8 +1583,7 @@ async function makePbrModels() {
   await ensureBuildTools();
   let gamecube = null;   // the game's own disc, for the Pokémon's particles: without it they're made with none
   try { gamecube = port.validateRom(config.rom, config.game); } catch (_) { /* not chosen yet */ }
-  const cmd = port.pbrModelsCommand(root, config.pbrDisc, pbrWork(), wanted, process.platform, toolEnv(), gamecube);
-  await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Make Battle Revolution assets');
+  await runToolScript(() => port.pbrModelsCommand(root, config.pbrDisc, pbrWork(), wanted, process.platform, toolEnv(), gamecube), 'Make Battle Revolution assets');
   const { made } = pbrState();
   log(`Battle Revolution assets: ${made} of ${wanted.length} Pokémon made. They show in the Pokédex, and in your next game.`);
   ensureWalks();
@@ -1595,8 +1644,7 @@ async function makeUsumModels() {
   if (!wanted.length) throw new Error('Turn on Generation 5 and 6 Pokémon first: their models, icons and cries are what this makes.');
   if (!fs.existsSync(port.usumModelsScript())) throw new Error('The 3DS model converter scripts are missing from this launcher build.');
   await ensureBuildTools();
-  const cmd = port.usumModelsCommand(config.usumRom, usumWork(), wanted, process.platform, toolEnv());
-  await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Make 3DS Pokémon assets');
+  await runToolScript(() => port.usumModelsCommand(config.usumRom, usumWork(), wanted, process.platform, toolEnv()), 'Make 3DS Pokémon assets');
   const { made } = usumState();
   log(`3DS Pokémon assets: ${made} of ${wanted.length} Pokémon made. They show in the Pokédex, and in your next game.`);
   ensureWalks();
@@ -1616,8 +1664,7 @@ async function installUsumTextures() {
   if (!usumTexturesWanted()) return state();
   if (usumTexturesInstalled()) { log('3DS HD textures are already installed.'); return state(); }
   await ensureBuildTools();
-  const cmd = port.pbrTextureCommand(usumWork(), process.platform, toolEnv(), port.USUM_TEXTURE_PACK);
-  await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Install 3DS HD textures');
+  await runToolScript(() => port.pbrTextureCommand(usumWork(), process.platform, toolEnv(), port.USUM_TEXTURE_PACK), 'Install 3DS HD textures');
   if (!usumTexturesInstalled()) throw new Error('The texture installer finished without the 3DS HD textures.');
   log('3DS HD textures are ready: your Generation 5 and 6 Pokémon show them in the Pokédex and your next game.');
   return state();
@@ -1638,8 +1685,7 @@ async function installPbrTextures() {
   if (!pbrTexturesWanted()) return state();
   if (port.pbrTexturesInstalled(pbrWork())) { log('Battle Revolution HD textures are already installed.'); return state(); }
   await ensureBuildTools();
-  const cmd = port.pbrTextureCommand(pbrWork(), process.platform, toolEnv());
-  await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Install Battle Revolution HD textures');
+  await runToolScript(() => port.pbrTextureCommand(pbrWork(), process.platform, toolEnv()), 'Install Battle Revolution HD textures');
   if (!port.pbrTexturesInstalled(pbrWork())) throw new Error('The texture installer finished without the Battle Revolution HD textures.');
   log('Battle Revolution HD textures are ready: your Generation 4 Pokémon show them in the Pokédex and your next game.');
   return state();
@@ -1695,8 +1741,7 @@ async function ensureItemIcons() {
   itemIconsTried = rom;
   try {
     await ensureBuildTools();
-    const cmd = port.itemIconsCommand(rom, itemIconsFolder(), process.platform, toolEnv());
-    await launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, 'Make item pictures');
+    await runToolScript(() => port.itemIconsCommand(rom, itemIconsFolder(), process.platform, toolEnv()), 'Make item pictures');
     if (!port.itemIconsReady(itemIconsFolder())) throw new Error('the converter finished without them');
     log('Item pictures are ready from your 3DS Pokémon ROM: the bag and shops show them in your next game.');
   } catch (error) { log(`Item pictures couldn't be made from your 3DS Pokémon ROM (${error.message}); the bag shows none.`); }

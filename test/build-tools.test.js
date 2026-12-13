@@ -982,3 +982,86 @@ test('system tar is chosen on Windows, macOS, and Linux, with system-appropriate
     error => /The system blocked writing to \/opt\/orre\/build-tools: check that it is writable/.test(error.message) &&
       !/Windows|Antivirus|C:\\Games/.test(error.message));
 });
+
+// Player reports 4ff172cb and a7e50d06 (Dec 13): the end of what Install HD textures printed.
+const IDNA_TRACEBACK = [
+  'Traceback (most recent call last):',
+  '  File "C:\\Users\\x\\AppData\\Local\\Programs\\Colosseum Launcher\\resources\\scripts\\install-textures.py", line 37, in download',
+  '    with urllib.request.urlopen(request, timeout=60) as response:',
+  '  File "C:/Users/x/AppData/Roaming/colosseum-launcher/build-tools/windows-x64-a3a916d192b1/msys64/mingw64/lib/python3.14/socket.py", line 989, in getaddrinfo',
+  '    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):',
+  '               ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^',
+  'LookupError: unknown encoding: idna'];
+
+test('a Python script stopped by its own library missing a part is told from the script\'s own errors', () => {
+  assert.equal(tools.brokenPython({ output: IDNA_TRACEBACK }), 'LookupError: unknown encoding: idna');
+  const fromLibrary = ['Traceback (most recent call last):',
+    '  File "C:/tools/msys64/mingw64/lib/python3.14/encodings/idna.py", line 3, in <module>',
+    "ModuleNotFoundError: No module named 'unicodedata'"];
+  assert.equal(tools.brokenPython({ output: fromLibrary }), "ModuleNotFoundError: No module named 'unicodedata'");
+  assert.equal(tools.brokenPython({ output: ['Traceback (most recent call last):',
+    '  File "C:/launcher/resources/scripts/3ds2pkx/make_models.py", line 9, in <module>',
+    "ModuleNotFoundError: No module named 'gfmodel'"] }), '');
+  assert.equal(tools.brokenPython({ output: ['Traceback (most recent call last):',
+    '  File "C:/launcher/resources/scripts/install-textures.py", line 50, in download',
+    'ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host'] }), '');
+  assert.equal(tools.brokenPython({ message: 'x' }), '');
+
+  const hinted = tools.hintedError({ message: 'Install HD textures exited with code 1: LookupError: unknown encoding: idna.', output: IDNA_TRACEBACK },
+    { dataFolder: 'C:\\Users\\x\\AppData\\Roaming\\colosseum-launcher', platform: 'win32' });
+  assert.equal(hinted.buildHint, 'damaged-python');
+  assert.match(hinted.message, /^The build tools' Python is missing part of its own library \(LookupError: unknown encoding: idna\)\. Antivirus/);
+  assert.match(hinted.message, /Protection history/);
+  assert.match(hinted.message, /colosseum-launcher.build-tools/);
+  assert.equal(tools.hintedError({ message: 'x', output: ['ValueError: bad'] }, { dataFolder: '/data', platform: 'win32' }), null);
+});
+
+test('the damaged-Python error says what to do after a repair, a failed one, and in a player\'s own MSYS2', () => {
+  const said = "ModuleNotFoundError: No module named 'unicodedata'";
+  const folder = 'C:\\data\\build-tools';
+  assert.match(tools.damagedPythonError(said, { repaired: true, folder, platform: 'win32' }).message,
+    /still missing part of its own library \(ModuleNotFoundError: No module named 'unicodedata'\) after the launcher set the build tools up again.+allow C:\\data\\build-tools in it/);
+  assert.match(tools.damagedPythonError(said, { failed: 'build tool download timed out.', folder, platform: 'win32' }).message,
+    /could not set the build tools up again: build tool download timed out\.$/);
+  assert.match(tools.damagedPythonError(said, { own: true }).message, /COLO_MSYS2_ROOT.+pacman -S mingw-w64-x86_64-python/);
+  assert.equal(tools.damagedPythonError(said).buildHint, 'damaged-python');
+});
+
+const python = ['python3', 'python'].find(name => spawnSync(name, ['--version']).status === 0);
+const noPython = { skip: !python && 'needs Python' };
+
+test('a Python without unicodedata fails every download with "unknown encoding: idna", and the check names the module', noPython, async () => {
+  // as the reports' Python did: no network is reached, the host name's encoding fails first
+  const blocked = "import sys\nsys.modules['unicodedata'] = None\n";
+  const run = spawnSync(python, ['-I', '-X', 'utf8', '-c', `${blocked}import urllib.request\nurllib.request.urlopen('http://orre.invalid:9/', timeout=5)\n`],
+    { encoding: 'utf8' });
+  assert.notEqual(run.status, 0);
+  assert.equal(tools.brokenPython({ output: run.stderr.split(/\r?\n/) }), 'LookupError: unknown encoding: idna');
+
+  assert.equal(await tools.toolPythonProblem(python), '');
+  assert.match(await tools.toolPythonProblem(python, process.env, { code: blocked + tools.PYTHON_CHECK }), /^ModuleNotFoundError: .*\bunicodedata\b/);
+  assert.match(await tools.toolPythonProblem(python, process.env, { code: "import sys\nsys.modules['stringprep'] = None\n" + tools.PYTHON_CHECK }),
+    /^ModuleNotFoundError: .*\bstringprep\b/);
+  // one that doesn't start, or fails without a traceback, isn't called damaged: running the script says why
+  assert.equal(await tools.toolPythonProblem(path.join(os.tmpdir(), 'no-such-python-here')), '');
+  assert.equal(await tools.toolPythonProblem(python, process.env, { code: 'raise SystemExit(3)' }), '');
+});
+
+test('setting Windows tools up again names the Python modules that had gone from the disk', x64Tools, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-damaged-python-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const installed = path.join(dir, 'installed'), fresh = path.join(dir, 'fresh');
+  const lib = path.join('msys64', 'mingw64', 'lib', 'python3.14');
+  const files = [[lib, 'stringprep.py'], [path.join(lib, 'encodings'), 'idna.py'], [path.join(lib, 'lib-dynload'), 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd'],
+    [path.join(lib, 'lib-dynload'), '_ssl.cp314-mingw_x86_64_msvcrt_gnu.pyd'], [path.join(lib, '__pycache__'), 'socket.cpython-314.pyc']];
+  for (const root of [installed, fresh]) for (const [folder, name] of files) {
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+    fs.writeFileSync(path.join(root, folder, name), `good ${name}`);
+  }
+  assert.deepEqual(await tools.changedPrograms(installed, fresh, 'win32'), []);
+  fs.rmSync(path.join(installed, lib, 'lib-dynload', 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd'));
+  fs.writeFileSync(path.join(installed, lib, 'encodings', 'idna.py'), '');
+  fs.writeFileSync(path.join(installed, lib, '__pycache__', 'socket.cpython-314.pyc'), 'remade by Python');
+  assert.deepEqual(await tools.changedPrograms(installed, fresh, 'win32'),
+    [path.join(lib, 'encodings', 'idna.py'), path.join(lib, 'lib-dynload', 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd')]);
+});
