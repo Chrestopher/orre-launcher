@@ -119,6 +119,7 @@ def make_forms(n, folder, lines):
         entry = {'folder': key, 'name': name, 'form': form, 'female': female,
                  'kind': 'female' if female else 'battle' if BATTLE_FORMS.get(n) == form
                  else 'mega' if name.startswith(('Mega ', 'Primal')) else 'form'}
+        mega = not female and name.startswith('Mega ')
         info = None if female else game.form_info(n, form)
         if n == 493 and not female:   # Arceus's type is its plate's, so its forms share its personal data
             info = {'types': [name]}
@@ -131,9 +132,9 @@ def make_forms(n, folder, lines):
         if not female and (stale or not here['keep'] or not os.path.exists(os.path.join(sub, 'cry.wav'))):
             if 'label' not in voice:
                 voice['label'] = cries.cry_label(rom, here['cry_map'], n)
-            # (the ROM labels a form's voice with its form number after its species': PV492_F01, PVNJ_829_F02; each sits
-            # right after its species' in the wave archives)
-            entry_id = here['cry_map'].get('%s_F%02d' % (voice['label'], form)) if voice['label'] else None
+            # Most Mega cries use M (PV006_M01 and M02 for Charizard X and Y). Rayquaza's
+            # uses F like other forms, e.g. Shaymin's PV492_F01.
+            entry_id = cries.form_cry_entry(here['cry_map'], voice['label'], form, mega)
             if entry_id is not None:
                 wav_bytes, seconds = cries.cry_wav(rom.garc('/a/0/7/3').get_entry(entry_id, decomp=False))
                 os.makedirs(sub, exist_ok=True)
@@ -146,7 +147,7 @@ def make_forms(n, folder, lines):
         drawn = {}
         first, second = convert.convert_pair(rom.read_pokemon_slot(n, form, female), '%s_%s' % (base, key)[:30],
                                              '%s_%s_rare' % (base, key)[:30], log=lambda *a: None, portraits=drawn,
-                                             bake=n >= BAKED_FROM)
+                                             bake=n >= BAKED_FROM, mega=mega)
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
         for fname, blob in zip(FORM_FILES, (first, second, normal.get('body'), shiny.get('body'), normal.get('face'), shiny.get('face'))):
             if blob:
