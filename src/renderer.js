@@ -120,6 +120,69 @@ function settingsHidden(el, pane) {
   for (let node = el; node && node !== pane; node = node.parentElement) if (node.hidden || node.classList.contains('feature-off')) return true;
   return false;
 }
+
+// One notice per control, shared by both games. Ignore search filters when pointing
+// to a tab, but don't advertise options the selected game doesn't have.
+const settingNotices = new Map();
+function renderSettingDots() {
+  const tabs = new Set();
+  for (const [row, { pane, tab, seen }] of settingNotices) {
+    if (!seen && settingsTabShown(tab) && !settingsHidden(row, pane)) tabs.add(tab);
+  }
+  function dot(button, show) {
+    button.classList.toggle('has-new-settings', show);
+    if (show) button.setAttribute('aria-description', 'New settings available');
+    else button.removeAttribute('aria-description');
+  }
+  dot($('settings-cog'), tabs.size > 0);
+  for (const tab of settingsTabs) dot($(`tab-${tab}`), tabs.has(tab));
+}
+
+function watchNewSettings(ids) {
+  if (!ids?.length) return;
+  // The viewport also clips to the scrolling pane. A search result counts just like
+  // a row on its tab. Keep the highlight for this first look, until the row leaves.
+  const observer = new window.IntersectionObserver(entries => {
+    for (const { target: row, isIntersecting, intersectionRatio } of entries) {
+      const notice = settingNotices.get(row);
+      if (!notice) continue;
+      if (notice.seen && !isIntersecting) {
+        row.classList.remove('new-setting');
+        observer.unobserve(row);
+        settingNotices.delete(row);
+      } else if (!notice.seen && isIntersecting && intersectionRatio >= 0.5 && !document.hidden && !openDialog()) {
+        notice.seen = true;
+        renderSettingDots();
+        window.colo.markSettingSeen(notice.id).catch(error => setMessage(errorText(error), true));
+      }
+    }
+    if (!settingNotices.size) {
+      window.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('close', recheck, true);
+    }
+  }, { threshold: [0, 0.5] });
+  for (const id of ids) {
+    const row = $(id)?.closest('.switch, .field');
+    const pane = row?.closest('.settings-pane');
+    if (!pane) continue;
+    settingNotices.set(row, { id, pane, tab: pane.id.slice('pane-'.length), seen: false });
+    row.classList.add('new-setting');
+    observer.observe(row);
+  }
+  if (!settingNotices.size) return;
+  renderSettingDots();
+  // Uncovering a row needn't change its intersection with the pane.
+  function recheck() {
+    if (document.hidden || openDialog()) return;
+    for (const row of settingNotices.keys()) {
+      observer.unobserve(row);
+      observer.observe(row);
+    }
+  }
+  window.addEventListener('visibilitychange', recheck);
+  window.addEventListener('close', recheck, true);
+}
+
 function searchSettings() {
   const query = $('settings-search').value.trim().toLowerCase(), panes = $('settings-panes');
   if (!query) { showSettingsTab(settingsTab); return; }
@@ -1371,6 +1434,7 @@ function refresh(data) {
   renderUsum(data);
   renderModelSources(data);
   renderDependents(Boolean(data.active));
+  if (settingNotices.size) renderSettingDots();
   $('open-setup-guide').disabled = Boolean(data.active);
   // the disc and ROM's checks, and the game set up, as the open guide says them
   if ($('setup-guide').open) renderGuide();
@@ -3605,4 +3669,8 @@ window.coloGamepadNav.start({
 });
 window.colo.windowState().then(renderWindowState).catch(showError);
 setInterval(() => { if (current?.active) renderActivity(current.active); }, 1000);
-sync().then(() => { for (const line of current.logs) appendLog(line); if (!showPathProblem()) return showWhatsNew(); }).catch(showError);
+sync().then(() => {
+  watchNewSettings(current.newSettings);
+  for (const line of current.logs) appendLog(line);
+  if (!showPathProblem()) return showWhatsNew();
+}).catch(showError);

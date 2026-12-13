@@ -72,6 +72,7 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     saveActivityLog: async () => { calls.push('saveActivityLog'); },
     copyActivityLog: async () => { calls.push('copyActivityLog'); if (copyError) throw copyError; },
     saveSettings: async value => { calls.push(['saveSettings', value]); return { ...data, config: { ...data.config, settings: port.normalizeSettings(value, host(data.platform)) } }; },
+    markSettingSeen: async id => { calls.push(['markSettingSeen', id]); },
     changelog: async () => notes, markChangelogSeen: async () => { changelogSeen.push(true); },
     openDiscord: async () => { calls.push('openDiscord'); },
     play: async () => { calls.push('play'); }, launchGame: async () => { calls.push('launchGame'); },
@@ -986,7 +987,7 @@ test('Settings gives the Randomizer, Battles, later generations and co-op tabs o
   const pane = name => html.slice(html.indexOf(`<section id="pane-${name}"`), html.indexOf('</section>', html.indexOf(`<section id="pane-${name}"`)));
   const where = id => ['gameplay', 'battles', 'randomizer', 'generations', 'coop'].filter(name => pane(name).includes(`id="${id}"`));
   for (const [id, tab] of [['skipMovies', 'gameplay'], ['fastForward', 'gameplay'], ['chooseHero', 'gameplay'], ['shinyOdds', 'gameplay'], ['language', 'gameplay'],
-    ['open-setup-guide', 'gameplay'], ['battleSpeed', 'battles'], ['expAll', 'battles'], ['difficultyLevels', 'battles'], ['randomizer', 'randomizer'],
+    ['open-setup-guide', 'gameplay'], ['battleSpeed', 'battles'], ['expAll', 'battles'], ['difficultyLevels', 'battles'], ['smartTrainers', 'battles'], ['randomizer', 'randomizer'],
     ['randomizerSeed', 'randomizer'], ['randomizer-apply', 'randomizer'], ['battleRules', 'generations'], ['mechanics-panel', 'generations'], ['pbr-row', 'generations'],
     ['usum-row', 'generations'], ['coop', 'coop'], ['coopPads', 'coop']]) assert.deepEqual(where(id), [tab], id);
   const ui = await renderer(state());
@@ -1000,6 +1001,47 @@ test('Settings gives the Randomizer, Battles, later generations and co-op tabs o
   ui.window.coloOpenSplitSettings();
   assert.equal(elements.get('pane-coop').hidden, false);
   assert.equal(elements.get('pane-randomizer').hidden, true);
+});
+
+test('new settings clear individually on first view and only lose their highlight when scrolled away', async () => {
+  let intersect;
+  const observed = new Set();
+  class IntersectionObserver {
+    constructor(callback) { intersect = callback; }
+    observe(row) { observed.add(row); }
+    unobserve(row) { observed.delete(row); }
+  }
+  const ui = await renderer(state(), null, undefined, { IntersectionObserver });
+  const dot = id => ui.elements.get(id).classList.contains('has-new-settings');
+  const rowFor = id => {
+    const row = ui.run("document.createElement('label')");
+    row.parentElement = ui.elements.get('pane-battles');
+    row.closest = () => row.parentElement;
+    ui.elements.get(id).closest = () => row;
+    return row;
+  };
+  const smart = rowFor('smartTrainers'), exp = rowFor('expAll');
+  const view = (target, ratio) => intersect([{ target, intersectionRatio: ratio, isIntersecting: ratio > 0 }]);
+  assert.equal(dot('settings-cog'), false);
+  ui.run("watchNewSettings(['smartTrainers', 'expAll'])");
+  assert.ok(dot('settings-cog') && dot('tab-battles') && !dot('tab-gameplay'));
+  await ui.click('settings-cog');
+  await ui.click('tab-battles');
+  view(smart, 0.1);
+  ui.elements.get('mac-tools-help').showModal();
+  view(smart, 1);
+  assert.deepEqual(ui.calls, []);
+  ui.elements.get('mac-tools-help').close();
+  view(smart, 0.5);
+  assert.ok(dot('settings-cog') && dot('tab-battles'));
+  assert.ok(smart.classList.contains('new-setting'));
+  view(smart, 1);
+  view(smart, 0);
+  assert.ok(!observed.has(smart) && !smart.classList.contains('new-setting'));
+  view(exp, 1);
+  await ui.refresh();
+  assert.ok(!dot('settings-cog') && !dot('tab-battles'));
+  assert.deepEqual(ui.calls, [['markSettingSeen', 'smartTrainers'], ['markSettingSeen', 'expAll']]);
 });
 
 test('searching Settings leaves the tabs, and Escape brings back the tab it was on', async () => {

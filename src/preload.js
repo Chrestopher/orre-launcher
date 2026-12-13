@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('colo', {
   checkTools: () => ipcRenderer.invoke('check-tools'),
   copyMacCommand: index => ipcRenderer.invoke('copy-mac-command', index),
   saveSettings: value => ipcRenderer.invoke('save-settings', value),
+  markSettingSeen: id => ipcRenderer.invoke('setting-seen', id),
   savePrompts: images => ipcRenderer.invoke('save-prompts', images),
   chooseRom: () => ipcRenderer.invoke('choose-rom'),
   selectGame: id => ipcRenderer.invoke('select-game', id),

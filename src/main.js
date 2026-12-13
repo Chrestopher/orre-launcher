@@ -310,6 +310,10 @@ function saveConfig() {
   fs.renameSync(temporary, file);
 }
 
+// Add a setting's control ID here when it ships. Existing installations discover it once,
+// even across skipped versions or Beta builds with the same version number.
+const SETTING_NOTICES = ['smartTrainers'];
+
 function loadConfig() {
   let saved = {};
   try { saved = portable.resolvedPaths(JSON.parse(fs.readFileSync(configFile(), 'utf8')), portableRoot); } catch (_) { /* first run */ }
@@ -332,6 +336,9 @@ function loadConfig() {
     // The newest setup guide (Choose how you play) the player has been through: SETUP_GUIDE_VERSION's is shown once to
     // everyone, new and existing players alike, so each reviews the choices it explains (and settings moved to new ones).
     setupGuideVersion: Number.isInteger(saved.setupGuideVersion) ? saved.setupGuideVersion : 0,
+    // A fresh install starts caught up. Older launchers already saved preferences but no notice history.
+    settingsSeen: Array.isArray(saved.settingsSeen) ? saved.settingsSeen.filter(id => typeof id === 'string')
+      : saved.installId || saved.settings ? [] : [...SETTING_NOTICES],
     // The newest launcher version whose changelog the player has been shown.
     changelogSeen: changelog.baseVersion(saved.changelogSeen),
     // Which wording of Beta's notes a Beta build last showed.
@@ -5215,6 +5222,7 @@ function state() {
   const rCanApply = Boolean(rSave.exists && (rPlanned ? rReady : true) && !randomizer.runsEqual(rSave.run, rPlanned));
   return {
     config, platform: info,
+    newSettings: SETTING_NOTICES.filter(id => !config.settingsSeen.includes(id)),
     // the setup guide is still to be shown (a new player's Begin setup, or anyone's next Play)
     setupGuideDue: setupGuideDue(),
     // the Substitute doll's pictures are still to be rendered, from the chosen game's disc (doll-icons.js)
@@ -6341,6 +6349,11 @@ function registerHandlers() {
   ipcMain.handle('stop', () => stopActive());
   ipcMain.handle('changelog', () => changelogState());
   ipcMain.handle('changelog-seen', () => markChangelogSeen());
+  ipcMain.handle('setting-seen', (_event, id) => {
+    if (!SETTING_NOTICES.includes(id) || config.settingsSeen.includes(id)) return;
+    config.settingsSeen.push(id);
+    saveConfig();
+  });
   ipcMain.handle('open-changelog-page', () => shell.openExternal(changelog.PAGE_URL));
   // Only this fixed invite opens: the page never chooses a URL.
   ipcMain.handle('open-discord', () => shell.openExternal(DISCORD_INVITE));

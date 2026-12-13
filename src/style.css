@@ -468,6 +468,9 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .settings-tab svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .settings-tab:hover { background: #ece4ed; color: #3b1930; }
 .settings-tab.active { background: #fff; color: #621654; box-shadow: 0 1px 3px #3b19301f; }
+.has-new-settings::after { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ffc75a; box-shadow: 0 0 0 3px #ffc75a26; }
+.nav-tab.has-new-settings::after { position: absolute; top: 8px; right: 3px; }
+.settings-tab.has-new-settings::after { margin-left: auto; box-shadow: inset 0 0 0 1px #9e530066, 0 0 0 3px #ffc75a26; }
 .settings-nav-label { margin: 10px 12px 3px; color: #9a7f92; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .settings-search + .settings-nav-label { margin-top: 6px; }
 .settings-search { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; padding: 7px 10px; border: 1px solid #e0d4e0; border-radius: 8px; background: #fff; color: #8a6c81; cursor: text; }
@@ -504,6 +507,12 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .settings-group > .row-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -4px; padding-bottom: 12px; color: #826f7f; font-size: 11px; line-height: 1.45; }
 .settings-group > .row-note.lead { margin: 0; padding: 14px 0 2px; color: #5e4257; font-size: 12px; }
 .settings-group > .row-note.lead + .actions, .settings-group > .small-path + .actions { border-top: 0; }
+/* Extend into the group's padding without shifting the contents or the switch. */
+.settings-group > .new-setting { margin-inline: -12px; padding-inline: 12px; border-radius: 8px; background: #fff5dc; box-shadow: inset 3px 0 #e69919; }
+.dark .settings-group > .new-setting { background: #ffc75a18; box-shadow: inset 3px 0 #ffc75a; }
+.new-setting > span > strong::after { content: 'New'; display: inline-block; padding: 2px 7px; border-radius: 999px; background: #ffc75a; color: #502910; font-size: 11px; font-weight: 800; line-height: 1.2; }
+.settings-group > .new-setting small { color: #75594d; }
+.dark .settings-group > .new-setting > span > small { color: #e9cfd4; }
 /* a setting that only matters with the one above it on */
 .settings-group > .sub { margin-left: 14px; padding-left: 14px; box-shadow: inset 2px 0 #dfd0df; }
 .prompt-preview { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px; border-radius: 9px; background: #f6f0f5; }

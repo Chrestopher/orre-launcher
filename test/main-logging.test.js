@@ -38,7 +38,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     } }),
     setTimeout, setInterval, module: { exports: {} } };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') +
-    '\nmodule.exports = { launch, capture, repairBuildTools, offerOpengl, loadConfig, getConfig: () => config, getOffer: () => openglOffer, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
+    '\nmodule.exports = { launch, capture, repairBuildTools, offerOpengl, loadConfig, state, getConfig: () => config, getOffer: () => openglOffer, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
   return { ...context.module.exports, root, appEvents, processEvents, consoleEvents, handlers, copied };
 }
 
@@ -381,6 +381,33 @@ test('damaged build tools are set up again once a run, and what could not be don
   // Another build in the same run doesn't download them a second time.
   await assert.rejects(runtime.repairBuildTools(crash), /even after the launcher set it up again/);
   assert.deepEqual(prepared, [true]);
+});
+
+test('new settings start read on a fresh installation and stay read on restart', t => {
+  const runtime = main(t);
+  runtime.loadConfig();
+  assert.deepEqual([...runtime.state().newSettings], []);
+  runtime.loadConfig();
+  assert.deepEqual([...runtime.state().newSettings], []);
+  assert.ok(runtime.getConfig().settingsSeen.includes('smartTrainers'));
+});
+
+test('an upgraded installation keeps new settings unread until seen, independently of the changelog and game', t => {
+  const runtime = main(t);
+  runtime.registerHandlers();
+  fs.writeFileSync(path.join(runtime.root, 'preferences.json'), JSON.stringify({ settings: { smartTrainers: false } }));
+  runtime.loadConfig();
+  assert.ok(runtime.state().newSettings.includes('smartTrainers'));
+  runtime.handlers['changelog-seen']();
+  runtime.loadConfig();
+  assert.ok(runtime.state().newSettings.includes('smartTrainers'));
+  for (const id of ['unrecognized', 'smartTrainers', 'smartTrainers']) runtime.handlers['setting-seen'](null, id);
+  runtime.loadConfig();
+  assert.deepEqual([...runtime.getConfig().settingsSeen], ['smartTrainers']);
+  runtime.handlers['select-game'](null, 'xd');
+  assert.equal(runtime.getConfig().game, 'xd');
+  assert.ok(!runtime.state().newSettings.includes('smartTrainers'));
+  assert.equal(runtime.getConfig().settings.smartTrainers, false);
 });
 
 test('Use OpenGL saves the renderer, for the stop it was offered for only', t => {
