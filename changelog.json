@@ -16,7 +16,8 @@
       "Fixed the launcher blaming antivirus or a long folder path when the build tools couldn't unpack because the drive was full: it now says which drive is full and to free up space on it.",
       "Fixed Send logs being offered when your drive was full: the launcher already says what to free up, so it no longer asks to send logs for it.",
       "Fixed Play saying the game was still running from before when nothing was left to close, as could happen on Windows right after the launcher opened. When the old game really is still running, the message says when it started, and Close the old game ends it and plays, even when you can't see its window.",
-      "The launcher now tells you once when your disc isn't the original game but a modified one, such as a fan hack: the port is made for the original disc, and later generations' Pokémon, moves and other features may crash with a modified one. You can still play it."
+      "The launcher now tells you once when your disc isn't the original game but a modified one, such as a fan hack: the port is made for the original disc, and later generations' Pokémon, moves and other features may crash with a modified one. You can still play it.",
+      "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
       "Smarter trainers now wait until Last Resort is ready and can use Beat Up, Surf or Discharge to help a partner with the right ability.",
