@@ -14,6 +14,8 @@
       "Pokédex: Walking and Running, in the Motion list, show any Pokémon walking and running, whether its model is the GameCube's, Battle Revolution's or the 3DS games'. With your 3DS ROM chosen it moves as it does in the 3DS games."
     ],
     "game": [
+      "Fixed Heal Pulse healing an opponent when your partner had fainted in a Double Battle.",
+      "Fixed Pursuit losing its Dark type when it hits a Pokémon switching out.",
       "Smarter trainers now wait until Last Resort is ready and can use Beat Up, Surf or Discharge to help a partner with the right ability.",
       "Fixed Left moving the cursor right at the edge of online team preview in Colosseum and XD.",
       "Fixed Smarter trainers wasting Helping Hand on moves like Trick Room and sending attacks such as Scald into Water Absorb when they had another option.",
