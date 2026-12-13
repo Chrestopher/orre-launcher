@@ -38,7 +38,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     } }),
     setTimeout, setInterval, module: { exports: {} } };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') +
-    '\nmodule.exports = { launch, capture, repairBuildTools, offerOpengl, loadConfig, state, getConfig: () => config, getOffer: () => openglOffer, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
+    '\nmodule.exports = { launch, capture, repairBuildTools, runToolScript, offerOpengl, loadConfig, state, getConfig: () => config, getOffer: () => openglOffer, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
   return { ...context.module.exports, root, appEvents, processEvents, consoleEvents, handlers, copied };
 }
 
@@ -428,4 +428,77 @@ test('Use OpenGL saves the renderer, for the stop it was offered for only', t =>
   runtime.loadConfig();
   assert.equal(runtime.getConfig().settings.renderer, 'opengl');
   assert.throws(() => use(offer.id), /Settings → Graphics → Renderer/);
+});
+
+// Player reports 4ff172cb and a7e50d06 (Dec 13): "LookupError: unknown encoding: idna" from the build tools' Python.
+function brokenPythonTools(t, problems) {
+  const tools = require('../src/build-tools'), port = require('../src/port');
+  const saved = { prepare: tools.prepare, toolPythonProblem: tools.toolPythonProblem, toolPython: port.toolPython };
+  t.after(() => { Object.assign(tools, { prepare: saved.prepare, toolPythonProblem: saved.toolPythonProblem }); port.toolPython = saved.toolPython; });
+  const prepared = [], checked = [];
+  tools.prepare = async (userData, options) => {
+    prepared.push(options.forcePrivate);
+    options.compared?.([path.join('msys64', 'mingw64', 'lib', 'python3.14', 'lib-dynload', 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd')]);
+  };
+  port.toolPython = () => ({ command: 'python.exe', env: {} });
+  tools.toolPythonProblem = async command => { checked.push(command); return problems.length ? problems.shift() : ''; };
+  return { prepared, checked };
+}
+// A script that prints the reports' traceback and fails while `marker` is missing, or fails every time
+function idnaScript(root, { always = false } = {}) {
+  const marker = path.join(root, 'tried');
+  const lines = ['Traceback (most recent call last):', '  File "C:/tools/msys64/mingw64/lib/python3.14/socket.py", line 989, in getaddrinfo',
+    'LookupError: unknown encoding: idna'];
+  const code = `const fs = require('fs'); if (${always} || !fs.existsSync(${JSON.stringify(marker)})) { fs.writeFileSync(${JSON.stringify(marker)}, ''); ` +
+    `console.error(${JSON.stringify(lines.join('\n'))}); process.exit(1); }`;
+  return () => ({ command: process.execPath, args: ['-e', code], cwd: root, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+}
+
+test('a Windows Python missing part of its library is found before the script runs, and the build tools set up again', async t => {
+  const runtime = main(t, { platform: 'win32' });
+  runtime.setConfig({ settings: {} });
+  const { prepared, checked } = brokenPythonTools(t, ["ModuleNotFoundError: No module named 'unicodedata'"]);
+  const ran = path.join(runtime.root, 'ran');
+  const result = await runtime.runToolScript(() => ({ command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(ran)}, '')`],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }), 'Install HD textures');
+  assert.equal(result.ok, true);
+  assert.equal(fs.existsSync(ran), true);
+  assert.deepEqual(prepared, [false, true]);   // set up, as the launcher does first, then again
+  assert.equal(checked.length, 2);
+  const said = runtime.activityLog.snapshot().map(entry => entry.text);
+  assert.ok(said.includes("The build tools' Python can't load part of its own library (ModuleNotFoundError: No module named 'unicodedata'), " +
+    'so some of its files are missing or damaged. Setting the build tools up again…'));
+  assert.ok(said.includes('Damaged build tools replaced: unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd. Checking them again…'));
+
+  // checked once a run
+  await runtime.runToolScript(() => ({ command: process.execPath, args: ['-e', '0'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }), 'Make item pictures');
+  assert.equal(checked.length, 2);
+});
+
+test('a script stopped by "unknown encoding: idna" sets the build tools up again once and runs again, then says what to do', async t => {
+  const runtime = main(t, { platform: 'win32' });
+  runtime.setConfig({ settings: {} });
+  const { prepared } = brokenPythonTools(t, []);
+  const result = await runtime.runToolScript(idnaScript(runtime.root), 'Install HD textures');
+  assert.equal(result.ok, true);
+  assert.deepEqual(prepared, [false, true]);
+  const said = runtime.activityLog.snapshot().map(entry => entry.text);
+  assert.ok(said.includes("Install HD textures stopped because the build tools' Python is missing part of its own library " +
+    '(LookupError: unknown encoding: idna). Setting the build tools up again…'));
+  assert.ok(said.includes('Damaged build tools replaced: unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd. Trying again…'));
+
+  // still stopped after that: the launcher doesn't download them again this run, and points to antivirus
+  await assert.rejects(runtime.runToolScript(idnaScript(runtime.root, { always: true }), 'Make 3DS Pokémon assets'), error =>
+    error.buildHint === 'damaged-python' && /still missing part of its own library \(LookupError: unknown encoding: idna\).+Antivirus/.test(error.message));
+  assert.equal(prepared.filter(Boolean).length, 1);   // (the stand-in tools never count as set up, so each run prepares them)
+});
+
+test('elsewhere a script stopped by its Python\'s missing library says so, without setting the tools up again', async t => {
+  const runtime = main(t, { platform: 'linux' });
+  runtime.setConfig({ settings: {} });
+  const { prepared, checked } = brokenPythonTools(t, ['never asked']);
+  await assert.rejects(runtime.runToolScript(idnaScript(runtime.root), 'Install HD textures'), error =>
+    error.buildHint === 'damaged-python' && /^The build tools' Python is missing part of its own library \(LookupError: unknown encoding: idna\)/.test(error.message));
+  assert.equal(checked.length, 0);
+  assert.equal(prepared.includes(true), false);
 });
