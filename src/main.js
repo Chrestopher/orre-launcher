@@ -3155,6 +3155,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
   if (!battle) writeSlotInfos(chosen.id);   // what the game's list of saves shows (New Game, Continue)
   const cacheFolder = path.join(app.getPath('userData'), 'game-cache');
   fs.mkdirSync(cacheFolder, { recursive: true });
+  const languageEnv = supports('languagePacks')
+    ? await languagePacks.playEnvironment(settings, languageFolder(), { rom, game: chosen.id, cacheFolder, battle: Boolean(battle) }) : {};
   const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle, settings);
   // its Pokémon's faces and sprites in HD, with the HD textures on
   const spriteFolder = packsFile && settings.textures && supports('hdTextures') ? makeHdSprites(packsFile, path.join(cacheFolder, `hd-sprites-${chosen.id}`), chosen.id) : null;
@@ -3199,7 +3201,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     noRepeats: onlineFeatures(root).randomizerNoRepeats, baseForms: onlineFeatures(root).randomizerBaseForms,
     spread: onlineFeatures(root).randomizerSpread, game: chosen.id }),
     ...saves.gameDataEnvironment(), ...bindingsEnvironment(settings),
-    ...(supports('languagePacks') ? languagePacks.environment(settings, languageFolder()) : {}),
+    ...languageEnv,
     ...(supports('gbaLink') ? gbaLink.environment(config.gba, settings, gbaBackupFolder()) : {}),
     ...(supports('quickMoves') ? { SMS_BUTTON_PROMPT_DIR: promptDirectory() } : {}),
     // e-Reader cards (host/ecard.c): the player's folder, and the card the Pokémon page chose for the next scan
