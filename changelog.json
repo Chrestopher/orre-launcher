@@ -20,6 +20,8 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Fixed Heal Pulse healing an opponent when your partner had fainted in a Double Battle.",
+      "Fixed Pursuit losing its Dark type when it hits a Pokémon switching out.",
       "Fixed the game crashing at start on Windows with a large number of Pokémon packs.",
       "Fixed XD's Shadow Monitor crashing when sorted by location with a Shadow Pokémon in PC box 9 or later.",
       "Fixed a crash in the starter picker and other Pokémon menus on some modified discs: a Pokémon picture missing from the disc is now left blank.",
