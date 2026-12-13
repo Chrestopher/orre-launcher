@@ -119,7 +119,7 @@ def make_forms(n, folder, lines):
         entry = {'folder': key, 'name': name, 'form': form, 'female': female,
                  'kind': 'female' if female else 'battle' if BATTLE_FORMS.get(n) == form
                  else 'mega' if name.startswith(('Mega ', 'Primal')) else 'form'}
-        mega = not female and name.startswith('Mega ')
+        mega = entry['kind'] == 'mega'   # both Mega Evolution and Primal Reversion have a reveal
         info = None if female else game.form_info(n, form)
         if n == 493 and not female:   # Arceus's type is its plate's, so its forms share its personal data
             info = {'types': [name]}
@@ -132,8 +132,8 @@ def make_forms(n, folder, lines):
         if not female and (stale or not here['keep'] or not os.path.exists(os.path.join(sub, 'cry.wav'))):
             if 'label' not in voice:
                 voice['label'] = cries.cry_label(rom, here['cry_map'], n)
-            # Most Mega cries use M (PV006_M01 and M02 for Charizard X and Y). Rayquaza's
-            # uses F like other forms, e.g. Shaymin's PV492_F01.
+            # Most Mega cries use M (PV006_M01 and M02 for Charizard X and Y). Rayquaza and
+            # the two Primal forms use F like other forms (e.g. Primal Groudon's PV383_F01).
             entry_id = cries.form_cry_entry(here['cry_map'], voice['label'], form, mega)
             if entry_id is not None:
                 wav_bytes, seconds = cries.cry_wav(rom.garc('/a/0/7/3').get_entry(entry_id, decomp=False))

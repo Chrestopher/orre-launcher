@@ -36,3 +36,36 @@ assert _select_battle_motions(bank[:7], mega=True)[1] == base
 `, dir], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('both Primal forms request the reveal and keep their F01 cry when upgrading a Mega-only pack', { skip: !python }, () => {
+  const result = spawnSync(python, ['-I', '-c', `
+import pathlib, sys, tempfile, types
+sys.path.insert(0, sys.argv[1])
+sys.modules['convert'] = types.SimpleNamespace()
+import make_pack as pack
+rom = types.SimpleNamespace(variations=lambda n: [(1, False, None)], read_pokemon_slot=lambda *args: {},
+                            garc=lambda path: types.SimpleNamespace(get_entry=lambda entry, decomp: entry))
+game = types.SimpleNamespace(species=lambda n: {'name': 'Base'}, form_name=lambda n, f: 'Primal Reversion',
+                             form_info=lambda n, f: {})
+pack.cries.cry_label = lambda rom, voices, n: 'PV%d' % n
+pack.cries.cry_wav = lambda entry: (entry, 2.5)
+def pair(*args, **kwargs):
+    assert kwargs['mega']
+    return b'normal', b'shiny'
+pack.convert.convert_pair = pair
+for n in [382, 383]:
+    pack.here.update(rom=rom, game=game, folders={n: 'base'}, keep=True, cry_map={'PV%d_F01' % n: b'voice'})
+    with tempfile.TemporaryDirectory() as folder:
+        root = pathlib.Path(folder)
+        (root / pack.STAMP).write_text('33')
+        form = root / 'forms' / 'primal-reversion'
+        form.mkdir(parents=True)
+        for file in (*pack.FORM_FILES, 'cry.wav'):
+            (form / file).write_bytes(b'old')
+        pack.make_forms(n, folder, [])
+        assert (form / 'model.pkx').read_bytes() == b'normal'
+        assert (form / 'model-shiny.pkx').read_bytes() == b'shiny'
+        assert (form / 'cry.wav').read_bytes() == b'voice'
+`, dir], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});

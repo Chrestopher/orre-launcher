@@ -2506,7 +2506,7 @@ def _select_battle_motions(battle_blobs, mega=False):
         for idx in chosen or []:
             if idx not in used_indices:
                 used_indices.append(idx)
-    # The Mega forms have a one-shot reveal in battle motion 7. Give it its own section after the
+    # Mega and Primal forms have a one-shot reveal in battle motion 7. Give it its own section after the
     # game's 17 (including the alternate idle at 16), without taking a move's slot or guessing a
     # substitute when the motion is missing. Both games use the section count to recognise it.
     if mega and 7 in parsed and parsed[7]['bones']:

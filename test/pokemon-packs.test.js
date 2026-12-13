@@ -665,6 +665,27 @@ test('Mega cries keep the species voice and both form numbers separate, even wit
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('Primal Reversion cries belong to the right game species even though both forms share a name', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'primal-cries-'));
+  try {
+    const species = [{ national: 382, id: 404 }, { national: 383, id: 405 }];
+    for (const { national } of species) {
+      const folder = path.join(root, String(national), 'forms');
+      const entry = { folder: 'primal-reversion', name: 'Primal Reversion', kind: 'mega', form: 1 };
+      const dir = path.join(folder, entry.folder);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'forms.json'), JSON.stringify([entry]));
+      fs.writeFileSync(path.join(dir, 'model.pkx'), Buffer.alloc(0x140));
+      fs.writeFileSync(path.join(dir, 'cry.wav'), wavFile(24000, 1, 16, [[national]]));
+    }
+    const file = packs.compile({ forms: packs.formModels({ species }, root) });
+    const chunk = file.subarray(file.indexOf('CRYS') + 8);
+    assert.equal(chunk.readUInt32BE(0), 2);
+    assert.deepEqual([4, 20].map(at => [chunk.readUInt16BE(at), chunk.readUInt16BE(at + 2), chunk.readInt16BE(at + 12)]),
+      [[404, 1, 382], [405, 1, 383]]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a box icon for XD is the body sprite cut to what shows, in RGB5A3 colours with 0 see-through', () => {
   // 64x64: see-through but for a 2x2 square at (1,2) of red, white, and two half see-through greens; its shiny one blue
   const picture = colour => {

@@ -1223,7 +1223,7 @@ function formRowDisplayName(showdownName) {
 // form's), and female models (not a form's own female model) of the Pokémon whose own models are the 3DS games' (Victini
 // on): a female Pokémon to Arceus has Battle Revolution's female model (ownLooks, ownModels), or looks like a male one,
 // never a 3DS model beside her species' others. Each: { id, national, form (the 3DS games' number, FORM_FEMALE for a
-// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon } (body and bodyShiny its PC box
+// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon, cry } (body and bodyShiny its PC box
 // sprites for Colosseum, icon its box icon for XD, as boxIcon makes it; null without the conversion's body.png).
 const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]), FIRST_3DS = 494;
 // female3ds: the Pokémon to Arceus whose models are the 3DS games' too (the player chose 3DS for them: model-sources.js),
@@ -1270,7 +1270,7 @@ function formModels(tables, modelsDirectory, pokemon = [], { female3ds = () => f
       }
       out.push({ id, national, form: (each.female ? FORM_FEMALE : 0) | each.form, kind, name: String(each.name || each.folder),
         displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face,
-        body, bodyShiny, icon, cry: kind === 'mega' && String(each.name).startsWith('Mega ') ? convertedCry(dir) : null });
+        body, bodyShiny, icon, cry: kind === 'mega' ? convertedCry(dir) : null });
     }
     void base;
   }

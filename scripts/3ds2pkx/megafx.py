@@ -72,7 +72,8 @@ SETS = [
 for _code, _guess in (('027', 4305), ('028', 4317)):
     _jewel = 'jewel03' if _code == '027' else 'jewel02'
     _colour = 'blue' if _code == '027' else 'red'
-    SETS.append(dict(name='Primal Reversion ' + _code, guess=_guess, cover=115, swap=250, reveal=275, parts=[
+    # Both jewels stay solid until about 314. Show the new form as the pieces move apart.
+    SETS.append(dict(name='Primal Reversion ' + _code, guess=_guess, cover=115, swap=250, reveal=324, parts=[
         ('ee%s_under02' % _code, 0, 0, 0, 400),
         ('ee%s_cyclon01' % _code, 0, 0, 0, None),
         ('ee%s_ghater01' % _code, 30, 1, 1, 150),
