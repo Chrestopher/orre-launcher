@@ -1448,7 +1448,7 @@ function refresh(data) {
 }
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
-const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
+const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'pronouns', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
 const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
@@ -1743,6 +1743,11 @@ function renderExclusiveResolutions(chosen) {
 
 // Choices that only matter with another one on are dimmed until then.
 function renderDependents(busy = false) {
+  const english = $('language').value === 'en';
+  $('pronouns').disabled = busy || !english;
+  $('pronouns-note').textContent = english
+    ? 'Changes how people refer to your hero in both stories, including family terms like “brother”.'
+    : 'Disabled. Pronouns are available only when the game language is English.';
   // which controller's prompts Automatic switches to
   $('promptPad').disabled = busy || $('buttonPrompts').value !== 'auto';
   $('battleSpeed').disabled = busy || $('skipBattleAnimations').checked;

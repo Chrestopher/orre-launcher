@@ -301,6 +301,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     hdText: choiceSetting(input.hdText, ['on', 'upscaled', 'off'], 'on'),
     // The game's language: English, or a language pack's code (language-packs.js).
     language: languagePacks.normalizeLanguage(input.language),
+    pronouns: choiceSetting(input.pronouns, ['he', 'she', 'they'], 'he'),
     // Controllers keep playing while another window has focus; off unless chosen.
     backgroundInput: Boolean(input.backgroundInput),
     // Each controller its own player (Battle Mode), or every controller player 1.

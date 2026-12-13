@@ -446,6 +446,29 @@ test('a player who has seen the setup guide goes straight to setup, and can open
   assert.equal(ui.elements.get('guide-summary').textContent.includes('Choose your hero'), true);
 });
 
+test('Customize saves pronouns, disables them outside English and restores the choice on return', async () => {
+  const ui = await renderer();
+  const pronouns = ui.elements.get('pronouns'), language = ui.elements.get('language');
+  assert.equal(pronouns.value, 'he');
+  assert.equal(pronouns.disabled, false);
+  pronouns.value = 'they';
+  pronouns.dispatch('change');
+  await new Promise(setImmediate);
+  assert.equal(ui.calls.find(call => call[0] === 'saveSettings')[1].pronouns, 'they');
+  language.value = 'fr';
+  language.dispatch('change');
+  await new Promise(setImmediate);
+  assert.equal(pronouns.disabled, true);
+  assert.match(ui.elements.get('pronouns-note').textContent, /Disabled.*English/);
+  language.value = 'en';
+  language.dispatch('change');
+  await new Promise(setImmediate);
+  assert.equal(pronouns.disabled, false);
+  assert.equal(pronouns.value, 'they');
+  const busy = await renderer({ ...state(), active: { label: 'Playing' } });
+  assert.equal(busy.elements.get('pronouns').disabled, true);
+});
+
 test('a waiting update makes Update & play the default, with Update only and Play now under ▾', async () => {
   const ui = await renderer();
   assert.equal(ui.elements.get('play-more').hidden, false);
