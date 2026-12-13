@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Run Make assets again to add the 3DS reveal animations and cries for all 48 Mega Evolutions and both Primal forms.",
       "Choose He, She or They under Customize → Pronouns to change how people refer to your hero in both games’ English dialogue, including family terms like “brother” and “son”.",
       "In the Story editor, write battle quotes, make opponents shiny, edit chests and TM01–50, and choose Poké Spot visitors in XD.",
       "You can now put Game Corner TMs and Poké Balls in shops and chests in the Story editor.",
@@ -26,6 +27,8 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Primal Groudon and Primal Kyogre now wait for the jewel to break before appearing with their own animation and cry.",
+      "Mega-Evolved Pokémon stay hidden until the white sphere breaks open, then strike their own pose and cry in Colosseum and XD.",
       "Fixed Shadow Pokémon in XD ignoring the ability, nature, gender, IVs and EVs you chose in the Story editor.",
       "In XD, Poké Spot visitors now eat one Poké Snack when they arrive and stay until you meet them, leaving the other snacks for future visitors.",
       "Vitamins can now raise each stat to 252 EVs in both games, with the same limit of 510 EVs in total.",
