@@ -696,7 +696,7 @@ test('assertCanEditSave allows editing when trade managers are idle and blocks a
   const localRequire = createRequire(filename);
   const electron = {
     ipcMain: { handle() {} },
-    app: { requestSingleInstanceLock: () => true, setPath() {}, commandLine: { appendSwitch() {} }, on() {},
+    app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} }, on() {},
       whenReady: () => ({ then() {} }), getPath: () => root, getVersion: () => '0.1.3', isPackaged: false },
     BrowserWindow: class {}, dialog: {}, shell: {}, clipboard: {}, net: {}, screen: {},
     protocol: { registerSchemesAsPrivileged() {}, handle() {} }

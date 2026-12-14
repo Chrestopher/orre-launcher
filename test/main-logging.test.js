@@ -16,7 +16,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
   const electron = { ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
     clipboard: { writeText: text => copied.push(text) },
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
-    app: { requestSingleInstanceLock: () => true, setPath() {}, commandLine: { appendSwitch() {} }, on: (name, handler) => { appEvents[name] = handler; },
+    app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} }, on: (name, handler) => { appEvents[name] = handler; },
     whenReady: () => ({ then() {} }), getPath: () => root, getVersion: () => '0.0.0' },
     screen: { getPrimaryDisplay: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), getDisplayMatching: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), on() {} } };
   electron.BrowserWindow = class {

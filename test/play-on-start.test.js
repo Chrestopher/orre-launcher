@@ -17,7 +17,7 @@ function launcher(t, { portReady = true, binary = true, rom = true, current = tr
   const localRequire = createRequire(filename);
   const executable = path.join(root, 'colosseum');
   if (binary) fs.writeFileSync(executable, 'game');
-  const electron = { ipcMain: { handle() {} }, app: { requestSingleInstanceLock: () => true, setPath() {}, commandLine: { appendSwitch() {} }, on() {},
+  const electron = { ipcMain: { handle() {} }, app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} }, on() {},
     whenReady: () => ({ then() {} }), getPath: () => root, getVersion: () => '0.1.3', isPackaged: false },
   BrowserWindow: class {}, dialog: {}, shell: {}, clipboard: {}, net: {}, screen: {},
   protocol: { registerSchemesAsPrivileged() {}, handle() {} } };

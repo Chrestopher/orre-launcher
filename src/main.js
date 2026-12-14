@@ -142,10 +142,6 @@ if (portableRoot) {
   fs.mkdirSync(portableRoot, { recursive: true });
   app.setPath('userData', portableRoot);
   app.setPath('sessionData', path.join(portableRoot, 'Electron'));
-} else if (!app.isPackaged) {
-  // A run from source (npm start) opens beside an installed launcher (it takes no lock, below),
-  // so its browser cache is its own and the two don't fight over one
-  app.setPath('sessionData', path.join(app.getPath('userData'), 'From source'));
 }
 // The Pokédex's HD sprites (pokedexList): registered before the app is ready, as Electron requires.
 protocol.registerSchemesAsPrivileged([{ scheme: 'colo-texture', privileges: { standard: true, secure: true } }]);
@@ -159,8 +155,7 @@ const sessionLog = createSessionLog(() => app.getPath('userData'), error =>
 // shortcuts from before XD expect (steam.startOptions).
 const startOptions = steam.startOptions(process.argv.slice(1));
 const playOnStart = startOptions.play;
-// (a run from source takes none, so it opens beside an installed launcher)
-const ownsInstance = app.isPackaged ? app.requestSingleInstanceLock() : true;
+const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 else if (portableRoot && app.isPackaged)
   port.useLauncherScripts(portable.copyScripts(path.join(process.resourcesPath, 'scripts'), portableRoot));

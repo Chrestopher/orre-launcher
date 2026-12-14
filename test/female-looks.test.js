@@ -16,7 +16,7 @@ function main(t) {
   const filename = path.resolve(__dirname, '../src/main.js');
   const localRequire = createRequire(filename);
   const electron = { ipcMain: { handle() {} }, clipboard: { writeText() {} }, protocol: { registerSchemesAsPrivileged() {}, handle() {} },
-    app: { requestSingleInstanceLock: () => true, setPath() {}, commandLine: { appendSwitch() {} }, on() {}, whenReady: () => ({ then() {} }), getPath: () => root },
+    app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} }, on() {}, whenReady: () => ({ then() {} }), getPath: () => root },
     screen: { getPrimaryDisplay: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), getDisplayMatching: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), on() {} },
     BrowserWindow: class {} };
   const context = { require: id => id === 'electron' ? electron : localRequire(id), __dirname: path.dirname(filename),
