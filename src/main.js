@@ -4691,7 +4691,7 @@ function storyState() {
     crossLeftOut: party ? crossplay.storyMembers(party.members, storyParty.wireMember, partyNames(), config.online.battleRules >= 4 ? crossLater(ownRoomRules()) : {}).leftOut.map(each => each.why[0]) : [],
     members: (party?.members || []).map(member => ({ species: member.species, nickname: member.nickname, level: member.level, shiny: member.shiny,
       // all the team builder needs to copy it into a party of the player's own
-      set: { species: member.species, nickname: member.nickname, item: member.item, ability: member.ability, nature: member.rnd % 25,
+      set: { species: member.species, nickname: member.nickname, item: member.item, ability: member.ability, nature: member.nature,
         genderByte: member.rnd & 0xff, shiny: member.shiny, moves: member.moves.map(([move]) => move).filter(Boolean), evs: member.evs,
         ivs: member.ivs, friendship: member.friendship, ball: member.ball } })) };
 }
@@ -4729,9 +4729,11 @@ function battleParty(size, { cross = false, platinum = false, rules = ownRoomRul
       members = kept;
     }
     members = members.slice(0, parties.PARTY_SIZE);
-    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants)
-    const variants = storyParty.wireVariants(members);
-    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}) };
+    // (and the looks its save forces and the natures mints gave, which a room passes on to the other player's game:
+    // src/story-party.js wireVariants, wireNatures)
+    const variants = storyParty.wireVariants(members), natures = storyParty.wireNatures(members);
+    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}),
+      ...(natures ? { natures } : {}) };
   }
   // A built party's sets go to the game as a Story party's Pokémon do. A game from before those takes the species only.
   const party = parties.selectedParty(config.online);

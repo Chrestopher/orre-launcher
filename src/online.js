@@ -60,7 +60,9 @@ const formats = require('./formats');
 //    and its partner), where 13's was aimed at a chosen foe or partner, and both games must be given the same rows.
 // 15: under Sun and Moon's rules a room's games have generation 7's Pokémon, moves, abilities, held items and its
 //    Pokémon's Z-Crystals, which a Generation 7 party may have: a launcher before 15 would start its game without them.
-const PROTOCOL = 15;
+// 16: a Story party's Pokémon keep the natures mints gave them (`natures`, nature=N on their member lines): a launcher
+//    before 16 would start its game with their personality's nature, and the two games' stats would differ.
+const PROTOCOL = 16;
 const STAGES = 6;              // the game's stadiums a room can use
 const PING_EVERY = 30000;      // ms between WebSocket keepalives
 const STATUS_EVERY = 30000;    // ms between a host's refreshes of its row on the room list
@@ -137,10 +139,12 @@ function configLine({ side, rules, code }) {
 function startLines({ seed, players }, looks = []) {
   const party = player => Array.from({ length: storyParty.PARTY_SIZE }, (_, i) => player.party[i] || 0);
   // a member that isn't a party member's shape stays out, and the game makes that Pokemon from its species, as the other game does
-  // (with the look its save forces on it, where the room passed the players' variants on)
+  // (with the look its save forces on it and the nature a mint gave it, where the room passed the players' variants and
+  // natures on)
+  const slotOf = (list, slot) => (Array.isArray(list) ? list[slot] : null);
   const members = players.flatMap((player, side) => (Array.isArray(player.members) ? player.members : []).slice(0, storyParty.PARTY_SIZE)
     .flatMap((member, slot) => storyParty.validWireMember(member, player.party[slot])
-      ? [storyParty.memberLine(side, slot, member, Array.isArray(player.variants) ? player.variants[slot] : null)] : []));
+      ? [storyParty.memberLine(side, slot, member, slotOf(player.variants, slot), slotOf(player.natures, slot))] : []));
   return [...members, ...looks, `start ${seed} ${lineName(players[0].name)} ${lineName(players[1].name)} ${[...party(players[0]), ...party(players[1])].join(' ')}`];
 }
 
@@ -258,24 +262,26 @@ class Session extends EventEmitter {
   get watcher() { return this.role === 'watcher'; }
 
   // A host's room: resolves with the code once the server has made it.
-  async host({ name, build, version, launcher, party, members, variants, look, rules, bestOf, listed }) {
+  async host({ name, build, version, launcher, party, members, variants, natures, look, rules, bestOf, listed }) {
     this.role = 'host';
     this.rules = { ...rules, stage: Number.isInteger(rules.stage) ? rules.stage : Math.floor(Math.random() * STAGES) };
     await this.connect(`${socketUrl(this.url)}/v1/rooms/new`);
     this.ws.send(JSON.stringify({ type: 'hello', name, build, version, launcher, protocol: PROTOCOL,
       ...(this.features.pickTime ? { pickTimer: true } : {}),
-      rules: this.rules, bestOf: bestOf || 1, party, ...(members ? { members } : {}), ...(members && variants ? { variants } : {}), ...(look ? { look } : {}), public: listed !== false,
+      rules: this.rules, bestOf: bestOf || 1, party, ...(members ? { members } : {}), ...(members && variants ? { variants } : {}),
+      ...(members && natures ? { natures } : {}), ...(look ? { look } : {}), public: listed !== false,
       ...(this.features.picks ? { gamePicks: true } : {}) }));
     return this.answer('room', () => this.code);
   }
 
   // Into a host's room: resolves with the room's first message (its team preview, or the start), or rejects when refused.
-  async join({ code, name, build, version, launcher, party, members, variants, look }) {
+  async join({ code, name, build, version, launcher, party, members, variants, natures, look }) {
     this.role = 'joiner';
     this.code = code;
     await this.connect(`${socketUrl(this.url)}/v1/rooms/${code}/join`);
     this.ws.send(JSON.stringify({ type: 'hello', name, build, version, launcher, protocol: PROTOCOL,
-      ...(this.features.pickTime ? { pickTimer: true } : {}), party, ...(members ? { members } : {}), ...(members && variants ? { variants } : {}), ...(look ? { look } : {}) }));
+      ...(this.features.pickTime ? { pickTimer: true } : {}), party, ...(members ? { members } : {}), ...(members && variants ? { variants } : {}),
+      ...(members && natures ? { natures } : {}), ...(look ? { look } : {}) }));
     return this.answer(['start', 'preview'], message => message);
   }
 
