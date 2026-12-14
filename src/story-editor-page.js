@@ -1241,6 +1241,19 @@ function wire() {
     else if (event.target.matches('.se-add-item')) shopPick = Number(event.target.value);
     else if (!event.target.closest('[data-shop]')) onTrainerChange(event);
   });
+  // Backspace on a move slot with no type-ahead search under way empties the slot (its "—")
+  // (Chromium's own search forgets what was typed a second after the last letter)
+  let typedAt = 0;
+  $('story-detail').addEventListener('keydown', event => {
+    const select = event.target;
+    if (!select.matches('select[data-field="moves"], select[data-field="shadowMoves"]') || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key.length === 1) { typedAt = event.timeStamp; return; }
+    if (event.key !== 'Backspace' || event.timeStamp - typedAt < 1000) return;
+    event.preventDefault();
+    if (select.value === '0') return;
+    select.value = '0';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   $('story-detail').addEventListener('click', onDetailClick);
   $('story-version').addEventListener('change', event => selectVersion(event.target.value));
   $('story-name').addEventListener('input', event => {
