@@ -28,6 +28,7 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Fixed the Realgam Tower clerk’s menu skipping to Cancel if you held Up while talking, and made it work with the D-pad or either stick.",
       "Fixed Windows covering Colosseum and XD in white and calling them Not Responding after you tabbed out or minimised the game while it kept running, which could close it.",
       "Fixed the game stopping with \"the graphics driver stopped and reset\" on graphics with little memory of their own, such as Intel graphics, when the HD texture packs are on.",
       "Fixed the game failing to build on Linux and macOS in a folder whose name has brackets, such as Pokemon Colosseum (USA).",
