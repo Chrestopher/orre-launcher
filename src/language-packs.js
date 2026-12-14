@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { Worker } = require('node:worker_threads');
 
 const CATALOG = require('./language-packs.json');
 const GAMES = {
@@ -96,6 +97,20 @@ function chosenFolder(settings, dir) {
 function environment(settings, dir) {
   const target = chosenFolder(settings, dir);
   return target ? { COLO_LANGUAGE: target } : {};
+}
+
+// A missing translation can fall back to English, but the pronoun choice only
+// applies when the player actually selected English. Online battles keep their usual text.
+async function playEnvironment(settings, dir, { rom, game, cacheFolder, battle }) {
+  const { language, pronouns } = settings;
+  if (language !== 'en' || battle || !['she', 'they'].includes(pronouns)) return environment(settings, dir);
+  const folder = await new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'hero-pronouns-worker.js'), { workerData: { rom, game, pronouns, cacheFolder } });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', () => reject(new Error('Could not prepare the English dialogue.')));
+  });
+  return { COLO_LANGUAGE: folder };
 }
 
 // Whether the chosen language still has to be downloaded before playing.
@@ -186,5 +201,5 @@ async function install(dir, pack, options = {}) {
   return target;
 }
 
-module.exports = { CATALOG, folder, catalogFor, catalogPack, installed, localPacks, choices, normalizeLanguage, chosenFolder, environment,
+module.exports = { CATALOG, folder, catalogFor, catalogPack, installed, localPacks, choices, normalizeLanguage, chosenFolder, environment, playEnvironment,
   needsInstall, unzip, packFiles, install };

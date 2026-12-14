@@ -178,7 +178,7 @@ function generationSettings(input) {
 // save them while the game is being set up. Only these are taken from the input; new battle rules start from their
 // preset, as Settings does.
 const GUIDE_SETTINGS = ['generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'battleRules', 'randomizer', 'randomizerShadow', 'randomizerStarters',
-  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'expAll', 'healAfterBattle',
+  'randomizerTrainers', 'randomizerGifts', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'pokemonFollow', 'expAll', 'healAfterBattle',
   'infiniteTms', 'skipMovies', 'chooseHero', 'chooseStarters', 'moveRelearner', 'coop', 'ownModels', 'gen4Models', 'laterModels'];
 function withGuideSettings(settings, input = {}, platform = process.platform, arch = gameArch()) {
   const merged = { ...settings };
@@ -243,6 +243,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     difficultyTeam: DIFFICULTY_TEAMS.includes(Number(input.difficultyTeam)) ? Number(input.difficultyTeam) : 0,
     difficultyShadows: DIFFICULTY_SHADOWS.includes(Number(input.difficultyShadows)) ? Number(input.difficultyShadows) : 0,
     difficultySets: Boolean(input.difficultySets),
+    smartTrainers: Boolean(input.smartTrainers),
     // A New Game asks whether to begin with Espeon and Umbreon, or two Pokémon the player picks. On unless turned off.
     chooseStarters: input.chooseStarters !== false,
     // The bag and shops list a TM by its move (Thunderbolt), its number in a tab over the description. On unless turned off.
@@ -251,6 +252,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     infiniteTms: Boolean(input.infiniteTms),
     // A Premier Ball for every ten balls of any kind bought at once, as in later games. On unless turned off: it only adds.
     premierBalls: input.premierBalls !== false,
+    // Sword and Shield's nature mints, sold where each game sells vitamins and used from the bag: a mint sets a Pokémon's
+    // nature and leaves its personality (size, gender, shininess, Wurmple's evolution) as it is. On unless turned off.
+    mints: input.mints !== false,
     // Exp All: the Pokémon that battled get the game's own EXP from a knockout, and the rest of the party expAllShare of
     // what one of them gets, with a held EXP. SHARE still adding its own share. Off unless turned on.
     expAll: Boolean(input.expAll),
@@ -286,6 +290,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // Every Pokémon's battle model is drawn at the size its personality gives it, in both games, Microscopic to Gigantic
     // (host/pokemonsize.c). Off unless turned on.
     pokemonSizes: Boolean(input.pokemonSizes),
+    // The first Pokémon in the party walks after the player in the field, in both games (host/follower.c). Off unless
+    // turned on.
+    pokemonFollow: Boolean(input.pokemonFollow),
     // XD: a Poké Spot draws from every Pokémon a player could find in the wild, not only its own three. Off unless chosen.
     pokeSpotPool: input.pokeSpotPool !== false,
     // A New Game asks who to play as (Wes, or a Game Boy Advance hero Mt. Battle shows) before the name, and the save
@@ -297,6 +304,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     hdText: choiceSetting(input.hdText, ['on', 'upscaled', 'off'], 'on'),
     // The game's language: English, or a language pack's code (language-packs.js).
     language: languagePacks.normalizeLanguage(input.language),
+    pronouns: choiceSetting(input.pronouns, ['he', 'she', 'they'], 'he'),
     // Controllers keep playing while another window has focus; off unless chosen.
     backgroundInput: Boolean(input.backgroundInput),
     // Each controller its own player (Battle Mode), or every controller player 1.
@@ -498,11 +506,12 @@ const FEATURE_ENVIRONMENT = {
   shinyStarters: ['COLO_SHINY_STARTERS'],
   shinyOdds: ['COLO_SHINY_ODDS'],
   rewards: ['COLO_PRIZE_MONEY', 'COLO_POKE_COUPONS'],
-  difficulty: ['COLO_DIFFICULTY'],
+  difficulty: ['COLO_DIFFICULTY', 'COLO_SMART_TRAINERS'],
   starters: ['COLO_CHOOSE_STARTERS'],
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
   premierBalls: ['COLO_PREMIER_BALLS'],
+  mints: ['COLO_MINTS'],
   expAll: ['COLO_EXP_ALL'],
   skipMovePrompt: ['COLO_SKIP_MOVE_PROMPT'],
   healAfterBattle: ['COLO_HEAL_AFTER_BATTLE'],
@@ -512,6 +521,7 @@ const FEATURE_ENVIRONMENT = {
   battleLighting: ['COLO_BATTLE_LIGHT'],
   shadowAura: ['COLO_SHADOW_AURA'],
   pokemonSizes: ['COLO_POKEMON_SIZES'],
+  follower: ['COLO_FOLLOWER', 'COLO_POKEMON_WALKS'],
   muteAlarm: ['COLO_MUTE_ALARM'],
   mtBattleQuestion: ['COLO_SKIP_MT_BATTLE_QUESTION'],
   pokeSpots: ['COLO_POKESPOT_POOL'],
@@ -587,11 +597,14 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // LEVELS:EVOLVE:TEAM:SHADOWS:PARTY:SETS, unset when all are off (the game as on the disc). A game from before SETS reads
   // the first five.
   if (difficultyValue(settings)) env.COLO_DIFFICULTY = difficultyValue(settings);
+  // Move selection doesn't change the teams the Story editor reads through difficultyValue.
+  if (settings.smartTrainers) env.COLO_SMART_TRAINERS = '1';
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
   // Unset is the original games' rule: one Premier Ball for ten or more Poké Balls only.
   if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
+  if (settings.mints) env.COLO_MINTS = '1';
   if (settings.expAll) env.COLO_EXP_ALL = settings.expAllShare.toFixed(2);
   if (settings.skipMovePrompt) env.COLO_SKIP_MOVE_PROMPT = '1';
   if (settings.healAfterBattle) env.COLO_HEAL_AFTER_BATTLE = '1';
@@ -604,6 +617,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
   if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
+  if (settings.pokemonFollow) env.COLO_FOLLOWER = '1';
   if (settings.pokeSpotPool === false) env.COLO_POKESPOT_POOL = '0';
   if (settings.chooseHero === false) env.COLO_CHOOSE_HERO = '0';
   env.COLO_COOP = settings.coop === false ? '0' : '1';
@@ -746,6 +760,13 @@ function launcherScript(name) {
   return __dirname.includes('app.asar') ? path.join(process.resourcesPath, 'scripts', name) : path.resolve(__dirname, '..', 'scripts', name);
 }
 
+// The Python the launcher's scripts run with: the build tools' (MSYS2's on Windows, with its environment), or python3.
+function toolPython(platform = process.platform, environment = process.env) {
+  if (platform !== 'win32') return { command: 'python3', env: environment };
+  const { msys } = msysBash(environment);
+  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), env: msysEnvironment(msys, environment) };
+}
+
 function msysBash(environment) {
   const msys = environment.MSYS2_ROOT || 'C:\\msys64';
   const bash = path.join(msys, 'usr', 'bin', 'bash.exe');
@@ -769,8 +790,13 @@ function buildCommand(root, platform = process.platform, base = process.env, gam
   const script = launcherScript('build-colosseum.sh');
   if (platform !== 'win32') return { command: '/bin/sh', args: [script, root], cwd: root, env: environment };
   const { msys, bash } = msysBash(environment);
+  const env = msysEnvironment(msys, environment);
+  // The port's tools/link.py sizes its host compiler and objcopy pools with os.cpu_count(), ignoring Ninja's JOBS.
+  // Its tools/env.sh reads PYTHON as a command. Use the bundled Python 3.14's command-line override because the
+  // port runs it with -I, which ignores PYTHON_CPU_COUNT. Recompute this for each retry, including a single job.
+  if (/^[1-9]\d*$/.test(env.JOBS)) env.PYTHON = `${env.PYTHON || 'python3 -X utf8'} -X cpu_count=${env.JOBS}`;
   return { command: bash, args: ['-c', 'exec sh "$(cygpath -u "$1")" "$(cygpath -u "$2")"', 'colosseum-launcher', script, root],
-    cwd: root, env: msysEnvironment(msys, environment) };
+    cwd: root, env };
 }
 
 // How many build jobs run at once: one a core, but no more than the memory holds, about 1.5 GB each, as compiling
@@ -840,9 +866,7 @@ function packCommand(pack, directory, cwd, platform, environment) {
   const args = [launcherScript('install-textures.py'), directory, first.url, first.sha256,
     String(first.size), pack.folder, ...more.flatMap(part => [part.url, part.sha256, String(part.size)]),
     ...(pack.patch ? ['--patch', pack.patch.url, pack.patch.sha256, String(pack.patch.size)] : [])];
-  if (platform !== 'win32') return { command: 'python3', args, cwd, env: environment };
-  const { msys } = msysBash(environment);
-  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd, env: msysEnvironment(msys, environment) };
+  return { ...toolPython(platform, environment), args, cwd };
 }
 
 // Battle Revolution models (the game's tools/pbr2pkx, src/pbr-models.js): its driver, run by the build tools' Python.
@@ -886,9 +910,7 @@ function pbrModelsCommand(root, disc, work, numbers, platform = process.platform
   const args = [pbrModelsScript(root), disc, work, ...numbers.map(String)];
   environment = withConverterJobs(environment, 'PBR2PKX_JOBS');
   if (gamecube) environment = { ...environment, PBR2PKX_GAMECUBE_DISC: gamecube };
-  if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
-  const { msys } = msysBash(environment);
-  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
+  return { ...toolPython(platform, environment), args, cwd: path.dirname(args[0]) };
 }
 
 // Nintendo 3DS Pokémon models (scripts/3ds2pkx, for Generations 5 and 6): directly from a decrypted Ultra Sun / Ultra
@@ -921,14 +943,21 @@ function megaEffectFile(models) {
 function usumModelsCommand(rom, work, numbers, platform = process.platform, environment = process.env) {
   const args = [usumModelsScript(), rom, work, ...numbers.map(String)];
   environment = withConverterJobs(environment, 'USUM2PKX_JOBS');
-  if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
-  const { msys } = msysBash(environment);
-  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
+  return { ...toolPython(platform, environment), args, cwd: path.dirname(args[0]) };
 }
 
 // The bag's and shops' item pictures (the port's host/itemsprites.c, COLO_ITEM_SPRITES), from the same 3DS ROM:
 // scripts/3ds2pkx/item_icons.py writes them to `out`, item-icons-version.txt last, which says they're made.
 const ITEM_ICONS_VERSION = 1;   // item_icons.py VERSION: they're made again when it changes
+// Every Pokémon's walk and run in the player's 3DS ROM (scripts/3ds2pkx/walks.py), for the Pokémon that follows the
+// player and the Pokédex (src/walks.js)
+function walksScript() { return launcherScript(path.join('3ds2pkx', 'walks.py')); }
+function walksCommand(rom, out, platform = process.platform, environment = process.env) {
+  const args = [walksScript(), rom, out];
+  environment = withConverterJobs(environment, 'WALKS_JOBS');
+  return { ...toolPython(platform, environment), args, cwd: path.dirname(args[0]) };
+}
+
 function itemIconsScript() { return launcherScript(path.join('3ds2pkx', 'item_icons.py')); }
 function itemIconsReady(out) {
   try { return parseInt(fs.readFileSync(path.join(out, 'item-icons-version.txt'), 'utf8'), 10) === ITEM_ICONS_VERSION; }
@@ -936,9 +965,7 @@ function itemIconsReady(out) {
 }
 function itemIconsCommand(rom, out, platform = process.platform, environment = process.env) {
   const args = [itemIconsScript(), rom, out];
-  if (platform !== 'win32') return { command: 'python3', args, cwd: path.dirname(args[0]), env: environment };
-  const { msys } = msysBash(environment);
-  return { command: path.join(msys, 'mingw64', 'bin', 'python.exe'), args, cwd: path.dirname(args[0]), env: msysEnvironment(msys, environment) };
+  return { ...toolPython(platform, environment), args, cwd: path.dirname(args[0]) };
 }
 
 // The system's libdrm_amdgpu, for the game to load before anything else on Linux. The game's graphics
@@ -1007,9 +1034,9 @@ function difficultyValue(settings = {}) {
   return `${settings.difficultyLevels || 0}:${settings.difficultyEvolve ? DIFFICULTY_EVOLVE_LEVEL : 0}:${settings.difficultyTeam || 0}:${settings.difficultyShadows || 0}:${settings.difficultyLevelsFrom === 'party' ? 1 : 0}:${settings.difficultySets ? 1 : 0}`;
 }
 
-module.exports = { difficultyValue, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
+module.exports = { difficultyValue, toolPython, PORT_URL, TEXTURE_PACK, PBR_TEXTURE_PACK, USUM_TEXTURE_PACK, texturePack, gameArch, platformInfo, dependencyPaths, isPort, placeMainDol, validateRom, normalizeSettings, GUIDE_SETTINGS, withGuideSettings, moveToMetal, turnOnQuickBattles, turnOffShadowAura,
   texturePackDirectory, texturePackInstalled, hdVisualsInstalled, dropLeftOutTextures, customTextureDirectory, customTexturesPresent, texturePackFolders,
   pbrTextureDirectory, pbrTexturesInstalled, pbrTextureFolder, dropLeftOutPbrTextures, pbrTextureCommand,
   buildEnvironment, binaryPath, longPathProblem, pathCharacterProblem, nonAsciiPathProblem, playableInstall, useLauncherScripts, launcherScript,
   gameBuildEnvironment, buildCommand, buildJobs, converterJobs, availableMemory, macAvailableMemory, textureCommand, pbrModelsScript, pbrModelsCommand, pbrOutdated, pbrMakesCries, playsOwnModels, playsPackCries, packsFileLimit,
-  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };
+  usumModelsScript, usumModelsCommand, usumOutdated, MEGA_EFFECT, megaEffectFile, walksScript, walksCommand, itemIconsScript, itemIconsReady, itemIconsCommand, gameRunCommand, gameRuntimeFolders, systemLibdrmAmdgpu };

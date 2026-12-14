@@ -11,7 +11,7 @@ const UMBREON = 197;
 
 test('a set keeps only what the game accepts', () => {
   const set = T.normalizeSet({ species: UMBREON, nickname: '  Moon\u0001light  long name ', item: 200, ability: 1, nature: 23, gender: 'F', shiny: true,
-    moves: [236, 185, 236, 999, 0x163, 92, 104], evs: [252, 252, 252, 0, 0, 0], ivs: [31, 40, -1, 0, 31, 30], friendship: 300, ball: 13 }, UMBREON);
+    moves: [236, 185, 236, 999, 0x163, 92, 104], evs: [252, 252, 252, 0, 0, 0], ivs: [31, 40, -1, 0, 31, 30], friendship: 300, ball: 17 }, UMBREON);
   assert.equal(set.nickname, 'Moonlight');
   assert.deepEqual(set.moves, [236, 185, 92, 104]);
   assert.deepEqual(set.evs, [252, 252, 6, 0, 0, 0]);
@@ -82,6 +82,42 @@ const dex = {
   abilities: id => ({ 376: [{ slot: 0, name: 'Clear Body' }], 135: [{ slot: 0, name: 'Volt Absorb' }], 29: [{ slot: 0, name: 'Poison Point' }] }[id] || [{ slot: 0, name: 'Pressure' }, { slot: 1, name: 'Other' }]),
   gender: id => ({ 376: 255, 135: 31, 29: 254 }[id] ?? 127)
 };
+
+test('Hidden Power offers every parity pattern with max stats, low Attack, low Speed or both', () => {
+  for (const fixed of [false, true]) {
+    const seen = new Set();
+    for (const type of T.HIDDEN_POWER_TYPES) {
+      const groups = T.hiddenPowerSpreads(type, fixed);
+      assert.deepEqual(groups.map(group => group.label), ['Max all', 'Min Attack', 'Min Speed', 'Min Attack and Speed']);
+      assert.deepEqual(groups[0].spreads[0], T.hiddenPowerIvs(type));
+      for (const [index, { spreads }] of groups.entries()) {
+        assert.equal(spreads.length, groups[0].spreads.length);
+        for (const ivs of spreads) {
+          assert.deepEqual(T.hiddenPower(ivs, fixed), { type, power: fixed ? 60 : 70 });
+          const low = fixed ? 0 : 2;
+          const [attack, speed] = [[30, 30], [low, 30], [30, low], [low, low]][index];
+          assert.deepEqual(ivs.map(iv => iv & ~1), [30, attack, 30, 30, 30, speed]);
+          seen.add(ivs.join('/'));
+        }
+      }
+    }
+    assert.equal(seen.size, 64 * 4);
+  }
+});
+
+test('Hidden Power Ice can keep Speed or Attack and custom spreads survive Showdown text', () => {
+  const [max] = T.hiddenPowerSpreads('Ice');
+  assert.ok(max.spreads.some(ivs => ivs.join('/') === '31/30/30/31/31/31'));
+  assert.ok(max.spreads.some(ivs => ivs.join('/') === '31/31/31/31/31/30'));
+  for (const ivs of [[31, 2, 30, 31, 31, 3], [31, 0, 30, 31, 31, 1], [29, 10, 16, 25, 27, 11]]) {
+    const set = { ...T.defaultSet(135), moves: [T.HIDDEN_POWER], ivs };
+    const text = T.formatShowdown([set], dex, 50);
+    assert.match(text, /Hidden Power \[Ice\]/);
+    const result = T.parseShowdown(text, dex);
+    assert.deepEqual(result.problems, []);
+    assert.deepEqual(result.sets[0].ivs, ivs);
+  }
+});
 
 test('Showdown\'s text comes in, with its names for this game\'s moves and items', () => {
   const text = `=== [gen3] Team ===
@@ -176,7 +212,7 @@ test('the disc\'s moves, items and learnsets are where the team builder reads th
   assert.equal(move('Psycho Boost').id, T.MOVE_LAST);
   assert.equal(data.items.find(item => item.name === 'Leftovers').doc, 'A hold item that gradually restores HP in battle.');
   assert.ok(!data.items.some(item => item.name === 'Potion'));
-  assert.equal(data.balls.length, 12);
+  assert.equal(data.balls.length, 16);
   const umbreon = new Map(data.species[UMBREON].learnset);
   assert.equal(umbreon.get(236), 'Lv 52');     // Moonlight
   assert.equal(umbreon.get(92), 'TM06');       // Toxic

@@ -4,14 +4,14 @@
     {
       "id": 784,
       "name": "Ability Capsule",
-      "doc": "Swaps a Pokémon's ABILITY for its other usual one.",
+      "group": "bag",
       "price": 10000,
       "coupons": 3000
     },
     {
       "id": 785,
       "name": "Ability Patch",
-      "doc": "Switches a Pokémon to or from its hidden ABILITY.",
+      "group": "bag",
       "price": 10000,
       "coupons": 6000,
       "needs": "hiddenAbilities"
@@ -19,7 +19,7 @@
     {
       "id": 786,
       "name": "Lonely Mint",
-      "doc": "Gives a Pokémon the Lonely nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 1
@@ -27,7 +27,7 @@
     {
       "id": 787,
       "name": "Adamant Mint",
-      "doc": "Gives a Pokémon the Adamant nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 3
@@ -35,7 +35,7 @@
     {
       "id": 788,
       "name": "Naughty Mint",
-      "doc": "Gives a Pokémon the Naughty nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 4
@@ -43,7 +43,7 @@
     {
       "id": 789,
       "name": "Brave Mint",
-      "doc": "Gives a Pokémon the Brave nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 2
@@ -51,7 +51,7 @@
     {
       "id": 790,
       "name": "Bold Mint",
-      "doc": "Gives a Pokémon the Bold nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 5
@@ -59,7 +59,7 @@
     {
       "id": 791,
       "name": "Impish Mint",
-      "doc": "Gives a Pokémon the Impish nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 8
@@ -67,7 +67,7 @@
     {
       "id": 792,
       "name": "Lax Mint",
-      "doc": "Gives a Pokémon the Lax nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 9
@@ -75,7 +75,7 @@
     {
       "id": 793,
       "name": "Relaxed Mint",
-      "doc": "Gives a Pokémon the Relaxed nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 7
@@ -83,7 +83,7 @@
     {
       "id": 794,
       "name": "Modest Mint",
-      "doc": "Gives a Pokémon the Modest nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 15
@@ -91,7 +91,7 @@
     {
       "id": 795,
       "name": "Mild Mint",
-      "doc": "Gives a Pokémon the Mild nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 16
@@ -99,7 +99,7 @@
     {
       "id": 796,
       "name": "Rash Mint",
-      "doc": "Gives a Pokémon the Rash nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 19
@@ -107,7 +107,7 @@
     {
       "id": 797,
       "name": "Quiet Mint",
-      "doc": "Gives a Pokémon the Quiet nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 17
@@ -115,7 +115,7 @@
     {
       "id": 798,
       "name": "Calm Mint",
-      "doc": "Gives a Pokémon the Calm nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 20
@@ -123,7 +123,7 @@
     {
       "id": 799,
       "name": "Gentle Mint",
-      "doc": "Gives a Pokémon the Gentle nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 21
@@ -131,7 +131,7 @@
     {
       "id": 800,
       "name": "Careful Mint",
-      "doc": "Gives a Pokémon the Careful nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 23
@@ -139,7 +139,7 @@
     {
       "id": 801,
       "name": "Sassy Mint",
-      "doc": "Gives a Pokémon the Sassy nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 22
@@ -147,7 +147,7 @@
     {
       "id": 802,
       "name": "Timid Mint",
-      "doc": "Gives a Pokémon the Timid nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 10
@@ -155,7 +155,7 @@
     {
       "id": 803,
       "name": "Hasty Mint",
-      "doc": "Gives a Pokémon the Hasty nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 11
@@ -163,7 +163,7 @@
     {
       "id": 804,
       "name": "Jolly Mint",
-      "doc": "Gives a Pokémon the Jolly nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 13
@@ -171,7 +171,7 @@
     {
       "id": 805,
       "name": "Naive Mint",
-      "doc": "Gives a Pokémon the Naive nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 14
@@ -179,7 +179,7 @@
     {
       "id": 806,
       "name": "Serious Mint",
-      "doc": "Gives a Pokémon the Serious nature.",
+      "group": "mints",
       "price": 9800,
       "coupons": 0,
       "nature": 12

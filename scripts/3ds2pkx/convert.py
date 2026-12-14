@@ -2477,7 +2477,7 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     return portrait.render(parts, has_head=has_head, layout_cache=layout)
 
 
-def _select_battle_motions(battle_blobs):
+def _select_battle_motions(battle_blobs, mega=False):
     """Parse available skeletal battle motions from slot +4 and map Colosseum's 17 slots."""
     parsed = {}
     for idx, blob in enumerate(battle_blobs):
@@ -2506,6 +2506,13 @@ def _select_battle_motions(battle_blobs):
         for idx in chosen or []:
             if idx not in used_indices:
                 used_indices.append(idx)
+    # Mega and Primal forms have a one-shot reveal in battle motion 7. Give it its own section after the
+    # game's 17 (including the alternate idle at 16), without taking a move's slot or guessing a
+    # substitute when the motion is missing. Both games use the section count to recognise it.
+    if mega and 7 in parsed and parsed[7]['bones']:
+        slot_actions.append((4, [7]))
+        if 7 not in used_indices:
+            used_indices.append(7)
     return parsed, slot_actions, used_indices
 
 
@@ -3004,7 +3011,7 @@ def _clone_sampled(sampled):
 
 
 def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
-          smoke_regs=None, idle_box=None, shiny_constants=None):
+          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
@@ -3044,7 +3051,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         portrait_cache = reuse.get('portrait_cache')
     else:
         portrait_cache = {} if portraits is not None else None
-        parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs)
+        parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs, mega)
         _stand_on_floor(gf, parsed_motions, idle_box, log)
         order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         gf_mats = _iris_eyes(_shiny_materials(_idle_materials(gf_mats, parsed_motions, slot_actions), shiny_constants), tex_dict,
@@ -3381,7 +3388,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         body.append(bone_names.index(chosen))
     head = body[BODY_MAP_KEYS.index('mouth')]
     header = PKXHeader(is_xd=False)
-    header.anim_section_count = len(SLOTS)
+    header.anim_section_count = len(slot_actions)
     header.particle_orientation = -1
     header.head_bone_index = head
     header.colo_part_anim_refs = eye_sets or [-1, -1, -1]   # falling asleep, waking, a blink when idle
@@ -3456,7 +3463,7 @@ def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False
                  shiny_constants=slot_data.get('shiny_constants') if shiny else None)[0]
 
 
-def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None, bake=False):
+def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portraits=None, bake=False, mega=False):
     """Convert a Pokémon's normal and shiny 3DS models into two .pkx files, reusing all geometry/anims.
     `portraits`, a dict, gets 'normal' and 'shiny' dicts of their menu pictures (build's)."""
     model_data = slot_data['model_pc'][0]
@@ -3466,12 +3473,12 @@ def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portra
     every = tev.shaders(slot_data['model_pc'][1:])
     regs = every if bake else None
     first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
-                        smoke_regs=every, idle_box=idle_box(slot_data))
+                        smoke_regs=every, idle_box=idle_box(slot_data), mega=mega)
     # (a shiny with colours of its own besides its textures' is made afresh: they can be on its points, as a flame's are)
     recoloured = slot_data.get('shiny_constants')
     second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log,
                       reuse=None if recoloured else made, portraits=shiny, shader_regs=regs, smoke_regs=every,
-                      idle_box=idle_box(slot_data) if recoloured else None, shiny_constants=recoloured)
+                      idle_box=idle_box(slot_data) if recoloured else None, shiny_constants=recoloured, mega=mega)
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second

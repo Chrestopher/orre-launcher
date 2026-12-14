@@ -6,6 +6,8 @@ let changing = false;
 let wizardStep = null;
 // The failure of a game `--play` started, shown once when the launcher opens instead.
 let directPlayShown = null;
+let openglOffer = null; // main.js offerOpengl
+let closeGameOffer = null; // main.js offerCloseGame
 let setupPending = false;
 // The setup guide's page, and what finishing it does next (openSetupGuide)
 let guidePage = 0, guideThen = null;
@@ -119,6 +121,69 @@ function settingsHidden(el, pane) {
   for (let node = el; node && node !== pane; node = node.parentElement) if (node.hidden || node.classList.contains('feature-off')) return true;
   return false;
 }
+
+// One notice per control, shared by both games. Ignore search filters when pointing
+// to a tab, but don't advertise options the selected game doesn't have.
+const settingNotices = new Map();
+function renderSettingDots() {
+  const tabs = new Set();
+  for (const [row, { pane, tab, seen }] of settingNotices) {
+    if (!seen && settingsTabShown(tab) && !settingsHidden(row, pane)) tabs.add(tab);
+  }
+  function dot(button, show) {
+    button.classList.toggle('has-new-settings', show);
+    if (show) button.setAttribute('aria-description', 'New settings available');
+    else button.removeAttribute('aria-description');
+  }
+  dot($('settings-cog'), tabs.size > 0);
+  for (const tab of settingsTabs) dot($(`tab-${tab}`), tabs.has(tab));
+}
+
+function watchNewSettings(ids) {
+  if (!ids?.length) return;
+  // The viewport also clips to the scrolling pane. A search result counts just like
+  // a row on its tab. Keep the highlight for this first look, until the row leaves.
+  const observer = new window.IntersectionObserver(entries => {
+    for (const { target: row, isIntersecting, intersectionRatio } of entries) {
+      const notice = settingNotices.get(row);
+      if (!notice) continue;
+      if (notice.seen && !isIntersecting) {
+        row.classList.remove('new-setting');
+        observer.unobserve(row);
+        settingNotices.delete(row);
+      } else if (!notice.seen && isIntersecting && intersectionRatio >= 0.5 && !document.hidden && !openDialog()) {
+        notice.seen = true;
+        renderSettingDots();
+        window.colo.markSettingSeen(notice.id).catch(error => setMessage(errorText(error), true));
+      }
+    }
+    if (!settingNotices.size) {
+      window.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('close', recheck, true);
+    }
+  }, { threshold: [0, 0.5] });
+  for (const id of ids) {
+    const row = $(id)?.closest('.switch, .field');
+    const pane = row?.closest('.settings-pane');
+    if (!pane) continue;
+    settingNotices.set(row, { id, pane, tab: pane.id.slice('pane-'.length), seen: false });
+    row.classList.add('new-setting');
+    observer.observe(row);
+  }
+  if (!settingNotices.size) return;
+  renderSettingDots();
+  // Uncovering a row needn't change its intersection with the pane.
+  function recheck() {
+    if (document.hidden || openDialog()) return;
+    for (const row of settingNotices.keys()) {
+      observer.unobserve(row);
+      observer.observe(row);
+    }
+  }
+  window.addEventListener('visibilitychange', recheck);
+  window.addEventListener('close', recheck, true);
+}
+
 function searchSettings() {
   const query = $('settings-search').value.trim().toLowerCase(), panes = $('settings-panes');
   if (!query) { showSettingsTab(settingsTab); return; }
@@ -720,6 +785,8 @@ function setMessage(text, error = false) {
   const box = $('message');
   $('message-text').textContent = text || '';
   $('message-view-log').hidden = !error || !text;
+  renderOpenglOffer();
+  renderCloseGameOffer();
   box.hidden = !text;
   box.classList.toggle('error', error);
   if (text && error) {
@@ -1339,6 +1406,9 @@ function refresh(data) {
   $('graphicsPreset').value = config.settings.graphicsPreset || 'custom';
   renderPreset();
   renderCrashReports(data.crashReports);
+  if (data.openglOffer) { openglOffer = data.openglOffer; renderOpenglOffer(); }
+  if (data.closeGameOffer) { closeGameOffer = data.closeGameOffer; renderCloseGameOffer(); }
+  if (data.discNotice) showDiscNotice(data.discNotice);
   if (data.reportOffer) showReportOffer(data.reportOffer);
   if (data.directPlayFailure && data.directPlayFailure !== directPlayShown) setMessage(directPlayShown = data.directPlayFailure, true);
   renderTheme();
@@ -1368,6 +1438,7 @@ function refresh(data) {
   renderUsum(data);
   renderModelSources(data);
   renderDependents(Boolean(data.active));
+  if (settingNotices.size) renderSettingDots();
   $('open-setup-guide').disabled = Boolean(data.active);
   // the disc and ROM's checks, and the game set up, as the open guide says them
   if ($('setup-guide').open) renderGuide();
@@ -1377,8 +1448,8 @@ function refresh(data) {
 }
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
-const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
+const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'pronouns', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
+const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'mints', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1481,6 +1552,12 @@ $('reset-game-source').addEventListener('click', () => {
 async function sync() { refresh(await window.colo.state()); }
 // The game's own Settings screen changed some while it runs (main.js keepGameSettings): show them
 window.colo.onSettingsChanged(() => sync().catch(showError));
+// How far the Pokémon's walks are, below their switch (main.js ensureWalks)
+window.colo.onWalks?.(status => {
+  const line = $('follower-progress');
+  line.hidden = !status;
+  if (status) line.textContent = status.reading ? `Reading the walks from your 3DS ROM: ${status.done} of ${status.total} Pokémon.` : `Making your Pokémon's walks: ${status.done} of ${status.total}.`;
+});
 
 function renderMacTools(tools) {
   const requirements = (tools.requirements || []).filter(item => !tools.managed || !item.package);
@@ -1666,6 +1743,11 @@ function renderExclusiveResolutions(chosen) {
 
 // Choices that only matter with another one on are dimmed until then.
 function renderDependents(busy = false) {
+  const english = $('language').value === 'en';
+  $('pronouns').disabled = busy || !english;
+  $('pronouns-note').textContent = english
+    ? 'Changes how people refer to your hero in both stories, including family terms like “brother”.'
+    : 'Disabled. Pronouns are available only when the game language is English.';
   // which controller's prompts Automatic switches to
   $('promptPad').disabled = busy || $('buttonPrompts').value !== 'auto';
   $('battleSpeed').disabled = busy || $('skipBattleAnimations').checked;
@@ -2388,6 +2470,7 @@ function showReportOffer(offer) {
     : 'Sending the logs to the developers helps them find and fix it. Nothing is sent unless you choose Send logs.';
   $('report-logs-error').hidden = !offer.message;
   $('report-logs-error').textContent = offer.message || '';
+  renderOpenglOffer();
   $('report-logs-note').value = '';
   const [noteLabel, notePlaceholder] = REPORT_NOTE[offer.kind] || REPORT_NOTE.step;
   $('report-logs-note-label').textContent = noteLabel;
@@ -2443,6 +2526,68 @@ $('report-logs-send').addEventListener('click', async () => {
     $('report-logs-send').disabled = false;
   }
 });
+
+// Use OpenGL, after Vulkan lost the graphics device (main.js offerOpengl): a button beside the error it was offered for,
+// in the message and in Send logs.
+function renderOpenglOffer() {
+  const offeredFor = text => Boolean(openglOffer && text === openglOffer.message);
+  for (const id of ['message-opengl', 'report-logs-use-opengl']) $(id).textContent = openglOffer?.again ? 'Use OpenGL and play again' : 'Use OpenGL';
+  $('message-opengl').hidden = !offeredFor($('message-text').textContent);
+  $('report-logs-opengl').hidden = !offeredFor(reportOffer?.message);
+}
+async function useOpengl() {
+  const offer = openglOffer;
+  if (!offer) return;
+  openglOffer = current.openglOffer = null;
+  if ($('report-logs').open) $('report-logs').close();
+  setMessage('');
+  try { refresh(await window.colo.useOpengl(offer.id)); }
+  catch (error) { showError(error); return; }
+  if (offer.again) await action(offer.again);
+  else setMessage('The game now draws with OpenGL.');
+}
+$('message-opengl').addEventListener('click', useOpengl);
+$('report-logs-use-opengl').addEventListener('click', useOpengl);
+window.colo.onOpenglOffer(offer => {
+  openglOffer = offer;
+  if (current) current.openglOffer = offer;
+  renderOpenglOffer();
+});
+
+// Close the old game, after Play found the game still running from before (main.js offerCloseGame): a button beside
+// that error, which ends the old game and plays.
+function renderCloseGameOffer() {
+  $('message-close-game').hidden = !(closeGameOffer && $('message-text').textContent === closeGameOffer.message);
+}
+$('message-close-game').addEventListener('click', async () => {
+  const offer = closeGameOffer;
+  if (!offer) return;
+  closeGameOffer = current.closeGameOffer = null;
+  setMessage('');
+  try { refresh(await window.colo.closeOldGame(offer.id)); }
+  catch (error) { showError(error); return; }
+  if (offer.again) await action(offer.again);
+  else setMessage('The game from before is closed.');
+});
+window.colo.onCloseGameOffer(offer => {
+  closeGameOffer = offer;
+  if (current) current.closeGameOffer = offer;
+  renderCloseGameOffer();
+});
+
+// A modified disc (main.js checkDisc): said once, in the message box when nothing else is in it (else at the next
+// refresh), and not again for that disc.
+function showDiscNotice(notice) {
+  if (!notice || !$('message').hidden) return;
+  setMessage(notice.message);
+  if (current?.discNotice?.key === notice.key) current.discNotice = null;
+  window.colo.discNoticeSeen(notice.key).catch(() => {});
+}
+window.colo.onDiscNotice(notice => {
+  if (current) current.discNotice = notice;
+  showDiscNotice(notice);
+});
+
 $('send-logs').addEventListener('click', () => window.colo.manualReportOffer().then(showReportOffer).catch(showError));
 window.colo.onReportOffer(offer => showReportOffer(offer));
 $('get-installer').addEventListener('click', () => window.colo.openReleasesPage().catch(showError));
@@ -2583,7 +2728,7 @@ const GUIDE_PAGES = [
 // each switch, with the game feature it needs
 const GUIDE_GENERATIONS = { generation4Pokemon: 'generations', generation6Pokemon: 'generations', generation7Pokemon: 'generations' };
 const GUIDE_RANDOMIZER = { randomizer: 'randomizer', randomizerShadow: 'randomizer', randomizerStarters: 'randomizer', randomizerTrainers: 'randomizer', randomizerGifts: 'randomizer' };
-const GUIDE_EXTRAS = { expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
+const GUIDE_EXTRAS = { pokemonFollow: 'follower', expAll: 'expAll', healAfterBattle: 'healAfterBattle', infiniteTms: 'infiniteTms', skipMovies: 'skipMovies', chooseHero: 'playAs', chooseStarters: 'starters', moveRelearner: 'moveRelearner', coop: 'coop' };
 const GUIDE_SWITCHES = { ...GUIDE_GENERATIONS, ...GUIDE_RANDOMIZER, ...GUIDE_EXTRAS };
 const GUIDE_RULES = ['3', '4', '6', '7'];
 const guideRules = () => GUIDE_RULES.find(rules => $(`guide-rules-${rules}`).checked) || '3';
@@ -3567,4 +3712,8 @@ window.coloGamepadNav.start({
 });
 window.colo.windowState().then(renderWindowState).catch(showError);
 setInterval(() => { if (current?.active) renderActivity(current.active); }, 1000);
-sync().then(() => { for (const line of current.logs) appendLog(line); if (!showPathProblem()) return showWhatsNew(); }).catch(showError);
+sync().then(() => {
+  watchNewSettings(current.newSettings);
+  for (const line of current.logs) appendLog(line);
+  if (!showPathProblem()) return showWhatsNew();
+}).catch(showError);

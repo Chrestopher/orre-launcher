@@ -204,6 +204,18 @@ test('the shiny settings are on unless turned off, and on leaves them to the gam
   }
 });
 
+test('Smarter trainers changes decisions independently of team generation in both games', () => {
+  for (const game of ['colosseum', 'xd']) {
+    const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
+    assert.equal(env({}).COLO_SMART_TRAINERS, undefined);
+    assert.equal(env({ smartTrainers: true }).COLO_SMART_TRAINERS, '1');
+    assert.equal(env({ smartTrainers: true }).COLO_DIFFICULTY, undefined);
+    const both = env({ smartTrainers: true, difficultySets: true });
+    assert.equal(both.COLO_SMART_TRAINERS, '1');
+    assert.equal(both.COLO_DIFFICULTY, '0:0:0:0:0:1');
+  }
+});
+
 test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_SHINY_ODDS;
@@ -463,6 +475,12 @@ test('Battle lighting is on unless turned off, in Colosseum and XD', () => {
   delete process.env.COLO_BATTLE_LIGHT;
   try {
     assert.equal(port.normalizeSettings({}).battleLighting, true);
+    // the Pokémon that follows the player: off unless turned on, in both games
+    assert.equal(port.normalizeSettings({}).pokemonFollow, false);
+    assert.equal(env({}).COLO_FOLLOWER, undefined);
+    assert.equal(env({}, { game: 'xd' }).COLO_FOLLOWER, undefined);
+    assert.equal(env({ pokemonFollow: true }).COLO_FOLLOWER, '1');
+    assert.equal(env({ pokemonFollow: true }, { game: 'xd' }).COLO_FOLLOWER, '1');
     assert.equal(env({}).COLO_BATTLE_LIGHT, undefined, 'unset is on in the game');
     assert.equal(env({ battleLighting: false }).COLO_BATTLE_LIGHT, '0');
     assert.equal(env({ battleLighting: false }, { game: 'xd' }).COLO_BATTLE_LIGHT, '0');
@@ -549,6 +567,21 @@ test('Premier Balls for any ten balls are on unless turned off, in both games; o
     assert.equal(env({ premierBalls: false }, 'xd').COLO_PREMIER_BALLS, undefined);
   } finally {
     if (saved !== undefined) process.env.COLO_PREMIER_BALLS = saved;
+  }
+});
+
+test('nature mints are on unless turned off, in both games, whatever the battle rules', () => {
+  const saved = process.env.COLO_MINTS;
+  delete process.env.COLO_MINTS;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).mints, true);
+    assert.equal(env({}).COLO_MINTS, '1');
+    assert.equal(env({}, 'xd').COLO_MINTS, '1', 'XD too');
+    assert.equal(env({ mints: false }).COLO_MINTS, undefined, 'off: no mints in the game');
+    assert.equal(env({ mints: false }, 'xd').COLO_MINTS, undefined);
+  } finally {
+    if (saved !== undefined) process.env.COLO_MINTS = saved;
   }
 });
 
@@ -747,6 +780,37 @@ test('builds run the launcher\'s script, through MSYS2\'s shell on Windows', t =
   assert.equal(windows.command, path.join(msys, 'usr', 'bin', 'bash.exe'));
   assert.equal(windows.env.MSYSTEM, 'MINGW64');
   assert.throws(() => port.buildCommand('C:\\game', 'win32', { MSYS2_ROOT: path.join(root, 'none') }), /build tools are missing/);
+});
+
+test('Windows build retries reach the single-job settings that worked on the portable launcher for both games', async t => {
+  const { buildSteadily } = require('../src/build-tools');
+  const msys = path.join(temporary(t), 'msys64');
+  fs.mkdirSync(path.join(msys, 'usr', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(msys, 'usr', 'bin', 'bash.exe'), '');
+  const base = { MSYS2_ROOT: msys, Path: 'C:\\WINDOWS' };
+  for (const game of ['colosseum', 'xd']) {
+    const attempts = [];
+    await buildSteadily(async jobs => {
+      const env = port.buildCommand('C:\\game', 'win32', { ...base, JOBS: String(jobs) }, game).env;
+      attempts.push([env.JOBS, env.PYTHON]);
+      assert.equal(env.COLO_GAME, game === 'xd' ? 'xd' : undefined);
+      if (jobs > 1) throw Object.assign(new Error('GCC crashed'), {
+        output: [`C:/tools/include/avxintrin.h:${1151 + jobs}:1: internal compiler error: Segmentation fault`]
+      });
+    }, { jobs: 21 });
+    assert.deepEqual(attempts, [
+      ['21', 'python3 -X utf8 -X cpu_count=21'],
+      ['6', 'python3 -X utf8 -X cpu_count=6'],
+      ['2', 'python3 -X utf8 -X cpu_count=2'],
+      ['1', 'python3 -X utf8 -X cpu_count=1']
+    ]);
+  }
+  const custom = { ...base, PYTHON: 'python -B', JOBS: '2' };
+  assert.equal(port.buildCommand('C:\\game', 'win32', custom).env.PYTHON, 'python -B -X cpu_count=2');
+  assert.equal(custom.PYTHON, 'python -B');
+  assert.equal(port.buildCommand('/game', 'linux', custom).env.PYTHON, 'python -B');
+  for (const JOBS of [undefined, '0', '2 -c unexpected'])
+    assert.equal(port.buildCommand('C:\\game', 'win32', { ...base, JOBS }).env.PYTHON, undefined);
 });
 
 test('the texture installer gets the pinned pack', () => {
