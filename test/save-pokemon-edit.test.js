@@ -13,6 +13,7 @@ const edit = require('../src/save-pokemon-edit');
 const teamSets = require('../src/team-sets');
 const saveImport = require('../src/save-import');
 const tradeConvert = require('../src/trade-convert');
+const pokemonSize = require('../src/pokemon-size');
 const { summary: tradeSummary } = require('../src/online-trades');
 
 const utf16 = (bytes, offset, value) => Buffer.from(value, 'utf16le').swap16().copy(bytes, offset);
@@ -759,6 +760,34 @@ test('a forced variant (the editor\'s Variant) goes in the Pokémon\'s last byte
   assert.deepEqual([...x.subarray(0xc1, 0xc4)], [0x46, 0x56, 3]);
   assert.equal(edit.variantOf(x, 'xd'), 3);
   assert.equal(edit.variantOf(Buffer.alloc(0x138), 'colosseum'), null);
+});
+
+test('a size of its own (the editor\'s Size) is kept with the Pokémon, and one without keeps its size through a new nature', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ species: 25, nickname: 'PIKACHU', rnd: 0x12345678 })] }]);
+  const where = { area: 'party', box: 0, slot: 0 };
+  let { copies } = sp.cardCopies(dir, 'colosseum');
+  let opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.size, null);
+  // a new nature is a new personality: the size it had is written down, so it looks the same in battle
+  const nature = (opened.pokemon.nature + 1) % 25;
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { nature }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.nature, nature);
+  assert.notEqual(opened.pokemon.rnd, 0x12345678);
+  assert.equal(opened.pokemon.size, pokemonSize.fromPersonality(0x12345678));
+  // one chosen, and back to its personality's
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { size: 173 }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.size, 173);
+  assert.deepEqual([...sp.slotAt(copies[0].ctx, opened.place).bytes.subarray(0x132, 0x135)], [0x53, 0x5a, 173]);   // 'S' 'Z'
+  assert.equal(opened.pokemon.variant, null, 'the variant\'s bytes are its own');
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { size: null }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.size, null);
 });
 
 test('moves dragged into another order are saved in it, each with its own PP and PP Ups, in Colosseum and XD', t => {

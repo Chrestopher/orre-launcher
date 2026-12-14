@@ -1,11 +1,13 @@
 'use strict';
 
 const { BALLS } = require('./balls');
+const pokemonSize = require('./pokemon-size');
 // Online Trades: a traded Pokémon made the receiver's game's (shadowtrade-work/research-trade-conversion.md). Colosseum
 // keeps a Pokémon in 0x138 bytes and XD in 0xC4, the same fields laid out apart (as each game's own GBA trade moves
 // them). read() takes either into one form, in Colosseum's numbering; problems() says what would keep the receiver's
 // game from taking it; write() lays it out as the receiver's game has it. Always written afresh from the fields, so
-// what a save holds that no field is (leftover memory in Colosseum's 0xFC-0x137 and XD's spare bytes) never travels,
+// what a save holds that no field is (leftover memory in Colosseum's 0xFC-0x137 and XD's spare bytes) never travels
+// (but for the size the Pokémon editor gave it, src/pokemon-size.js, which goes with it),
 // and with no Shadow id: a purified Pokémon keeps its old one, which in the receiver's save would be another Pokémon's.
 //
 // Numbers: species, moves and held items are the same in both games for the third generation's (species 1-411, moves
@@ -96,7 +98,8 @@ function read(game, bytes) {
     event: x ? b.readUInt32BE(0x30) !== 0 : b[0xfb] !== 0,
     shadowId: b.readUInt16BE(x ? 0xba : 0xd8),
     // a Shadow now, as far as the bytes say (Colosseum: its heart gauge; XD's is in the save's record: save-pokemon.js)
-    shadowNow: !x && b.readUInt16BE(0xd8) !== 0 && b.readInt32BE(0xdc) >= 0
+    shadowNow: !x && b.readUInt16BE(0xd8) !== 0 && b.readInt32BE(0xdc) >= 0,
+    size: pokemonSize.storedOf(b, game)   // (null: its personality's)
   };
   p.nicknameText = text(p.nickname);
   return p;
@@ -195,6 +198,7 @@ function write(game, p) {
   // the trainer's data row 0 and the Shadow id 0 (Buffer.alloc); Colosseum's heart gauge as a Pokémon never a Shadow has it
   if (!x) b.writeInt32BE(-100, 0xdc);
   b.writeUInt32BE(p.event ? 1 : 0, x ? 0x30 : 0xf8);
+  pokemonSize.writeStored(b, game, p.size);
   return b;
 }
 

@@ -1716,12 +1716,16 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .pe-pp-ups { flex: none; width: auto; min-width: 88px; padding: 6px 8px; border: 1px solid var(--tb-line); border-radius: 8px; background: var(--tb-panel); color: inherit; font: inherit; font-size: 11px; font-weight: 650; }
 .dark .pe-pp-ups { background: var(--tb-panel); color: #f1e4ed; }
 .pe-item-clear { opacity: 1; }
+.pe-row-forms { grid-template-columns: 1fr 1fr minmax(170px, .9fr); }
+.pe-size { display: flex; align-items: center; gap: 6px; }
+.pe-size .online-input { width: 84px; }
 .tb-move.pe-shadow-move input:disabled { opacity: .85; font-weight: 700; cursor: default; }
 .pokemon-editor .tb-foot .helper { color: var(--tb-muted); }
 .pokemon-editor .tb-foot .pe-error { color: #b63226; font-weight: 650; }
 .dark .pokemon-editor .tb-foot .pe-error { color: #ffb3a8; }
 @media (max-width: 1060px) {
   .pe-row-identity { grid-template-columns: 1fr 1fr 1fr; }
+  .pe-row-forms { grid-template-columns: 1fr 1fr; }
 }
 .pokemon-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pokemon-form label { font-weight: 600; }

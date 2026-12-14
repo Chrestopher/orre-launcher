@@ -3,6 +3,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const T = window.coloTeamSets;
+  const P = window.coloPokemonSize;
   const LIST_LIMIT = 700;
   const SHEDINJA = 303;
   const message = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -299,6 +300,25 @@
       : 'Choose your 3DS ROM under Settings → Later generations for the looks of this Pokémon\'s forms.';
     variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); drawPortrait(); });
 
+    // Size: how big it is drawn in battle (src/pokemon-size.js), the size its personality gives it or one you choose
+    const size = el('input', { className: 'online-input tb-number', type: 'number', min: P.LOWEST / 100, max: P.HIGHEST / 100, step: 0.01 });
+    size.setAttribute('aria-label', 'Size');
+    const sizeNatural = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Natural', title: 'Back to the size its personality gives it' });
+    const sizeDoc = el('small', { className: 'tb-doc' });
+    const showSize = () => {
+      const scale = draft.size ?? P.fromPersonality(draft.rnd);
+      size.value = (scale / 100).toFixed(2);
+      sizeNatural.disabled = draft.size === null;
+      sizeDoc.textContent = `${P.nameOf(scale)}${draft.size === null ? ', its natural size' : ''}. Shown in battle with Pokémon sizes on (Settings → Randomizer).`;
+    };
+    size.addEventListener('change', () => {
+      const scale = Math.round(Number(size.value) * 100);
+      if (size.value !== '' && Number.isFinite(scale)) draft.size = Math.max(P.LOWEST, Math.min(P.HIGHEST, scale));
+      showSize();
+    });
+    sizeNatural.addEventListener('click', () => { draft.size = null; showSize(); });
+    showSize();
+
     const changeBtn = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Change Pokémon' });
     if (draft.shadow) {
       changeBtn.disabled = true;
@@ -367,7 +387,8 @@
       field('Ability', ability, abilityDoc, 'tb-wide'));
     const looksRow = el('div', { className: 'tb-row tb-row-traits pe-row-forms' },
       field('Form', form, el('small', { className: 'tb-doc', textContent: family ? 'A form with stats of its own: its stats are worked out again.' : '' }), 'tb-wide'),
-      field('Variant', variant, el('small', { className: 'tb-doc', textContent: looks.length ? 'Its look in the game, kept whatever its gender.' : '' }), 'tb-wide'));
+      field('Variant', variant, el('small', { className: 'tb-doc', textContent: looks.length ? 'Its look in the game, kept whatever its gender.' : '' }), 'tb-wide'),
+      field('Size', el('span', { className: 'pe-size' }, size, sizeNatural), sizeDoc, 'tb-wide'));
     identity.querySelector('.tb-identity-main').append(traits, looksRow);
 
     // Moves
@@ -777,7 +798,8 @@
           evs: draft.evs,
           ivs: draft.ivs,
           moves: draft.moves.map(m => (m.shadow ? { shadow: true, rawId: m.rawId } : { id: m.id, ppUps: m.ppUps || 0 })),
-          variant: draft.variant
+          variant: draft.variant,
+          size: draft.size
         }
       });
       saving = false;
@@ -840,7 +862,9 @@
       shadow: pokemon.shadow,
       shadowId: pokemon.shadowId,
       edited: Boolean(pokemon.edited),
-      variant: pokemon.variant ?? null
+      variant: pokemon.variant ?? null,
+      size: pokemon.size ?? null,
+      rnd: pokemon.rnd
     };
     session = { game: data.game, boxName: data.boxName, place: data.place, identity: data.identity, draft, catalog, byId, packById, moveById, itemById, onSaved };
     view = 'set';
