@@ -813,6 +813,85 @@ function fillValues(html) {
   return holder.innerHTML;
 }
 
+// ---- a move slot's list ----
+// The page's own list with a search, in place of the <select>'s: that one takes every key while it's open, so
+// Backspace never reached the page. Backspace on an empty search empties the slot (its "—"). The <select> keeps the value.
+const MOVE_SLOT = 'select[data-field="moves"], select[data-field="shadowMoves"]';
+let movePicker = null;   // { select, box }
+function closeMovePicker(refocus = true) {
+  if (!movePicker) return;
+  const { select, box } = movePicker;
+  movePicker = null;
+  box.remove();
+  if (refocus) select.focus();
+}
+function setMoveSlot(select, value) {
+  closeMovePicker();
+  if (select.value === value) return;
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function openMovePicker(select) {
+  closeMovePicker(false);
+  const box = document.createElement('div');
+  box.className = 'se-move-list';
+  box.innerHTML = `<input class="pokedex-search" type="text" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="se-move-rows" placeholder="Search moves" spellcheck="false" autocomplete="off" aria-label="Search ${escape(select.getAttribute('aria-label'))}"><div id="se-move-rows" role="listbox"></div>`;
+  const search = box.firstElementChild, rows = box.lastElementChild;
+  const choices = [...select.options].filter(option => !option.disabled).map(option => ({ option, name: option.text.toLowerCase() }));
+  let shown = [], active = 0;
+  const highlight = i => {
+    rows.children[active]?.classList.remove('active');
+    active = i;
+    const row = rows.children[i];
+    row?.classList.add('active');
+    row?.scrollIntoView({ block: 'nearest' });
+    if (row?.id) search.setAttribute('aria-activedescendant', row.id); else search.removeAttribute('aria-activedescendant');
+  };
+  // (the moves starting with the search first, then those with it further in)
+  const render = () => {
+    const q = search.value.trim().toLowerCase(), matches = choices.filter(choice => choice.name.includes(q));
+    shown = [...matches.filter(choice => choice.name.startsWith(q)), ...matches.filter(choice => !choice.name.startsWith(q))].map(choice => choice.option);
+    rows.innerHTML = shown.length ? shown.map((option, i) => `<div class="tb-list-row" id="se-move-${i}" role="option" data-i="${i}">${escape(option.text)}</div>`).join('')
+      : '<p class="helper tb-empty">Nothing matches that.</p>';
+    active = 0;
+    highlight(q ? 0 : Math.max(0, shown.indexOf(select.selectedOptions[0])));
+  };
+  const rowAt = event => event.target.closest('.tb-list-row')?.dataset.i;
+  search.addEventListener('input', render);
+  search.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      highlight(Math.max(0, Math.min(shown.length - 1, active + step)));
+    } else if (event.key === 'Enter' && shown[active]) setMoveSlot(select, shown[active].value);
+    else if (event.key === 'Backspace' && !search.value) setMoveSlot(select, '0');
+    else if (event.key === 'Escape') closeMovePicker();
+    else return;
+    event.preventDefault();
+  });
+  // (a row's mousedown keeps the focus here, so a blur is a click or Tab elsewhere)
+  search.addEventListener('blur', () => { if (movePicker?.box === box) closeMovePicker(false); });
+  rows.addEventListener('mousedown', event => {
+    event.preventDefault();
+    const i = rowAt(event);
+    if (i !== undefined) setMoveSlot(select, shown[i].value);
+  });
+  rows.addEventListener('mousemove', event => {
+    const i = rowAt(event);
+    if (i !== undefined && Number(i) !== active) highlight(Number(i));
+  });
+  // Under the slot, or over it where there's more room above
+  const slot = select.getBoundingClientRect(), below = innerHeight - slot.bottom - 12, above = slot.top - 12;
+  box.style.left = `${Math.min(slot.left, innerWidth - 260)}px`;
+  box.style.width = `${Math.max(slot.width, 240)}px`;
+  box.style.maxHeight = `${Math.min(340, Math.max(below, above))}px`;
+  if (below >= 240 || below >= above) box.style.top = `${slot.bottom + 4}px`;
+  else box.style.bottom = `${innerHeight - slot.top + 4}px`;
+  $('story-detail').append(box);
+  movePicker = { select, box };
+  render();
+  search.focus();
+}
+
 // ---- a Shadow Pokémon ----
 function shadowHtml(id) {
   const shadow = state.data.shadows[id];
@@ -1241,19 +1320,20 @@ function wire() {
     else if (event.target.matches('.se-add-item')) shopPick = Number(event.target.value);
     else if (!event.target.closest('[data-shop]')) onTrainerChange(event);
   });
-  // Backspace on a move slot with no type-ahead search under way empties the slot (its "—")
-  // (Chromium's own search forgets what was typed a second after the last letter)
-  let typedAt = 0;
-  $('story-detail').addEventListener('keydown', event => {
-    const select = event.target;
-    if (!select.matches('select[data-field="moves"], select[data-field="shadowMoves"]') || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.key.length === 1) { typedAt = event.timeStamp; return; }
-    if (event.key !== 'Backspace' || event.timeStamp - typedAt < 1000) return;
+  // A move slot opens the page's own list (openMovePicker), not the <select>'s
+  $('story-detail').addEventListener('mousedown', event => {
+    const select = event.button === 0 && event.target.closest(MOVE_SLOT);
+    if (!select) return;
     event.preventDefault();
-    if (select.value === '0') return;
-    select.value = '0';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    select.focus();
+    openMovePicker(select);
   });
+  $('story-detail').addEventListener('keydown', event => {
+    if (!event.target.matches(MOVE_SLOT) || !(event.key === ' ' || event.key === 'Enter' || event.key === 'F4' || (event.altKey && event.key === 'ArrowDown'))) return;
+    event.preventDefault();
+    openMovePicker(event.target);
+  });
+  $('story-detail').addEventListener('scroll', () => closeMovePicker(false));
   $('story-detail').addEventListener('click', onDetailClick);
   $('story-version').addEventListener('change', event => selectVersion(event.target.value));
   $('story-name').addEventListener('input', event => {
