@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "In the Story editor, a move slot opens a list you can search: type to find a move, and press Backspace with the search empty to clear the slot.",
+      "In the move selector of the Story editor, pressing Backspace on an empty search will clear the move.",
       "Fixed Windows builds still running too many compilers at the last stage after a crash, and added a final retry with one job at a time.",
       "Run Make assets again to add the 3DS reveal animations and cries for all 48 Mega Evolutions and both Primal forms.",
       "Choose He, She or They under Customize → Pronouns to change how people refer to your hero in both games’ English dialogue, including family terms like “brother” and “son”.",
