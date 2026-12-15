@@ -160,6 +160,23 @@ def make_forms(n, folder, lines):
         os.makedirs(os.path.join(folder, FORMS), exist_ok=True)
         with open(os.path.join(folder, FORMS, 'forms.json'), 'w', encoding='utf-8') as f:
             json.dump(listing, f, indent=2, ensure_ascii=False)
+        drop_unlisted(os.path.join(folder, FORMS), {entry['folder'] for entry in listing})
+
+
+def drop_unlisted(forms, listed):
+    """Removes form folders the listing no longer has: ones an older converter named otherwise (a Sun or Moon ROM's
+    forms were named after other text, the folder too). Only a folder holding nothing but this converter's files."""
+    ours = set(FORM_FILES) | {'cry.wav'}
+    for key in os.listdir(forms):
+        sub = os.path.join(forms, key)
+        if key in listed or not os.path.isdir(sub) or os.path.islink(sub):
+            continue
+        files = os.listdir(sub)
+        if any((name[:-5] if name.endswith('.part') else name) not in ours or not os.path.isfile(os.path.join(sub, name)) for name in files):
+            continue
+        for name in files:
+            os.remove(os.path.join(sub, name))
+        os.rmdir(sub)
 
 
 def pokemon_json(game, number, folders):
