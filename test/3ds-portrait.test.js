@@ -126,6 +126,6 @@ test('3DS pictures: every Pokémon posed by hand is made again for players who h
 import json, poses
 print(json.dumps(dict(posed=sorted(poses.PICTURES), remade=json.load(open(sys.argv[1] + '/remade.json', encoding='utf-8'))['remade'])))
 `));
-  const since = new Set(Object.entries(remade).filter(([version]) => Number(version) >= 35).flatMap(([, numbers]) => numbers));
+  const since = new Set(Object.entries(remade).filter(([version]) => Number(version) >= 36).flatMap(([, numbers]) => numbers));
   assert.deepEqual(posed.filter(number => !since.has(number)), []);
 });
