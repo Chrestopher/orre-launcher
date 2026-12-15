@@ -28,6 +28,14 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Fixed the Realgam Tower Game Corner screens freezing with fast-forward on, so the clerk’s menu can be moved with the stick and D-pad again.",
+      "Fixed Mind Blown costing its user half its HP for each Pokémon it hit; it now costs half once per use, even when it misses.",
+      "Fixed a disguised Zoroark’s HP box icon and name changing to another Pokémon after its partner fainted in a double battle.",
+      "Fixed Heal after each battle not healing your party after Miror B.’s first battle at XD’s Cave Poké Spot and Zook’s two battles.",
+      "Fixed randomized gifts such as DUKING’s Plusle being called a different Pokémon in each line of the story as your party changed.",
+      "The randomizer no longer gives Alola forms unless Generation 7 is turned on.",
+      "Fixed Save anywhere refusing to save after a scene had already finished until you left the area, and in online co-op after following the other player through a door.",
+      "Fixed online co-op fighting a trainer you beat together a second or third time when the other player met them again right after the battle.",
       "Fixed Colosseum crashing when you highlighted a Fairy-type Pokémon on the Battle Mode team selection screen, where Fairy-type moves now show their icon too.",
       "Fixed the Realgam Tower clerk’s menu skipping to Cancel if you held Up while talking, and made it work with the D-pad or either stick.",
       "Fixed Windows covering Colosseum and XD in white and calling them Not Responding after you tabbed out or minimised the game while it kept running, which could close it.",
