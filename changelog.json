@@ -30,6 +30,7 @@
     ],
     "game": [
       "Both games retry a timed-out disc read once, and Colosseum checks for unreadable game archives before loading them to prevent crashes at startup or in battle.",
+      "Fixed Colosseum crashing when you highlighted a Fairy-type Pokémon on the Battle Mode team selection screen, where Fairy-type moves now show their icon too.",
       "Fixed the Realgam Tower clerk’s menu skipping to Cancel if you held Up while talking, and made it work with the D-pad or either stick.",
       "Fixed Windows covering Colosseum and XD in white and calling them Not Responding after you tabbed out or minimised the game while it kept running, which could close it.",
       "Fixed the game stopping with \"the graphics driver stopped and reset\" on graphics with little memory of their own, such as Intel graphics, when the HD texture packs are on.",
