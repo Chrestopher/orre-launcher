@@ -26,6 +26,7 @@ import traceback
 
 import convert
 import cries
+import poses
 import rom3ds
 import usumdata
 
@@ -262,7 +263,7 @@ def make_one(n):
     drawn = {}
     if need_normal and need_shiny:
         first, second = convert.convert_pair(slot_data, folders[n], folders[n] + '_rare', log=quiet, portraits=drawn,
-                                             bake=n >= BAKED_FROM)
+                                             bake=n >= BAKED_FROM, posed=poses.PICTURES.get(n, (None, None)))
         made = [(model_path, first), (shiny_path, second)]
     elif need_normal:
         made = [(model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet, bake=n >= BAKED_FROM))]

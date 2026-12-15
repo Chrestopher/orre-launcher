@@ -92,3 +92,40 @@ print(json.dumps([window([(-1.0, 2.0), (1.0, 2.0)]), window([(-4.0, 4.0), (4.0, 
   assert.ok(Math.abs(wide[0] + wide[2] / 2 - (box[0] + box[2]) / 2) < 1e-9, 'across its middle');
   assert.ok(Math.abs(wide[1] + wide[2] * 0.95 - box[3]) < 1e-9, 'with its top at the top of the picture');
 });
+
+test('3DS pictures: a face picture can be cropped closer and drawn the other way round, leaving the body picture alone', { skip: !python }, () => {
+  const { windows, plain, mirrored, bodies } = JSON.parse(run(`
+import json, portrait
+from portrait import gftexture
+gftexture.encode_png = lambda width, height, rgba: (width, bytes(rgba))
+quad = lambda x, y, half, colour, **extra: dict(
+    vertices=[(x - half, y - half, 0.0), (x + half, y - half, 0.0), (x + half, y + half, 0.0), (x - half, y + half, 0.0)],
+    faces=[[0, 1, 2], [0, 2, 3]], normals=[(0.0, 0.0, 1.0)] * 6, uvs=[(0.0, 0.0)] * 6, image=None, wrap=('REPEAT', 'REPEAT'),
+    kind='opaque', lit=False, head=[0.0] * 4, flat=colour, cull=False, **extra)
+parts = [quad(0.0, 0.0, 5.0, (90, 90, 90, 255)), quad(-1.0, 2.0, 0.4, (250, 0, 0, 255), eye=True), quad(1.0, 2.0, 0.4, (0, 0, 250, 255), eye=True)]
+def drawn(**how):
+    layout = {}
+    body, face = portrait.render(parts, has_head=False, layout_cache=layout, **how)
+    return layout['face_window'], body[1], face
+usual, cropped, turned = drawn(), drawn(crop=(0.5, 0.1, -0.2)), drawn(mirror=True)
+rows = lambda face: [[list(face[1][(y * face[0] + x) * 4:(y * face[0] + x) * 4 + 3]) for x in range(face[0])] for y in range(0, face[0], 8)]
+print(json.dumps(dict(windows=[usual[0], cropped[0]], plain=rows(usual[2]), mirrored=rows(turned[2]),
+                      bodies=usual[1] == cropped[1] == turned[1])))
+`));
+  const [[x, y, side], [cx, cy, cside]] = windows, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} for ${b}`);
+  near(cside, side * 0.5);
+  near(cx + cside / 2, x + side / 2 + side * 0.1);
+  near(cy + cside / 2, y + side / 2 - side * 0.2);
+  assert.deepEqual(mirrored, plain.map(row => [...row].reverse()));
+  assert.notDeepEqual(mirrored, plain, 'the two eyes differ, so the picture does');
+  assert.ok(bodies);
+});
+
+test('3DS pictures: every Pokémon posed by hand is made again for players who have it already', { skip: !python }, () => {
+  const { posed, remade } = JSON.parse(run(`
+import json, poses
+print(json.dumps(dict(posed=sorted(poses.PICTURES), remade=json.load(open(sys.argv[1] + '/remade.json', encoding='utf-8'))['remade'])))
+`));
+  const since = new Set(Object.entries(remade).filter(([version]) => Number(version) >= 35).flatMap(([, numbers]) => numbers));
+  assert.deepEqual(posed.filter(number => !since.has(number)), []);
+});
