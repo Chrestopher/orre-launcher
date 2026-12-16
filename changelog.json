@@ -2,6 +2,8 @@
   "beta": {
     "launcher": [
       "In the move selector of the Story editor, pressing Backspace on an empty search will clear the move.",
+      "Fixed the Pokédex’s Look menu naming forms with Pokédex entries when the 3DS ROM is Sun or Moon, which also left Alola forms without their own models in the game. Run Make 3DS Pokémon assets again to fix them.",
+      "Fixed lists such as Held item and Moves in Edit Pokémon and the team builder closing when you drag their scrollbar.",
       "Fixed Windows builds still running too many compilers at the last stage after a crash, and added a final retry with one job at a time.",
       "Run Make assets again to add the 3DS reveal animations and cries for all 48 Mega Evolutions and both Primal forms.",
       "Choose He, She or They under Customize → Pronouns to change how people refer to your hero in both games’ English dialogue, including family terms like “brother” and “son”.",
@@ -29,6 +31,18 @@
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
     "game": [
+      "Fixed the opening music of a Colosseum round being cut off by the opponent’s first line when battle animations are sped up.",
+      "XD: with More Shadow Pokémon on, extra Shadow Pokémon you missed on teams you can skip, such as Aferd’s, the Hexagon Brothers’ and Zook’s, now go to Miror B. after you beat Gorigan, so you can still snag them from him at the Poké Spots.",
+      "Fixed the Realgam Tower Game Corner screens freezing with fast-forward on, so the clerk’s menu can be moved with the stick and D-pad again.",
+      "Fixed Mind Blown costing its user half its HP for each Pokémon it hit; it now costs half once per use, even when it misses.",
+      "Fixed a disguised Zoroark’s HP box icon and name changing to another Pokémon after its partner fainted in a double battle.",
+      "Fixed Heal after each battle not healing your party after Miror B.’s first battle at XD’s Cave Poké Spot and Zook’s two battles.",
+      "Fixed randomized gifts such as DUKING’s Plusle being called a different Pokémon in each line of the story as your party changed.",
+      "The randomizer no longer gives Alola forms unless Generation 7 is turned on.",
+      "Fixed Save anywhere refusing to save after a scene had already finished until you left the area, and in online co-op after following the other player through a door.",
+      "Fixed online co-op fighting a trainer you beat together a second or third time when the other player met them again right after the battle.",
+      "Fixed Colosseum crashing when you highlighted a Fairy-type Pokémon on the Battle Mode team selection screen, where Fairy-type moves now show their icon too.",
+      "Fixed the Realgam Tower clerk’s menu skipping to Cancel if you held Up while talking, and made it work with the D-pad or either stick.",
       "Fixed Windows covering Colosseum and XD in white and calling them Not Responding after you tabbed out or minimised the game while it kept running, which could close it.",
       "Fixed the game stopping with \"the graphics driver stopped and reset\" on graphics with little memory of their own, such as Intel graphics, when the HD texture packs are on.",
       "Fixed the game failing to build on Linux and macOS in a folder whose name has brackets, such as Pokemon Colosseum (USA).",
