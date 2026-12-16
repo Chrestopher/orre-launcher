@@ -160,7 +160,7 @@ faces = [('Eye', [(0, {'unit': 0, 'scale': (1.0, 1.0), 'translation': (0.0, 0.0)
 `;
 
 test('3DS pictures: a posed picture is its motion\'s frame, with the eyes it has there and without what it hides', { skip: !python }, () => {
-  const { usual, early, late, at, how } = JSON.parse(run(`${converter(['_portraits', '_face_offset', '_cell_value'])}${creature}
+  const { usual, early, late, at, how } = JSON.parse(run(`${converter(['_portraits', '_faces_moved', '_face_offset', '_cell_value'])}${creature}
 def draw(**how):
     scope['_portraits']({'skeleton': None}, None, meshes, geometry, bones, motions, idle, {'Fang'}, faces=faces, **how)
     return [p['uvs'] for p in drawn[-1][0]]

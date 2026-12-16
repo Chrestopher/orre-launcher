@@ -2448,11 +2448,9 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     slid = {}   # (mesh id, layer) -> how far its face's texture is slid for the pose's expression
     if pose is not None:
         uv = parsed_motions[pose[0]].get('uv') or {}
-        for mesh_id, layers in faces:
-            for layer, unit, key, _mirrored in layers:   # (its shift is for the game's matrices: here the UVs are read as they are)
-                channels = uv.get(key, {}).get(unit['unit'])
-                if channels is not None:
-                    slid[mesh_id, layer] = _face_offset(unit, channels, pose[1], 0.0)
+        for mesh_id, layers in _faces_moved(faces, lambda key, unit: uv.get(key, {}).get(unit), shifted=False):
+            for layer, offset in layers:
+                slid[mesh_id, layer] = offset(pose[1])
 
     def uvs_of(gi, layer):
         uvs, by = meshes[gi].uv_layers[layer].uvs, slid.get((geometry[gi][2]['id'], layer))
@@ -2958,9 +2956,10 @@ def _face_offset(unit, channels, frame, mirrored):
     return (u, v + mirrored)
 
 
-def _faces_moved(faces, channels_of, hold=False):
+def _faces_moved(faces, channels_of, hold=False, shifted=True):
     """The face layers channels_of(key, unit index) gives tracks for, as (mesh id, [(layer, offset(frame))]); `hold`
-    keeps the others too, where they rest."""
+    keeps the others too, where they rest. `shifted`: with a mirrored layer's shift (_face_layers), which the game's texture
+    matrices need; the menu pictures read the sheet without them."""
     out = []
     for mesh_id, layers in faces:
         moved = []
@@ -2968,7 +2967,7 @@ def _faces_moved(faces, channels_of, hold=False):
             channels = channels_of(key, unit['unit'])
             if channels is None and not hold:
                 continue
-            moved.append((layer, lambda frame, unit=unit, channels=channels, mirrored=mirrored:
+            moved.append((layer, lambda frame, unit=unit, channels=channels, mirrored=mirrored if shifted else 0.0:
                           _face_offset(unit, channels, frame, mirrored)))
         if moved:
             out.append((mesh_id, moved))
