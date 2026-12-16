@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "In the Story editor, a move slot now opens a list you can search, and Backspace with the search empty clears the move.",
       "Fixed the Pokédex’s Look menu naming forms with Pokédex entries when the 3DS ROM is Sun or Moon, which also left Alola forms without their own models in the game. Run Make 3DS Pokémon assets again to fix them.",
       "Fixed lists such as Held item and Moves in Edit Pokémon and the team builder closing when you drag their scrollbar.",
       "Fixed Windows builds still running too many compilers at the last stage after a crash, and added a final retry with one job at a time.",
