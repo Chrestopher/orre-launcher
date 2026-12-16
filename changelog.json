@@ -27,6 +27,7 @@
       "Fixed the launcher blaming antivirus or a long folder path when the build tools couldn't unpack because the drive was full: it now says which drive is full and to free up space on it.",
       "Fixed Send logs being offered when your drive was full: the launcher already says what to free up, so it no longer asks to send logs for it.",
       "Fixed Play saying the game was still running from before when nothing was left to close, as could happen on Windows right after the launcher opened. When the old game really is still running, the message says when it started, and Close the old game ends it and plays, even when you can't see its window.",
+      "The launcher retries a timed-out disc read in smaller steps so a slow drive is less likely to interrupt loading Pokémon packs or preparing character models.",
       "The launcher now tells you once when your disc isn't the original game but a modified one, such as a fan hack: the port is made for the original disc, and later generations' Pokémon, moves and other features may crash with a modified one. You can still play it.",
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
     ],
@@ -65,6 +66,7 @@
       "Fixed Pursuit losing its Dark type when it hits a Pokémon switching out.",
       "Fixed the game crashing at start on Windows with a large number of Pokémon packs.",
       "Fixed XD's Shadow Monitor crashing when sorted by location with a Shadow Pokémon in PC box 9 or later.",
+      "Both games retry a timed-out disc read once, and Colosseum checks for unreadable game archives before loading them to prevent crashes at startup or in battle.",
       "Fixed a crash in the starter picker and other Pokémon menus on some modified discs: a Pokémon picture missing from the disc is now left blank.",
       "The Mega Evolution effect's file is read the first time a Mega Evolution shows, not as the game starts, so it no longer takes memory in games without one.",
       "Smarter trainers now wait until Last Resort is ready and can use Beat Up, Surf or Discharge to help a partner with the right ability.",
