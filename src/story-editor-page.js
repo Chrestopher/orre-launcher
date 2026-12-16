@@ -863,28 +863,30 @@ function openMovePicker(select) {
       const step = event.key === 'ArrowDown' ? 1 : -1;
       highlight(Math.max(0, Math.min(shown.length - 1, active + step)));
     } else if (event.key === 'Enter' && shown[active]) setMoveSlot(select, shown[active].value);
-    else if (event.key === 'Backspace' && !search.value) setMoveSlot(select, '0');
+    // (a fresh press: one held to wipe the search repeats into the empty search)
+    else if (event.key === 'Backspace' && !event.repeat && !search.value) setMoveSlot(select, '0');
     else if (event.key === 'Escape') closeMovePicker();
     else return;
     event.preventDefault();
   });
-  // (a row's mousedown keeps the focus here, so a blur is a click or Tab elsewhere)
+  // (a press on the list keeps the focus here, so a blur is a click or Tab elsewhere)
   search.addEventListener('blur', () => { if (movePicker?.box === box) closeMovePicker(false); });
-  rows.addEventListener('mousedown', event => {
+  box.addEventListener('mousedown', event => {
+    if (event.target === search) return;
     event.preventDefault();
     const i = rowAt(event);
-    if (i !== undefined) setMoveSlot(select, shown[i].value);
+    if (event.button === 0 && i !== undefined) setMoveSlot(select, shown[i].value);
   });
   rows.addEventListener('mousemove', event => {
     const i = rowAt(event);
     if (i !== undefined && Number(i) !== active) highlight(Number(i));
   });
   // Under the slot, or over it where there's more room above
-  const slot = select.getBoundingClientRect(), below = innerHeight - slot.bottom - 12, above = slot.top - 12;
+  const slot = select.getBoundingClientRect(), below = innerHeight - slot.bottom - 12, above = slot.top - 12, under = below >= 240 || below >= above;
   box.style.left = `${Math.min(slot.left, innerWidth - 260)}px`;
   box.style.width = `${Math.max(slot.width, 240)}px`;
-  box.style.maxHeight = `${Math.min(340, Math.max(below, above))}px`;
-  if (below >= 240 || below >= above) box.style.top = `${slot.bottom + 4}px`;
+  box.style.maxHeight = `${Math.min(340, under ? below : above)}px`;
+  if (under) box.style.top = `${slot.bottom + 4}px`;
   else box.style.bottom = `${innerHeight - slot.top + 4}px`;
   $('story-detail').append(box);
   movePicker = { select, box };
@@ -1325,11 +1327,15 @@ function wire() {
     const select = event.button === 0 && event.target.closest(MOVE_SLOT);
     if (!select) return;
     event.preventDefault();
+    if (movePicker?.select === select) { closeMovePicker(); return; }
     select.focus();
     openMovePicker(select);
   });
   $('story-detail').addEventListener('keydown', event => {
-    if (!event.target.matches(MOVE_SLOT) || !(event.key === ' ' || event.key === 'Enter' || event.key === 'F4' || (event.altKey && event.key === 'ArrowDown'))) return;
+    if (!event.target.matches(MOVE_SLOT)) return;
+    // The keys that open a <select>'s own list: on a Mac, Up and Down do without Alt
+    const arrows = event.altKey || navigator.platform.startsWith('Mac') ? ['ArrowUp', 'ArrowDown'] : [];
+    if (![' ', 'Enter', 'F4', ...arrows].includes(event.key)) return;
     event.preventDefault();
     openMovePicker(event.target);
   });
