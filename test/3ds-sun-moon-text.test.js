@@ -51,14 +51,14 @@ print('ok')
 test('3DS models: a Sun or Moon ROM\'s Pokémon made before the text fix are made again, Ultra Sun\'s are not', () => {
   const models = fs.mkdtempSync(path.join(os.tmpdir(), 'usum-sunmoon-'));
   try {
-    for (const n of [52, 700]) {
+    for (const n of [52, 53]) {
       fs.mkdirSync(path.join(models, String(n)));
       fs.writeFileSync(path.join(models, String(n), 'models-version.txt'), '34\n');
     }
-    assert.deepEqual([...port.usumOutdated(models, [52, 700])], []);
-    assert.deepEqual([...port.usumOutdated(models, [52, 700], { sunMoon: true })].sort(), [52, 700]);
+    assert.deepEqual([...port.usumOutdated(models, [52, 53])], []);
+    assert.deepEqual([...port.usumOutdated(models, [52, 53], { sunMoon: true })].sort(), [52, 53]);
     fs.writeFileSync(path.join(models, '52', 'models-version.txt'), '35\n');
-    assert.deepEqual([...port.usumOutdated(models, [52, 700], { sunMoon: true })], [700]);
+    assert.deepEqual([...port.usumOutdated(models, [52, 53], { sunMoon: true })], [53]);
   } finally {
     fs.rmSync(models, { recursive: true, force: true });
   }
