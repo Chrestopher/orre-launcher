@@ -2294,11 +2294,11 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
 
 
 def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable, portrait_cache=None,
-               pose=None, faces=(), crop=None, mirror=False):
+               pose=None, faces=(), crop=None, mirror=False, only=None):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries.
     `pose`: (battle motion, frame, degrees turned, degrees tilted towards the viewer) to draw it in instead, with the
-    eyes and mouth that motion gives it there (`faces`, _face_layers'); `crop` and `mirror`: portrait.render's."""
+    eyes and mouth that motion gives it there (`faces`, _face_layers'); `crop`, `mirror` and `only`: portrait.render's."""
     if portrait_cache is not None and 'posed' in portrait_cache:
         posed_entries = portrait_cache['posed']
         has_head = portrait_cache['has_head']
@@ -2448,9 +2448,11 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     slid = {}   # (mesh id, layer) -> how far its face's texture is slid for the pose's expression
     if pose is not None:
         uv = parsed_motions[pose[0]].get('uv') or {}
-        for mesh_id, layers in _faces_moved(faces, lambda key, unit: uv.get(key, {}).get(unit)):
-            for layer, offset in layers:
-                slid[mesh_id, layer] = offset(pose[1])
+        for mesh_id, layers in faces:
+            for layer, unit, key, _mirrored in layers:   # (its shift is for the game's matrices: here the UVs are read as they are)
+                channels = uv.get(key, {}).get(unit['unit'])
+                if channels is not None:
+                    slid[mesh_id, layer] = _face_offset(unit, channels, pose[1], 0.0)
 
     def uvs_of(gi, layer):
         uvs, by = meshes[gi].uv_layers[layer].uvs, slid.get((geometry[gi][2]['id'], layer))
@@ -2492,7 +2494,27 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                           mat_color=mat.diffuse_color[:3], mat_alpha=mat.alpha))
     layout = portrait_cache.setdefault('layout', {}) if portrait_cache is not None else None
     turned, tilted = pose[2:] if pose is not None else (0.0, 0.0)
-    return portrait.render(parts, has_head=has_head, layout_cache=layout, turned=turned, tilted=tilted, crop=crop, mirror=mirror)
+    return portrait.render(parts, has_head=has_head, layout_cache=layout, turned=turned, tilted=tilted, crop=crop, mirror=mirror,
+                           only=only)
+
+
+def _menu_pictures(draw, posed, portrait_cache, log):
+    """{'body': PNG, 'face': PNG} as `draw` (_portraits, of the model) makes them: posed by hand (`posed`, of
+    poses.PICTURES), or as usual without that or where it can't be drawn. {} if neither can: the 3DS's own pictures stay."""
+    if posed:   # (without the cache, which is the usual pose's)
+        try:
+            body, face = draw(pose=posed['face'], crop=posed['crop'], mirror=posed['mirror'], only='face' if posed['body'] else None)
+            if posed['body']:
+                body = draw(pose=posed['body'], only='body')[0]
+            return {'body': body, 'face': face}
+        except Exception as error:
+            log('  posed portraits: %s' % error)
+    try:
+        body, face = draw(portrait_cache=portrait_cache)
+        return {'body': body, 'face': face}
+    except Exception as error:
+        log('  portraits: %s' % error)
+        return {}
 
 
 def _select_battle_motions(battle_blobs, mega=False):
@@ -3333,20 +3355,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
 
     faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
     if portraits is not None:
-        model = (gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable)
-        if posed:   # (without the cache, which is the usual pose's)
-            try:
-                body, face = _portraits(*model, pose=posed['face'], faces=faces, crop=posed['crop'], mirror=posed['mirror'])
-                if posed['body']:
-                    body = _portraits(*model, pose=posed['body'], faces=faces)[0]
-                portraits['body'], portraits['face'] = body, face
-            except Exception as error:   # the usual picture instead
-                log('  posed portraits: %s' % error)
-        try:
-            if not portraits:
-                portraits['body'], portraits['face'] = _portraits(*model, portrait_cache=portrait_cache)
-        except Exception as error:   # the 3DS's own pictures stay
-            log('  portraits: %s' % error)
+        def draw(**how):
+            return _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable, faces=faces, **how)
+        portraits.update(_menu_pictures(draw, posed, portrait_cache, log))
     for mi, m in enumerate(meshes):
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
