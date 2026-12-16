@@ -1344,6 +1344,7 @@ function refresh(data) {
   const installedVersion = data.binaryReady ? data.game.installedVersion : null;
   const gameVersion = installedVersion || (data.binaryReady ? 'Version unavailable' : 'Not installed');
   $('version-summary').textContent = `Launcher v${data.game.launcherVersion} · Game ${installedVersion || (data.binaryReady ? 'version unavailable' : 'not installed')}`;
+  $('copy-versions').disabled = false;
   $('launcher-version').textContent = `v${data.game.launcherVersion}`;
   $('installed-game-version').textContent = gameVersion;
   $('available-game-version-row').hidden = installedVersion === data.game.availableVersion;
@@ -2415,10 +2416,11 @@ let copiedTimer = null;
 copyVersions.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText($('version-summary').textContent);
-  } catch (error) { setMessage(`Couldn't copy the versions: ${errorText(error)}`, true); return; }
+  } catch (error) { setMessage(`Couldn't copy the versions: ${errorText(error)}`); return; }
   copyVersions.classList.add('copied');
+  $('copy-versions-result').textContent = 'Copied.';
   clearTimeout(copiedTimer);
-  copiedTimer = setTimeout(() => copyVersions.classList.remove('copied'), 1500);
+  copiedTimer = setTimeout(() => { copyVersions.classList.remove('copied'); $('copy-versions-result').textContent = ''; }, 1500);
 });
 // --- Graphics presets (src/presets.js). Choosing one sets its picture settings; the settings
 // file keeps the choice only while they still match it (port.js), so a change by hand shows Custom.

@@ -16,7 +16,7 @@ button:focus-visible, select:focus-visible, .switch input:focus-visible + i { ou
 .version-summary { color: #eed3e7; font-size: 11px; font-weight: 500; letter-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .version-line { display: flex; align-items: center; gap: 5px; }
 .copy-versions { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #eed3e7; opacity: .7; -webkit-app-region: no-drag; }
-.copy-versions:hover, .copy-versions:focus-visible { opacity: 1; background: #ffffff1f; }
+.copy-versions:hover:enabled, .copy-versions:focus-visible { opacity: 1; background: #ffffff1f; }
 .copy-versions svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .copy-versions.copied { opacity: 1; color: #9be7a8; }
 .brand-mark { display: block; width: 32px; height: 32px; object-fit: contain; filter: drop-shadow(0 1px 2px #0000004d); }
