@@ -916,9 +916,18 @@ function pbrModelsCommand(root, disc, work, numbers, platform = process.platform
 // Nintendo 3DS Pokémon models (scripts/3ds2pkx, for Generations 5 and 6): directly from a decrypted Ultra Sun / Ultra
 // Moon / Sun / Moon .3ds ROM, using the same build tools' Python.
 function usumModelsScript() { return launcherScript(path.join('3ds2pkx', 'make_models.py')); }
-function usumOutdated(models, numbers) {
+// With `sunMoon` (the ROM is Sun or Moon), also those remade.json's sunMoon lists: made wrong only from those ROMs.
+function usumOutdated(models, numbers, { sunMoon = false } = {}) {
   let remade;
-  try { remade = JSON.parse(fs.readFileSync(launcherScript(path.join('3ds2pkx', 'remade.json')), 'utf8')).remade; } catch { return new Set(); }
+  try {
+    const listed = JSON.parse(fs.readFileSync(launcherScript(path.join('3ds2pkx', 'remade.json')), 'utf8'));
+    remade = listed.remade;
+    if (sunMoon && remade && typeof remade === 'object' && listed.sunMoon && typeof listed.sunMoon === 'object') {
+      remade = { ...remade };
+      for (const [version, changed] of Object.entries(listed.sunMoon))
+        remade[version] = [...(Array.isArray(remade[version]) ? remade[version] : []), ...(Array.isArray(changed) ? changed : [])];
+    }
+  } catch { return new Set(); }
   if (!remade || typeof remade !== 'object') return new Set();
   const outdated = new Set();
   for (const number of numbers) {
