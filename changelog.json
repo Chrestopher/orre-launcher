@@ -29,7 +29,8 @@
       "Fixed Play saying the game was still running from before when nothing was left to close, as could happen on Windows right after the launcher opened. When the old game really is still running, the message says when it started, and Close the old game ends it and plays, even when you can't see its window.",
       "The launcher retries a timed-out disc read in smaller steps so a slow drive is less likely to interrupt loading Pokémon packs or preparing character models.",
       "The launcher now tells you once when your disc isn't the original game but a modified one, such as a fan hack: the port is made for the original disc, and later generations' Pokémon, moves and other features may crash with a modified one. You can still play it.",
-      "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again."
+      "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again.",
+      "Updated the party and PC box icons of Snivy, Emboar, Musharna, Zoroark, Litwick, Stunfisk, Froakie, Sylveon, Dedenne, Incineroar, Lycanroc and Mimikyu: their shinies have their own poses, and Litwick, Musharna and Stunfisk now show their faces."
     ],
     "game": [
       "Fixed the opening music of a Colosseum round being cut off by the opponent’s first line when battle animations are sped up.",
