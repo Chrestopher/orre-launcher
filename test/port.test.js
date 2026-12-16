@@ -578,7 +578,7 @@ test('nature mints are on unless turned off, in both games, whatever the battle 
     assert.equal(port.normalizeSettings({}).mints, true);
     assert.equal(env({}).COLO_MINTS, '1');
     assert.equal(env({}, 'xd').COLO_MINTS, '1', 'XD too');
-    assert.equal(env({ mints: false }).COLO_MINTS, undefined, 'off: no mints in the game');
+    assert.equal(env({ mints: false }).COLO_MINTS, undefined, 'off: no mints sold, and using one does nothing');
     assert.equal(env({ mints: false }, 'xd').COLO_MINTS, undefined);
   } finally {
     if (saved !== undefined) process.env.COLO_MINTS = saved;

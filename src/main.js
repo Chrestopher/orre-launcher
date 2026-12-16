@@ -2931,10 +2931,10 @@ let storyLaterMade = null;
 const STORY_ALL_GENERATIONS = { battleRules: 7, generationPokemon: [4, 6, 7] };
 function storyLater(discData, rom, root = config.repo) {
   const game = discData.game;
-  let takes = true, priced = true, hiddenTaken = true, extras = true;
+  let takes = true, priced = true, hiddenTaken = true, extras = true, mints = true;
   try {
     const features = binaryReady(root) ? onlineFeatures(root, game) : null;
-    if (features) { takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden; extras = features.storyExtras; }
+    if (features) { takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden; extras = features.storyExtras; mints = features.mints; }
   } catch (_) { /* not set up yet: as the next game will */ }
   const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] }, prices = { ok: priced };
   const chosen = generations.normalize(withFairyType(config.settings || {}));
@@ -2944,7 +2944,7 @@ function storyLater(discData, rom, root = config.repo) {
   try { if (supports('pokemonPacks') || supports('generations')) disc = packsDisc(rom, 'The Story editor\'s later Pokémon are read'); } catch (_) { /* no Colosseum disc for XD's */ }
   try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
   const mintsOn = config.settings?.mints !== false;
-  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, extras, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
+  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, extras, mints, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
   let later = { species: [], moves: [], items: [], shadows, prices, hidden, abilities: {}, partial: !disc };
   if (disc) {
@@ -2954,18 +2954,17 @@ function storyLater(discData, rom, root = config.repo) {
     catch (error) { log(`Story editor: the Pokémon's abilities under your battle rules couldn't be read (${error.message}).`); }
   }
   later.items.push(...storyEdits.cornerItems(discData, later.moves, extras));
-  // the nature mints, which the game has under any battle rules with the Mints switch (host/mints.c), as it has the Game
-  // Corner's TMs and balls: bag items too
-  for (const item of bagItems('mints'))
-    later.items.push({ ...item, id: tradeConvert.itemFromColosseum(game, item.id), bagOnly: true, available: takes && mintsOn });
+  // the nature mints, which a game with them (`mints`) has under any battle rules (host/mints.c), as it has the Game
+  // Corner's TMs and balls: bag items too, and of use with the Mints switch
+  for (const { id, name, price } of require('./generations/mints.json').items)
+    later.items.push({ id: tradeConvert.itemFromColosseum(game, id), name, price, coupons: 0, group: 'mints', bagOnly: true,
+      available: mints && mintsOn, needsUpdate: !mints });
   try { later.sets = storyEdits.competitiveSets(discData, later, chosen); }
   catch (error) { log(`Story editor: the competitive movesets couldn't be read (${error.message}).`); }
   const data = { ...discData, later: { ...later, extras } };
   storyLaterMade = { key, disc: discData, data };
   return data;
 }
-// the items used from the bag in one group (generations/bag-items.json): 'bag' (the Ability Capsule and Patch) or 'mints'
-const bagItems = group => require('./generations/bag-items.json').items.filter(item => item.group === group);
 function storyLaterLists(discData, disc, chosen, takes) {
   const game = discData.game, own = new Set(discData.species.map(each => each.id));
   // (XD's numbers: Colosseum's from 413 on, two more, the packs' too; its own Bonsly and Munchlax for Colosseum's: host/xd/packs.c)
@@ -2992,11 +2991,10 @@ function storyLaterLists(discData, disc, chosen, takes) {
     .map(move => ({ id: moveId(move.id), name: name(move.name), available: takes && nowMoves.has(move.id) }));
   // the held items Edit Pokémon lets a Pokémon hold with these settings (save-pokemon-edit.js's ranges)
   const receiver = tradeReceiver(game), mechanics = chosen.mechanics || [];
-  const gen6On = receiver.gen6Items || mechanics.includes('items');
   const holds = id => id >= 0x2a5 && id <= 0x2d5 ? receiver.gen6Items || mechanics.includes('megaEvolution')
     : id >= 0x2d6 && id <= 0x2f7 ? receiver.gen6Items || mechanics.includes('zMoves')
       : id >= 0x2ec ? receiver.gen7Items || mechanics.includes('gen7Items')
-        : id >= 0x28a ? gen6On : receiver.laterItems;
+        : id >= 0x28a ? receiver.gen6Items || mechanics.includes('items') : receiver.laterItems;
   // (each priced as the game's own row has it: generations/item-prices.json)
   const ownItems = new Set(discData.items.map(item => item.id)), items = [], prices = require('./generations/item-prices.json').prices;
   for (const generation of [4, 6, 7]) {
@@ -3008,12 +3006,6 @@ function storyLaterLists(discData, disc, chosen, takes) {
         : item.id >= 0x2ec ? 'gen7' : item.id >= 0x28a ? 'gen6' : 'gen4';
       items.push({ id, name: item.name, price: prices[item.id] ?? 0, coupons: 0, group, available: takes && holds(item.id) });
     }
-  }
-  // the Ability Capsule and Patch (generations/bag-items.json), for shops and chests only (`bagOnly`: no Pokémon holds
-  // one), in the game with its Gen 6 items (the Patch also with hidden abilities: host/gen4.c g6_item_on)
-  for (const item of bagItems('bag')) {
-    const on = gen6On && (!item.needs || receiver.gen6Items || mechanics.includes(item.needs));
-    items.push({ ...item, id: tradeConvert.itemFromColosseum(game, item.id), bagOnly: true, available: takes && on });
   }
   return { species, moves, items, partial: false };
 }
@@ -4587,13 +4579,15 @@ function onlineFeatures(root, id = config.game) {
         storyExtras: bytes.includes('story edits: encounters:'),
         storyPrices: bytes.includes('story edits: prices'), storyHidden: bytes.includes('story edits: hidden abilities'),
         // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
-        storyTeams: bytes.includes('story teams: ') };
+        storyTeams: bytes.includes('story teams: '),
+        // the nature mints (host/mints.c, both games)
+        mints: bytes.includes('COLO_MINTS') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
       looks: false, storyEdits: false, storyLater: false, storyExtras: false, storyPrices: false, storyHidden: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
-      randomizerSpread: false, fairy: false, mechanics: false, music: false, battle: null };
+      randomizerSpread: false, mints: false, fairy: false, mechanics: false, music: false, battle: null };
   }
 }
 
@@ -5431,6 +5425,8 @@ function state() {
     otherGame: otherGameState(),
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
+    // the Nature mints switch: not for a game on disk from before them (one not built yet will have them)
+    mintsSupported: !binaryReady() || onlineFeatures(config.repo).mints,
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
     crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(), openglOffer, closeGameOffer: publicCloseGameOffer(), discNotice,
     // The run on the memory card, and whether the game on disk can play one.

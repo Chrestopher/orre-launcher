@@ -1037,6 +1037,7 @@ function renderGame(data) {
   renderPokemonText(chosen);
   renderGbaText(chosen);
   for (const node of document.querySelectorAll('[data-feature]')) node.classList.toggle('feature-off', !gameHas(data, node.dataset.feature));
+  $('mints-setting').hidden = data.mintsSupported === false;
   // split-screen co-op's player 2: Michael is XD's own hero; Colosseum's game picks another for a save made in XD
   $('coop-michael').hidden = chosen.id !== 'xd';
   if (chosen.id !== 'xd' && $('coopHero').value === 'michael') $('coopHero').value = 'auto';
