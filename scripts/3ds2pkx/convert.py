@@ -2294,12 +2294,12 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
 
 
 def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, portrait_cache=None,
-               pose=None, faces=(), eyes=None, crop=None, mirror=False):
+               pose=None, faces=(), eyes=None, crop=None, mirror=False, only=None):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries.
     `pose`: (battle motion, frame, degrees turned, degrees tilted towards the viewer) to draw it in instead, with the
     eyes and mouth that motion gives it there (`faces`, _face_layers'), or another does (`eyes`: its motion and frame);
-    `crop` and `mirror`: portrait.render's."""
+    `crop`, `mirror` and `only`: portrait.render's."""
     if portrait_cache is not None and 'posed' in portrait_cache:
         posed_entries = portrait_cache['posed']
         has_head = portrait_cache['has_head']
@@ -2450,9 +2450,11 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     if pose is not None:
         face_motion, face_frame = eyes or pose[:2]
         uv = parsed_motions[face_motion].get('uv') or {}
-        for mesh_id, layers in _faces_moved(faces, lambda key, unit: uv.get(key, {}).get(unit)):
-            for layer, offset in layers:
-                slid[mesh_id, layer] = offset(face_frame)
+        for mesh_id, layers in faces:
+            for layer, unit, key, _mirrored in layers:   # (its shift is for the game's matrices: here the UVs are read as they are)
+                channels = uv.get(key, {}).get(unit['unit'])
+                if channels is not None:
+                    slid[mesh_id, layer] = _face_offset(unit, channels, face_frame, 0.0)
 
     def uvs_of(gi, layer):
         uvs, by = meshes[gi].uv_layers[layer].uvs, slid.get((geometry[gi][2]['id'], layer))
@@ -2494,7 +2496,34 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                           mat_color=mat.diffuse_color[:3], mat_alpha=mat.alpha))
     layout = portrait_cache.setdefault('layout', {}) if portrait_cache is not None else None
     turned, tilted = pose[2:] if pose is not None else (0.0, 0.0)
-    return portrait.render(parts, has_head=has_head, layout_cache=layout, turned=turned, tilted=tilted, crop=crop, mirror=mirror)
+    return portrait.render(parts, has_head=has_head, layout_cache=layout, turned=turned, tilted=tilted, crop=crop, mirror=mirror,
+                           only=only)
+
+
+def _pictured_names(hidden, parsed_motions, pose_motions):
+    """The meshes of `hidden` (shown by no motion the game plays) that one of `pose_motions` shows: the pictures' own."""
+    motions = [parsed_motions[i] for i in pose_motions if i in parsed_motions]
+    return {mn for mn in hidden if any(any(motion['visibility'].get(mn, ())) for motion in motions)}
+
+
+def _menu_pictures(draw, posed, portrait_cache, log):
+    """{'body': PNG, 'face': PNG} as `draw` (_portraits, of the model) makes them: posed by hand (`posed`, of
+    poses.PICTURES), or as usual without that or where it can't be drawn. {} if neither can: the 3DS's own pictures stay."""
+    if posed:   # (without the cache, which is the usual pose's)
+        try:
+            body, face = draw(pose=posed['face'], crop=posed['crop'], mirror=posed['mirror'], eyes=posed['eyes'],
+                              only='face' if posed['body'] else None)
+            if posed['body']:
+                body = draw(pose=posed['body'], eyes=posed['eyes'], only='body')[0]
+            return {'body': body, 'face': face}
+        except Exception as error:
+            log('  posed portraits: %s' % error)
+    try:
+        body, face = draw(portrait_cache=portrait_cache)
+        return {'body': body, 'face': face}
+    except Exception as error:
+        log('  portraits: %s' % error)
+        return {}
 
 
 def _select_battle_motions(battle_blobs, mega=False):
@@ -3106,8 +3135,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 always_hidden.add(mn)
             elif seen_false and seen_true:
                 hideable.add(mn)
-        pictured_names = {mn for mn in always_hidden
-                         if any(any(parsed_motions[i]['visibility'].get(mn, ())) for i in pose_motions if i in parsed_motions)}
+        pictured_names = _pictured_names(always_hidden, parsed_motions, pose_motions)
 
         geometry = []
         fire_layers = {}
@@ -3341,23 +3369,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
 
     faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
     if portraits is not None:
-        # (`pictured` too: the usual picture's idle hides them)
-        model = (gf, order, meshes, geometry + pictured, bone_fields, parsed_motions, slot_actions)
-        if posed:   # (without the cache, which is the usual pose's)
-            try:
-                body, face = _portraits(*model, pose=posed['face'], faces=faces, eyes=posed['eyes'], crop=posed['crop'],
-                                        mirror=posed['mirror'])
-                if posed['body']:
-                    body = _portraits(*model, pose=posed['body'], faces=faces, eyes=posed['eyes'])[0]
-                portraits['body'], portraits['face'] = body, face
-            except Exception as error:   # the usual picture instead
-                log('  posed portraits: %s' % error)
-        try:
-            if not portraits:
-                portraits['body'], portraits['face'] = _portraits(*model, portrait_cache=portrait_cache)
-        except Exception as error:   # the 3DS's own pictures stay
-            log('  portraits: %s' % error)
-    meshes = meshes[:len(geometry)]   # without the pictures' own
+        def draw(**how):   # (the `pictured` parts too: the usual picture's idle hides them)
+            return _portraits(gf, order, meshes, geometry + pictured, bone_fields, parsed_motions, slot_actions, faces=faces, **how)
+        portraits.update(_menu_pictures(draw, posed, portrait_cache, log))
+    del meshes[len(geometry):]   # the model is without the pictures' own parts: one mesh each, made after the geometry's
     for mi, m in enumerate(meshes):
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
