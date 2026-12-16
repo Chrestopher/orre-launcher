@@ -76,6 +76,43 @@ const TOOL_FILES = {
     path.join('env', 'lib', 'libSDL2-2.0.so.0'), path.join('env', 'zig', 'zig')]
 };
 
+// Where the Windows toolset's programs and their DLLs are, to find damaged ones (changedPrograms).
+const WINDOWS_PROGRAM_FOLDERS = ['usr/bin', 'mingw64/bin', 'mingw64/x86_64-w64-mingw32/bin',
+  `mingw64/lib/gcc/x86_64-w64-mingw32/${WINDOWS_GCC}`, 'llvm-mingw/bin'].map(folder => path.join('msys64', ...folder.split('/')));
+
+// With them, Python's own library: its extension modules (lib-dynload) and the modules beside them and in encodings,
+// which antivirus can take out of it (toolPythonProblem).
+function windowsCheckedFolders(fresh) {
+  const lib = path.join('msys64', 'mingw64', 'lib');
+  let pythons = [];
+  try { pythons = fs.readdirSync(path.join(fresh, lib)).filter(name => /^python3\.\d+$/.test(name)); } catch (_) { /* none */ }
+  return [...WINDOWS_PROGRAM_FOLDERS.map(folder => [folder, /\.(?:exe|dll)$/i]),
+    ...pythons.flatMap(name => [[path.join(lib, name), /\.py$/i], [path.join(lib, name, 'encodings'), /\.py$/i],
+      [path.join(lib, name, 'lib-dynload'), /\.(?:pyd|dll)$/i]])];
+}
+
+// The programs, DLLs and Python modules in an installed Windows toolset that aren't what its archive, just unpacked to
+// `fresh`, has: changed on the disk since, missing, or unreadable. Null on other systems, where setup rewrites paths
+// inside them.
+async function changedPrograms(installed, fresh, platform = process.platform) {
+  if (platform !== 'win32') return null;
+  const changed = [];
+  for (const [folder, kind] of windowsCheckedFolders(fresh)) {
+    let names;
+    try { names = fs.readdirSync(path.join(fresh, folder)); } catch (_) { continue; }
+    for (const name of names) {
+      if (!kind.test(name)) continue;
+      const now = path.join(installed, folder, name), original = path.join(fresh, folder, name);
+      let same = false;
+      try {
+        same = fs.statSync(now).size === fs.statSync(original).size && await hashFile(now) === await hashFile(original);
+      } catch (_) { /* missing, or the disk can't read it */ }
+      if (!same) changed.push(path.join(folder, name));
+    }
+  }
+  return changed;
+}
+
 // The files an installation of this release's tools lacks, or null when
 // there is none (not set up yet, or an older toolset).
 function missingTools(userData, platform = process.platform) {
@@ -176,8 +213,50 @@ function saidLine(pattern, error) {
   return line && line.trim().replace(/\s+/g, ' ').slice(0, 200).replace(/[.\s]+$/, '');
 }
 
-function outOfSpace(error) {
-  return Boolean(error?.code === 'ENOSPC' || saidLine(DISK_FULL, error));
+// Windows' tar (bsdtar) says only "Write failed" for each file it can't write on a full drive, which antivirus
+// can cause too, so those lines count as a full drive only when the drive is short of space:
+//   x msys64/usr/bin/testpkg.exe: Write failed
+const WRITE_FAILED = /\bWrite failed\b|\bwrite error\b|\bshort write\b/i;
+
+// Free bytes on the drive holding `folder` (or the nearest folder above it that exists), or null when that
+// can't be read.
+function freeSpace(folder, { statfs = fs.statfsSync } = {}) {
+  if (!folder || typeof statfs !== 'function') return null;
+  try {
+    let at = path.resolve(folder);
+    while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+    const found = statfs(at);
+    const free = Number(found.bavail) * Number(found.bsize);
+    return Number.isFinite(free) && free >= 0 ? free : null;
+  } catch (_) { return null; }
+}
+
+// The space setting up the build tools takes: the archive, about six and a half times its size once unpacked
+// (the Linux tools: 551 MB, 3.4 GB unpacked), and room to spare; 4 GiB when the archive's size isn't known.
+function toolsSpaceNeeded(platform = process.platform, arch = process.arch) {
+  const size = Number((platform === 'darwin' ? macAssets.platforms[arch] : assets.platforms[platform])?.size);
+  return size > 0 ? size * 8 : 4 * 1024 ** 3;
+}
+
+function sizeText(bytes) {
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+// The first of `folders` whose drive has less free space than the build tools need, as { folder, free }, for
+// a failed step that only says a write failed (or failed unpacking the build tools, error.unpackFailed),
+// or null. A drive whose free space can't be read is not counted.
+function spaceShortage(error, { folders = [], free = freeSpace, needed = toolsSpaceNeeded() } = {}) {
+  if (!error || !(error.unpackFailed || saidLine(WRITE_FAILED, error))) return null;
+  for (const folder of folders.filter(Boolean)) {
+    const bytes = free(folder);
+    if (bytes !== null && bytes !== undefined && bytes < needed) return { folder, free: bytes };
+  }
+  return null;
+}
+
+// `options` (folders, free, needed: spaceShortage) also counts writes that failed on a drive short of space.
+function outOfSpace(error, options) {
+  return Boolean(error?.code === 'ENOSPC' || saidLine(DISK_FULL, error) || (options && spaceShortage(error, options)));
 }
 
 function forkFailed(error, platform = process.platform) {
@@ -190,7 +269,7 @@ function forkFailedError(error, platform = process.platform) {
   return Object.assign(new Error('Windows stopped the build tools from starting their own programs ' +
     `(${saidLine(FORK_FAILED, error)}). Windows Security's Mandatory ASLR setting usually causes this: open Windows Security, ` +
     'App & browser control, Exploit protection settings, and set "Force randomization for images (Mandatory ASLR)" ' +
-    'back to "Use default (Off)". Then restart the computer and try again.'), { buildHint: 'mandatory-aslr' });
+    'back to "Use default (Off)". Then restart the computer and try again.'), { buildHint: 'mandatory-aslr', noReport: true });
 }
 
 // A program the build started that Windows couldn't start: STATUS_DLL_INIT_FAILED, which Ninja, Python and the
@@ -215,7 +294,7 @@ function dllInitFailedError(error, platform = process.platform) {
     'their own DLLs into every other program usually cause this: antivirus, overlays and screen recorders (such as ' +
     'MSI Afterburner or RivaTuner, Razer Synapse or Cortex, Nahimic, OBS) or custom Exploit protection settings. ' +
     'Close those programs, or add the launcher\'s folder to your antivirus\'s exclusions, restart the computer, and ' +
-    'try again.'), { buildHint: 'dll-init-failed' });
+    'try again.'), { buildHint: 'dll-init-failed', noReport: true });
 }
 
 // The step a failed build stopped at: Ninja's "FAILED: [code=N] <output>" line (the last one), or null.
@@ -232,46 +311,199 @@ function failedStep(error) {
 const CRASHED = /\[code=(?:3221225477|-1073741819|139)\]|\b0xC0000005\b|STATUS_ACCESS_VIOLATION|Segmentation fault|failed due to signal|Illegal instruction|internal compiler error/i;
 
 function buildCrashed(error) {
-  return Boolean(saidLine(CRASHED, error));
+  return Boolean(error?.crashSites?.length || saidLine(CRASHED, error));
 }
 
-// How many jobs to build with after a build that crashed partway with `jobs`: a quarter (at least 2), then 2, then
-// none (null). A PC that becomes unstable under full load often gets through with fewer jobs, and Ninja carries on
-// from where the build stopped.
-function fewerJobs(jobs) {
+// Reduce parallelism in stages. Give a crash at two jobs one serial try, even on a small PC that started at two.
+// A regular error at two jobs still goes straight to the existing cache fallback.
+function fewerJobs(jobs, error) {
   const now = Math.max(1, Math.floor(Number(jobs)) || 1);
+  if (now === 2 && buildCrashed(error)) return 1;
   if (now <= 2) return null;
   return now > 8 ? Math.max(2, Math.ceil(now / 4)) : 2;
 }
 
-// Whether a build that failed again failed the way a real error does: at the same step, with no crash. A build that
-// stopped at another step each time, or crashed, failed at random, as on a PC whose processor or memory isn't stable.
+// The first line of what an error says, to compare and to log.
+function errorSummary(error) {
+  return String(error?.message ?? error ?? '').split('\n')[0].trim().slice(0, 300);
+}
+
+// Whether a build that failed again failed the way a real error does: at the same step, with no crash; or, where no step
+// failed (the build stopped before Ninja got to one, or never started, as when moving the old build aside fails), with
+// the same error both times. (Player report 7a003e33, Dec 9: three tries that never logged a step were called an
+// unstable PC, and what they said never reached the log.)
 function failedTheSameWay(previous, error) {
+  if (buildCrashed(error)) return false;
   const step = failedStep(error);
-  return Boolean(step) && step === failedStep(previous) && !buildCrashed(error);
+  if (step) return step === failedStep(previous);
+  return !failedStep(previous) && !buildCrashed(previous) && errorSummary(error) === errorSummary(previous);
 }
 
-// The error to show for a build that kept failing at random steps, even with fewer jobs at once (fewerJobs).
-function unstableBuildError(errors, jobs) {
-  const last = errors[errors.length - 1];
-  const steps = [...new Set(errors.map(failedStep).filter(Boolean))].length;
-  const said = saidLine(/\bFAILED: |\w+Error: |Segmentation fault|failed due to signal|exited with code/, last);
-  return Object.assign(new Error(`The build kept stopping at a different step each time (${errors.length} tries` +
-    (steps > 1 ? `, ${steps} different steps` : '') + `, down to ${jobs} jobs at once${said ? `; last: ${said}` : ''}). ` +
-    'A build stops at random like this when the computer itself isn\'t stable under full load, not because of the game: ' +
-    'its programs crash or report errors that can\'t happen. Update your motherboard\'s BIOS (Intel 13th and 14th ' +
-    'generation Core processors need Intel\'s 2024 fix), turn off any overclock or XMP/EXPO memory profile, and test ' +
-    'the memory (such as with MemTest86). Then press Install again: the build carries on from where it stopped.'),
-  { buildHint: 'unstable-pc', output: last?.output });
+// A Python tool's exception in a failed build's output, as "<file>:<line>: <exception>": the innermost frame outside
+// Python's own library (the build's script that raised it, or called the library code that did) and the exception's
+// last line. Null without one.
+//   File "D:/Games/Orre Launcher/Colosseum-Launcher-Portable/game.releases/d15748a-594f/tools/link.py", line 260, in <module>
+//   ...
+// json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+const PYTHON_FRAME = /^\s*File "(.+)", line (\d+)/;
+const PYTHON_LIBRARY = /[\\/]lib[\\/]python\d[\d.]*[\\/]/i;
+const PYTHON_EXCEPTION = /^\s*((?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception))(?::\s.*)?\s*$/;
+function toolException(error) {
+  const lines = Array.isArray(error?.output) ? error.output.map(String) : [];
+  const at = lines.findLastIndex(line => PYTHON_EXCEPTION.test(line));
+  if (at < 0) return null;
+  for (let index = at - 1; index >= 0 && !/^\s*Traceback \(most recent call last\)/.test(lines[index]); index--) {
+    const frame = PYTHON_FRAME.exec(lines[index]);
+    if (frame && !PYTHON_LIBRARY.test(frame[1])) return `${frame[1]}:${frame[2]}: ${lines[at].trim()}`;
+  }
+  return null;
 }
 
-// Runs compile(jobs) until it builds. Windows failing to start one of the build's programs (dllInitFailedError) runs
-// it again with two jobs, up to `dllRetries` times. A build that fails at random (another step each time, or a crash)
-// runs again with fewer jobs (fewerJobs), carrying on where it stopped, until it fails the same way twice (a real
-// error, thrown as it is) or there are no fewer jobs to try (unstableBuildError). `state` ({ jobs, failures }) carries
-// over to a second call, as when the build runs again without the compiler cache.
-async function buildSteadily(compile, state, { stopped = () => false, toolsMissing = () => false, log = () => {}, dllRetries = 2 } = {}) {
+// Whether two failures are one of the build's own scripts raising the same exception at the same line: a real error
+// even at different steps (with fewer jobs, Ninja reaches a different one of several broken units first) or at none
+// (a script run after Ninja, such as the link). A PC that isn't stable fails at random lines with random errors.
+// (Player report c2529cb3, Dec 10: tools/link.py read an empty unit report three times, and was called an unstable PC.)
+function sameToolException(previous, error) {
+  if (buildCrashed(error) || buildCrashed(previous)) return false;
+  const said = toolException(error);
+  return Boolean(said) && said === toolException(previous);
+}
+
+// Where GCC crashed, from a line it printed ("<file>:<line>:<col>"), or null.
+//   C:/Users/x/AppData/Roaming/colosseum-launcher/game.releases/64845ae-594f/host/card.c:477:5: internal compiler error: Segmentation fault
+function compilerCrashSite(line) {
+  return /^\s*(\S.*:\d+:\d+): internal compiler error\b/.exec(String(line))?.[1] || null;
+}
+
+// Every place the compiler crashed in a failed build: launch()'s crashSites, which has those of the whole build, and
+// the ones in its last lines.
+function compilerCrashSites(error) {
+  const lines = Array.isArray(error?.output) ? error.output : [];
+  return new Set([...(error?.crashSites || []), ...lines.map(compilerCrashSite).filter(Boolean)]);
+}
+
+// Whether the compiler crashed in both failed builds, at mostly the same places (with fewer jobs, a build can stop
+// before reaching all of them). This is when we try repairing the compiler. (Player report
+// 8241827d, Dec 11: GCC crashed at the same 11 places in three tries, and was called an unstable PC.)
+function sameCompilerCrash(previous, error) {
+  const before = compilerCrashSites(previous), now = compilerCrashSites(error);
+  const shared = [...now].filter(site => before.has(site)).length;
+  return shared > 0 && shared * 2 >= Math.min(before.size, now.size);
+}
+
+// "card.c:477, gen4.c:534 and 9 more"
+function crashSiteNames(error) {
+  const names = [...new Set([...compilerCrashSites(error)].map(site => site.split(/[\\/]/).pop().replace(/:\d+$/, '')))];
+  return names.slice(0, 2).join(names.length > 2 ? ', ' : ' and ') + (names.length > 2 ? ` and ${names.length - 2} more` : '');
+}
+
+// The error to show for a compiler that crashes at the same places each time (sameCompilerCrash): `repaired` when it
+// still does after the launcher set the build tools up again, `failed` why that couldn't be done, `own` for a player's
+// own MSYS2 (COLO_MSYS2_ROOT), which the launcher leaves alone. `folder` holds the build tools.
+function compilerCrashError(error, { repaired = false, failed = '', own = false, folder = '' } = {}) {
+  const where = crashSiteNames(error);
+  const message = own
+    ? `The compiler crashed at the same places each time (${where}), so it is most likely damaged. It is in your own MSYS2 ` +
+      '(COLO_MSYS2_ROOT): install its GCC again, or remove COLO_MSYS2_ROOT to use the launcher\'s build tools, then try again.'
+    : repaired
+      ? `The compiler crashes at the same places (${where}) even after the launcher set it up again, so something on this ` +
+        'computer is breaking it. Antivirus or other security software usually causes this, or another program that loads ' +
+        `its own DLLs into every other one (overlays and screen recorders): allow ${folder || 'the build tools folder'} in your ` +
+        'antivirus, close such programs, restart the computer, and try again. If it still crashes, test the memory (such as ' +
+        'with MemTest86), turn off any overclock or XMP/EXPO memory profile, and update your motherboard\'s BIOS.'
+      : `The compiler crashed at the same places each time (${where}), so it is most likely damaged` +
+        (failed ? `, and the launcher could not set the build tools up again: ${failed}` : '. Set up the build tools again, then try again.');
+  return Object.assign(new Error(message), { buildHint: 'damaged-compiler', output: error?.output });
+}
+
+// What the launcher's Python scripts (install-textures.py, scripts/3ds2pkx, the game's tools/pbr2pkx) need of the build
+// tools' Python's own library to download and unpack. Every download's host name goes through the idna codec,
+// encodings.idna, which imports stringprep and the unicodedata extension: with either gone, as antivirus can leave it,
+// Python says only "LookupError: unknown encoding: idna" (player reports 4ff172cb and a7e50d06, Dec 13), so they're
+// imported by name first, to say which.
+const PYTHON_CHECK = 'import unicodedata, stringprep, encodings.idna, socket, ssl, hashlib, zlib, zipfile, json, urllib.request\n' +
+  "'orre.invalid'.encode('idna')\n";
+
+// Why `python` can't load those parts of its library: the exception it stopped with, as
+// "ModuleNotFoundError: No module named 'unicodedata'", or '' when it can (or didn't start, or took too long, which
+// running the script itself then says). -I keeps the folder it runs in off the module path, and -X utf8 stands for the
+// PYTHONUTF8 that -I ignores. `code` is what it runs (PYTHON_CHECK).
+function toolPythonProblem(python, env = process.env, { timeout = 60000, code = PYTHON_CHECK } = {}) {
+  return new Promise(resolve => {
+    let child, said = '';
+    try {
+      child = spawn(python, ['-I', '-X', 'utf8', '-c', code], { env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (_) { return resolve(''); }
+    const timer = setTimeout(() => child.kill(), timeout);
+    child.stderr.on('data', data => { said = (said + data).slice(-4000); });
+    child.on('error', () => { clearTimeout(timer); resolve(''); });
+    child.on('close', exitCode => {
+      clearTimeout(timer);
+      if (exitCode === 0) return resolve('');
+      resolve(said.split(/\r?\n/).map(line => line.trim()).findLast(line => PYTHON_EXCEPTION.test(line)) || '');
+    });
+  });
+}
+
+// The line a Python script stopped with because Python's own library is missing a part, or ''. A codec Python ships
+// that it can't find ("LookupError: unknown encoding: idna"), or a module it can't import from inside its own library:
+//   File "C:/…/build-tools/windows-x64-a3a916d192b1/msys64/mingw64/lib/python3.14/socket.py", line 989, in getaddrinfo
+// LookupError: unknown encoding: idna
+// A module missing from a script's own folder isn't the library's, so that stays the script's own error.
+function brokenPython(error) {
+  const lines = Array.isArray(error?.output) ? error.output.map(line => String(line).trim()) : [];
+  const at = lines.findLastIndex(line => PYTHON_EXCEPTION.test(line));
+  if (at < 0) return '';
+  const said = lines[at];
+  if (/^LookupError: unknown encoding: /.test(said)) return said;
+  if (!/^(?:ModuleNotFoundError|ImportError): /.test(said)) return '';
+  const frame = lines.slice(0, at).findLast(line => PYTHON_FRAME.test(line));
+  return frame && PYTHON_LIBRARY.test(PYTHON_FRAME.exec(frame)[1]) ? said : '';
+}
+
+// The error to show for the build tools' Python missing part of its own library (toolPythonProblem, brokenPython):
+// `repaired` when it still is after the launcher set the build tools up again, `failed` why that couldn't be done,
+// `own` for a player's own MSYS2 (COLO_MSYS2_ROOT), which the launcher leaves alone. `folder` holds the build tools.
+function damagedPythonError(said, { repaired = false, failed = '', own = false, folder = '', platform = process.platform } = {}) {
+  const where = folder || 'the build tools folder';
+  const quarantine = platform === 'win32' ? ' (Windows Security, Virus & threat protection, Protection history)' : '';
+  const message = own
+    ? `Your own MSYS2's Python (COLO_MSYS2_ROOT) is missing part of its own library (${said}). Install its Python again ` +
+      '(pacman -S mingw-w64-x86_64-python), or remove COLO_MSYS2_ROOT to use the launcher\'s build tools, then try again.'
+    : repaired
+      ? `The build tools' Python is still missing part of its own library (${said}) after the launcher set the build ` +
+        'tools up again, so something on this computer removes or blocks its files. Antivirus or other security software ' +
+        `usually does this: restore what it took from its quarantine${quarantine}, allow ${where} in it, and try again.`
+      : `The build tools' Python is missing part of its own library (${said}). Antivirus usually causes this, by taking ` +
+        `files out of ${where}` + (failed ? `, and the launcher could not set the build tools up again: ${failed}`
+          : `: restore them from its quarantine${quarantine} and allow that folder, or remove that folder for the launcher to ` +
+            'download the build tools again, then try again.');
+  return Object.assign(new Error(message), { buildHint: 'damaged-python' });
+}
+
+// A compiler crash can happen outside Ninja, with no failed step at all. Keep the diagnostic visible even
+// when the full path to a header would use up the entire message.
+function repeatedBuildError(errors, jobs) {
+  const last = errors.at(-1);
+  const steps = new Set(errors.map(failedStep).filter(Boolean)).size;
+  const crash = errorLines(last).reverse().find(line => compilerCrashSite(line));
+  const site = compilerCrashSite(crash);
+  const said = site ? crash.trim().replace(site, path.win32.basename(site)).slice(0, 200)
+    : saidLine(/\bFAILED: |\w+Error: |Segmentation fault|failed due to signal|internal compiler error|exited with code/i, last);
+  const limit = jobs === 1 ? 'one job at a time' : `${jobs} jobs at once`;
+  return Object.assign(new Error(`The build failed after ${errors.length} tries` +
+    (steps > 1 ? ` at ${steps} different steps` : '') + `, even with ${limit}.` +
+    (said ? ` Last error: ${said}.` : '') +
+    ' Close other programs and press Install again. If it keeps failing, choose Send logs under Settings → Launcher.'),
+  { buildHint: 'repeated-build-failure', output: last?.output });
+}
+
+// Retry crashes with fewer jobs. Stop on a repeated build error, or repair the tools once if the compiler
+// crashes at the same locations. Keep the retry state across a second call without the compiler cache.
+async function buildSteadily(compile, state, { stopped = () => false, toolsMissing = () => false, log = () => {}, dllRetries = 2,
+  repairTools = null, folder = '' } = {}) {
   state.failures = state.failures || [];
+  state.fullJobs = state.fullJobs || state.jobs;
   for (let attempt = 1; ; attempt++) {
     const triedAt = Date.now();
     try { return await compile(state.jobs); }
@@ -280,18 +512,27 @@ async function buildSteadily(compile, state, { stopped = () => false, toolsMissi
       if (error?.buildHint === 'dll-init-failed') {
         if (attempt > dllRetries) throw error;
         log('Windows could not start one of the build\'s programs (0xC0000142). Building again with fewer programs at once…');
-        state.jobs = 2;
+        state.jobs = Math.min(state.jobs, 2);
         continue;
       }
       if (error?.buildHint) throw error;
+      if ([state.repairedAfter, ...state.failures].some(earlier => sameCompilerCrash(earlier, error))) {
+        if (!repairTools || state.repairedAfter) throw compilerCrashError(error, { repaired: Boolean(state.repairedAfter), folder });
+        log(`The compiler crashed at the same places again (${crashSiteNames(error)}). Setting the build tools up again…`);
+        await repairTools(error);
+        Object.assign(state, { repairedAfter: error, failures: [], jobs: state.fullJobs });
+        attempt = 0;
+        continue;
+      }
       const previous = state.failures[state.failures.length - 1];
-      if (previous && failedTheSameWay(previous, error)) throw error;
+      if (previous && (failedTheSameWay(previous, error) || sameToolException(previous, error))) throw error;
       state.failures.push(error);
-      const fewer = fewerJobs(state.jobs);
-      if (!fewer) throw state.failures.length > 1 ? unstableBuildError(state.failures, state.jobs) : error;
+      const fewer = fewerJobs(state.jobs, error);
+      if (!fewer) throw state.failures.length > 1 ? repeatedBuildError(state.failures, state.jobs) : error;
       const step = failedStep(error);
-      log(`The build ${buildCrashed(error) ? 'crashed' : 'stopped'}${step ? ` at ${step.split(/[\\/]/).pop()}` : ''} with ` +
-        `${state.jobs} jobs at once. Building again with ${fewer}, carrying on from where it stopped…`);
+      // without a step, what it said: the log has nothing else to tell a real error from a random one
+      log(`The build ${buildCrashed(error) ? 'crashed' : 'stopped'}${step ? ` at ${step.split(/[\\/]/).pop()}` : ` (${errorSummary(error)})`} with ` +
+        `${state.jobs} jobs at once. Building again with ${fewer === 1 ? 'one job at a time' : fewer}…`);
       state.jobs = fewer;
       attempt = 0;
     }
@@ -319,9 +560,15 @@ function driveName(folder, platform) {
 // The error to show for a step that ran out of disk space, or null. It names the
 // launcher's data folder (where the build tools, and, by default,
 // the game go) and the game folder when that is on another drive.
-function outOfSpaceError(error, { dataFolder, gameFolder, platform = process.platform } = {}) {
-  if (error?.buildHint || !outOfSpace(error)) return null;
-  const why = saidLine(DISK_FULL, error) || 'ENOSPC';
+// A step whose writes failed (or that failed unpacking the build tools) counts when either drive has less free
+// space than the build tools need (spaceShortage; `free` and `needed` are for tests).
+function outOfSpaceError(error, { dataFolder, gameFolder, platform = process.platform, free = freeSpace,
+  needed = toolsSpaceNeeded(platform) } = {}) {
+  if (error?.buildHint) return null;
+  const said = error?.code === 'ENOSPC' || saidLine(DISK_FULL, error);
+  const short = !said && spaceShortage(error, { folders: [dataFolder, gameFolder], free, needed });
+  if (!said && !short) return null;
+  const why = saidLine(DISK_FULL, error) || (short ? `only ${sizeText(short.free)} free` : 'ENOSPC');
   const where = (folder, what) => {
     const drive = driveName(folder, platform);
     return drive ? `your ${drive} drive (${what}, ${folder})` : `the drive holding ${what} (${folder})`;
@@ -331,13 +578,22 @@ function outOfSpaceError(error, { dataFolder, gameFolder, platform = process.pla
   const full = folders.join(' or ');
   return Object.assign(new Error(`${full[0].toUpperCase()}${full.slice(1)} is full (${why}). Free up space on it, ` +
     'then try again: the build tools take a few GB, and HD textures need about 4 GB more. Settings, Manage game, ' +
-    'Free up space removes old game versions the launcher no longer uses.'), { buildHint: 'disk-full' });
+    'Free up space removes old game versions the launcher no longer uses.'), { buildHint: 'disk-full', noReport: true });
 }
 
 // A clearer error for a failed step whose cause the player can fix, or null.
-function hintedError(error, { dataFolder, gameFolder, platform = process.platform } = {}) {
-  return outOfSpaceError(error, { dataFolder, gameFolder, platform }) || forkFailedError(error, platform) ||
-    dllInitFailedError(error, platform);
+// The full-drive, fork and DLL errors need only the player to act, so no Send logs offer comes with them (noReport),
+// wherever they reach main.js's exclusive(): a build step rethrows one it already made, so exclusive() doesn't make it again.
+function hintedError(error, { dataFolder, gameFolder, platform = process.platform, free, needed } = {}) {
+  return outOfSpaceError(error, { dataFolder, gameFolder, platform, free, needed }) || forkFailedError(error, platform) ||
+    dllInitFailedError(error, platform) || brokenPythonError(error, { dataFolder, platform });
+}
+
+// The error to show for a step whose Python script stopped because Python's own library is missing a part
+// (brokenPython), or null. `dataFolder` holds the build tools.
+function brokenPythonError(error, { dataFolder, platform = process.platform } = {}) {
+  const said = !error?.buildHint && brokenPython(error);
+  return said ? damagedPythonError(said, { folder: dataFolder ? path.join(dataFolder, 'build-tools') : '', platform }) : null;
 }
 
 function commandWorks(command, args = [], env = process.env) {
@@ -552,10 +808,19 @@ async function renameRetrying(from, to, { platform = process.platform, attempts 
 // What to do about the files tar couldn't write, from what it said about them
 // (bsdtar: "x msys64/<file>: Can't create '…': <reason>"), naming the folder
 // the tools go to.
-function unpackAdvice(problems, folder) {
+function unpackAdvice(problems, folder, platform = 'win32') {
   const said = problems.join('\n');
   const where = folder || 'the build tools folder';
   if (/no space/i.test(said) || DISK_FULL.test(said)) return `The drive holding ${where} is full: free up space on it, then try again.`;
+  if (platform !== 'win32') {
+    if (/denied|EPERM|EACCES|read-only/i.test(said))
+      return `The system blocked writing to ${where}: check that it is writable, then try again.`;
+    return `Try again, or move the launcher's folder to another drive.`;
+  }
+  // bsdtar's only word for a full drive, which hintedError turns into the full-drive message when it is.
+  if (WRITE_FAILED.test(said))
+    return `The drive holding ${where} may be full, or antivirus blocked writing them: free up space on it, or allow ` +
+      `${where} in your antivirus, then try again.`;
   if (/denied|EPERM|EACCES|virus|unwanted software|used by another process|locked/i.test(said))
     return `Antivirus, or Windows Security's Controlled folder access, blocked writing them: allow ${where} there ` +
       '(or move the launcher to a folder such as C:\\Games), then try again.';
@@ -564,6 +829,13 @@ function unpackAdvice(problems, folder) {
       'move the launcher to a short folder such as C:\\Games, then try again.';
   return `Antivirus scanning or a long folder path can cause this: try again, or allow ${where} in your antivirus, ` +
     'or move the launcher to a short folder such as C:\\Games.';
+}
+
+function nativeTarPath(platform = process.platform, env = process.env) {
+  if (platform === 'win32') return path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  if (platform === 'darwin') return '/usr/bin/tar';
+  if (platform === 'linux') return ['/usr/bin/tar', '/bin/tar'].find(file => fs.existsSync(file)) || null;
+  return null;
 }
 
 // Windows' tar.exe reads its arguments in the system's ANSI code page, so a
@@ -580,7 +852,7 @@ function nativeUnpackArgs(archive, staging, top, folder, paths = path) {
   return { args: ['-xvzf', inside(archive), '-C', inside(staging), top], cwd: folder };
 }
 
-function unpackNative(tarPath, args, progress, { stallMs = 5 * 60 * 1000, folder = '', cwd } = {}) {
+function unpackNative(tarPath, args, progress, { stallMs = 5 * 60 * 1000, folder = '', cwd, platform = 'win32' } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(tarPath, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     // recent: the last lines; problems: the first that say why a file failed
@@ -610,12 +882,14 @@ function unpackNative(tarPath, args, progress, { stallMs = 5 * 60 * 1000, folder
       clearTimeout(timer);
       const waited = stallMs >= 60000 ? `${Math.round(stallMs / 60000)} min` : `${Math.round(stallMs / 1000)} s`;
       if (stalled) return reject(new Error(`Unpacking the build tools stopped: tar named no new file for ${waited} ` +
-        `(after ${files.toLocaleString()} files). Antivirus scanning or a long folder path can cause this; try again, ` +
-        'or move the launcher to a short folder such as C:\\Games.' + (recent.length ? ` Last file: ${recent[recent.length - 1]}` : '')));
+        `(after ${files.toLocaleString()} files). ${platform === 'win32'
+          ? 'Antivirus scanning or a long folder path can cause this; try again, or move the launcher to a short folder such as C:\\Games.'
+          : 'Try again, or move the launcher\'s folder to another drive.'}` +
+        (recent.length ? ` Last file: ${recent[recent.length - 1]}` : '')));
       if (code !== 0 || signal) return reject(new Error(`Unpacking the build tools failed (tar ${signal || `exit code ${code}`}).` +
         (problems.length ? ` ${failed > problems.length ? `${failed.toLocaleString()} files failed, the first: ` : ''}` +
-          `${problems.join(' | ').replace(/\.$/, '')}. ${unpackAdvice(problems, folder)}`
-          : recent.length ? ` ${recent.slice(-5).join(' | ')}. ${unpackAdvice([], folder)}` : ` ${unpackAdvice([], folder)}`)));
+          `${problems.join(' | ').replace(/\.$/, '')}. ${unpackAdvice(problems, folder, platform)}`
+          : recent.length ? ` ${recent.slice(-5).join(' | ')}. ${unpackAdvice([], folder, platform)}` : ` ${unpackAdvice([], folder, platform)}`)));
       resolve(files);
     });
   });
@@ -667,8 +941,10 @@ async function unpackScript(archive, staging, keep, progress, { copyLinks = fals
   return entries;
 }
 
+// `compared`, for a toolset set up again: called with the installed programs that differ from the archive's
+// (changedPrograms), before the fresh ones take their place.
 async function prepare(userData, { platform = process.platform, run, progress = () => {},
-  forcePrivate = false, source = null, archiveFile = null } = {}) {
+  forcePrivate = false, source = null, archiveFile = null, compared = null } = {}) {
   if (!['linux', 'win32', 'darwin'].includes(platform)) throw new Error('This operating system is not supported.');
   if (platform === 'darwin' ? !['x64', 'arm64'].includes(process.arch) : process.arch !== 'x64')
     throw new Error('Setup tools require a supported 64-bit computer.');
@@ -695,20 +971,30 @@ async function prepare(userData, { platform = process.platform, run, progress = 
   try {
     progress(null, 'Unpacking build tools…');
     const top = platform === 'win32' ? 'msys64' : 'env';
-    const nativeTar = platform === 'win32'
-      ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : null;
-    const links = platform !== 'win32' || hardLinksWork(staging);
+    const nativeTar = nativeTarPath(platform);
+    const links = hardLinksWork(staging);
     if (!links) progress(null, `The drive holding ${parent} can't make hard links (it is likely exFAT or FAT32, ` +
       'as SD cards and USB drives often are), so the build tools unpack more slowly, with copies in place of links…');
-    if (links && nativeTar && fs.existsSync(nativeTar) && commandWorks(nativeTar, ['--version'])) {
-      // Windows includes bsdtar; its native extraction avoids slow per-file JS filesystem work.
-      const { args, cwd } = nativeUnpackArgs(archive, staging, top, parent);
-      await unpackNative(nativeTar, args, progress, { folder: parent, cwd });
-    } else {
-      await unpackScript(archive, staging, entry => entry === top || entry.startsWith(`${top}/`) ||
-        entry === 'THIRD-PARTY-NOTICES.md' || entry.startsWith('package-sources/'), progress, { copyLinks: !links });
+    // A failed unpack is marked, so the launcher checks whether the drive is full (outOfSpaceError) once the
+    // staging folder is gone: bsdtar says only "Write failed" then.
+    try {
+      if (links && nativeTar && fs.existsSync(nativeTar) && commandWorks(nativeTar, ['--version'])) {
+        // System tar (bsdtar on Windows and macOS, GNU tar on Linux) avoids slow per-file JS filesystem work.
+        const { args, cwd } = nativeUnpackArgs(archive, staging, top, parent);
+        await unpackNative(nativeTar, args, progress, { folder: parent, cwd, platform });
+      } else {
+        await unpackScript(archive, staging, entry => entry === top || entry.startsWith(`${top}/`) ||
+          entry === 'THIRD-PARTY-NOTICES.md' || entry.startsWith('package-sources/'), progress, { copyLinks: !links });
+      }
+    } catch (error) {
+      if (error && typeof error === 'object') error.unpackFailed = true;
+      throw error;
     }
     if (!fs.existsSync(path.join(staging, top))) throw new Error('Build tool archive is incomplete.');
+    if (compared && fs.existsSync(root)) {
+      progress(null, 'Checking the installed build tools for damage…');
+      compared(await changedPrograms(root, staging, platform));
+    }
     if (fs.existsSync(root)) { await renameRetrying(root, previous); keptPrevious = true; }
     await renameRetrying(staging, root);
     replaced = true;
@@ -786,6 +1072,8 @@ async function pruneToolsets(userData, keep = [], { platform = process.platform,
 }
 
 module.exports = { TOOLSET, toolsetFor, platformId, rootFor, legacyRootFor, privateReady, missingTools, deletedToolsError, blockedToolError,
-  outOfSpace, forkFailed, outOfSpaceError, forkFailedError, dllInitFailed, dllInitFailedError, hintedError,
-  failedStep, buildCrashed, fewerJobs, failedTheSameWay, unstableBuildError, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
-  fetchVerified, hashFile, assetFor, prepare, pruneToolsets, unpackNative, nativeUnpackArgs, renameRetrying, hardLinksWork, unpackScript };
+  outOfSpace, freeSpace, toolsSpaceNeeded, spaceShortage, forkFailed, outOfSpaceError, forkFailedError, dllInitFailed, dllInitFailedError, hintedError,
+  failedStep, buildCrashed, fewerJobs, failedTheSameWay, errorSummary, toolException, sameToolException, repeatedBuildError,
+  compilerCrashSite, compilerCrashSites, sameCompilerCrash, compilerCrashError, changedPrograms, PYTHON_CHECK, toolPythonProblem, brokenPython,
+  damagedPythonError, buildSteadily, builtUnsteadily, status, environment, environmentAtRoot, check,
+  fetchVerified, hashFile, assetFor, prepare, pruneToolsets, nativeTarPath, unpackNative, nativeUnpackArgs, renameRetrying, hardLinksWork, unpackScript };

@@ -907,7 +907,7 @@ function loadPacks(dir, tables, registry) {
 // ownRows its ownSpecies, ownModels the looks), or just the Pokémon. `relearner` has the Move Deleter offer to make a
 // Pokémon remember a move too.
 function compile(contents) {
-  const { pokemon = [], moves = [], rules = null, ownRows: own = [], relearner = false, looks = [], types = null, speciesChanges = [], forms: formLooks = [] } = Array.isArray(contents) ? { pokemon: contents } : contents;
+  const { pokemon = [], moves = [], rules = null, ownRows: own = [], eggMoves = new Map(), relearner = false, looks = [], types = null, speciesChanges = [], forms: formLooks = [] } = Array.isArray(contents) ? { pokemon: contents } : contents;
   const padded = buffer => Buffer.concat([buffer, Buffer.alloc((4 - buffer.length % 4) % 4)]);
   const utf16 = text => { const out = Buffer.alloc(text.length * 2); [...text].forEach((c, i) => out.writeUInt16BE(c.charCodeAt(0), i * 2)); return out; };
   const u32 = value => { const out = Buffer.alloc(4); out.writeUInt32BE(value >>> 0, 0); return out; };
@@ -962,6 +962,17 @@ function compile(contents) {
     species.forEach((each, i) => { list.writeUInt16BE(each.id, 4 + i * 4); list[6 + i * 4] = each.abilities[0]; list[7 + i * 4] = each.abilities[1]; });
     parts.push(list);
     chunk('MECH', parts);
+  }
+  if (eggMoves.size) {
+    // EGGS entries until the end of the chunk, all u16: National number, count, move IDs.
+    const entries = [];
+    for (const [national, list] of eggMoves) {
+      if (list.length > 32) throw new Error(`Too many Egg Moves for Pokémon #${national}.`);
+      const entry = Buffer.alloc(4 + list.length * 2);
+      [national, list.length, ...list].forEach((value, i) => entry.writeUInt16BE(value, i * 2));
+      entries.push(entry);
+    }
+    chunk('EGGS', entries);
   }
   if (own.length || relearner) {
     // u32 count, u32 flags (1: the relearner), then each: u16 species, u16 0, its 5 evolutions, u16 0, its 20 level-up moves
@@ -1027,18 +1038,6 @@ function compile(contents) {
     kept.forEach((each, i) => { list.writeUInt16BE(each.row, i * 8); list.writeUInt16BE(each.base, i * 8 + 2); list[i * 8 + 4] = each.form; });
     chunk('FROW', [u32(kept.length), list]);
   }
-  const crying = pokemon.filter(each => each.cry);
-  if (crying.length) {
-    // u32 count, then each: u16 species, u16 0, u32 rate, u32 sample count, its samples (16-bit, big-endian), padded to 4
-    const parts = [u32(crying.length)];
-    for (const each of crying) {
-      const head = Buffer.alloc(12), samples = Buffer.alloc(each.cry.samples.length * 2);
-      head.writeUInt16BE(each.id, 0); head.writeUInt32BE(each.cry.rate, 4); head.writeUInt32BE(each.cry.samples.length, 8);
-      each.cry.samples.forEach((value, i) => samples.writeInt16BE(value, i * 2));
-      parts.push(head, padded(samples));
-    }
-    chunk('CRYS', parts);
-  }
   // the forms' models: a pack Pokémon's battle form (Cherrim's Sunshine Form) and female model, the game's own
   // Pokémon's female models with their models (Replace all models: left out with them), and every form formModels found
   // (Mega Evolutions, Primal Reversion, battle and cosmetic forms, female models), each once
@@ -1047,6 +1046,20 @@ function compile(contents) {
   for (const each of looks) if (each.female) allForms.push({ id: each.id, form: FORM_FEMALE, model: each.female.model, modelShiny: each.female.modelShiny });
   for (const form of formLooks) allForms.push(form);
   const forms = allForms.filter(form => { const k = `${form.id}:${form.form}`; if (seen.has(k) || !form.model) return false; seen.add(k); return true; });
+  const crying = pokemon.filter(each => each.cry).map(({ id, cry }) => ({ id, form: 0, cry }));
+  for (const form of forms) if (form.cry) crying.push(form);
+  if (crying.length) {
+    // u32 count, then each: u16 species, u16 form (0 for the base cry), u32 rate, u32 sample count, its samples (16-bit, big-endian), padded to 4
+    const parts = [u32(crying.length)];
+    for (const each of crying) {
+      const head = Buffer.alloc(12), samples = Buffer.alloc(each.cry.samples.length * 2);
+      head.writeUInt16BE(each.id, 0); head.writeUInt16BE(each.form, 2);
+      head.writeUInt32BE(each.cry.rate, 4); head.writeUInt32BE(each.cry.samples.length, 8);
+      each.cry.samples.forEach((value, i) => samples.writeInt16BE(value, i * 2));
+      parts.push(head, padded(samples));
+    }
+    chunk('CRYS', parts);
+  }
   if (forms.length) {
     // (host/packlooks.c colo_pack_forms_read): u32 count, then each: u16 species, u16 form (the 3DS games' form number,
     // 0x8000 for a female model), then its model and its shiny model as SPEC's blobs
@@ -1210,7 +1223,7 @@ function formRowDisplayName(showdownName) {
 // form's), and female models (not a form's own female model) of the Pokémon whose own models are the 3DS games' (Victini
 // on): a female Pokémon to Arceus has Battle Revolution's female model (ownLooks, ownModels), or looks like a male one,
 // never a 3DS model beside her species' others. Each: { id, national, form (the 3DS games' number, FORM_FEMALE for a
-// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon } (body and bodyShiny its PC box
+// female model), kind, name, displayName, model, modelShiny, face, body, bodyShiny, icon, cry } (body and bodyShiny its PC box
 // sprites for Colosseum, icon its box icon for XD, as boxIcon makes it; null without the conversion's body.png).
 const FORM_FEMALE = 0x8000, OWN_LOOKS = new Set([201, 351, 386]), FIRST_3DS = 494;
 // female3ds: the Pokémon to Arceus whose models are the 3DS games' too (the player chose 3DS for them: model-sources.js),
@@ -1257,7 +1270,7 @@ function formModels(tables, modelsDirectory, pokemon = [], { female3ds = () => f
       }
       out.push({ id, national, form: (each.female ? FORM_FEMALE : 0) | each.form, kind, name: String(each.name || each.folder),
         displayName: formDisplayName(names.get(national) || '', { ...each, kind }), model, modelShiny: read(path.join(dir, FILES.modelShiny)), face,
-        body, bodyShiny, icon });
+        body, bodyShiny, icon, cry: kind === 'mega' ? convertedCry(dir) : null });
     }
     void base;
   }
@@ -1307,6 +1320,16 @@ function dollLooks(tables, images = {}) {
 // A row with the doll's model id (see dollLooks)
 function withDollModel(row) { const out = Buffer.from(row); out.writeUInt32BE(DOLL_MODEL, ROW.model); return out; }
 
+function convertedCry(folder, listing = false) {
+  const file = path.join(folder, FILES.cry);
+  try {
+    if (fs.statSync(file).size > MAX_WAV) return null;
+    if (listing) return { file };
+    const wav = fs.readFileSync(file);
+    return { ...readCry(wav), wav };
+  } catch (_) { return null; }
+}
+
 // A converted Pokémon's own model, icons and cry, as a pack's are, or none. A cry that can't be read is left out.
 // listing: only what a list of Pokémon shows (the Pokédex's, the team builder's), so it can't be written into the game's
 // files: the game's sprite files and box icon, which take most of the time, are left out, and its models and cry are
@@ -1314,10 +1337,7 @@ function withDollModel(row) { const out = Buffer.from(row); out.writeUInt32BE(DO
 function ownLooks(folder, tables, { faceReader = battleRevolutionFace, listing = false } = {}) {
   const file = name => { const at = path.join(folder, name); return fs.existsSync(at) ? fs.readFileSync(at) : null; };
   const modelFile = listing ? name => { const at = path.join(folder, name); return fs.existsSync(at) ? at : null; } : file;
-  const cryAt = path.join(folder, FILES.cry), cryFits = fs.existsSync(cryAt) && fs.statSync(cryAt).size <= MAX_WAV;
-  let cry = null;
-  if (listing) cry = cryFits ? { file: cryAt } : null;
-  else try { const wav = cryFits ? fs.readFileSync(cryAt) : null; cry = wav && { ...readCry(wav), wav }; } catch (_) { cry = null; }
+  const cry = convertedCry(folder, listing);
   const model = modelFile(FILES.model);
   if (!model) return { assets: {}, images: {}, cry };
   const body = file(FILES.body), bodyShiny = file(FILES.bodyShiny), face = file(FILES.face), faceShiny = file(FILES.faceShiny);
@@ -1893,7 +1913,16 @@ function formModelFile(folder, look) {
   return path.join(folder, 'forms', name, shiny ? FILES.modelShiny : FILES.model);
 }
 
-module.exports = { DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
+// Which of the 3DS games' forms a look formLooks gave is: { form, female }
+function formNumber(folder, look) {
+  const name = String(look).slice(FORM_LOOK.length).split(':')[0];
+  let listed = [];
+  try { listed = JSON.parse(fs.readFileSync(path.join(folder, 'forms', 'forms.json'), 'utf8')); } catch (_) { /* none made */ }
+  const each = Array.isArray(listed) ? listed.find(item => item?.folder === name) : null;
+  return { form: Number(each?.form) || 0, female: Boolean(each?.female) };
+}
+
+module.exports = { formNumber, DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
   decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
   exportSpec, packTables, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's

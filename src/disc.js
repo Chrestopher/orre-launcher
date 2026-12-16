@@ -28,8 +28,17 @@ class Disc {
 
   readRaw(offset, length) {
     const out = Buffer.alloc(length);
-    const got = fs.readSync(this.fd, out, 0, length, offset);
-    if (got !== length) throw new Error('The game disc file ended early.');
+    // Windows can time out fetching a large archive while preparing models.
+    // Retry from the same disc offset in smaller requests, once per archive.
+    const read = (at, size) => {
+      if (fs.readSync(this.fd, out, at, size, offset + at) !== size) throw new Error('The game disc file ended early.');
+    };
+    try { read(0, length); }
+    catch (error) {
+      if (error.code !== 'ETIMEDOUT') throw error;
+      const chunk = 1024 * 1024;
+      for (let at = 0; at < length; at += chunk) read(at, Math.min(chunk, length - at));
+    }
     return out;
   }
 
@@ -67,8 +76,13 @@ class Disc {
 
   // main.dol, the game's program: the header and every section after it, as a disc extractor writes it.
   dol() {
+    const { offset, size } = this.dolExtent();
+    return this.read(offset, size);
+  }
+  // Where main.dol is on the disc: { offset, size }.
+  dolExtent() {
     const offset = this.read(0, 0x440).readUInt32BE(0x420);
-    return this.read(offset, dolSize(this.read(offset, 0x100)));
+    return { offset, size: dolSize(this.read(offset, 0x100)) };
   }
 
   // How long the image file must be to hold the disc up to `end`. A CISO

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const tar = require('tar');
 const tools = require('../src/build-tools');
@@ -407,6 +408,8 @@ exit 1
   assert.match(await failure('Filename too long'), /Windows can't create a path of 260 characters or more, and C:\\Users\\me\\Downloads\\Colosseum-Launcher-Portable\\build-tools is too deep for the build tools: move the launcher to a short folder such as C:\\Games/);
   assert.match(await failure('No space left on device'), /The drive holding C:\\Users\\me\\Downloads\\Colosseum-Launcher-Portable\\build-tools is full/);
   assert.match(await failure('There is not enough space on the disk.'), /The drive holding C:\\Users\\me\\Downloads\\Colosseum-Launcher-Portable\\build-tools is full/);
+  // bsdtar's "Write failed" may be a full drive (hintedError checks) or antivirus.
+  assert.match(await failure('Write failed'), /The drive holding C:\\Users\\me\\Downloads\\Colosseum-Launcher-Portable\\build-tools may be full, or antivirus blocked writing them/);
 });
 
 test('Windows retries a rename that antivirus blocks for a moment', async () => {
@@ -545,12 +548,15 @@ test('a build that stops at random steps runs again with fewer jobs, and a real 
   assert.equal(tools.failedTheSameWay(crashed, crashed), false);
   assert.equal(tools.failedTheSameWay(python, failure(1, `${G}/wazaViewer_candidate_801D5A94.be.ll`, 'TypeError: something else')), true);
   const real = { message: 'x', output: ["host/gx_fifo.cpp:12:3: error: expected ';' before '}' token"] };
-  assert.equal(tools.failedTheSameWay(real, real), false); // no step to compare: tried with fewer jobs too
+  // No step: the same error twice is a real one (the first still runs again with fewer jobs); another error is random.
+  assert.equal(tools.failedTheSameWay(real, real), true);
+  assert.equal(tools.failedTheSameWay(real, { message: 'y', output: [] }), false);
+  assert.equal(tools.failedTheSameWay(real, crashed), false);
 
-  const hint = tools.unstableBuildError([python, ownTool, crashed], 2);
-  assert.equal(hint.buildHint, 'unstable-pc');
-  assert.match(hint.message, /^The build kept stopping at a different step each time \(3 tries, 3 different steps, down to 2 jobs at once; last: FAILED: \[code=3221225477\] .+menuPokemonOpen_exact\.be\.ll\)\. /);
-  assert.match(hint.message, /BIOS .+ XMP\/EXPO .+ MemTest86\)\. Then press Install again/);
+  const hint = tools.repeatedBuildError([python, ownTool, crashed], 2);
+  assert.equal(hint.buildHint, 'repeated-build-failure');
+  assert.match(hint.message, /^The build failed after 3 tries at 3 different steps, even with 2 jobs at once\. Last error: FAILED: \[code=3221225477\] .+menuPokemonOpen_exact\.be\.ll\. /);
+  assert.match(hint.message, /press Install again.+Send logs/);
   assert.deepEqual(hint.output, crashed.output);
   // Errors that already say what's wrong are left as they are.
   assert.equal(tools.hintedError(hint, { dataFolder: 'C:\\x', platform: 'win32' }), null);
@@ -570,14 +576,19 @@ test('buildSteadily: fewer jobs after random failures, the real error after the 
   let r = await run([fail('wazaViewer_candidate_801D5A94'), fail('memo_candidate_8025FF18'), 'built']);
   assert.equal(r.result, 'built');
   assert.deepEqual(r.tried, [21, 6, 2]);
-  assert.match(r.said[0], /^The build stopped at wazaViewer_candidate_801D5A94\.be\.ll with 21 jobs at once\. Building again with 6, carrying on from where it stopped…$/);
+  assert.match(r.said[0], /^The build stopped at wazaViewer_candidate_801D5A94\.be\.ll with 21 jobs at once\. Building again with 6…$/);
   assert.equal(tools.builtUnsteadily(r.state), true);
 
-  // Still random at 2 jobs: the player is told the PC looks unstable.
-  r = await run([fail('a'), fail('b'), Object.assign(fail('c'), { output: ['FAILED: [code=3221225477] build/obj/game/c.be.ll'] })]);
+  // A crash with two jobs gets a single-job retry. Regular errors still stop at two.
+  const crash = Object.assign(fail('c'), { output: ['FAILED: [code=3221225477] build/obj/game/c.be.ll'] });
+  r = await run([fail('a'), fail('b'), crash, 'built']);
+  assert.deepEqual(r.tried, [21, 6, 2, 1]);
+  assert.equal(r.result, 'built');
+  assert.match(r.said.at(-1), /Building again with one job at a time/);
+  r = await run([fail('a'), fail('b'), fail('c')]);
   assert.deepEqual(r.tried, [21, 6, 2]);
-  assert.equal(r.error.buildHint, 'unstable-pc');
-  assert.match(r.error.message, /^The build kept stopping at a different step each time \(3 tries, 3 different steps, down to 2 jobs at once; /);
+  assert.equal(r.error.buildHint, 'repeated-build-failure');
+  assert.match(r.error.message, /^The build failed after 3 tries at 3 different steps, even with 2 jobs at once/);
 
   // A real error: the same step twice. One try with fewer jobs, then that error as it is.
   const real = fail('menuShop_exact_80029AC8', "menuShop.c:12:3: error: expected ';'");
@@ -585,6 +596,19 @@ test('buildSteadily: fewer jobs after random failures, the real error after the 
   assert.deepEqual(r.tried, [21, 6]);
   assert.match(r.error.output[1], /expected ';'/);
   assert.equal(r.error.buildHint, undefined);
+
+  // Player report 7a003e33 (Dec 9): no step ever failed (the build stopped before it ran), the same error each try. It is
+  // logged, tried once with fewer jobs, and then shown as it is, not as an unstable PC.
+  const early = () => new Error("EEXIST: file already exists, open 'C:\\Games\\Colosseum Game\\build.launcher-transaction.json'");
+  r = await run([early(), early(), early()], 12);
+  assert.deepEqual(r.tried, [12, 3]);
+  assert.match(r.said[0], /^The build stopped \(EEXIST: file already exists, open .+\.launcher-transaction\.json'\) with 12 jobs at once\. Building again with 3/);
+  assert.match(r.error.message, /^EEXIST/);
+  assert.equal(r.error.buildHint, undefined);
+  // Different early errors are still random.
+  r = await run([new Error('one'), new Error('two'), new Error('three')], 12);
+  assert.deepEqual(r.tried, [12, 3, 2]);
+  assert.equal(r.error.buildHint, 'repeated-build-failure');
 
   // One random failure, then through: no word about the PC; a 2-job build has no fewer jobs and shows its error.
   r = await run([fail('a'), 'built']);
@@ -599,6 +623,8 @@ test('buildSteadily: fewer jobs after random failures, the real error after the 
   r = await run([dll(), dll(), dll()]);
   assert.deepEqual(r.tried, [21, 2, 2]);
   assert.equal(r.error.buildHint, 'dll-init-failed');
+  r = await run([crash, dll(), 'built'], 2);
+  assert.deepEqual(r.tried, [2, 1, 1]);
   r = await run([Object.assign(new Error('full'), { buildHint: 'disk-full' })]);
   assert.deepEqual(r.tried, [21]);
   const state = { jobs: 21 };
@@ -647,6 +673,7 @@ test('a step that runs out of disk space says which drive is full instead of bla
     'Settings, Manage game, Free up space removes old game versions the launcher no longer uses.');
   assert.doesNotMatch(hint.message, /antivirus/i);
   assert.equal(hint.buildHint, 'disk-full');
+  assert.equal(hint.noReport, true);   // the player frees up space: no Send logs
   assert.match(tools.outOfSpaceError(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }), { dataFolder, platform: 'win32' }).message, /\(ENOSPC\)\./);
   // A game folder on another drive is named too.
   assert.match(tools.outOfSpaceError(node, { dataFolder, gameFolder: 'D:\\Games\\sms-pc-port', platform: 'win32' }).message,
@@ -669,6 +696,78 @@ test('a step that runs out of disk space says which drive is full instead of bla
   assert.equal(tools.outOfSpaceError(new Error('fatal: early EOF'), { dataFolder, platform: 'win32' }), null);
   assert.equal(tools.outOfSpaceError(hint, { dataFolder, platform: 'win32' }), null);
   assert.equal(tools.hintedError(new Error('Access is denied.'), { dataFolder, platform: 'win32' }), null);
+});
+
+test('tar writes that failed on a drive short of space say the drive is full, not antivirus', () => {
+  const dataFolder = 'C:\\Users\\me\\AppData\\Roaming\\colosseum-launcher';
+  // Report a620df08: Windows' tar on a full C: drive says only "Write failed", 55,620 times.
+  const unpack = new Error('Unpacking the build tools failed (tar exit code 1). 55,620 files failed, the first: ' +
+    'x msys64/usr/bin/testpkg.exe: Write failed | x msys64/usr/bin/tic.exe: Write failed | x msys64/usr/bin/time.exe: ' +
+    'Write failed. Antivirus scanning or a long folder path can cause this: try again, or allow ' +
+    `${dataFolder}\\build-tools in your antivirus, or move the launcher to a short folder such as C:\\Games.`);
+  const asked = [];
+  const nearlyFull = folder => { asked.push(folder); return 120 * 1024 ** 2; };
+  const hint = tools.hintedError(unpack, { dataFolder, platform: 'win32', free: nearlyFull });
+  assert.equal(hint.buildHint, 'disk-full');
+  assert.equal(hint.message, `Your C: drive (the launcher's data folder, ${dataFolder}) is full (only 120 MB free). ` +
+    'Free up space on it, then try again: the build tools take a few GB, and HD textures need about 4 GB more. ' +
+    'Settings, Manage game, Free up space removes old game versions the launcher no longer uses.');
+  assert.deepEqual(asked, [dataFolder]);
+  assert.equal(tools.outOfSpace(unpack, { folders: [dataFolder], free: nearlyFull }), true);
+  // With room on the drive, or when its free space can't be read, the error is left as it is.
+  const roomy = () => 50 * 1024 ** 3;
+  assert.equal(tools.hintedError(unpack, { dataFolder, platform: 'win32', free: roomy }), null);
+  assert.equal(tools.hintedError(unpack, { dataFolder, platform: 'win32', free: () => null }), null);
+  assert.equal(tools.outOfSpace(unpack, { folders: [dataFolder], free: roomy }), false);
+  assert.equal(tools.outOfSpace(unpack), false);
+  // The game folder's drive counts too, and the shortfall is measured against what the build tools need.
+  const game = 'D:\\Games\\sms-pc-port';
+  const onD = folder => folder === game ? 3 * 1024 ** 3 : 80 * 1024 ** 3;
+  assert.match(tools.hintedError(unpack, { dataFolder, gameFolder: game, platform: 'win32', free: onD, needed: 4 * 1024 ** 3 }).message,
+    /or your D: drive \(the game folder, D:\\Games\\sms-pc-port\) is full \(only 3\.0 GB free\)/);
+  assert.equal(tools.hintedError(unpack, { dataFolder, gameFolder: game, platform: 'win32', free: onD, needed: 2 * 1024 ** 3 }), null);
+  // Another step's write error, as Git says it, on a drive short of space.
+  const git = Object.assign(new Error('Download port source exited with code 128.'), { output: ['fatal: write error: Invalid argument'] });
+  assert.equal(tools.hintedError(git, { dataFolder, platform: 'win32', free: nearlyFull }).buildHint, 'disk-full');
+  // A failed unpack counts whatever tar said; other failures need a failed write.
+  const invalid = Object.assign(new Error("x msys64/a.exe: Can't create 'a.exe': Invalid argument"), { unpackFailed: true });
+  assert.equal(tools.hintedError(invalid, { dataFolder, platform: 'win32', free: nearlyFull }).buildHint, 'disk-full');
+  assert.equal(tools.hintedError(new Error("x msys64/a.exe: Can't create 'a.exe': Invalid argument"),
+    { dataFolder, platform: 'win32', free: nearlyFull }), null);
+  assert.equal(tools.hintedError(new Error('Access is denied.'), { dataFolder, platform: 'win32', free: nearlyFull }), null);
+});
+
+test('free space is read from the nearest folder that exists, and is unknown when it cannot be read', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-free-space-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const read = [];
+  const statfs = folder => { read.push(folder); return { bavail: 3, bsize: 4096 }; };
+  assert.equal(tools.freeSpace(path.join(dir, 'not', 'made', 'yet'), { statfs }), 3 * 4096);
+  assert.deepEqual(read, [path.resolve(dir)]);
+  assert.equal(tools.freeSpace(dir, { statfs: () => { throw new Error('ENOSYS'); } }), null);
+  assert.equal(tools.freeSpace(dir, { statfs: null }), null);
+  assert.equal(tools.freeSpace('', { statfs }), null);
+  if (typeof fs.statfsSync === 'function') assert.ok(tools.freeSpace(dir) > 0);
+  // What the build tools take: about eight times the archive, or 4 GiB when its size isn't known.
+  assert.ok(tools.toolsSpaceNeeded('win32') > 3 * 1024 ** 3);
+  assert.equal(tools.toolsSpaceNeeded('freebsd'), 4 * 1024 ** 3);
+});
+
+test('a build tool archive that fails to unpack is marked for the full-drive check', x64Tools, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-unpack-failed-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'source');
+  fs.mkdirSync(path.join(source, 'env'), { recursive: true });
+  fs.writeFileSync(path.join(source, 'env', 'payload'), crypto.randomBytes(256 * 1024));
+  const whole = path.join(dir, 'whole.tar.gz'), archive = path.join(dir, 'tools.tar.gz');
+  await tar.c({ gzip: true, file: whole, cwd: source }, ['env']);
+  fs.writeFileSync(archive, fs.readFileSync(whole).subarray(0, 64 * 1024));
+  let failure;
+  await assert.rejects(tools.prepare(dir, { platform: 'linux', forcePrivate: true, archiveFile: archive,
+    source: { name: 'tools.tar.gz', sha256: await tools.hashFile(archive) }, run: async () => {} }), error => (failure = error, true));
+  assert.equal(failure.unpackFailed, true);
+  assert.equal(tools.hintedError(failure, { dataFolder: dir, platform: 'linux', free: () => 0 }).buildHint, 'disk-full');
+  assert.notEqual(tools.hintedError(failure, { dataFolder: dir, platform: 'linux', free: () => 1024 ** 4 })?.buildHint, 'disk-full');
 });
 
 test('a drive without hard links is found by trying one in the staging folder, which is left empty', t => {
@@ -712,4 +811,283 @@ test('unpacking without hard links writes each one as a copy of its file', async
     assert.equal(fs.statSync(path.join(bin, 'c++.exe')).nlink, copyLinks ? 1 : 2);
     assert.equal(fs.existsSync(path.join(staging, 'other')), false);
   }
+});
+
+test('the same exception from the same line of one of the build\'s scripts is a real error, at any step or none', async () => {
+  // Player report c2529cb3 (Dec 10, Stable 0.7.0 portable): tools/link.py, run after Ninja (no step), read an empty unit
+  // report three times, down to 2 jobs, and the launcher blamed the PC.
+  const R = 'D:/Games/Computer/Orre Launcher/Colosseum-Launcher-Portable';
+  const LIB = `${R}/build-tools/windows-x64-a3a916d192b1/msys64/mingw64/lib/python3.14/json`;
+  const link = () => Object.assign(new Error('Build Pokémon Colosseum exited with code 1: json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0). See the activity log.'), {
+    output: ['link: reading symbols 3.3 s', 'Traceback (most recent call last):',
+      `  File "${R}/game.releases/d15748a-594f/tools/link.py", line 260, in <module>`, '    r = json.load(open(j))',
+      `  File "${LIB}/__init__.py", line 298, in load`, '    return loads(fp.read(),',
+      `  File "${LIB}/decoder.py", line 363, in raw_decode`, '    raise JSONDecodeError("Expecting value", s, err.value) from None',
+      'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)'] });
+  assert.equal(tools.toolException(link()),
+    `${R}/game.releases/d15748a-594f/tools/link.py:260: json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)`);
+  assert.equal(tools.sameToolException(link(), link()), true);
+
+  // Several broken units: with fewer jobs Ninja reaches another first, but the script fails at the same line the same way.
+  const befix = (step, why = "KeyError: 'funcaddr'") => Object.assign(new Error('Build exited with code 1'), {
+    output: [`FAILED: [code=1] build/obj/game/${step}.be.ll`, 'Traceback (most recent call last):',
+      '  File "E:/Colosseum Game/tools/befix.py", line 640, in <module>', why, 'ninja: build stopped: subcommand failed.'] });
+  assert.equal(tools.sameToolException(befix('a'), befix('b')), true);
+  assert.equal(tools.sameToolException(befix('a'), befix('b', "KeyError: 'extern'")), false);
+  // Errors inside Python's own library only, or a crash, or no traceback, say nothing about the build's scripts.
+  const stdlibOnly = Object.assign(new Error('x'), { output: ['Traceback (most recent call last):',
+    `  File "${LIB}/re/_parser.py", line 190, in getwidth`, "TypeError: '>' not supported between instances of 'NoneType' and 'int'"] });
+  assert.equal(tools.toolException(stdlibOnly), null);
+  assert.equal(tools.toolException({ message: 'x', output: ["host/gx_fifo.cpp:12:3: error: expected ';' before '}' token"] }), null);
+  const crashed = Object.assign(befix('a'), { output: [...befix('a').output, 'FAILED: [code=3221225477] build/obj/game/c.be.ll'] });
+  assert.equal(tools.sameToolException(befix('a'), crashed), false);
+
+  // buildSteadily: one try with fewer jobs, then the error as it is (so the build runs again without the compiler cache).
+  const tried = [], state = { jobs: 10 };
+  const error = await tools.buildSteadily(async jobs => { tried.push(jobs); throw link(); }, state).catch(caught => caught);
+  assert.deepEqual(tried, [10, 3]);
+  assert.equal(error.buildHint, undefined);
+  assert.match(error.message, /JSONDecodeError/);
+  tried.length = 0;
+  const steps = await tools.buildSteadily(async jobs => { tried.push(jobs); throw befix(`unit${jobs}`); }, { jobs: 21 }).catch(caught => caught);
+  assert.deepEqual(tried, [21, 6]);
+  assert.equal(steps.buildHint, undefined);
+});
+
+// Player report 8241827d (Dec 11): GCC crashed at the same places in each of three tries. `sites` are "<file>:<line>:<col>".
+const gccCrash = (sites, folder = '~/AppData/Roaming/colosseum-launcher/game.releases/64845ae-594f') => {
+  const output = sites.flatMap(site => [`${folder}/${site.split(':')[0]}: In function 'x':`,
+    `${folder}/${site}: internal compiler error: Segmentation fault`, '   10 |     int effect = 0;', '      |     ^~~',
+    'Please submit a full bug report, with preprocessed source (by using -freport-bug).']);
+  return Object.assign(new Error(`Build Pokémon Colosseum exited with code 1: ${folder}/${sites.at(-1)}: internal compiler error: Segmentation fault. See the activity log.`), { output });
+};
+const DAMAGED = [
+  ['ext/stb/stb_truetype.h:1162:4', 'host/battlespeed.c:152:5', 'host/card.c:477:5', 'host/formids.c:66:9', 'host/gameplay.c:76:17', 'host/coop.c:137:13',
+    'host/cheathooks.c:177:5', 'host/gen4.c:534:1', 'host/gba_virtual.c:106:12', 'host/hdmodels.c:270:9', 'host/audio.c:69:5', 'host/crash.c:253:13'],
+  ['ext/stb/stb_truetype.h:1162:4', 'host/battlespeed.c:152:5', 'host/formids.c:66:9', 'host/gameplay.c:76:17', 'host/coop.c:137:13', 'host/cheathooks.c:177:5',
+    'host/card.c:477:5', 'host/gen4.c:534:1', 'host/gba_virtual.c:106:12', 'host/audio.c:69:5', 'host/crash.c:253:13']];
+// Player report a2e47f62: other places in GCC's own headers each time, as on a PC that isn't stable.
+const UNSTABLE = [['avx10_2minmaxintrin.h:35:58', 'avx512fintrin.h:15180:29'],
+  ['avx512fp16vlintrin.h:129:1', 'avx512fp16intrin.h:5524:1', 'avx512dqintrin.h:1167:1'], ['avx512fp16vlintrin.h:2345:1']];
+
+test('compiler crash sites distinguish repeat failures from crashes at different locations', () => {
+  assert.equal(tools.compilerCrashSite('C:/x/host/card.c:477:5: internal compiler error: Segmentation fault'), 'C:/x/host/card.c:477:5');
+  assert.equal(tools.compilerCrashSite("host/gx_fifo.cpp:12:3: error: expected ';' before '}' token"), null);
+  const [first, second] = DAMAGED.map(sites => gccCrash(sites));
+  assert.equal(tools.compilerCrashSites(first).size, 12);
+  assert.equal(tools.sameCompilerCrash(first, second), true);
+  // A try with fewer jobs that stopped at the first of them.
+  assert.equal(tools.sameCompilerCrash(first, gccCrash(['host/card.c:477:5'])), true);
+  // The places the launcher kept as the build ran, when its last lines don't have them.
+  assert.equal(tools.sameCompilerCrash(Object.assign(new Error('x'), { crashSites: ['a/card.c:477:5'], output: [] }), Object.assign(new Error('x'), { crashSites: ['a/card.c:477:5'] })), true);
+
+  const [a, b, c] = UNSTABLE.map(sites => gccCrash(sites, 'C:/x/msys64/mingw64/lib/gcc/x86_64-w64-mingw32/16.2.0/include'));
+  assert.equal(tools.sameCompilerCrash(a, b), false);
+  assert.equal(tools.sameCompilerCrash(b, c), false);
+  // One place in common of many is chance.
+  assert.equal(tools.sameCompilerCrash(gccCrash(['a.h:1:1', 'b.h:2:2', 'c.h:3:3']), gccCrash(['a.h:1:1', 'd.h:2:2', 'e.h:3:3'])), false);
+  assert.equal(tools.sameCompilerCrash(undefined, first), false);
+  const plain = Object.assign(new Error('x'), { output: ['FAILED: [code=1] a.o'] });
+  assert.equal(tools.sameCompilerCrash(plain, plain), false);
+
+  const again = tools.compilerCrashError(first, { repaired: true, folder: 'C:\\x\\build-tools' });
+  assert.equal(again.buildHint, 'damaged-compiler');
+  assert.match(again.message, /^The compiler crashes at the same places \(stb_truetype\.h:1162, battlespeed\.c:152 and 10 more\) even after the launcher set it up again/);
+  assert.match(again.message, /Antivirus .+ allow C:\\x\\build-tools in your antivirus.+MemTest86.+BIOS\.$/);
+  assert.match(tools.compilerCrashError(first, { failed: 'Download timed out.' }).message, /most likely damaged, and the launcher could not set the build tools up again: Download timed out\.$/);
+  assert.match(tools.compilerCrashError(first, { own: true }).message, /COLO_MSYS2_ROOT/);
+  assert.equal(tools.hintedError(again, { dataFolder: 'C:\\x', platform: 'win32' }), null);
+});
+
+test('buildSteadily repairs repeat compiler crashes once and retries other crashes with a single job', async () => {
+  const run = async (outcomes, options = {}, state = { jobs: 21 }) => {
+    const tried = [], said = [], repairs = [];
+    const compile = async jobs => { tried.push(jobs); const next = outcomes.shift(); if (next instanceof Error) throw next; return next; };
+    const result = await tools.buildSteadily(compile, state, { log: line => said.push(line),
+      repairTools: async error => { repairs.push(error); }, ...options }).catch(error => ({ error }));
+    return { result, error: result.error, tried, said, repairs, state };
+  };
+  const damaged = index => gccCrash(DAMAGED[index]);
+
+  // Twice at the same places: repaired, then built again with all its jobs.
+  let r = await run([damaged(0), damaged(1), 'built']);
+  assert.equal(r.result, 'built');
+  assert.deepEqual(r.tried, [21, 6, 21]);
+  assert.equal(r.repairs.length, 1);
+  assert.match(r.said[1], /^The compiler crashed at the same places again \(stb_truetype\.h:1162, battlespeed\.c:152 and 9 more\)\..+Setting the build tools up again…$/);
+  assert.equal(tools.builtUnsteadily(r.state), false);
+
+  // Still the same after that: no more tries, and no second download, as in the try without the compiler cache.
+  r = await run([damaged(0), damaged(1), damaged(0)], { folder: '/tools' });
+  assert.deepEqual(r.tried, [21, 6, 21]);
+  assert.equal(r.repairs.length, 1);
+  assert.equal(r.error.buildHint, 'damaged-compiler');
+  assert.match(r.error.message, /even after the launcher set it up again.+allow \/tools in your antivirus/);
+
+  // The repair couldn't be done: what it says is the error.
+  r = await run([damaged(0), damaged(1)], { repairTools: async () => { throw Object.assign(new Error('no connection'), { buildHint: 'damaged-compiler' }); } });
+  assert.equal(r.error.message, 'no connection');
+
+  // The player's long path used to cut the message short at "Segmenta". No Ninja steps were reported.
+  const folder = 'C:/Users/Player with a long name/AppData/Roaming/colosseum-launcher/build-tools/windows-x64-a3a916d192b1/msys64/mingw64/lib/gcc/x86_64-w64-mingw32/16.2.0/include';
+  const crashes = [...UNSTABLE, ['avxintrin.h:1153:1']].map(sites => gccCrash(sites, folder));
+  r = await run(crashes.slice());
+  assert.deepEqual(r.tried, [21, 6, 2, 1]);
+  assert.equal(r.repairs.length, 0);
+  assert.equal(r.error.buildHint, 'repeated-build-failure');
+  assert.match(r.error.message, /4 tries, even with one job at a time\. Last error: avxintrin.h:1153:1: internal compiler error: Segmentation fault\./);
+  assert.doesNotMatch(r.error.message, /different step|BIOS|unstable|AppData/);
+  assert.deepEqual(r.error.output, crashes.at(-1).output);
+
+  const gcc = { output: ['C:\\build tools\\gcc\\avx.h:5:1: internal compiler error: in c_addr_space_name, at c-family/c-common.cc:657'] };
+  assert.match(tools.repeatedBuildError([crashes[0], gcc], 1).message, /avx.h:5:1: internal compiler error: in c_addr_space_name, at c-family\/c-common.cc:657/);
+
+  // Repaired, then different crashes.
+  r = await run([damaged(0), damaged(1), ...crashes]);
+  assert.deepEqual(r.tried, [21, 6, 21, 6, 2, 1]);
+  assert.equal(r.error.buildHint, 'repeated-build-failure');
+
+  // Even a two-job build can detect a repeated compiler crash without needing a cache fallback.
+  r = await run([damaged(0), damaged(0), 'built'], {}, { jobs: 2 });
+  assert.deepEqual(r.tried, [2, 1, 2]);
+  assert.equal(r.result, 'built');
+  assert.equal(r.repairs.length, 1);
+  // With an explicit one-job limit, the cache fallback still recognizes the first crash.
+  const state = { jobs: 1 };
+  r = await run([damaged(0)], {}, state);
+  assert.equal(r.error.buildHint, undefined);
+  r = await run([damaged(0), 'built'], {}, state);
+  assert.equal(r.repairs.length, 1);
+  assert.deepEqual(r.tried, [1, 1]);
+
+  const early = Object.assign(new Error('exit 1'), { crashSites: ['a.h:1:1'], output: ['later output'] });
+  r = await run([early, 'built'], {}, { jobs: 2 });
+  assert.deepEqual(r.tried, [2, 1]);
+  assert.equal(r.result, 'built');
+});
+
+test('setting Windows tools up again names the programs that had changed on the disk', x64Tools, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-damaged-tools-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const installed = path.join(dir, 'installed'), fresh = path.join(dir, 'fresh');
+  const gcc = path.join('msys64', 'mingw64', 'lib', 'gcc', 'x86_64-w64-mingw32', '16.2.0'), bin = path.join('msys64', 'mingw64', 'bin');
+  for (const root of [installed, fresh]) for (const [folder, name] of [[gcc, 'cc1.exe'], [gcc, 'cc1plus.exe'], [bin, 'libgmp-10.dll'], [bin, 'ld.exe'], [bin, 'activate']]) {
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+    fs.writeFileSync(path.join(root, folder, name), `good ${name}`);
+  }
+  // a DLL the launcher placed beside the compiler (windows-dlls.js) isn't damage
+  fs.writeFileSync(path.join(installed, gcc, 'libgmp-10.dll'), 'good libgmp-10.dll');
+  assert.deepEqual(await tools.changedPrograms(installed, fresh, 'win32'), []);
+  fs.writeFileSync(path.join(installed, gcc, 'cc1.exe'), 'bad! cc1.exe');       // the same size
+  fs.writeFileSync(path.join(installed, bin, 'activate'), 'changed, but no program');
+  fs.rmSync(path.join(installed, bin, 'ld.exe'));
+  assert.deepEqual(await tools.changedPrograms(installed, fresh, 'win32'), [path.join(bin, 'ld.exe'), path.join(gcc, 'cc1.exe')]);
+  assert.equal(await tools.changedPrograms(installed, fresh, 'linux'), null);
+
+  // prepare: compared before the fresh tools take the installed ones' place.
+  const root = installedTools(dir, 'linux'), source = path.join(dir, 'source'), archive = path.join(dir, 'tools.tar.gz');
+  fs.mkdirSync(path.join(source, 'env'), { recursive: true });
+  await tar.c({ gzip: true, file: archive, cwd: source }, ['env']);
+  const compared = [];
+  await assert.rejects(tools.prepare(dir, { platform: 'linux', forcePrivate: true, archiveFile: archive,
+    source: { name: 'tools.tar.gz', sha256: await tools.hashFile(archive) }, compared: files => compared.push(files), run: async () => { throw new Error('stop here'); } }), /stop here/);
+  assert.deepEqual(compared, [null]);
+  assert.equal(fs.existsSync(path.join(root, 'env', 'bin', 'git')), true);
+});
+
+test('system tar is chosen on Windows, macOS, and Linux, with system-appropriate error advice', posixOnly, async t => {
+  assert.equal(tools.nativeTarPath('darwin'), '/usr/bin/tar');
+  assert.equal(tools.nativeTarPath('win32', { SystemRoot: 'C:\\Windows' }), path.join('C:\\Windows', 'System32', 'tar.exe'));
+  if (process.platform === 'linux') assert.ok(['/usr/bin/tar', '/bin/tar'].includes(tools.nativeTarPath('linux')));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-posix-tar-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fake = path.join(dir, 'tar');
+  fs.writeFileSync(fake, '#!/bin/sh\necho "tar: env/bin/git: Permission denied" >&2\nexit 2\n', { mode: 0o755 });
+  await assert.rejects(tools.unpackNative(fake, [], () => {}, { folder: '/opt/orre/build-tools', platform: 'darwin' }),
+    error => /The system blocked writing to \/opt\/orre\/build-tools: check that it is writable/.test(error.message) &&
+      !/Windows|Antivirus|C:\\Games/.test(error.message));
+});
+
+// Player reports 4ff172cb and a7e50d06 (Dec 13): the end of what Install HD textures printed.
+const IDNA_TRACEBACK = [
+  'Traceback (most recent call last):',
+  '  File "C:\\Users\\x\\AppData\\Local\\Programs\\Colosseum Launcher\\resources\\scripts\\install-textures.py", line 37, in download',
+  '    with urllib.request.urlopen(request, timeout=60) as response:',
+  '  File "C:/Users/x/AppData/Roaming/colosseum-launcher/build-tools/windows-x64-a3a916d192b1/msys64/mingw64/lib/python3.14/socket.py", line 989, in getaddrinfo',
+  '    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):',
+  '               ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^',
+  'LookupError: unknown encoding: idna'];
+
+test('a Python script stopped by its own library missing a part is told from the script\'s own errors', () => {
+  assert.equal(tools.brokenPython({ output: IDNA_TRACEBACK }), 'LookupError: unknown encoding: idna');
+  const fromLibrary = ['Traceback (most recent call last):',
+    '  File "C:/tools/msys64/mingw64/lib/python3.14/encodings/idna.py", line 3, in <module>',
+    "ModuleNotFoundError: No module named 'unicodedata'"];
+  assert.equal(tools.brokenPython({ output: fromLibrary }), "ModuleNotFoundError: No module named 'unicodedata'");
+  assert.equal(tools.brokenPython({ output: ['Traceback (most recent call last):',
+    '  File "C:/launcher/resources/scripts/3ds2pkx/make_models.py", line 9, in <module>',
+    "ModuleNotFoundError: No module named 'gfmodel'"] }), '');
+  assert.equal(tools.brokenPython({ output: ['Traceback (most recent call last):',
+    '  File "C:/launcher/resources/scripts/install-textures.py", line 50, in download',
+    'ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host'] }), '');
+  assert.equal(tools.brokenPython({ message: 'x' }), '');
+
+  const hinted = tools.hintedError({ message: 'Install HD textures exited with code 1: LookupError: unknown encoding: idna.', output: IDNA_TRACEBACK },
+    { dataFolder: 'C:\\Users\\x\\AppData\\Roaming\\colosseum-launcher', platform: 'win32' });
+  assert.equal(hinted.buildHint, 'damaged-python');
+  assert.match(hinted.message, /^The build tools' Python is missing part of its own library \(LookupError: unknown encoding: idna\)\. Antivirus/);
+  assert.match(hinted.message, /Protection history/);
+  assert.match(hinted.message, /colosseum-launcher.build-tools/);
+  assert.equal(tools.hintedError({ message: 'x', output: ['ValueError: bad'] }, { dataFolder: '/data', platform: 'win32' }), null);
+});
+
+test('the damaged-Python error says what to do after a repair, a failed one, and in a player\'s own MSYS2', () => {
+  const said = "ModuleNotFoundError: No module named 'unicodedata'";
+  const folder = 'C:\\data\\build-tools';
+  assert.match(tools.damagedPythonError(said, { repaired: true, folder, platform: 'win32' }).message,
+    /still missing part of its own library \(ModuleNotFoundError: No module named 'unicodedata'\) after the launcher set the build tools up again.+allow C:\\data\\build-tools in it/);
+  assert.match(tools.damagedPythonError(said, { failed: 'build tool download timed out.', folder, platform: 'win32' }).message,
+    /could not set the build tools up again: build tool download timed out\.$/);
+  assert.match(tools.damagedPythonError(said, { own: true }).message, /COLO_MSYS2_ROOT.+pacman -S mingw-w64-x86_64-python/);
+  assert.equal(tools.damagedPythonError(said).buildHint, 'damaged-python');
+});
+
+const python = ['python3', 'python'].find(name => spawnSync(name, ['--version']).status === 0);
+const noPython = { skip: !python && 'needs Python' };
+
+test('a Python without unicodedata fails every download with "unknown encoding: idna", and the check names the module', noPython, async () => {
+  // as the reports' Python did: no network is reached, the host name's encoding fails first
+  const blocked = "import sys\nsys.modules['unicodedata'] = None\n";
+  const run = spawnSync(python, ['-I', '-X', 'utf8', '-c', `${blocked}import urllib.request\nurllib.request.urlopen('http://orre.invalid:9/', timeout=5)\n`],
+    { encoding: 'utf8' });
+  assert.notEqual(run.status, 0);
+  assert.equal(tools.brokenPython({ output: run.stderr.split(/\r?\n/) }), 'LookupError: unknown encoding: idna');
+
+  assert.equal(await tools.toolPythonProblem(python), '');
+  assert.match(await tools.toolPythonProblem(python, process.env, { code: blocked + tools.PYTHON_CHECK }), /^ModuleNotFoundError: .*\bunicodedata\b/);
+  assert.match(await tools.toolPythonProblem(python, process.env, { code: "import sys\nsys.modules['stringprep'] = None\n" + tools.PYTHON_CHECK }),
+    /^ModuleNotFoundError: .*\bstringprep\b/);
+  // one that doesn't start, or fails without a traceback, isn't called damaged: running the script says why
+  assert.equal(await tools.toolPythonProblem(path.join(os.tmpdir(), 'no-such-python-here')), '');
+  assert.equal(await tools.toolPythonProblem(python, process.env, { code: 'raise SystemExit(3)' }), '');
+});
+
+test('setting Windows tools up again names the Python modules that had gone from the disk', x64Tools, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-damaged-python-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const installed = path.join(dir, 'installed'), fresh = path.join(dir, 'fresh');
+  const lib = path.join('msys64', 'mingw64', 'lib', 'python3.14');
+  const files = [[lib, 'stringprep.py'], [path.join(lib, 'encodings'), 'idna.py'], [path.join(lib, 'lib-dynload'), 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd'],
+    [path.join(lib, 'lib-dynload'), '_ssl.cp314-mingw_x86_64_msvcrt_gnu.pyd'], [path.join(lib, '__pycache__'), 'socket.cpython-314.pyc']];
+  for (const root of [installed, fresh]) for (const [folder, name] of files) {
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+    fs.writeFileSync(path.join(root, folder, name), `good ${name}`);
+  }
+  assert.deepEqual(await tools.changedPrograms(installed, fresh, 'win32'), []);
+  fs.rmSync(path.join(installed, lib, 'lib-dynload', 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd'));
+  fs.writeFileSync(path.join(installed, lib, 'encodings', 'idna.py'), '');
+  fs.writeFileSync(path.join(installed, lib, '__pycache__', 'socket.cpython-314.pyc'), 'remade by Python');
+  assert.deepEqual(await tools.changedPrograms(installed, fresh, 'win32'),
+    [path.join(lib, 'encodings', 'idna.py'), path.join(lib, 'lib-dynload', 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd')]);
 });

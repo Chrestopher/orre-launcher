@@ -17,7 +17,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     clipboard: { writeText: text => copied.push(text) },
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
     app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {} }, on: (name, handler) => { appEvents[name] = handler; },
-    whenReady: () => ({ then() {} }), getPath: () => root },
+    whenReady: () => ({ then() {} }), getPath: () => root, getVersion: () => '0.0.0' },
     screen: { getPrimaryDisplay: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), getDisplayMatching: () => ({ scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), on() {} } };
   electron.BrowserWindow = class {
     webContents = { send() {}, setWindowOpenHandler() {}, on: (name, handler) => { consoleEvents[name] = handler; } };
@@ -38,7 +38,7 @@ function main(t, { platform = process.platform, childProcess } = {}) {
     } }),
     setTimeout, setInterval, module: { exports: {} } };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') +
-    '\nmodule.exports = { launch, capture, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
+    '\nmodule.exports = { launch, capture, repairBuildTools, runToolScript, offerOpengl, loadConfig, state, getConfig: () => config, getOffer: () => openglOffer, getReportOffer: () => reportOffer, heldGameForPlay, heldGameError, getCloseGameOffer: () => closeGameOffer, checkDisc, getDiscNotice: () => discNotice, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
   return { ...context.module.exports, root, appEvents, processEvents, consoleEvents, handlers, copied };
 }
 
@@ -233,6 +233,27 @@ test('a task that runs out of disk space says the drive is full, in the alert an
   await assert.rejects(runtime.exclusive('Download port source', () => { throw new Error('fatal: early EOF'); }), /^Error: fatal: early EOF$/);
 });
 
+// Report e7296d5b: the build made the disk-full hint itself (its step's catch), so exclusive() didn't, and offered Send logs
+test('an error that only needs the player to act offers no Send logs, also when a step made it already', async t => {
+  const runtime = main(t, { platform: 'win32' });
+  runtime.registerHandlers();
+  runtime.loadConfig();
+  const tools = require('../src/build-tools');
+  const extract = Object.assign(new Error('Build Pokémon Colosseum exited with code 1: file failed to extract. See the activity log.'),
+    { output: ['cmake -E tar: error: No space left on device'] });
+  const steps = [
+    () => { throw tools.hintedError(extract, { dataFolder: 'C:\\Recomp Library\\launcher', platform: 'win32' }); },
+    () => { throw extract; },
+    () => { throw tools.hintedError({ message: 'x', output: ['bash: fork: Resource temporarily unavailable'] }, { platform: 'win32' }); },
+    () => { throw require('../src/port').validateRom(path.join(runtime.root, 'gone.iso'), 'colosseum'); }];
+  for (const step of steps) {
+    await assert.rejects(runtime.exclusive('Prepare game', step), error => error.noReport === true);
+    assert.equal(runtime.getReportOffer(), null);
+  }
+  await assert.rejects(runtime.exclusive('Prepare game', () => { throw new Error('fatal: early EOF'); }));
+  assert.equal(runtime.getReportOffer().message, 'fatal: early EOF');
+});
+
 test('the game\'s Discord presence lines stay out of the activity log, and other programs\' lines don\'t', async t => {
   const runtime = main(t);
   const presenceLine = '[presence] {"mode":"field","story":1,"floor":1,"area":1,"place":"OUTSKIRT STAND","opponent":"","lead":"","level":0}';
@@ -280,16 +301,16 @@ test('XD gets the later generations the settings ask for, and its packs, made fr
   assert.ok(bytes.includes(Buffer.from('MECH')), 'the rules go in');
   assert.ok(bytes.includes(Buffer.from('ROWS')), 'and the game\'s own Pokémon\'s rows, for their evolutions and moves');
   assert.equal(runtime.teamDiscReady(), true);
-  // Colosseum's rules and no later Pokémon: nothing to read
+  // XD's Move Teacher still gets Egg Moves with no later Pokémon.
   runtime.setConfig({ game: 'xd', rom: xd, settings: { battleRules: 3, generationPokemon: [] }, games: { colosseum: { rom: colosseum } } });
-  assert.deepEqual({ ...runtime.preparePlayPacks(xd, folder) }, { file: null, own: 0 });
+  assert.equal(fs.readFileSync(runtime.preparePlayPacks(xd, folder).file).toString('ascii', 16, 20), 'EGGS');
   assert.equal(read.length, 1);
   // An online battle in XD has no settings' generations: its room's Gen 3 rules make nothing
   runtime.setConfig({ game: 'xd', rom: xd, settings, games: { colosseum: { rom: colosseum } } });
   assert.deepEqual({ ...runtime.preparePlayPacks(xd, folder, { rules: { battleRules: 3 } }) }, { file: null, own: 0 });
   // Without Colosseum's disc XD plays by Gen 3, and the activity log says why
   runtime.setConfig({ game: 'xd', rom: xd, settings, games: {} });
-  assert.deepEqual({ ...runtime.preparePlayPacks(xd, folder) }, { file: null, own: 0 });
+  assert.equal(fs.readFileSync(runtime.preparePlayPacks(xd, folder).file).toString('ascii', 16, 20), 'EGGS');
   assert.match(runtime.activityLog.snapshot().map(entry => entry.text).join('\n'),
     /Pokémon packs weren't loaded: XD's Pokémon packs and later generations are made from Pokémon Colosseum's disc\. Choose Colosseum on the Play page/);
   assert.equal(runtime.teamDiscReady(), false);
@@ -344,4 +365,220 @@ test('every call of crossLater passes the room\'s rules', () => {
   const calls = [...source.matchAll(/(?<!function )crossLater\(([^)]*)\)/g)].map(match => match[1].trim());
   assert.ok(calls.length >= 3);
   assert.deepEqual(calls.filter(argument => !argument), []);
+});
+
+test('a failed build says every place the compiler crashed, past the lines its error keeps', async t => {
+  const runtime = main(t);
+  // Let Node drain the stdout pipe before exiting, even when the test runner is busy.
+  const script = "for (let i = 0; i < 20; i++) { console.log(`/game/host/file${i}.c:${i}:5: internal compiler error: Segmentation fault`); for (let j = 0; j < 8; j++) console.log('note'); } process.exitCode = 1;";
+  await assert.rejects(runtime.launch(process.execPath, ['-e', script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }, 'Build Pokémon Colosseum'), error => {
+    assert.equal(error.output.length, 80);
+    assert.equal(error.exitCode, 1);
+    assert.deepEqual(Array.from(error.crashSites), Array.from({ length: 20 }, (_, i) => `/game/host/file${i}.c:${i}:5`));
+    return true;
+  });
+});
+
+test('damaged build tools are set up again once a run, and what could not be done is said', async t => {
+  const tools = require('../src/build-tools');
+  const prepared = [], { prepare } = tools;
+  t.after(() => { tools.prepare = prepare; });
+  const crash = Object.assign(new Error('x'), { output: ['C:/game/host/card.c:477:5: internal compiler error: Segmentation fault'] });
+  const runtime = main(t, { platform: 'win32' });
+  runtime.setConfig({ settings: {} });
+
+  tools.prepare = async () => { throw new Error('build tool download timed out.'); };
+  await assert.rejects(runtime.repairBuildTools(crash), error => error.buildHint === 'damaged-compiler' &&
+    /\(card\.c:477\).+could not set the build tools up again: build tool download timed out\./.test(error.message));
+
+  const cached = path.join(runtime.root, 'compiler-cache', 'units', 'ab', 'unit.o');
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached, 'made by the damaged compiler');
+  tools.prepare = async (userData, options) => { prepared.push(options.forcePrivate); options.compared([path.join('msys64', 'mingw64', 'cc1.exe')]); };
+  await runtime.repairBuildTools(crash);
+  assert.deepEqual(prepared, [true]);
+  assert.equal(runtime.activityLog.snapshot().at(-1).text, 'Damaged build tools replaced: cc1.exe. Building again…');
+  assert.equal(fs.existsSync(cached), false);
+
+  // Another build in the same run doesn't download them a second time.
+  await assert.rejects(runtime.repairBuildTools(crash), /even after the launcher set it up again/);
+  assert.deepEqual(prepared, [true]);
+});
+
+test('new settings start read on a fresh installation and stay read on restart', t => {
+  const runtime = main(t);
+  runtime.loadConfig();
+  assert.deepEqual([...runtime.state().newSettings], []);
+  runtime.loadConfig();
+  assert.deepEqual([...runtime.state().newSettings], []);
+  assert.ok(runtime.getConfig().settingsSeen.includes('smartTrainers'));
+});
+
+test('an upgraded installation keeps new settings unread until seen, independently of the changelog and game', t => {
+  const runtime = main(t);
+  runtime.registerHandlers();
+  fs.writeFileSync(path.join(runtime.root, 'preferences.json'), JSON.stringify({ settings: { smartTrainers: false } }));
+  runtime.loadConfig();
+  assert.ok(runtime.state().newSettings.includes('smartTrainers'));
+  runtime.handlers['changelog-seen']();
+  runtime.loadConfig();
+  assert.ok(runtime.state().newSettings.includes('smartTrainers'));
+  for (const id of ['unrecognized', 'smartTrainers', 'smartTrainers']) runtime.handlers['setting-seen'](null, id);
+  runtime.loadConfig();
+  assert.deepEqual([...runtime.getConfig().settingsSeen], ['smartTrainers']);
+  runtime.handlers['select-game'](null, 'xd');
+  assert.equal(runtime.getConfig().game, 'xd');
+  assert.ok(!runtime.state().newSettings.includes('smartTrainers'));
+  assert.equal(runtime.getConfig().settings.smartTrainers, false);
+});
+
+test('Use OpenGL saves the renderer, for the stop it was offered for only', t => {
+  const runtime = main(t);
+  runtime.registerHandlers();
+  runtime.loadConfig();
+  runtime.getConfig().settings.renderer = 'vulkan';
+  const use = id => runtime.handlers['use-opengl'](null, id);
+  assert.throws(() => use('a1'), /Settings → Graphics → Renderer/);
+  runtime.offerOpengl(new Error('Vulkan: the device was lost'), 'play');
+  const offer = runtime.getOffer();
+  assert.deepEqual({ message: offer.message, again: offer.again }, { message: 'Vulkan: the device was lost', again: 'play' });
+  assert.throws(() => use('another'), /Settings → Graphics → Renderer/);
+  assert.equal(runtime.getConfig().settings.renderer, 'vulkan');
+  const state = use(offer.id);
+  assert.equal(state.config.settings.renderer, 'opengl');
+  assert.equal(state.openglOffer, null);
+  runtime.loadConfig();
+  assert.equal(runtime.getConfig().settings.renderer, 'opengl');
+  assert.throws(() => use(offer.id), /Settings → Graphics → Renderer/);
+});
+
+// Player reports 4ff172cb and a7e50d06 (Dec 13): "LookupError: unknown encoding: idna" from the build tools' Python.
+function brokenPythonTools(t, problems) {
+  const tools = require('../src/build-tools'), port = require('../src/port');
+  const saved = { prepare: tools.prepare, toolPythonProblem: tools.toolPythonProblem, toolPython: port.toolPython };
+  t.after(() => { Object.assign(tools, { prepare: saved.prepare, toolPythonProblem: saved.toolPythonProblem }); port.toolPython = saved.toolPython; });
+  const prepared = [], checked = [];
+  tools.prepare = async (userData, options) => {
+    prepared.push(options.forcePrivate);
+    options.compared?.([path.join('msys64', 'mingw64', 'lib', 'python3.14', 'lib-dynload', 'unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd')]);
+  };
+  port.toolPython = () => ({ command: 'python.exe', env: {} });
+  tools.toolPythonProblem = async command => { checked.push(command); return problems.length ? problems.shift() : ''; };
+  return { prepared, checked };
+}
+// A script that prints the reports' traceback and fails while `marker` is missing, or fails every time
+function idnaScript(root, { always = false } = {}) {
+  const marker = path.join(root, 'tried');
+  const lines = ['Traceback (most recent call last):', '  File "C:/tools/msys64/mingw64/lib/python3.14/socket.py", line 989, in getaddrinfo',
+    'LookupError: unknown encoding: idna'];
+  const code = `const fs = require('fs'); if (${always} || !fs.existsSync(${JSON.stringify(marker)})) { fs.writeFileSync(${JSON.stringify(marker)}, ''); ` +
+    `console.error(${JSON.stringify(lines.join('\n'))}); process.exitCode = 1; }`;
+  return () => ({ command: process.execPath, args: ['-e', code], cwd: root, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+}
+
+test('a Windows Python missing part of its library is found before the script runs, and the build tools set up again', async t => {
+  const runtime = main(t, { platform: 'win32' });
+  runtime.setConfig({ settings: {} });
+  const { prepared, checked } = brokenPythonTools(t, ["ModuleNotFoundError: No module named 'unicodedata'"]);
+  const ran = path.join(runtime.root, 'ran');
+  const result = await runtime.runToolScript(() => ({ command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(ran)}, '')`],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }), 'Install HD textures');
+  assert.equal(result.ok, true);
+  assert.equal(fs.existsSync(ran), true);
+  assert.deepEqual(prepared, [false, true]);   // set up, as the launcher does first, then again
+  assert.equal(checked.length, 2);
+  const said = runtime.activityLog.snapshot().map(entry => entry.text);
+  assert.ok(said.includes("The build tools' Python can't load part of its own library (ModuleNotFoundError: No module named 'unicodedata'), " +
+    'so some of its files are missing or damaged. Setting the build tools up again…'));
+  assert.ok(said.includes('Damaged build tools replaced: unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd. Checking them again…'));
+
+  // checked once a run
+  await runtime.runToolScript(() => ({ command: process.execPath, args: ['-e', '0'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }), 'Make item pictures');
+  assert.equal(checked.length, 2);
+});
+
+test('a script stopped by "unknown encoding: idna" sets the build tools up again once and runs again, then says what to do', async t => {
+  const runtime = main(t, { platform: 'win32' });
+  runtime.setConfig({ settings: {} });
+  const { prepared } = brokenPythonTools(t, []);
+  const result = await runtime.runToolScript(idnaScript(runtime.root), 'Install HD textures');
+  assert.equal(result.ok, true);
+  assert.deepEqual(prepared, [false, true]);
+  const said = runtime.activityLog.snapshot().map(entry => entry.text);
+  assert.ok(said.includes("Install HD textures stopped because the build tools' Python is missing part of its own library " +
+    '(LookupError: unknown encoding: idna). Setting the build tools up again…'));
+  assert.ok(said.includes('Damaged build tools replaced: unicodedata.cp314-mingw_x86_64_msvcrt_gnu.pyd. Trying again…'));
+
+  // still stopped after that: the launcher doesn't download them again this run, and points to antivirus
+  await assert.rejects(runtime.runToolScript(idnaScript(runtime.root, { always: true }), 'Make 3DS Pokémon assets'), error =>
+    error.buildHint === 'damaged-python' && /still missing part of its own library \(LookupError: unknown encoding: idna\).+Antivirus/.test(error.message));
+  assert.equal(prepared.filter(Boolean).length, 1);   // (the stand-in tools never count as set up, so each run prepares them)
+});
+
+test('elsewhere a script stopped by its Python\'s missing library says so, without setting the tools up again', async t => {
+  const runtime = main(t, { platform: 'linux' });
+  runtime.setConfig({ settings: {} });
+  const { prepared, checked } = brokenPythonTools(t, ['never asked']);
+  await assert.rejects(runtime.runToolScript(idnaScript(runtime.root), 'Install HD textures'), error =>
+    error.buildHint === 'damaged-python' && /^The build tools' Python is missing part of its own library \(LookupError: unknown encoding: idna\)/.test(error.message));
+  assert.equal(checked.length, 0);
+  assert.equal(prepared.includes(true), false);
+});
+
+// Report 34b8be16: Play refused at once for a pid tasklist hadn't named yet, with no way to close a game that was there
+test('Play waits to know the old game is still running, says when it started, and Close the old game ends it', async t => {
+  const runtime = main(t);
+  runtime.registerHandlers();
+  runtime.loadConfig();
+  const { spawn } = require('node:child_process');
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
+  t.after(() => { try { child.kill('SIGKILL'); } catch (_) { /* gone */ } });
+  await new Promise(resolve => child.once('spawn', resolve));
+  const note = path.join(runtime.root, 'game-running.json');
+  const write = exe => fs.writeFileSync(note, JSON.stringify({ game: 'xd', pid: child.pid, exe, launcher: 1, at: Date.now() - 2 * 3600e3 - 60e3 }));
+  // the pid is another program's now: Play goes ahead, and the note is gone
+  write('colosseum.exe');
+  assert.equal(await runtime.heldGameForPlay(), null);
+  assert.equal(fs.existsSync(note), false);
+  // it is the game's
+  write(path.basename(process.execPath));
+  const before = await runtime.heldGameForPlay();
+  assert.deepEqual({ game: before.game, pid: before.pid }, { game: 'xd', pid: child.pid });
+  const error = runtime.heldGameError(before, 'play');
+  assert.equal(error.message, 'XD is still running from before (it started 2 hours ago, and was open when the launcher closed). Close it first, ' +
+    'then play. Close the old game ends it for you, even when you can\'t see its window.');
+  assert.equal(error.noReport, true);
+  const offer = runtime.getCloseGameOffer();
+  assert.deepEqual({ message: offer.message, again: offer.again }, { message: error.message, again: 'play' });
+  await assert.rejects(runtime.handlers['close-old-game'](null, 'another'), /Play again to check/);
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  const state = await runtime.handlers['close-old-game'](null, offer.id);
+  await exited;
+  assert.equal(state.closeGameOffer, null);
+  assert.equal(fs.existsSync(note), false);
+  assert.equal(await runtime.heldGameForPlay(), null);
+  runtime.handlers['copy-activity-log']();
+  assert.match(runtime.copied.at(-1), /Closed XD, which was still running from before\./);
+});
+
+// Players' Gateon Port and Quiver Dance crashes came from Pokémon XG, a fan hack with XD's own game ID
+test('a disc that isn\'t the original is told once and logged, and still plays', async t => {
+  const runtime = main(t);
+  runtime.registerHandlers();
+  runtime.loadConfig();
+  const file = path.join(runtime.root, 'pokrmon xg.iso');
+  fs.writeFileSync(file, require('./disc-fixture').gcm());
+  Object.assign(runtime.getConfig(), { game: 'colosseum', rom: file });
+  const result = await runtime.checkDisc();
+  assert.deepEqual(result.changed, ['main.dol', 'common.fsys']);
+  const notice = runtime.getDiscNotice();
+  assert.match(notice.message, /^This disc isn't the original Pokémon Colosseum \(it looks modified, as a fan hack is\)\./);
+  runtime.handlers['copy-activity-log']();
+  assert.ok(runtime.copied.at(-1).includes(`Your Pokémon Colosseum disc (${file}) isn't the original: its main.dol and common.fsys aren't the retail disc's.`));
+  // read once a run
+  assert.equal(await runtime.checkDisc(), null);
+  assert.equal(runtime.handlers['disc-notice-seen'](null, notice.key), true);
+  assert.equal(runtime.getDiscNotice(), null);
+  const cache = JSON.parse(fs.readFileSync(path.join(runtime.root, 'disc-check.json'), 'utf8'));
+  assert.deepEqual(cache.discs.map(entry => entry.noticed), [true]);
 });

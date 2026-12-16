@@ -8,8 +8,8 @@ import { createParticles } from './pbr-particles.js';
 
 // The scene's lights, as the turntable sees them: an ambient light, the main light from above and in front, and a
 // dim one from behind, below. The game's materials mix ambient and lights the way GX lighting does.
-const AMBIENT_LIGHT = [0.8, 0.8, 0.82];
-const SCENE_LIGHTS = [{ direction: [-0.6, 1.4, 1.6], color: [0.78, 0.78, 0.76] }, { direction: [0.7, -0.5, -1.2], color: [0.22, 0.22, 0.26] }];
+export const AMBIENT_LIGHT = [0.8, 0.8, 0.82];
+export const SCENE_LIGHTS = [{ direction: [-0.6, 1.4, 1.6], color: [0.78, 0.78, 0.76] }, { direction: [0.7, -0.5, -1.2], color: [0.22, 0.22, 0.26] }];
 // The game's blink (gs_range_801DE698.c): none for 10 frames after the last, then a chance each 60th of a second
 // that grows to 1 in 60 by the first second and is certain after three; the blink plays at half speed.
 const BLINK_TICK = 1000 / 60, BLINK_RATE = 0.5;
@@ -38,6 +38,12 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
   const lighting = createLighting(), sceneLights = SCENE_LIGHTS.map(({ direction }) => new THREE.Vector3(...direction).normalize());
   lighting.ambientLight.value.setRGB(...AMBIENT_LIGHT);
   SCENE_LIGHTS.forEach(({ color }, i) => lighting.lightColor.value[i].setRGB(...color));
+
+  // The ground a walking Pokémon goes over: lines across it, sliding back under its feet as fast as it goes forward
+  const GROUND_LINES = 13, ground = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8f97a8, transparent: true, opacity: 0.32, depthWrite: false }));
+  ground.visible = false;
+  ground.renderOrder = -1;
+  turntable.add(ground);
 
   const view = { ...(portrait ? { yaw: PORTRAIT.yaw, pitch: PORTRAIT.pitch } : VIEW), distance: 10, min: 4, max: 30, home: 10 };
   let shown = null, disposed = false, dragging = null;
@@ -131,49 +137,14 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
       if (texture.image instanceof ImageBitmap) texture.image.close();
     }
     shown = null;
+    ground.visible = false;
   }
 
   // `data` is hsd-model.js's model, `clip` its opening motion; `blink` the eye animation the game plays over its idle,
   // and `shiny` the shiny filter to draw it with, if any.
   function setModel(data, clip, { blink = null, shiny = null } = {}) {
     clearModel();
-    // An HD pack's image when it has one (decoded in showModel), else the disc's own; both top row first
-    const textures = data.textures.map(createTexture);
-    // A material's shader depends on its mesh too (vertex colours, bump vectors): one for each kind it's used with
-    const materials = data.materials.map(() => []), variants = new Map();
-    const materialFor = shape => {
-      const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}:${shape.farSide ? 1 : 0}`;
-      if (!variants.has(key)) {
-        const source = data.materials[shape.material], material = createMaterial(source, textures, lighting, { shape, shiny });
-        source.layers.forEach((layer, i) => { if (material.uniforms[`xform${i}`]) placeTexture(material.uniforms[`xform${i}`].value, layer, layer.translate[0], layer.translate[1], layer.scale[0], layer.scale[1]); });
-        materials[shape.material].push(material);
-        variants.set(key, material);
-      }
-      return variants.get(key);
-    };
-    const makeMesh = (shape, index) => {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.position.length), 3).setUsage(THREE.DynamicDrawUsage));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(shape.normal.length), 3).setUsage(THREE.DynamicDrawUsage));
-      for (const [source, uv] of Object.entries(shape.uv)) geometry.setAttribute(`hsdUv${source}`, new THREE.BufferAttribute(uv, 2));
-      if (shape.color) geometry.setAttribute('hsdColor', new THREE.BufferAttribute(shape.color, 4));
-      if (shape.binormal) {
-        geometry.setAttribute('hsdBinormal', new THREE.BufferAttribute(new Float32Array(shape.binormal.length), 3).setUsage(THREE.DynamicDrawUsage));
-        geometry.setAttribute('hsdTangent', new THREE.BufferAttribute(new Float32Array(shape.tangent.length), 3).setUsage(THREE.DynamicDrawUsage));
-      }
-      geometry.setIndex(new THREE.BufferAttribute(shape.index, 1));
-      const mesh = new THREE.Mesh(geometry, materialFor(shape));
-      mesh.frustumCulled = false;
-      // The game's passes in its order (HSD_JObjDispAll): solid parts, then cut-out and see-through ones that write
-      // the depth, then those that don't (RENDER_XLU | RENDER_NO_ZUPDATE). Sorted only by distance, Gastly's gas was
-      // drawn over the puffs around it. In each pass the parts go in the model's order, as the game draws them, not
-      // nearest last: sorted by distance, Venomoth's pupils showed through the pale shell the game draws over them.
-      const source = data.materials[shape.material];
-      mesh.renderOrder = (!source.xlu ? 0 : source.zUpdate ? 1 : 2) * 0x10000 + index;
-      turntable.add(mesh);
-      return { shape, mesh, geometry };
-    };
-    const rig = createRig(data, makeMesh);
+    const { rig, textures, materials } = buildModel(data, turntable, lighting, shiny);
     shown = { rig, clip, jointCount: data.joints.length, materials, sources: data.materials, textures, values: undefined, blink, blinking: null, ticks: 0, lastTick: 0,
       particles: data.particles ? createParticles(data.particles) : null, particleTime: 0, keyFrame: -1 };
     place();
@@ -191,6 +162,7 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
       each.geometry.computeBoundingBox();
       box.union(each.geometry.boundingBox);
     }
+    shown.seen = box.isEmpty() ? rig.meshes : rig.meshes.filter(seen);
     if (box.isEmpty()) for (const { geometry } of rig.meshes) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
     // its flames too, once they're going (Rapidash's mane rises well above its head)
     if (shown.particles) {
@@ -212,22 +184,32 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
       turntable.add(shown.particles.group);
     }
     shown.radius = radius;
-    const half = THREE.MathUtils.degToRad(FOV / 2);
-    view.home = view.distance = radius / Math.tan(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * (portrait ? PORTRAIT.margin : 1.3);
-    view.min = view.home * 0.35;
-    view.max = view.home * 2.2;
-    camera.near = view.home / 50;
-    camera.far = view.home * 12;
-    camera.updateProjectionMatrix();
+    shown.center = center;
+    view.home = 0;
+    standBack(radius);
     frame = 0;
     wake();
     redraw();
   }
 
-  // `blinks`: whether the game would blink in this motion (its idle)
-  function setClip(clip, { blinks = false } = {}) {
+  // The camera as far off as shows a model this big; as near to that as it was before, when the player has zoomed
+  function standBack(radius) {
+    const half = THREE.MathUtils.degToRad(FOV / 2), home = radius / Math.tan(Math.min(half, Math.atan(Math.tan(half) * camera.aspect))) * (portrait ? PORTRAIT.margin : 1.3);
+    view.distance = view.home ? view.distance * home / view.home : home;
+    view.home = home;
+    view.min = home * 0.35;
+    view.max = home * 2.2;
+    camera.near = home / 50;
+    camera.far = home * 12;
+    camera.updateProjectionMatrix();
+  }
+
+  // `blinks`: whether the game would blink in this motion (its idle). `walks`: it goes forward as it plays, over a ground
+  // that slides back under it (the clip's speed, in the model's units a frame; 0 for one that doesn't touch it)
+  function setClip(clip, { blinks = false, walks = false } = {}) {
     if (!shown) return;
     shown.clip = clip;
+    layGround(walks && clip ? clip : null);
     shown.blinks = blinks;
     shown.blinking = null;
     frame = 0;
@@ -238,6 +220,36 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
     }
     wake();
     redraw();
+  }
+
+  function layGround(clip) {
+    const { center, rig } = shown, middle = center.clone();
+    let { radius } = shown;
+    ground.visible = Boolean(clip);
+    if (clip) {
+      // where it is all through it: a bird that flies higher in its idle is in the middle as it walks, too, and a snake
+      // that coils up in it is all in view stretched out
+      const box = new THREE.Box3();
+      for (const part of [0, 0.25, 0.5, 0.75]) {
+        showFrame(Math.floor(part * clip.frames));
+        for (const { geometry } of shown.seen) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
+      }
+      showFrame(0);
+      if (!box.isEmpty()) {
+        const size = box.getSize(new THREE.Vector3());
+        box.getCenter(middle);
+        radius = Math.max(radius, Math.max(size.x, size.y, size.z) / 2);
+      }
+      const step = radius * 0.4, wide = radius * 1.3, at = [];
+      for (let k = 0; k < GROUND_LINES; k++) at.push(-wide, 0, (k - (GROUND_LINES - 1) / 2) * step, wide, 0, (k - (GROUND_LINES - 1) / 2) * step);
+      ground.geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+      ground.position.set(0, -middle.y, 0);
+      shown.ground = { step, speed: clip.speed || radius * 0.05 };
+    }
+    standBack(radius);
+    for (const { mesh } of rig.meshes) mesh.position.copy(middle).negate();
+    shown.particles?.group.position.copy(middle).negate();
+    centered.makeTranslation(-middle.x, -middle.y, -middle.z);
   }
 
   // The game's blink: the chance is rolled each 60th of a second while it isn't blinking
@@ -312,6 +324,7 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
       }
       stepParticles(now, paused);
     }
+    if (clip && ground.visible) ground.position.z = -(((paused ? frame : (now - started) / 1000 * clip.fps) * shown.ground.speed) % shown.ground.step);
     if (clip && onFrame) onFrame(frame, clip.frames);
     renderer.render(scene, camera);
     lastDraw = now;
@@ -439,9 +452,53 @@ export function createViewer(canvas, { onFrame = null, portrait = false } = {}) 
       listening.abort();
       observer.disconnect();
       clearModel();
+      ground.geometry.dispose();
+      ground.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
   };
 }
 
+
+// Shared by the interactive viewer and the Game Corner symbol renderer.
+export function buildModel(data, turntable, lighting, shiny = null) {
+  // An HD pack's image when it has one (decoded in showModel), else the disc's own; both top row first
+  const textures = data.textures.map(createTexture);
+  // A material's shader depends on its mesh too (vertex colours, bump vectors): one for each kind it's used with
+  const materials = data.materials.map(() => []), variants = new Map();
+  const materialFor = shape => {
+    const key = `${shape.material}:${shape.color ? 1 : 0}:${shape.binormal ? 1 : 0}:${shape.doubleSided ? 1 : 0}:${shape.farSide ? 1 : 0}`;
+    if (!variants.has(key)) {
+      const source = data.materials[shape.material], material = createMaterial(source, textures, lighting, { shape, shiny });
+      source.layers.forEach((layer, i) => { if (material.uniforms[`xform${i}`]) placeTexture(material.uniforms[`xform${i}`].value, layer, layer.translate[0], layer.translate[1], layer.scale[0], layer.scale[1]); });
+      materials[shape.material].push(material);
+      variants.set(key, material);
+    }
+    return variants.get(key);
+  };
+  const makeMesh = (shape, index) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.position.length), 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(shape.normal.length), 3).setUsage(THREE.DynamicDrawUsage));
+    for (const [source, uv] of Object.entries(shape.uv)) geometry.setAttribute(`hsdUv${source}`, new THREE.BufferAttribute(uv, 2));
+    if (shape.color) geometry.setAttribute('hsdColor', new THREE.BufferAttribute(shape.color, 4));
+    if (shape.binormal) {
+      geometry.setAttribute('hsdBinormal', new THREE.BufferAttribute(new Float32Array(shape.binormal.length), 3).setUsage(THREE.DynamicDrawUsage));
+      geometry.setAttribute('hsdTangent', new THREE.BufferAttribute(new Float32Array(shape.tangent.length), 3).setUsage(THREE.DynamicDrawUsage));
+    }
+    geometry.setIndex(new THREE.BufferAttribute(shape.index, 1));
+    const mesh = new THREE.Mesh(geometry, materialFor(shape));
+    mesh.frustumCulled = false;
+    // The game's passes in its order (HSD_JObjDispAll): solid parts, then cut-out and see-through ones that write
+    // the depth, then those that don't (RENDER_XLU | RENDER_NO_ZUPDATE). Sorted only by distance, Gastly's gas was
+    // drawn over the puffs around it. In each pass the parts go in the model's order, as the game draws them, not
+    // nearest last: sorted by distance, Venomoth's pupils showed through the pale shell the game draws over them.
+    const source = data.materials[shape.material];
+    mesh.renderOrder = (!source.xlu ? 0 : source.zUpdate ? 1 : 2) * 0x10000 + index;
+    turntable.add(mesh);
+    return { shape, mesh, geometry };
+  };
+  const rig = createRig(data, makeMesh);
+  return { rig, textures, materials };
+}
