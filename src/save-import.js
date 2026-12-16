@@ -508,4 +508,4 @@ function judge(entry, receiver) {
 }
 
 module.exports = { KINDS, readFile, parse, judge, fromGba, fromDs, fromGen5, fromGen6, fromGen7, gamePersonality, laterItem, unicodeText,
-  speciesFromNational, nationalOf, levelOf, expAt, statsOf };
+  speciesFromNational, nationalOf, unownLetter, levelOf, expAt, statsOf };

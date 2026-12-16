@@ -56,6 +56,7 @@ const presence = require('./presence');
 const parties = require('./parties');
 const formats = require('./formats');
 const storyParty = require('./story-party');
+const { battleMember } = require('./battle-personality');
 const crossplay = require('./crossplay');
 const pokedexNames = require('./pokedex');
 const heroLook = require('./hero-look');
@@ -4724,12 +4725,10 @@ function battleParty(size, { cross = false, platinum = false, rules = ownRoomRul
       for (const { why } of leftOut) log(`Online: left out of the Story party for a room for both games: ${why.join(' ')}`);
       members = kept;
     }
-    members = members.slice(0, parties.PARTY_SIZE);
-    // (and the looks its save forces and the natures mints gave, which a room passes on to the other player's game:
-    // src/story-party.js wireVariants, wireNatures)
-    const variants = storyParty.wireVariants(members), natures = storyParty.wireNatures(members);
-    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}),
-      ...(natures ? { natures } : {}) };
+    members = members.slice(0, parties.PARTY_SIZE).map(battleMember);
+    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants)
+    const variants = storyParty.wireVariants(members);
+    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}) };
   }
   // A built party's sets go to the game as a Story party's Pokémon do. A game from before those takes the species only.
   const party = parties.selectedParty(config.online);

@@ -12,7 +12,7 @@ const { FIRST_ID, LAST_ID, FIRST_PAST_GAP } = require('./pokemon-packs');
 const { speciesToColosseum } = require('./trade-convert');
 const xdSave = require('./xd-save');
 const formRows = require('./form-rows');
-const { MINT_AT, NATURES, mintedNature, natureOf } = require('./mint-nature');
+const { MINT_AT, natureOf } = require('./mint-nature');
 
 const SAVE = 'pokemon_colosseum.dat';
 const XD_SAVE = 'PokemonXD.dat';
@@ -77,9 +77,8 @@ function forcedVariant(bytes, at) { return bytes[at] === 0x46 && bytes[at + 1] =
 
 // Personality and trainer ID together: the game's own test for a shiny (pokemonCheckRare).
 const isShiny = member => ((member.trainer >>> 16) ^ (member.trainer & 0xffff) ^ (member.rnd >>> 16) ^ (member.rnd & 0xffff)) < 8;
-// What a member's game reads of it beyond its numbers: shininess, and its nature (a mint's, `mintNature`, else its
-// personality's)
-const derived = member => ({ shiny: isShiny(member), nature: natureOf(member.rnd, member.amari), mintNature: mintedNature(member.amari) });
+// What a member's game reads of it beyond its numbers: shininess, and its nature (a mint's, else its personality's)
+const derived = member => ({ shiny: isShiny(member), nature: natureOf(member.rnd, member.amari) });
 
 // A move of XD's save in Colosseum's numbers; a Shadow move (which a purified Pokémon never has) is none.
 function xdMove(move) {
@@ -180,23 +179,17 @@ function validWireMember(member, species) {
     && /^(-|([0-9a-f]{4}){1,10})$/.test(member[WIRE_NUMBERS]);
 }
 
-// The game's line for one member of side's party, the look its save forces on it (variant 0-255, or none) and the
-// nature a mint gave it (0-24, or none): a game from before forced looks reads the line up to the nickname, one from
-// before mints up to the look.
-function memberLine(side, slot, member, variant = null, nature = null) {
-  const look = Number.isInteger(variant) && variant >= 0 && variant <= 0xff ? ` look=${variant}` : '';
-  const minted = Number.isInteger(nature) && nature >= 0 && nature < NATURES ? ` nature=${nature}` : '';
-  return `member ${side} ${slot} ${member.join(' ')}${look}${minted}`;
+// The game's line for one member of side's party, and the look its save forces on it (variant 0-255, or none): a game
+// from before forced looks reads the line up to the nickname.
+function memberLine(side, slot, member, variant = null) {
+  return `member ${side} ${slot} ${member.join(' ')}${Number.isInteger(variant) && variant >= 0 && variant <= 0xff ? ` look=${variant}` : ''}`;
 }
 
-// One of each member's values for the room, -1 for none; or undefined when no member has one, so that a party
-// without any says nothing new
-function wireSlots(members, key) {
-  const values = members.map(member => (Number.isInteger(member[key]) ? member[key] : -1));
-  return values.some(value => value >= 0) ? values : undefined;
+// The party's forced looks for the room (src/save-pokemon-edit.js's variants), one for each member, -1 for none; or
+// undefined when none is forced, so that a party without any says nothing new.
+function wireVariants(members) {
+  const looks = members.map(member => (Number.isInteger(member.variant) ? member.variant : -1));
+  return looks.some(look => look >= 0) ? looks : undefined;
 }
-// the party's forced looks (src/save-pokemon-edit.js's variants) and the natures mints gave (src/mint-nature.js)
-const wireVariants = members => wireSlots(members, 'variant');
-const wireNatures = members => wireSlots(members, 'mintNature');
 
-module.exports = { PARTY_SIZE, SAVE, XD_SAVE, readStoryParty, readMember, xdMove, xdItem, isShiny, wireMember, wireVariants, wireNatures, validWireMember, memberLine, WIRE_NUMBERS };
+module.exports = { PARTY_SIZE, SAVE, XD_SAVE, readStoryParty, readMember, xdMove, xdItem, isShiny, wireMember, wireVariants, validWireMember, memberLine, WIRE_NUMBERS };
