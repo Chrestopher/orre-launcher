@@ -72,6 +72,7 @@
       "Fixed Smarter trainers wasting Helping Hand on moves like Trick Room and sending attacks such as Scald into Water Absorb when they had another option.",
       "In both games, Smarter trainers coordinate knockouts, weather and Skill Swap, protect their partners, avoid repeating hazards, Fake Out or Protect, and check which team benefits from Trick Room.",
       "In both games, replays can wait for Right before each turn and hide turn numbers during commentary.",
+      "Fixed a crash when entering the shop at Outskirt Stand in Colosseum if the game ran out of room to load the map and objects.",
       "Fixed a crash when riding between towns in Colosseum with a large imported character.",
       "Colosseum and XD play your chosen song during online battles without changing what the other player hears.",
       "In Colosseum and XD, choose MOVES in your party to compare level-up moves with your Pokémon’s stats and current moves, then teach one for free.",
