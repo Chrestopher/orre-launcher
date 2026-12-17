@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Turn on Random trainer IVs under Gameplay to give trainers’ ordinary Pokémon random IVs, as Shadow Pokémon have.",
       "In the Story editor, a move slot now opens a list you can search, and Backspace with the search empty clears the move.",
       "Fixed the Pokédex’s Look menu naming forms with Pokédex entries when the 3DS ROM is Sun or Moon, which also left Alola forms without their own models in the game. Run Make 3DS Pokémon assets again to fix them.",
       "Fixed lists such as Held item and Moves in Edit Pokémon and the team builder closing when you drag their scrollbar.",
@@ -34,6 +35,7 @@
       "Updated the party and PC box icons of Snivy, Emboar, Musharna, Zoroark, Litwick, Stunfisk, Froakie, Sylveon, Dedenne, Incineroar, Lycanroc and Mimikyu: their shinies have their own poses, and Litwick, Musharna and Stunfisk now show their faces."
     ],
     "game": [
+      "Random trainer IVs: trainers’ Pokémon that aren’t Shadow Pokémon can have random IVs instead of fixed ones, in Colosseum and XD. Turn it on under Gameplay.",
       "The bag’s Items pocket now holds 100 kinds of item, up from 20 in Colosseum and 30 in XD; in XD, saving in the original game or a version without this keeps only the first 30.",
       "On the summary screen in Colosseum and XD, the stat a Pokémon’s nature raises is now red and the one it lowers is blue.",
       "Fixed the opening music of a Colosseum round being cut off by the opponent’s first line when battle animations are sped up.",
