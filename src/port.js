@@ -244,7 +244,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     difficultyShadows: DIFFICULTY_SHADOWS.includes(Number(input.difficultyShadows)) ? Number(input.difficultyShadows) : 0,
     difficultySets: Boolean(input.difficultySets),
     smartTrainers: Boolean(input.smartTrainers),
-    // A trainer's ordinary Pokémon gets random IVs, as Shadow Pokémon do (host/gameplay.c). Off unless turned on.
+    // A trainer's ordinary Pokémon with 0 IVs gets random ones, as Shadow Pokémon do (host/gameplay.c). Off unless turned on.
     randomTrainerIvs: Boolean(input.randomTrainerIvs),
     // A New Game asks whether to begin with Espeon and Umbreon, or two Pokémon the player picks. On unless turned off.
     chooseStarters: input.chooseStarters !== false,
