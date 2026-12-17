@@ -94,7 +94,8 @@
       "When Pokémon XD or Colosseum stops responding, it now always leaves a note saying where it stopped for the bug report, even when the game is stuck inside a write or a crash.",
       "Pokémon follow you: a Pokémon from your party walks behind you in Colosseum and XD, as in HeartGold and SoulSilver, and nothing bumps into it. It follows your first Pokémon by default, or you can pick any Pokémon in your party with FOLLOW in the Party menu. Every Pokémon has a walk and a run of its own, taken from the 3DS games when you've chosen your 3DS ROM. Optional: turn it on under Settings → Gameplay, or in the game's own Settings.",
       "Fixed Colosseum and XD freezing for many seconds at a time on Windows, until Windows called them Not Responding, when a controller stopped answering, as a Switch Pro controller can while Steam is open.",
-      "Fixed a crash in XD's split-screen co-op when player 2 changed from the same character as player 1, including an imported character, to another one."
+      "Fixed a crash in XD's split-screen co-op when player 2 changed from the same character as player 1, including an imported character, to another one.",
+      "Fixed the Game Corner's Dusk, Heal, Quick and Cherish Balls and the TMs from TM51 on showing no item picture in the Bag, and in XD their names and descriptions were drawn larger than other items', so the Heal Ball's description ran out of its box."
     ]
   },
   "releases": [
