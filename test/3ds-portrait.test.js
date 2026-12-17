@@ -210,14 +210,15 @@ const POSED = {
 };
 
 test('3DS pictures: every Pokémon posed by hand is made again for players who have it already', { skip: !python }, () => {
-  const { posed, version, remade } = JSON.parse(run(`
+  const { posed, forms, version, remade } = JSON.parse(run(`
 import json, poses
 listed = json.load(open(sys.argv[1] + '/remade.json', encoding='utf-8'))
-print(json.dumps(dict(listed, posed=sorted(poses.PICTURES))))
+print(json.dumps(dict(listed, posed=sorted(poses.PICTURES), forms=sorted(poses.FORMS))))
 `));
   for (const [made, numbers] of Object.entries(POSED)) {
     assert.ok(Number(made) <= version);
     assert.deepEqual(numbers.filter(number => !remade[made].includes(number)), [], `version ${made}`);
   }
   assert.deepEqual(posed, [...new Set(Object.values(POSED).flat())].sort((a, b) => a - b), 'each posed Pokémon is in a batch above');
+  assert.deepEqual(forms.filter(([number]) => !posed.includes(number)), [], 'a posed form is made again with its Pokémon');
 });
