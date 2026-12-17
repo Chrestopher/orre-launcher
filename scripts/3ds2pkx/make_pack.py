@@ -222,13 +222,13 @@ def pokemon_json(game, number, folders):
     return spec
 
 
-def start(setup):
+def start(setup, separate=False):
     rom_path, out, by_number, keep, numbers, cry_map, pokepic_index, whole = setup
     rom = rom3ds.Rom3DS(rom_path)
     game = usumdata.USUMData(rom)
     game._pokepic_index = pokepic_index
     folders = {n: str(n) if by_number else game.species(n)['name'].lower().replace(' ', '-') for n in numbers}
-    here.update(rom=rom, game=game, out=out, keep=keep, folders=folders, cry_map=cry_map, whole=whole)
+    here.update(rom=rom, game=game, out=out, keep=keep, folders=folders, cry_map=cry_map, whole=whole, separate=separate)
 
 
 def make_one(n):
@@ -278,14 +278,17 @@ def make_one(n):
     quiet = lambda *a: None
     made = []
     drawn = {}
-    if need_normal and need_shiny:
+    if need_normal and need_shiny and not here.get('separate'):
         first, second = convert.convert_pair(slot_data, folders[n], folders[n] + '_rare', log=quiet, portraits=drawn,
                                              bake=n >= BAKED_FROM, posed=poses.PICTURES.get(n, (None, None)))
         made = [(model_path, first), (shiny_path, second)]
-    elif need_normal:
-        made = [(model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet, bake=n >= BAKED_FROM))]
-    elif need_shiny:
-        made = [(shiny_path, convert.convert(slot_data, folders[n] + '_rare', shiny=True, log=quiet, bake=n >= BAKED_FROM))]
+    else:
+        # After a worker crash, avoid keeping both builds' geometry and drawing portraits.
+        # The ROM supplies the menu pictures below.
+        if need_normal:
+            made.append((model_path, convert.convert(slot_data, folders[n], shiny=False, log=quiet, bake=n >= BAKED_FROM)))
+        if need_shiny:
+            made.append((shiny_path, convert.convert(slot_data, folders[n] + '_rare', shiny=True, log=quiet, bake=n >= BAKED_FROM)))
 
     if need_icons:
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
@@ -293,7 +296,7 @@ def make_one(n):
         if not all(pictures):
             own = game.icon_pngs(n)
             lines.append('  pictures: the 3DS\'s own, as the model couldn\'t be drawn')
-            pictures = list(own)   # all four alike
+            pictures = list(own)
         for fname, blob in zip(icons, pictures):
             if blob:
                 p = os.path.join(folder, fname)
@@ -318,6 +321,32 @@ def make_one(n):
     with open(os.path.join(folder, STAMP), 'w', encoding='utf-8') as f:
         f.write('%d\n' % REMADE['version'])
     return lines
+
+
+def make_serial(setup, numbers):
+    """Keep even the last attempt in a child. A Windows access violation at 467/468 used to
+    kill the parent before it could say which Pokémon failed or try a different conversion."""
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+
+    pending = iter(numbers)
+    while True:
+        with ProcessPoolExecutor(1, initializer=start, initargs=(setup,)) as pool:
+            for n in pending:
+                try:
+                    result = pool.submit(make_or_say, n).result()
+                except BrokenProcessPool:
+                    break
+                yield result
+            else:
+                return
+        print('#%d: the model worker stopped. Retrying separately with the ROM’s menu pictures.' % n, flush=True)
+        with ProcessPoolExecutor(1, initializer=start, initargs=(setup, True)) as retry:
+            try:
+                result = retry.submit(make_or_say, n).result()
+            except BrokenProcessPool:
+                result = n, False, ['#%d: the model worker stopped again, even making this Pokémon alone.' % n]
+        yield result
 
 
 def main():
@@ -374,14 +403,18 @@ def main():
     while left:
         errors = {}
         if count == 1:
-            if not here:
-                start(setup)
-            for n in left:
-                finished(*make_or_say(n))
+            for result in make_serial(setup, left):
+                finished(*result)
         else:
             from concurrent.futures import ProcessPoolExecutor, as_completed
+            from concurrent.futures.process import BrokenProcessPool
             with ProcessPoolExecutor(count, initializer=start, initargs=(setup,)) as pool:
-                futures = {pool.submit(make_or_say, n): n for n in left}
+                futures = {}
+                for n in left:
+                    try:
+                        futures[pool.submit(make_or_say, n)] = n
+                    except BrokenProcessPool:  # a worker died before every job was queued
+                        errors[n] = ['#%d: the model worker stopped' % n]
                 for fut in as_completed(futures):
                     try:
                         finished(*fut.result())

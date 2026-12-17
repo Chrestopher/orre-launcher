@@ -2415,6 +2415,11 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .se-moves { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 760px; }
 .se-moves .se-label { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
 .se-moves .se-link { font-size: 10.5px; }
+.se-move-list { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--dex-line); border-radius: 12px; background: var(--dex-panel); box-shadow: 0 16px 40px #3b19303a; }
+.dark .se-move-list { box-shadow: 0 16px 40px #0009; }
+.se-move-list [role="listbox"] { overflow-y: auto; }
+.se-move-list .tb-list-row { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-move-list .tb-list-row.active { background: var(--dex-selected); }
 .se-more summary { cursor: pointer; color: var(--dex-muted); font-size: 11.5px; font-weight: 700; }
 .se-more[open] { display: grid; gap: 8px; }
 .se-more[open] summary { margin-bottom: 2px; }
