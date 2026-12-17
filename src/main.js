@@ -1622,14 +1622,16 @@ function usumRomLast() {
 }
 function usumState() {
   const wanted = usumWanted(), present = wanted.filter(n => fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.model)));
-  const outdated = port.usumOutdated(usumModels(), present);
+  // (a Sun or Moon ROM's: also what only that ROM's text made wrong, remade.json's sunMoon)
+  const sunMoon = { sunMoon: usumRomLast() === usumRom.LAST_SPECIES.sunMoon };
+  const outdated = port.usumOutdated(usumModels(), present, sunMoon);
   const noCry = present.filter(n => !outdated.has(n) && !fs.existsSync(path.join(usumModels(), String(n), pokemonPacks.FILES.cry))).length;
   // the game's own Pokémon's forms (their folders hold only forms/: Alolan Exeggutor's, Primal Kyogre's) that a newer
   // converter changed: made again with the rest (make_models.py makes every form below 494), which a change to only
   // those never started before
   const formsOnly = Array.from({ length: modelSourcesLib.GEN4_LAST }, (_, i) => i + 1).filter(n => !present.includes(n)
     && fs.existsSync(path.join(usumModels(), String(n), 'forms', 'forms.json')));
-  const outdatedForms = port.usumOutdated(usumModels(), formsOnly).size;
+  const outdatedForms = port.usumOutdated(usumModels(), formsOnly, sunMoon).size;
   return { rom: config.usumRom || null, romFound: Boolean(config.usumRom && fs.existsSync(config.usumRom)),
     romProblem: usumRomProblem(), choice: usumRomChoice,
     wanted: wanted.length, made: present.length - outdated.size - noCry, outdated: outdated.size, noCry, outdatedForms, cries: true,
