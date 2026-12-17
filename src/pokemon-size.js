@@ -59,7 +59,7 @@
     return NAMES[size];
   }
 
-  // the scale the editor gave a Pokémon's bytes, or null
+  // the scale kept in a Pokémon's bytes (the game's roll or the editor's), or null
   function storedOf(bytes, game) {
     const at = SIZE_AT[game];
     return bytes[at] === MARK[0] && bytes[at + 1] === MARK[1] && valid(bytes[at + 2]) ? bytes[at + 2] : null;
@@ -72,7 +72,7 @@
     else { bytes[at] = MARK[0]; bytes[at + 1] = MARK[1]; bytes[at + 2] = hundredths; }
   }
 
-  const api = { LOWEST, HIGHEST, fromPersonality, nameOf, storedOf, writeStored };
+  const api = { LOWEST, HIGHEST, valid, fromPersonality, nameOf, storedOf, writeStored };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.coloPokemonSize = api;
 })(typeof globalThis === 'object' ? globalThis : this);

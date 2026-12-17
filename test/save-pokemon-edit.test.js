@@ -769,6 +769,11 @@ test('a size of its own (the editor\'s Size) is kept with the Pokémon, and one 
   let { copies } = sp.cardCopies(dir, 'colosseum');
   let opened = edit.readSlot(copies[0].ctx, where);
   assert.equal(opened.pokemon.size, null);
+  // the slider moved and put back: the size it already has is no change, so it isn't marked Edited
+  const before = Buffer.from(sp.slotAt(copies[0].ctx, opened.place).bytes);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { size: pokemonSize.fromPersonality(0x12345678) }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  assert.deepEqual(Buffer.from(sp.slotAt(copies[0].ctx, opened.place).bytes), before);
   // a new nature is a new personality: the size it had is written down, so it looks the same in battle
   const nature = (opened.pokemon.nature + 1) % 25;
   sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { nature }));

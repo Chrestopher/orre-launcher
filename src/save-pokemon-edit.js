@@ -481,10 +481,15 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
     : changes.variant === null ? null : int(Number(changes.variant), 0, 255, current.variant);
   const variantChanged = variant !== current.variant;
   // the size: undefined leaves it, null its personality's, else a scale in hundredths (30-200). One with no size of its
-  // own whose personality changes (a new nature, gender or shininess) keeps the size it has, written down.
+  // own whose personality changes (a new nature, gender or shininess) keeps the size it has, written down;
+  // given the size it already has, it isn't changed.
   let size = changes.size === undefined ? current.size
     : changes.size === null ? null : int(Math.round(Number(changes.size)), pokemonSize.LOWEST, pokemonSize.HIGHEST, current.size);
-  if (size === null && current.size === null && (nextRnd >>> 0) !== (origRnd >>> 0)) size = pokemonSize.fromPersonality(origRnd);
+  if (current.size === null) {
+    const own = pokemonSize.fromPersonality(origRnd), kept = (nextRnd >>> 0) === (origRnd >>> 0);
+    if (size === null && !kept) size = own;
+    else if (size === own && kept) size = null;
+  }
   const sizeChanged = size !== current.size;
   const changed = variantChanged || sizeChanged || speciesChanged || storedNick !== current.rawNickname || level !== current.level
     || (nextRnd >>> 0) !== (origRnd >>> 0) || ball !== current.ball || friendship !== current.friendship
