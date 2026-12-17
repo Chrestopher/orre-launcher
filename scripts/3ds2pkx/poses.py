@@ -6,7 +6,7 @@ usual view misses (such as Litwick) towards the viewer.
 `face` and `body` are the poses of the two pictures: (battle motion, frame, degrees turned, degrees tilted towards the
 viewer); no `body` is the face's. `crop` moves the face's frame (portrait.render); `mirror` draws the face the other way round.
 `eyes`, a (battle motion, frame), gives both pictures the eyes and mouth it has there, in place of their poses' own.
-Alternate forms (make_pack.make_forms) keep the usual picture.
+Alternate forms (make_pack.make_forms) keep the usual picture, but for those in FORMS, by (number, form).
 """
 
 
@@ -79,4 +79,8 @@ PICTURES = {
           _pose((8, 33, 0, 0), (9, 36, 0, 0))),
     797: (_pose((0, 0, -28, -15), (0, 0, -28, 0), crop=(0.4, 0, -0.32)),   # Celesteela
           _pose((13, 30, -42, -15), (12, 48, -28, 0), crop=(0.4, 0, -0.33))),
+}
+
+FORMS = {
+    (711, 3): PICTURES[711],   # Super Size Gourgeist
 }
