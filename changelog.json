@@ -32,7 +32,8 @@
       "The launcher now tells you once when your disc isn't the original game but a modified one, such as a fan hack: the port is made for the original disc, and later generations' Pokémon, moves and other features may crash with a modified one. You can still play it.",
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again.",
       "Updated the party and PC box icons of Snivy, Emboar, Musharna, Zoroark, Litwick, Stunfisk, Froakie, Sylveon, Dedenne, Incineroar, Lycanroc and Mimikyu: their shinies have their own poses, and Litwick, Musharna and Stunfisk now show their faces.",
-      "Fixed language packs failing to download with \"operation not permitted\" on Windows when antivirus briefly held the launcher's folder; if Windows keeps blocking it, the message now says how to allow it instead of asking you to check your connection."
+      "Fixed language packs failing to download with \"operation not permitted\" on Windows when antivirus briefly held the launcher's folder; if Windows keeps blocking it, the message now says how to allow it instead of asking you to check your connection.",
+      "Fixed the HD texture download failing with \"unknown encoding: idna\" on Windows when Smart App Control or antivirus blocked part of the launcher's tools: the message now says what blocked it and what to do."
     ],
     "game": [
       "Fixed a Pokémon you made a Shadow Pokémon in the Story editor battling as an ordinary Pokémon in Colosseum when your save had already snagged another one in its place.",
