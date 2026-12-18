@@ -557,6 +557,24 @@ test('Update & play shows the newly built game version once the game starts', as
   assert.equal(ui.elements.get('installed-game-version').textContent, 'newer');
 });
 
+test('the header copies its version line and says so', async () => {
+  const ui = await renderer();
+  assert.equal(ui.elements.get('copy-versions').disabled, false);
+  ui.run('setTimeout = () => {}; clearTimeout = () => {}; navigator.clipboard = { writeText: async text => { globalThis.copiedText = text; } };');
+  await ui.click('copy-versions');
+  assert.equal(ui.run('copiedText'), ui.elements.get('version-summary').textContent);
+  assert.equal(ui.elements.get('copy-versions-result').textContent, 'Copied.');
+});
+
+test('a failed version copy shows a message without marking the activity log failed', async () => {
+  const ui = await renderer();
+  ui.run(`navigator.clipboard = { writeText: async () => { throw new Error('clipboard unavailable'); } };`);
+  await ui.click('copy-versions');
+  assert.match(ui.elements.get('message-text').textContent, /clipboard unavailable/);
+  assert.equal(ui.elements.get('message-view-log').hidden, true);
+  assert.equal(ui.run('consoleFailed'), false);
+});
+
 test('skipping battle animations, or a running task, greys out their speed', async () => {
   const skipping = state();
   skipping.config.settings.skipBattleAnimations = true;
