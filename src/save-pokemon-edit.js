@@ -40,7 +40,9 @@ const GEN6_ITEMS = [0x28a, 0x2eb];
 const MEGA_ITEMS = [0x2a5, 0x2d5], Z_ITEMS = [0x2d6, 0x2f7];   // among them: the Mega Stones and orbs, the Z-Crystals (generation 7's Pokémon's too)
 // generation 7's Pokémon (national + 70) and forms' rows, its moves, and its held items (the Terrain Seeds to the Memories)
 const GEN7_SPECIES = [792, 887], GEN7_MOVES = [625, 745], GEN7_ITEMS = [0x2f8, 0x30f];
-const XD_BONSLY_COLO = 464, XD_MUNCHLAX_COLO = 472;
+// XD's own Bonsly row (413) is Colosseum's 464; XD's own Munchlax row (414) is empty on the disc, so Munchlax is XD's
+// fourth-generation row (trade-convert.js), and one an earlier launcher wrote as 414 moves there on its next save
+const XD_BONSLY_COLO = 464, XD_EMPTY_MUNCHLAX = 414;
 // A Pokémon's forced variant (the game's host/pokemonlook.c): 'F' 'V' then its form (its number in the 3DS games, bits
 // 0-6; 0x80 the female model) in the last three bytes of the Pokémon, which the games keep and never use (Colosseum's
 // 0x135 of its 0x138, XD's 0xC1 of its 0xC4). Without them it looks as it naturally does (a female one, female).
@@ -301,7 +303,7 @@ function speciesAllowed(game, colosseumId, { receiver = {}, allowedPackSpecies =
   if (colosseumId === originalSpecies) return true;
   if (!Number.isInteger(colosseumId) || colosseumId <= 0) return false;
   if ((colosseumId >= 1 && colosseumId <= 251) || (colosseumId >= 277 && colosseumId <= 411)) return true;
-  if (game === 'xd' && (colosseumId === XD_BONSLY_COLO || colosseumId === XD_MUNCHLAX_COLO)) return true;
+  if (game === 'xd' && colosseumId === XD_BONSLY_COLO) return true;
   if (within(LATER_SPECIES, colosseumId)) return Boolean(receiver.laterPokemon);
   if (within(GEN6_SPECIES, colosseumId)) return Boolean(receiver.gen6Pokemon);
   if (within(GEN7_SPECIES, colosseumId)) return Boolean(receiver.gen7Pokemon);
@@ -477,14 +479,16 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
   const variant = changes.variant === undefined ? current.variant
     : changes.variant === null ? null : int(Number(changes.variant), 0, 255, current.variant);
   const variantChanged = variant !== current.variant;
-  const changed = variantChanged || speciesChanged || storedNick !== current.rawNickname || level !== current.level
+  // (a Munchlax on XD's empty row moves to its fourth-generation one, while the game has those rows)
+  const nextRawSpecies = x && !speciesChanged && rawSpecies === XD_EMPTY_MUNCHLAX && !receiver.laterPokemon
+    ? rawSpecies : convert.speciesFromColosseum(game, nextSpecies);
+  const changed = variantChanged || speciesChanged || nextRawSpecies !== rawSpecies || storedNick !== current.rawNickname || level !== current.level
     || (nextRnd >>> 0) !== (origRnd >>> 0) || ball !== current.ball || friendship !== current.friendship
     || nextRawItem !== current.rawItem || ability !== current.ability || movesChanged
     || evs.some((v, i) => v !== current.evs[i]) || ivs.some((v, i) => v !== current.ivs[i]);
 
   // --- Write updated fields in place ---
   const flagAt = x ? 0x1a : 0xce;
-  const nextRawSpecies = convert.speciesFromColosseum(game, nextSpecies);
   if (!changed) {
     return {
       area: found.area, box: found.box, slot: found.slot,

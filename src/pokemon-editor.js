@@ -76,7 +76,7 @@
     for (const entry of session.byId.values()) {
       const id = entry.id;
       const isGen3 = (id >= 1 && id <= 251) || (id >= 277 && id <= 411);
-      const isXdOwn = isXd && (id === 464 || id === 472);
+      const isXdOwn = isXd && id === 464;   // (XD's own Bonsly; its Munchlax row is empty, so Munchlax is Generation 4's)
       const isGen4 = id >= 413 && id <= 519;
       const isGen56 = id >= 520 && id <= 791, isGen7 = id >= 792 && id <= 887;
       if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || (isGen7 && allowGen7) || entry.pack) out.push(entry);

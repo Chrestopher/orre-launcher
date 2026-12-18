@@ -399,6 +399,32 @@ test('XD: edits Pokémon with 1-byte IVs, bit-6 ability, XD Gen 4 numbering, and
   assert.equal(reread.rawNickname, 'BONSLY');
 });
 
+test('XD: Munchlax goes on its fourth-generation row, never XD\'s empty one, and one already there moves on its next save', t => {
+  const dir = folder(t);
+  makeXdCard(dir, [{ party: [makeXdPokemon({ species: 133, level: 20 }), makeXdPokemon({ species: 414, level: 13, rnd: 7 })] }]);
+  const place = slot => ({ area: 'party', box: 0, slot });
+  const open = slot => edit.readSlot(sp.cardCopies(dir, 'xd').copies[0].ctx, place(slot));
+  const raw = slot => sp.slotAt(sp.cardCopies(dir, 'xd').copies[0].ctx, place(slot)).bytes.readUInt16BE(0);
+
+  // without Generation 4 Pokémon, Munchlax can't be chosen (XD's own row has no stats, types or model)
+  const eevee = open(0);
+  assert.throws(() => sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, eevee.place, eevee.identity, { species: 472 }, { receiver: { game: 'xd' } })), /Generation 4/);
+  sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, eevee.place, eevee.identity, { species: 472 }, { receiver: { game: 'xd', laterPokemon: true } }));
+  assert.equal(raw(0), 474);
+  assert.equal(open(0).pokemon.species, 472);
+
+  // one an earlier launcher put on row 414 reads as Munchlax, stays there while the game has no Gen 4 rows to move it to...
+  const old = open(1);
+  assert.equal(old.pokemon.species, 472);
+  sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, old.place, old.identity, { level: 14 }, { receiver: { game: 'xd' } }));
+  assert.equal(raw(1), 414);
+  // ...and moves to 474 on any save with them on, even with nothing else changed
+  const again = open(1);
+  sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, again.place, again.identity, {}, { receiver: { game: 'xd', laterPokemon: true } }));
+  assert.equal(raw(1), 474);
+  assert.equal(open(1).pokemon.species, 472);
+});
+
 test('XD: editing a Shadow Pokémon syncs darkPokemon record (PID, IVs, ball) and keeps XD Shadow moves', t => {
   const dir = folder(t);
   const origRnd = 0x44556677;
