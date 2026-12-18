@@ -314,7 +314,7 @@
       const showSize = typing => {
         slider.value = (shown() / 100).toFixed(2);
         if (!typing) size.value = (shown() / 100).toFixed(2);
-        sizeDoc.textContent = `${P.nameOf(shown())}. How big it is drawn in battle.`;
+        sizeDoc.textContent = `Size: ${P.nameOf(shown())}`;
       };
       slider.addEventListener('input', () => { draft.size = Math.round(Number(slider.value) * 100); showSize(); });
       // while a size is typed, the slider follows it; the box is tidied once it is done. An emptied box is the smallest size
