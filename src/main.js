@@ -2543,6 +2543,7 @@ async function ensureLanguage(settings) {
       }
     });
   } catch (error) {
+    if (error.writeBlocked) throw new Error(`Couldn't install the ${pack.name} language pack. ${error.message}. Or choose English under Settings → Gameplay.`);
     throw new Error(`Couldn't download the ${pack.name} language pack (${error.message}). Check your connection, or choose English under Settings → Gameplay.`);
   }
   log(`The ${pack.name} language pack is ready.`);
