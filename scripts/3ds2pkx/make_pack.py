@@ -148,7 +148,8 @@ def make_forms(n, folder, lines):
         drawn = {}
         first, second = convert.convert_pair(rom.read_pokemon_slot(n, form, female), '%s_%s' % (base, key)[:30],
                                              '%s_%s_rare' % (base, key)[:30], log=lambda *a: None, portraits=drawn,
-                                             bake=n >= BAKED_FROM, mega=mega)
+                                             bake=n >= BAKED_FROM, mega=mega,
+                                             posed=poses.FORMS.get((n, form), (None, None)))
         normal, shiny = drawn.get('normal') or {}, drawn.get('shiny') or {}
         for fname, blob in zip(FORM_FILES, (first, second, normal.get('body'), shiny.get('body'), normal.get('face'), shiny.get('face'))):
             if blob:

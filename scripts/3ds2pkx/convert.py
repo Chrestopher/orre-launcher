@@ -2293,12 +2293,13 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
     return skin
 
 
-def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable, portrait_cache=None,
-               pose=None, faces=(), crop=None, mirror=False, only=None):
+def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, portrait_cache=None,
+               pose=None, faces=(), eyes=None, crop=None, mirror=False, only=None):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries.
     `pose`: (battle motion, frame, degrees turned, degrees tilted towards the viewer) to draw it in instead, with the
-    eyes and mouth that motion gives it there (`faces`, _face_layers'); `crop`, `mirror` and `only`: portrait.render's."""
+    eyes and mouth that motion gives it there (`faces`, _face_layers'), or another does (`eyes`: its motion and frame);
+    `crop`, `mirror` and `only`: portrait.render's."""
     if portrait_cache is not None and 'posed' in portrait_cache:
         posed_entries = portrait_cache['posed']
         has_head = portrait_cache['has_head']
@@ -2361,7 +2362,7 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
         sqrt = math.sqrt
         posed_entries = []
         for gi, ((mn, mat_name, _fields), m) in enumerate(zip(geometry, meshes)):
-            if mn in hideable and shown.get(mn) and not shown[mn][min(frame, len(shown[mn]) - 1)]:
+            if shown.get(mn) and not shown[mn][min(frame, len(shown[mn]) - 1)]:
                 continue
             bw = m.bone_weights
             if bw.type == SkinType.WEIGHTED:
@@ -2447,10 +2448,11 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
 
     slid = {}   # (mesh id, layer) -> how far its face's texture is slid for the pose's expression
     if pose is not None:
-        uv = parsed_motions[pose[0]].get('uv') or {}
+        face_motion, face_frame = eyes or pose[:2]
+        uv = parsed_motions[face_motion].get('uv') or {}
         for mesh_id, layers in _faces_moved(faces, lambda key, unit: uv.get(key, {}).get(unit), shifted=False):
             for layer, offset in layers:
-                slid[mesh_id, layer] = offset(pose[1])
+                slid[mesh_id, layer] = offset(face_frame)
 
     def uvs_of(gi, layer):
         uvs, by = meshes[gi].uv_layers[layer].uvs, slid.get((geometry[gi][2]['id'], layer))
@@ -2496,14 +2498,21 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
                            only=only)
 
 
+def _pictured_names(hidden, parsed_motions, pose_motions):
+    """The meshes of `hidden` (shown by no motion the game plays) that one of `pose_motions` shows: the pictures' own."""
+    motions = [parsed_motions[i] for i in pose_motions if i in parsed_motions]
+    return {mn for mn in hidden if any(any(motion['visibility'].get(mn, ())) for motion in motions)}
+
+
 def _menu_pictures(draw, posed, portrait_cache, log):
     """{'body': PNG, 'face': PNG} as `draw` (_portraits, of the model) makes them: posed by hand (`posed`, of
     poses.PICTURES), or as usual without that or where it can't be drawn. {} if neither can: the 3DS's own pictures stay."""
     if posed:   # (without the cache, which is the usual pose's)
         try:
-            body, face = draw(pose=posed['face'], crop=posed['crop'], mirror=posed['mirror'], only='face' if posed['body'] else None)
+            body, face = draw(pose=posed['face'], crop=posed['crop'], mirror=posed['mirror'], eyes=posed['eyes'],
+                              only='face' if posed['body'] else None)
             if posed['body']:
-                body = draw(pose=posed['body'], only='body')[0]
+                body = draw(pose=posed['body'], eyes=posed['eyes'], only='body')[0]
             return {'body': body, 'face': face}
         except Exception as error:
             log('  posed portraits: %s' % error)
@@ -3050,7 +3059,7 @@ def _clone_sampled(sampled):
 
 
 def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
-          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False, posed=None):
+          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False, posed=None, pose_motions=()):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
@@ -3063,6 +3072,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     (_stand_on_floor).
     `shiny_constants`: a shiny's colours that aren't in its textures (_shiny_materials).
     `posed`: how its menu pictures are posed (poses.PICTURES), where not as usual.
+    `pose_motions`: the battle motions its pictures and its shiny's are posed in. A part only those show (Heatmor's
+    tongue, out in a motion the game never plays) is drawn in the pictures, and left out of the model.
     """
     gf = reuse['gf'] if reuse else gfmodel.read_gfmodel(model_data)
     gf_mats = {m['name']: m for m in gf['materials']}
@@ -3082,6 +3093,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         used_indices = reuse['used_indices']
         hideable = reuse['hideable']
         geometry = reuse['geometry']
+        pictured = reuse['pictured']
         sampled = _clone_sampled(reuse['sampled'])
         mat_tracks = reuse['mat_tracks']
         lengths = reuse['lengths']
@@ -3122,6 +3134,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 always_hidden.add(mn)
             elif seen_false and seen_true:
                 hideable.add(mn)
+        pictured_names = _pictured_names(always_hidden, parsed_motions, pose_motions)
 
         geometry = []
         fire_layers = {}
@@ -3132,7 +3145,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         plan.update(_bake_plan(gf, gf_mats, tex_dict, shader_regs or {}))
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']
-            if mn in always_hidden:
+            if mn in always_hidden and mn not in pictured_names:
                 continue
             for si, sm in enumerate(mesh['submeshes']):
                 # (a part that draws nothing is left out: the game's shadow would still have its shape, as Mega
@@ -3267,7 +3280,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                                                                 for u, v in at]),
                                    IRUVLayer(name='UVMap.1', uvs=[_apply_uv_transform(u, v, over['tex_coords'][2])
                                                                   for u, v in at])])))
-        geometry = _draw_order(geometry, gf_mats)
+        pictured = [g for g in geometry if g[0] in pictured_names]
+        geometry = _draw_order([g for g in geometry if g[0] not in pictured_names], gf_mats)
 
         # The puffs (_puffs): each on a joint of its own at its point, turned to the camera (JOBJ_BILLBOARD), a square
         # picture coloured as its smoke's cores are
@@ -3328,11 +3342,11 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     bones = [IRBone(**bf) for bf in bone_fields]
     images = {}
     meshes = []
-    glows = _glows(gf_mats, tex_dict, smoke_regs or shader_regs or {}, {g[1] for g in geometry} - set(plan))
+    glows = _glows(gf_mats, tex_dict, smoke_regs or shader_regs or {}, {g[1] for g in geometry + pictured} - set(plan))
     idle_slot = slot_actions[0][1][0] if slot_actions and slot_actions[0][1] else None
     strengths = _added_strengths(gf_mats, tex_dict, smoke_regs or shader_regs or {},
-                                 {g[1] for g in geometry} - set(plan) - set(glows), parsed_motions.get(idle_slot))
-    for mn, mat_name, fields in geometry:
+                                 {g[1] for g in geometry + pictured} - set(plan) - set(glows), parsed_motions.get(idle_slot))
+    for mn, mat_name, fields in geometry + pictured:
         kind = plan.get(mat_name)
         ir_mat = _material_of(gf_mats.get(mat_name), tex_dict, images, max_texture, mn in hideable,
                               fire=fire_layers.get(fields['id'], True) if fields.get('color_layers') else False,
@@ -3354,9 +3368,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
 
     faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
     if portraits is not None:
-        def draw(**how):
-            return _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, hideable, faces=faces, **how)
+        def draw(**how):   # (the `pictured` parts too: the usual picture's idle hides them)
+            return _portraits(gf, order, meshes, geometry + pictured, bone_fields, parsed_motions, slot_actions, faces=faces, **how)
         portraits.update(_menu_pictures(draw, posed, portrait_cache, log))
+    del meshes[len(geometry):]   # the model is without the pictures' own parts: one mesh each, made after the geometry's
     for mi, m in enumerate(meshes):
         bones[m.parent_bone_index].mesh_indices.append(mi)
     refine_bone_flags(bones, meshes, logger=StubLogger())
@@ -3466,6 +3481,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'slot_actions': slot_actions,
             'used_indices': used_indices,
             'hideable': hideable,
+            'pictured': pictured,
             'geometry': geometry,
             'sampled': _clone_sampled(sampled),
             'mat_tracks': mat_tracks,
@@ -3509,14 +3525,16 @@ def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portra
     shiny = {} if portraits is not None else None
     every = tev.shaders(slot_data['model_pc'][1:])
     regs = every if bake else None
+    pose_motions = {pose[0] for p in posed if p for pose in (p['face'], p['body']) if pose}
     first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
-                        smoke_regs=every, idle_box=idle_box(slot_data), mega=mega, posed=posed[0])
+                        smoke_regs=every, idle_box=idle_box(slot_data), mega=mega, posed=posed[0],
+                        pose_motions=pose_motions)
     # (a shiny with colours of its own besides its textures' is made afresh: they can be on its points, as a flame's are)
     recoloured = slot_data.get('shiny_constants')
     second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log,
                       reuse=None if recoloured else made, portraits=shiny, shader_regs=regs, smoke_regs=every,
                       idle_box=idle_box(slot_data) if recoloured else None, shiny_constants=recoloured, mega=mega,
-                      posed=posed[1])
+                      posed=posed[1], pose_motions=pose_motions)
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second
