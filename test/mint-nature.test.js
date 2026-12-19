@@ -4,8 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mints = require('../src/mint-nature');
 const storyParty = require('../src/story-party');
-const { battleMember, sizeRoll, sizeOf } = require('../src/battle-personality');
+const { battleMember } = require('../src/battle-personality');
 const { defaultSpeciesInfo, isShiny } = require('../src/save-pokemon-edit');
+const { fromPersonality } = require('../src/pokemon-size');
 const { genderOf } = require('../src/team-sets');
 const { speciesFromNational, unownLetter } = require('../src/save-import');
 
@@ -51,12 +52,14 @@ test('its battle personality keeps its shininess, gender, Unown letter and size'
   const shinyOf = low => (((low ^ 0x1234 ^ 0x5678) << 16) | low) >>> 0;
   for (const species of [PIKACHU, SNORLAX, UNOWN]) for (const rnd of [RND, 0xdeadbe07, 0x00c0ffee, shinyOf(0x3b07), shinyOf(0xfff0)])
     for (let nature = 0; nature < 25; nature++) {
-      const sent = battleMember({ species, rnd, trainer, nature, variant: null }).rnd, ratio = defaultSpeciesInfo(species).gender;
+      const member = battleMember({ species, rnd, trainer, nature, variant: null, size: null }), sent = member.rnd, ratio = defaultSpeciesInfo(species).gender;
       const why = `${species} ${rnd.toString(16)} to ${nature}`;
       assert.equal(sent % 25, nature, why);
       assert.equal(isShiny(trainer, sent), isShiny(trainer, rnd), why);
       assert.equal(genderOf(sent, ratio), genderOf(rnd, ratio), why);
-      assert.equal(sizeOf(sizeRoll(sent)), sizeOf(sizeRoll(rnd)), why);
+      // (a shiny Unown has too few to choose from for the very same size, which is then sent with it)
+      assert.ok(Math.abs(fromPersonality(sent) - fromPersonality(rnd)) <= (species === UNOWN && isShiny(trainer, rnd) ? 20 : 0), why);
+      if (nature !== rnd % 25) assert.equal(member.size, fromPersonality(rnd), why);
       if (species === UNOWN) assert.equal(unownLetter(sent), unownLetter(rnd), why);
     }
 });
@@ -71,11 +74,6 @@ test('a look the games take from the personality is sent as a forced one', () =>
   assert.equal(look(25), null);
 });
 
-test('a personality\'s size is the game\'s', () => {
-  // [personality, size, roll] from the game's own code (host/pokemonsize.c size_from), one for each size
-  for (const [personality, size, roll] of [[0x1237003b, 6, 999.737], [0xac1f7392, 3, 761.398], [0x344eb64c, 4, 933.378], [0x8bd726cf, 5, 970.800],
-    [0x921522a3, 2, 64.719], [0xf16b47a1, 1, 13.432], [0x5f1ae59e, 0, 1.861]]) {
-    assert.equal(sizeOf(sizeRoll(personality)), size, personality.toString(16));
-    assert.ok(Math.abs(sizeRoll(personality) - roll) < 0.002, personality.toString(16));
-  }
+test('a size kept with a minted Pokémon goes to the battle as it is', () => {
+  assert.equal(battleMember({ species: 25, rnd: RND, trainer: 1, nature: ADAMANT, variant: null, size: 164 }).size, 164);
 });
