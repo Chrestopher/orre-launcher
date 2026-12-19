@@ -10,8 +10,10 @@ const { BALLS } = require('./balls');
 //
 // Numbers: species, moves and held items are the same in both games for the third generation's (species 1-411, moves
 // 1-354, items 1-499); the fourth generation's (only with the receiver's Generation 4 setting) and the Shadow moves are
-// not (host/mechanics.c colo_xd_species, colo_xd_move, colo_xd_item); XD's own Bonsly and Munchlax (413, 414) are
-// Colosseum's fourth-generation ones (464, 472). Pack Pokémon have rows each launcher numbers itself: they can't travel.
+// not (host/mechanics.c colo_xd_species, colo_xd_move, colo_xd_item); XD's own Bonsly (413) is Colosseum's
+// fourth-generation one (464). XD's own Munchlax row (414) has only a name on the disc (no stats, types, model or
+// face), so Colosseum's Munchlax (472) is XD's fourth-generation row (474) like the others; a 414 read from a save is
+// still Munchlax. Pack Pokémon have rows each launcher numbers itself: they can't travel.
 const SIZE = { colosseum: 0x138, xd: 0xc4 };
 const LATER_SPECIES = [413, 519];             // Colosseum's fourth generation (national + 26)
 const GEN6_SPECIES = [520, 791];              // Colosseum's fifth and sixth generations (national + 26)
@@ -42,7 +44,6 @@ function speciesToColosseum(game, id) {
 function speciesFromColosseum(game, id) {
   if (game === 'colosseum') return id;
   if (id === COLO_BONSLY) return XD_BONSLY;
-  if (id === COLO_MUNCHLAX) return XD_MUNCHLAX;
   return within(LATER_SPECIES, id) || within(GEN6_SPECIES, id) || within(GEN7_SPECIES, id) ? id + 2 : id;
 }
 // a move id into Colosseum's: 0 for a Shadow move
@@ -118,7 +119,7 @@ function problems(p, receiver = {}) {
     say('later-species', 'The other player\'s game doesn\'t have Generation 7 Pokémon turned on.');
   else if (within(GEN6_SPECIES, s) && !receiver.gen6Pokemon)
     say('later-species', 'The other player\'s game doesn\'t have Generation 5 and 6 Pokémon turned on.');
-  else if (within(LATER_SPECIES, s) && !(receiver.game === 'xd' && (s === COLO_BONSLY || s === COLO_MUNCHLAX)) && !receiver.laterPokemon)
+  else if (within(LATER_SPECIES, s) && !(receiver.game === 'xd' && s === COLO_BONSLY) && !receiver.laterPokemon)
     say('later-species', 'The other player\'s game doesn\'t have Generation 4 Pokémon turned on.');
   const kept = p.moves.filter(m => !m.shadow);
   if (kept.some(m => within(LATER_MOVES, m.id)) && !receiver.laterMoves)

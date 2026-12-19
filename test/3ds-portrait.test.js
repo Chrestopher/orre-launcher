@@ -159,20 +159,22 @@ idle = [(None, [0])]
 faces = [('Eye', [(0, {'unit': 0, 'scale': (1.0, 1.0), 'translation': (0.0, 0.0)}, 'Eye', 1.0)])]
 `;
 
-test('3DS pictures: a posed picture is its motion\'s frame, with the eyes it has there and without what it hides', { skip: !python }, () => {
-  const { usual, early, late, at, how } = JSON.parse(run(`${converter(['_portraits', '_faces_moved', '_face_offset', '_cell_value'])}${creature}
+test('3DS pictures: a posed picture is its motion\'s frame, with the eyes it has there and without what it hides, or another\'s', { skip: !python }, () => {
+  const { usual, early, late, borrowed, at, how } = JSON.parse(run(`${converter(['_portraits', '_faces_moved', '_face_offset', '_cell_value'])}${creature}
 def draw(**how):
-    scope['_portraits']({'skeleton': None}, None, meshes, geometry, bones, motions, idle, {'Fang'}, faces=faces, **how)
+    scope['_portraits']({'skeleton': None}, None, meshes, geometry, bones, motions, idle, faces=faces, **how)
     return [p['uvs'] for p in drawn[-1][0]]
 print(json.dumps(dict(usual=draw(), early=draw(pose=(8, 0, 0, 0)), late=draw(pose=(8, 12, 30, -5), crop=(0.5, 0, 0), only='face'),
-                      at=posed_at, how=drawn[-1][1])))
+                      how=drawn[-1][1], borrowed=draw(pose=(8, 0, 0, 0), eyes=(16, 4)), at=posed_at)))
 `));
   const open = [[0.25, 0.25], [0.5, 0.25], [0.25, 0.75]];
-  assert.deepEqual(at, [['idle', 0], ['attack', 0], ['attack', 12]]);
+  assert.deepEqual(at, [['idle', 0], ['attack', 0], ['attack', 12], ['attack', 0]]);
   assert.deepEqual(usual, [open, open, open]);
   assert.deepEqual(early, [open, open, open]);
   // frame 12: the eye's other cell, no row of its mirrored sheet away (upside down); no fang
   assert.deepEqual(late, [open, open.map(([u, v]) => [u + 0.5, v])]);
+  // the attack's pose and parts, with the hit's eyes
+  assert.deepEqual(borrowed, [open, open.map(([u, v]) => [u + 0.5, v]), open]);
   assert.deepEqual([how.turned, how.tilted, how.crop, how.only], [30, -5, [0.5, 0, 0], 'face']);
 });
 
@@ -190,33 +192,47 @@ def draw(motions, **how):
     return (None if only == 'face' else motion + ' body'), (None if only == 'body' else motion + ' face')
 pictures = lambda posed, motions={3: 'bite', 6: 'jump'}: scope['_menu_pictures'](lambda **how: draw(motions, **how), posed, cache, said.append)
 pose = poses._pose
-print(json.dumps(dict(one=pictures(pose((3, 9, 0, 0), crop=(0.5, 0, 0), mirror=True)), two=pictures(pose((3, 9, 0, 0), (6, 2, 0, 0), crop=(0.5, 0, 0))),
+print(json.dumps(dict(one=pictures(pose((3, 9, 0, 0), crop=(0.5, 0, 0), mirror=True)), two=pictures(pose((3, 9, 0, 0), (6, 2, 0, 0), crop=(0.5, 0, 0), eyes=(8, 25))),
                       missing=pictures(pose((3, 9, 0, 0), (99, 0, 0, 0))), none=pictures(None, {}), asked=asked, said=said)))
 `));
   assert.deepEqual(one, { body: 'bite body', face: 'bite face' });
   assert.deepEqual(two, { body: 'jump body', face: 'bite face' });
   assert.deepEqual(missing, { body: 'usual body', face: 'usual face' }, 'both, not the posed face beside the usual body');
   assert.deepEqual(none, {}, 'the 3DS\'s own pictures stay');
-  assert.deepEqual(asked.slice(0, 3).map(how => [how.pose[0], how.only ?? null, how.crop ?? null, how.mirror ?? false]),
-    [[3, null, [0.5, 0, 0], true], [3, 'face', [0.5, 0, 0], false], [6, 'body', null, false]], 'each is drawn once, the body uncropped');
+  assert.deepEqual(asked.slice(0, 3).map(how => [how.pose[0], how.only ?? null, how.crop ?? null, how.mirror ?? false, how.eyes ?? null]),
+    [[3, null, [0.5, 0, 0], true, null], [3, 'face', [0.5, 0, 0], false, [8, 25]], [6, 'body', null, false, [8, 25]]],
+    'each is drawn once, the body uncropped, both with the borrowed eyes');
   assert.equal(said.length, 2);
+});
+
+test('3DS pictures: a part no motion the game plays shows is the pictures\' own where a pose shows it (Heatmor\'s tongue)', { skip: !python }, () => {
+  const { posed, usual } = JSON.parse(run(`${converter(['_pictured_names'])}
+motions = {0: dict(visibility={'Tongue': [False], 'Lid': [False]}), 1: dict(visibility={'Tongue': [False, True, False], 'Lid': [False, False]}), 3: dict(visibility={})}
+names = lambda poses: sorted(scope['_pictured_names']({'Tongue', 'Lid', 'Spare'}, motions, poses))
+print(json.dumps(dict(posed=names({1, 3, 99}), usual=[names(set()), names({0, 3})])))
+`));
+  assert.deepEqual(posed, ['Tongue']);
+  assert.deepEqual(usual, [[], []]);
 });
 
 // Each batch of posed pictures and the converter version that made it. A version a player has made already is never made
 // again, so a batch that is out stays as it is here, and a new or changed picture goes under a new version.
 const POSED = {
   36: [495, 500, 518, 571, 607, 618, 656, 700, 702, 727, 745, 778],
+  37: [543, 591, 594, 626, 660, 691, 711, 733, 747, 748, 756, 795],
+  38: [533, 544, 566, 602, 604, 631, 637, 646, 712, 713, 715, 797],
 };
 
 test('3DS pictures: every Pokémon posed by hand is made again for players who have it already', { skip: !python }, () => {
-  const { posed, version, remade } = JSON.parse(run(`
+  const { posed, forms, version, remade } = JSON.parse(run(`
 import json, poses
 listed = json.load(open(sys.argv[1] + '/remade.json', encoding='utf-8'))
-print(json.dumps(dict(listed, posed=sorted(poses.PICTURES))))
+print(json.dumps(dict(listed, posed=sorted(poses.PICTURES), forms=sorted(poses.FORMS))))
 `));
   for (const [made, numbers] of Object.entries(POSED)) {
     assert.ok(Number(made) <= version);
     assert.deepEqual(numbers.filter(number => !remade[made].includes(number)), [], `version ${made}`);
   }
   assert.deepEqual(posed, [...new Set(Object.values(POSED).flat())].sort((a, b) => a - b), 'each posed Pokémon is in a batch above');
+  assert.deepEqual(forms.filter(([number]) => !posed.includes(number)), [], 'a posed form is made again with its Pokémon');
 });
