@@ -2544,6 +2544,7 @@ async function ensureLanguage(settings) {
       }
     });
   } catch (error) {
+    if (error.writeBlocked) throw new Error(`Couldn't install the ${pack.name} language pack. ${error.message}. Or choose English under Settings → Gameplay.`);
     throw new Error(`Couldn't download the ${pack.name} language pack (${error.message}). Check your connection, or choose English under Settings → Gameplay.`);
   }
   log(`The ${pack.name} language pack is ready.`);
@@ -2968,8 +2969,10 @@ function storyLater(discData, rom, root = config.repo) {
 }
 function storyLaterLists(discData, disc, chosen, takes) {
   const game = discData.game, own = new Set(discData.species.map(each => each.id));
-  // (XD's numbers: Colosseum's from 413 on, two more, the packs' too; its own Bonsly and Munchlax for Colosseum's: host/xd/packs.c)
-  const speciesId = id => game !== 'xd' ? id : id === 464 ? 413 : id === 472 ? 414 : id >= 413 ? id + 2 : id;
+  // (XD's numbers: Colosseum's from 413 on, two more, the packs' too: host/mechanics.c colo_xd_species. Not XD's own
+  // Bonsly and Munchlax rows, 413 and 414: they have no National Dex number on the disc, so the game won't put them in a
+  // team, and Munchlax's has no stats, types or model)
+  const speciesId = id => game !== 'xd' ? id : id >= 413 ? id + 2 : id;
   const moveId = id => tradeConvert.moveFromColosseum(game, id);
   const name = text => pokedexNames.displayName(String(text || '').trim());
   const all = readPokemonPacks(disc, { ...(config.settings || {}), ...STORY_ALL_GENERATIONS }, { respectBinary: false, listing: true });
