@@ -12,6 +12,7 @@
 // their raw game ID so a Shadow Pokémon keeps them untouched.
 
 const savePokemon = require('./save-pokemon');
+const pokemonSize = require('./pokemon-size');
 const convert = require('./trade-convert');
 const teamSets = require('./team-sets');
 const generations = require('./generations');
@@ -294,7 +295,9 @@ function readSlot(ctx, place, { speciesInfo = defaultSpeciesInfo } = {}) {
       otId,
       otName: readUtf16(b, x ? 0x38 : 0x18, 10),
       rnd,
-      variant: variantOf(b, game)
+      variant: variantOf(b, game),
+      // the size in battle the editor gave it (src/pokemon-size.js); null: its personality's
+      size: pokemonSize.storedOf(b, game)
     }
   };
 }
@@ -479,10 +482,21 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
   const variant = changes.variant === undefined ? current.variant
     : changes.variant === null ? null : int(Number(changes.variant), 0, 255, current.variant);
   const variantChanged = variant !== current.variant;
+  // the size: undefined leaves it, null its personality's, else a scale in hundredths (30-200). One with no size of its
+  // own whose personality changes (a new nature, gender or shininess) keeps the size it has, written down;
+  // given the size it already has, it isn't changed.
+  let size = changes.size === undefined ? current.size
+    : changes.size === null ? null : int(Math.round(Number(changes.size)), pokemonSize.LOWEST, pokemonSize.HIGHEST, current.size);
+  if (current.size === null) {
+    const own = pokemonSize.fromPersonality(origRnd), kept = (nextRnd >>> 0) === (origRnd >>> 0);
+    if (size === null && !kept) size = own;
+    else if (size === own && kept) size = null;
+  }
+  const sizeChanged = size !== current.size;
   // (a Munchlax on XD's empty row moves to its fourth-generation one, while the game has those rows)
   const nextRawSpecies = x && !speciesChanged && rawSpecies === XD_EMPTY_MUNCHLAX && !receiver.laterPokemon
     ? rawSpecies : convert.speciesFromColosseum(game, nextSpecies);
-  const changed = variantChanged || speciesChanged || nextRawSpecies !== rawSpecies || storedNick !== current.rawNickname || level !== current.level
+  const changed = variantChanged || sizeChanged || speciesChanged || nextRawSpecies !== rawSpecies || storedNick !== current.rawNickname || level !== current.level
     || (nextRnd >>> 0) !== (origRnd >>> 0) || ball !== current.ball || friendship !== current.friendship
     || nextRawItem !== current.rawItem || ability !== current.ability || movesChanged
     || evs.some((v, i) => v !== current.evs[i]) || ivs.some((v, i) => v !== current.ivs[i]);
@@ -530,6 +544,7 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
   if (x) b[0x1d] = ability === 2 ? ((b[0x1d] & ~0x40) | 0x10) : ((b[0x1d] & ~0x50) | (ability ? 0x40 : 0));
   else b[0xcc] = ability;
   if (variantChanged) writeVariant(b, game, variant);
+  if (sizeChanged) pokemonSize.writeStored(b, game, size);
 
   // Mark the Pokémon as edited whenever any field changed (bit 7 of flagAmari; never cleared once set).
   b[flagAt] |= savePokemon.EDITED_FLAG;

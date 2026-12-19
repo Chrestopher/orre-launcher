@@ -4224,7 +4224,9 @@ function pokemonEditOpen(place) {
   if (read.pokemon.egg) throw new Error('Eggs can\'t be edited.');
   const model = savePokemon.model(copies[0].ctx);
   const boxName = where.area === 'box' ? (model.boxes[where.box]?.name || `BOX ${where.box + 1}`) : null;
-  return { game, boxName, ...read, catalog };
+  // (the editor's Size slider: only where the game draws sizes and Pokémon sizes is on)
+  const sizes = games.supports(game, 'pokemonSizes') && Boolean(config.settings.pokemonSizes);
+  return { game, boxName, ...read, catalog, sizes };
 }
 
 function pokemonEditSave(payload) {
@@ -4720,9 +4722,10 @@ function battleParty(size, { cross = false, platinum = false, rules = ownRoomRul
       members = kept;
     }
     members = members.slice(0, parties.PARTY_SIZE);
-    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants)
-    const variants = storyParty.wireVariants(members);
-    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}) };
+    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants; their sizes too)
+    const variants = storyParty.wireVariants(members), sizes = storyParty.wireSizes(members);
+    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember),
+      ...(variants ? { variants } : {}), ...(sizes ? { sizes } : {}) };
   }
   // A built party's sets go to the game as a Story party's Pokémon do. A game from before those takes the species only.
   const party = parties.selectedParty(config.online);
