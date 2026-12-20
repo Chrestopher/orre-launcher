@@ -2435,7 +2435,13 @@ function pokedexList(rom) {
   return { species: species.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny), hasCry: hasCry(entry.national) })),
     packs: packs.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny),
       speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
-    canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()) };
+    canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()), discNote: laterGenerationsDiscNote() };
+}
+// Why another game's Pokédex has no later generations yet: they're made from Colosseum's disc, which isn't set up
+function laterGenerationsDiscNote() {
+  if (config.game === games.DEFAULT || teamDiscReady() || !(config.settings?.generationPokemon || []).length) return '';
+  const name = activeGame().shortName;
+  return `Your Generation 4 to 7 Pokémon aren't listed yet: later generations in ${name} are made from your Pokémon Colosseum disc. Choose Colosseum on the Play page and set up its disc, then come back to ${name}.`;
 }
 
 // The Pokédex's ways to have a Pokémon that the settings give (pokedex.js availability): Choose starters, unless the
