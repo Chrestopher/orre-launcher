@@ -43,6 +43,7 @@
       "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first."
     ],
     "game": [
+      "XD: fixed trainers leaving out every Pokémon after one you removed in the Story editor, such as Greesix battling with 3 of his 5 without Snover or his Shadow Pokémon.",
       "XD: fixed Zook’s Shadow Pokémon going to Miror B. early when Ardos loses their Gateon Port cutscene battle in a randomized or edited run.",
       "When you start or reroll a run in either game, Similar strength now picks from all eligible Pokémon in range without favoring the one after the original.",
       "Pokémon sizes: each new Pokémon now gets a random size, which you can change in the Pokémon editor. Pokémon already in your save keep their size, and a Pokémon that uses Transform takes its target's.",
