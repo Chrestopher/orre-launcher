@@ -1,6 +1,10 @@
 {
   "beta": {
     "launcher": [
+      "Text and UI size: scale the launcher's text and controls from 80% to 150% under Settings → Launcher → Appearance.",
+      "Randomizer spoiler lists now open inside the launcher with search and a Hide snagged toggle, while still letting you open the plain text file.",
+      "Story editor: edit added Shadow Pokémon directly from the Shadow Pokémon panel, press Enter in search to open the first match, and bulk-add shop items with checkboxes and category buttons.",
+      "Added settings for Ability-free mode under Battles, No-trade evolutions under Gameplay, and Mute when unfocused under Sound, and F9 cheat toggles are now remembered between sessions.",
       "Fixed a following Mawile from the game's own models turning its jaw straight up and leaning back when it ran: it now walks faster instead.",
       "Set a Pokémon's size with a slider in the Pokémon editor, from 0.30x to 2.00x, when Pokémon sizes is on. Changing its nature, gender or shininess doesn't change its size, and Online Trades keep it.",
       "Fixed Munchlax in XD having no picture or model and freezing a battle when sent out, and the Story editor not adding Munchlax or Bonsly to XD teams. Munchlax in XD needs Generation 4 Pokémon on, and one already in your save is fixed the next time you save it in Edit Pokémon.",
@@ -43,6 +47,12 @@
       "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first."
     ],
     "game": [
+      "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
+      "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
+      "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
+      "F9 cheat toggles are now saved and restored automatically on your next session (still disabled in online battles).",
+      "Ability-free mode: optionally treat every Pokémon's ability as Illuminate in Colosseum and XD without modifying your save, under Settings → Battles.",
+      "No-trade evolutions: optionally trigger trade evolutions on level-up (level 36, holding the required item, or with Karrablast/Shelmet in your party) in both games, under Settings → Gameplay.",
       "XD: fixed trainers leaving out every Pokémon after one you removed in the Story editor, such as Greesix battling with 3 of his 5 without Snover or his Shadow Pokémon.",
       "XD: fixed Zook’s Shadow Pokémon going to Miror B. early when Ardos loses their Gateon Port cutscene battle in a randomized or edited run.",
       "When you start or reroll a run in either game, Similar strength now picks from all eligible Pokémon in range without favoring the one after the original.",

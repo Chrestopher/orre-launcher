@@ -259,6 +259,10 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A Pokémon with four moves isn't asked to learn a move at its new level, and doesn't learn it (host/levelmoves.c).
     // Off unless turned on.
     skipMovePrompt: Boolean(input.skipMovePrompt),
+    // Trade evolutions trigger on level-up instead (level 36, or holding their item, host/evolutions.c). Off unless turned on.
+    noTradeEvolutions: Boolean(input.noTradeEvolutions),
+    // Ability-Free Mode: every Pokémon's ability acts as Illuminate (no battle effect, host/species.c). Off unless turned on.
+    abilityFree: Boolean(input.abilityFree),
     // The party is healed as at a Pokémon Center after each story battle won (host/healafter.c). Off unless turned on.
     healAfterBattle: Boolean(input.healAfterBattle),
     // Colosseum: the C-Stick walks and moves menu cursors like the Control Stick, as in XD. Off unless turned on.
@@ -335,6 +339,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // A crashed game or a failed step offers to send its logs to the developers (src/log-report.js).
     offerLogReports: input.offerLogReports !== false,
     darkMode: Boolean(input.darkMode),
+    // Launcher UI and text zoom in percent (80% to 150%; 100 is unchanged).
+    uiScale: numberSetting(input.uiScale, 100, 80, 150),
     // Keys and controller buttons the player changed in Settings → Controls; the rest stay the game's defaults.
     keyBindings: bindings.normalize(input.keyBindings),
     padBindings: bindings.normalizePads(input.padBindings),
@@ -355,6 +361,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     volumeMaster: numberSetting(input.volumeMaster, 100, 0, 100),
     volumeMusic: numberSetting(input.volumeMusic, 100, 0, 100),
     volumeEffects: numberSetting(input.volumeEffects, 100, 0, 100),
+    // Mutes game audio while another window has focus (host/settings.c). Off unless turned on.
+    muteUnfocused: Boolean(input.muteUnfocused),
     // Pokémon cries at a volume of their own (COLO_CRY_VOLUME). Off, they keep the volume they always had: the music's in
     // XD, which streams them as it streams its songs, and the sound effects' in Colosseum.
     cryVolumeOwn: input.cryVolumeOwn === true,
@@ -602,6 +610,8 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
   if (settings.expAll) env.COLO_EXP_ALL = settings.expAllShare.toFixed(2);
   if (settings.skipMovePrompt) env.COLO_SKIP_MOVE_PROMPT = '1';
+  if (settings.noTradeEvolutions) env.COLO_NO_TRADE_EVOLUTIONS = '1';
+  if (settings.abilityFree) env.COLO_NO_ABILITIES = '1';
   if (settings.healAfterBattle) env.COLO_HEAL_AFTER_BATTLE = '1';
   if (settings.cstickMove) env.COLO_CSTICK_MOVE = '1';
   if (settings.partnerPass === false) env.COLO_PARTNER_PASS = '0';
@@ -631,6 +641,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // The volumes, when not as the game plays (host/settings.c)
   for (const [key, name] of [['volumeMaster', 'COLO_VOLUME'], ['volumeMusic', 'COLO_MUSIC_VOLUME'], ['volumeEffects', 'COLO_SFX_VOLUME']])
     if (settings[key] !== undefined && settings[key] !== 100) env[name] = String(settings[key]);
+  if (settings.muteUnfocused) env.COLO_MUTE_UNFOCUSED = '1';
   if (settings.cryVolumeOwn) env.COLO_CRY_VOLUME = String(settings.volumeCries ?? 100);
   if (/^\d+x\d+$/.test(settings.exclusiveResolution || '')) env.SMS_FULLSCREEN_MODE = settings.exclusiveResolution;
   if (settings.display === 'primary') env.SMS_DISPLAY = '0';

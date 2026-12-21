@@ -121,6 +121,8 @@ function requireFeature(feature, what) {
 }
 
 let window;
+let applyWindowZoom = null;
+let previewUiScale = null;
 let config;
 const saveRun = randomizer.createSaveReader();
 // Each game's spoiler log is its own: a run of one game opened doesn't overwrite the other's.
@@ -3224,6 +3226,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
     SMS_GX_SHADER_CACHE: path.join(cacheFolder, chosen.id === games.DEFAULT ? 'gx-programs.bin' : `gx-programs-${chosen.id}.bin`),
     SMS_TEXTURE_PACK_CACHE: path.join(cacheFolder, 'texture-mips'),
     COLO_SETTINGS_SAVE: gameSettingsFile,
+    ...(!battle ? { COLO_CHEATS_SAVE: path.join(app.getPath('userData'), chosen.id === games.DEFAULT ? 'cheats.txt' : `cheats-${chosen.id}.txt`) } : {}),
     ...(storyLink ? { ...storyLink.environment(), COLO_LINK_FILE: gameLinkFile() } : {}),
     ...(battle ? { COLO_ONLINE: String(battle.port), COLO_SKIP_MOVIES: '1', COLO_NOCARD: '1' } : {}),
     // the song the player chose for this game's online battles (Online page), in the ones they play, watch and replay
@@ -5629,6 +5632,11 @@ function registerHandlers() {
     return { saved: true };
   });
   const senderWindow = event => BrowserWindow.fromWebContents(event.sender);
+  ipcMain.handle('set-ui-scale', (_event, value) => {
+    const n = Number(value);
+    previewUiScale = Number.isFinite(n) ? Math.min(150, Math.max(80, Math.round(n))) : null;
+    applyWindowZoom?.();
+  });
   ipcMain.handle('window-state', event => windowState(senderWindow(event)));
   ipcMain.handle('window-minimize', event => {
     const target = senderWindow(event);
@@ -5655,17 +5663,25 @@ function registerHandlers() {
   ipcMain.handle('state', async () => { await checkTools(); return state(); });
   ipcMain.handle('randomizer-new-seed', () => randomizer.newSeed());
   ipcMain.handle('select-game', (_event, id) => selectGame(String(id)));
-  ipcMain.handle('randomizer-spoilers', async () => {
+  const readSpoilerInputs = () => {
     requireFeature('randomizer', 'The randomizer');
     const { run } = saveRun(currentSaveDirectory(), config.game);
     if (!run) throw new Error('Your save isn\'t a randomized run, so there are no spoilers to show.');
     let raw = null;
     try { raw = fs.readFileSync(spoilerFile(), 'utf8'); } catch (_) { /* written when the game opens the run */ }
     if (!randomizer.spoilerMatches(raw, run)) throw new Error('Open your save in the game once first: the spoiler log is written when it loads.');
-    const readable = path.join(app.getPath('userData'), 'Randomizer spoilers.txt');
     // the disc's Pokémon and a later generation's, which the log has by number, then packs' own, which it has by their places
     const list = pokedexList(port.validateRom(config.rom, config.game)), later = entry => entry.pack.id.startsWith('generation-');
-    fs.writeFileSync(readable, randomizer.spoilerText(raw, [...list.species, ...list.packs.filter(later)], list.packs.filter(entry => !later(entry)), config.game));
+    return { raw, species: [...list.species, ...list.packs.filter(later)], packs: list.packs.filter(entry => !later(entry)) };
+  };
+  ipcMain.handle('randomizer-spoilers-data', () => {
+    const { raw, species, packs } = readSpoilerInputs();
+    return randomizer.spoilerData(raw, species, packs, config.game);
+  });
+  ipcMain.handle('randomizer-spoilers', async () => {
+    const { raw, species, packs } = readSpoilerInputs();
+    const readable = path.join(app.getPath('userData'), 'Randomizer spoilers.txt');
+    fs.writeFileSync(readable, randomizer.spoilerText(raw, species, packs, config.game));
     await shell.openPath(readable);
   });
   ipcMain.handle('randomizer-apply-to-save', () => {
@@ -6102,7 +6118,9 @@ function registerHandlers() {
     const autoOn = settings.autoUpdate && !config.settings.autoUpdate;
     const followOn = settings.pokemonFollow && !config.settings.pokemonFollow;
     config.settings = settings;
+    previewUiScale = null;
     saveConfig();
+    applyWindowZoom?.();
     if (followOn) ensureWalks();
     if (updater) updater.autoDownload = settings.autoUpdate;
     // Turned on with an update waiting: it downloads now, as it would have.
@@ -6562,7 +6580,13 @@ function createWindow() {
     frame: false, backgroundColor: '#1a1420', title: 'Orre Launcher',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  if (windowsScaling) displayScale.followDisplayScale(window, screen, WINDOW_SIZE, zoom);
+  const userZoom = () => ((previewUiScale ?? config?.settings?.uiScale ?? 100) / 100);
+  if (windowsScaling) applyWindowZoom = displayScale.followDisplayScale(window, screen, WINDOW_SIZE, zoom, userZoom);
+  else {
+    applyWindowZoom = () => { if (window && !window.isDestroyed()) window.webContents.setZoomFactor(userZoom()); };
+    window.webContents.on('did-navigate', applyWindowZoom);
+    window.webContents.on('did-finish-load', applyWindowZoom);
+  }
   window.setMenuBarVisibility(false);
   window.on('closed', closeJukeboxWindow);
   if (config?.launcherWindow === 'fullscreen') window.setFullScreen(true);
