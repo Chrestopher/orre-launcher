@@ -44,7 +44,8 @@
       "Fixed following Battle Revolution Pokémon that fell apart or lost their shape when they walked or ran: Kangaskhan ran on its belly, Sandshrew went flat and Sandslash curled into a still ball when running, Ninetales lay flat with its tails stretched out, Jigglypuff's and Heracross's bodies came apart, and Scizor stretched out. Hitmontop walked above the ground and now spins on its head as it does in battle.",
       "A copy button next to the launcher and game versions at the top of the window copies them, ready to paste into a support request.",
       "Fixed the HD texture download failing with \"unknown encoding: idna\" on Windows when Smart App Control or antivirus blocked part of the launcher's tools: the message now says what blocked it and what to do.",
-      "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first."
+      "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first.",
+      "Fixed Windows builds failing with \"operation not permitted\" when antivirus briefly held the previous build folder; if a folder stays locked, the launcher now names antivirus or OneDrive instead of retrying with fewer jobs."
     ],
     "game": [
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
@@ -122,7 +123,8 @@
       "Fixed Colosseum and XD freezing for many seconds at a time on Windows, until Windows called them Not Responding, when a controller stopped answering, as a Switch Pro controller can while Steam is open.",
       "Fixed a crash in XD's split-screen co-op when player 2 changed from the same character as player 1, including an imported character, to another one.",
       "Fixed the Game Corner's Dusk, Heal, Quick and Cherish Balls and the TMs from TM51 on showing no item picture in the Bag, and in XD their names and descriptions were drawn larger than other items', so the Heal Ball's description ran out of its box.",
-      "When Windows has run out of window handles, the game now says so and to restart the computer, instead of saying your PC needs a Vulkan or OpenGL graphics driver."
+      "When Windows has run out of window handles, the game now says so and to restart the computer, instead of saying your PC needs a Vulkan or OpenGL graphics driver.",
+      "Fixed Windows builds stopping early with \"Access is denied\" when antivirus or Windows Search briefly held the game's freshly patched source files."
     ]
   },
   "releases": [

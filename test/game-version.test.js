@@ -412,3 +412,16 @@ test('this release pins every repository to a whole commit', () => {
   for (const commit of [source.commit, source.decomp, ...(renderer ? [renderer.commit, renderer.decomp] : [])]) assert.match(commit, /^[a-f0-9]{40}$/);
   for (const url of [source.repository, source.decompRepository, ...(renderer ? [renderer.repository, renderer.decompRepository] : [])]) assert.match(url, /^https:\/\//);
 });
+
+test('buildSafely retries when Windows briefly locks the previous build folder', async t => {
+  const { root, binary, saves } = fixture(t);
+  let blocked = 0;
+  const flaky = (from, to) => {
+    if (blocked++ < 2) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: 'EPERM' });
+    fs.renameSync(from, to);
+  };
+  const rename = (from, to) => tools.renameRetrying(from, to, { platform: 'win32', rename: flaky, sleep: async () => {} });
+  await build(root, saves, async () => { fs.mkdirSync(path.dirname(binary)); fs.writeFileSync(binary, 'new game'); }, { rename });
+  assert.equal(blocked, 4); // 2 EPERM retries + 1 succeeded build move + 1 metadata rename
+  assert.equal(fs.readFileSync(binary, 'utf8'), 'new game');
+});
