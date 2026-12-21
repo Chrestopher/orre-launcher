@@ -2486,7 +2486,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .spoiler-dialog { width: min(680px, 92vw); max-height: 84vh; }
 .spoiler-dialog-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
 .spoiler-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.spoiler-toolbar .pokedex-search { flex: 1; min-width: 180px; }
+.spoiler-toolbar .pokedex-search { flex: 1; min-width: 180px; border: 1px solid var(--line, rgba(128,128,128,0.28)); background: var(--surface, rgba(255,255,255,0.05)); }
 .spoiler-sections { overflow: auto; display: flex; flex-direction: column; gap: 16px; max-height: 58vh; padding-right: 4px; }
 .spoiler-section h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 14px; }
 .spoiler-section h2 small { color: var(--dex-muted, #888); font-weight: 500; font-size: 12px; }
