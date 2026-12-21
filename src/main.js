@@ -2435,7 +2435,13 @@ function pokedexList(rom) {
   return { species: species.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny), hasCry: hasCry(entry.national) })),
     packs: packs.map(entry => ({ ...entry, sprite: asListImage(entry.sprite), spriteShiny: asListImage(entry.spriteShiny),
       speciesId: tradeConvert.speciesFromColosseum(config.game, entry.packId), hasCry: hasCry(entry.key) })), problems,
-    canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()) };
+    canMakePacks: supports('pokemonPacks') && (own || teamDiscReady()), discNote: laterGenerationsDiscNote() };
+}
+// Why another game's Pokédex has no later generations yet: they're made from Colosseum's disc, which isn't set up
+function laterGenerationsDiscNote() {
+  if (config.game === games.DEFAULT || teamDiscReady() || !(config.settings?.generationPokemon || []).length) return '';
+  const name = activeGame().shortName;
+  return `Your Generation 4 to 7 Pokémon aren't listed yet: later generations in ${name} are made from your Pokémon Colosseum disc. Choose Colosseum on the Play page and set up its disc, then come back to ${name}.`;
 }
 
 // The Pokédex's ways to have a Pokémon that the settings give (pokedex.js availability): Choose starters, unless the
@@ -2543,6 +2549,7 @@ async function ensureLanguage(settings) {
       }
     });
   } catch (error) {
+    if (error.writeBlocked) throw new Error(`Couldn't install the ${pack.name} language pack. ${error.message}. Or choose English under Settings → Gameplay.`);
     throw new Error(`Couldn't download the ${pack.name} language pack (${error.message}). Check your connection, or choose English under Settings → Gameplay.`);
   }
   log(`The ${pack.name} language pack is ready.`);
@@ -2961,8 +2968,10 @@ function storyLater(discData, rom, root = config.repo) {
 }
 function storyLaterLists(discData, disc, chosen, takes) {
   const game = discData.game, own = new Set(discData.species.map(each => each.id));
-  // (XD's numbers: Colosseum's from 413 on, two more, the packs' too; its own Bonsly and Munchlax for Colosseum's: host/xd/packs.c)
-  const speciesId = id => game !== 'xd' ? id : id === 464 ? 413 : id === 472 ? 414 : id >= 413 ? id + 2 : id;
+  // (XD's numbers: Colosseum's from 413 on, two more, the packs' too: host/mechanics.c colo_xd_species. Not XD's own
+  // Bonsly and Munchlax rows, 413 and 414: they have no National Dex number on the disc, so the game won't put them in a
+  // team, and Munchlax's has no stats, types or model)
+  const speciesId = id => game !== 'xd' ? id : id >= 413 ? id + 2 : id;
   const moveId = id => tradeConvert.moveFromColosseum(game, id);
   const name = text => pokedexNames.displayName(String(text || '').trim());
   const all = readPokemonPacks(disc, { ...(config.settings || {}), ...STORY_ALL_GENERATIONS }, { respectBinary: false, listing: true });
@@ -3193,12 +3202,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
   if (before) throw heldGameError(before, battle || playingTogether ? null : installation && installation === config.previousInstall ? 'playPrevious' : 'play');
   if (!battle) closeAdoptLink();
   const storyLink = !battle ? await openStoryLink(chosen.id) : null;
-  const playEnv = { ...port.buildEnvironment(settings, rom, root, { customTextures: customTextureDirectory(), pbrTextures: pbrTextureFolder(settings), usumTextures: usumTextureFolder(settings), laterGenerations: onlineFeatures(root).randomizerGenerations,
-    gen6Randomizer: onlineFeatures(root).randomizerGen6, gen7Randomizer: onlineFeatures(root).randomizerGen7,
-    // a new randomized run can have packs' own Pokémon: there are some, and the game can choose them
-    packPokemon: packPokemon > 0 && onlineFeatures(root).randomizerPacks,
-    noRepeats: onlineFeatures(root).randomizerNoRepeats, baseForms: onlineFeatures(root).randomizerBaseForms,
-    spread: onlineFeatures(root).randomizerSpread, game: chosen.id }),
+  const playEnv = { ...port.buildEnvironment(settings, rom, root, { customTextures: customTextureDirectory(), pbrTextures: pbrTextureFolder(settings), usumTextures: usumTextureFolder(settings),
+    ...randomizerCapabilities(root, true, packPokemon > 0), game: chosen.id }),
     ...saves.gameDataEnvironment(), ...bindingsEnvironment(settings),
     ...languageEnv,
     ...(supports('gbaLink') ? gbaLink.environment(config.gba, settings, gbaBackupFolder()) : {}),
@@ -4221,7 +4226,9 @@ function pokemonEditOpen(place) {
   if (read.pokemon.egg) throw new Error('Eggs can\'t be edited.');
   const model = savePokemon.model(copies[0].ctx);
   const boxName = where.area === 'box' ? (model.boxes[where.box]?.name || `BOX ${where.box + 1}`) : null;
-  return { game, boxName, ...read, catalog };
+  // (the editor's Size slider: only where the game draws sizes and Pokémon sizes is on)
+  const sizes = games.supports(game, 'pokemonSizes') && Boolean(config.settings.pokemonSizes);
+  return { game, boxName, ...read, catalog, sizes };
 }
 
 function pokemonEditSave(payload) {
@@ -4558,6 +4565,7 @@ function onlineFeatures(root, id = config.game) {
         randomizerBaseForms: bytes.includes('randomizer: base forms only'),
         // similar strength's choices spread evenly over the Pokémon close in strength
         randomizerSpread: bytes.includes('randomizer: similar strength spread evenly'),
+        randomizerFullBand: bytes.includes('randomizer: similar strength full band'),
         // the Fairy type (host/types.c, both games): the game reads the expansion file's TYPE chunk
         fairy: bytes.includes('online: Fairy type'),
         // generation 6's mechanics, each its own choice (host/mechanics.h, host/species.c, both games): X and Y's rules,
@@ -4579,7 +4587,7 @@ function onlineFeatures(root, id = config.game) {
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
       looks: false, storyEdits: false, storyLater: false, storyExtras: false, storyPrices: false, storyHidden: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
-      randomizerSpread: false, fairy: false, mechanics: false, music: false, battle: null };
+      randomizerSpread: false, randomizerFullBand: false, fairy: false, mechanics: false, music: false, battle: null };
   }
 }
 
@@ -4613,7 +4621,8 @@ function randomizerCapabilities(root, repoReady, packPokemon = hasOwnPackPokemon
     packPokemon: Boolean(packPokemon && features.randomizerPacks),
     noRepeats: features.randomizerNoRepeats,
     baseForms: features.randomizerBaseForms,
-    spread: features.randomizerSpread
+    spread: features.randomizerSpread,
+    fullBand: features.randomizerFullBand
   };
 }
 
@@ -4717,9 +4726,10 @@ function battleParty(size, { cross = false, platinum = false, rules = ownRoomRul
       members = kept;
     }
     members = members.slice(0, parties.PARTY_SIZE);
-    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants)
-    const variants = storyParty.wireVariants(members);
-    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember), ...(variants ? { variants } : {}) };
+    // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants; their sizes too)
+    const variants = storyParty.wireVariants(members), sizes = storyParty.wireSizes(members);
+    return { party: members.map(member => member.species), members: members.map(storyParty.wireMember),
+      ...(variants ? { variants } : {}), ...(sizes ? { sizes } : {}) };
   }
   // A built party's sets go to the game as a Story party's Pokémon do. A game from before those takes the species only.
   const party = parties.selectedParty(config.online);
