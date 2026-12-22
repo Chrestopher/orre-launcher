@@ -516,15 +516,17 @@ test('personalityFor finds valid PID for any combination of nature, 12.5% female
 });
 
 test('the save picker includes every valid item once, even without a disc or a held effect', () => {
-  const { isItem, isLaterItem, isGen6Item } = require('../src/crossplay');
+  const { isItem, isLaterItem } = require('../src/crossplay');
   const { saveItems: all } = edit.fallbackBattleData();
-  const ids = Array.from({ length: 0x310 }, (_, i) => i);
+  const ids = Array.from({ length: 0x312 }, (_, i) => i);
   for (const receiver of [{}, { laterItems: true }, { megaItems: true }, { zItems: true }, { gen6Items: true },
-    { gen7Items: true }, { laterItems: true, gen6Items: true, gen7Items: true }]) {
+    { gen7Items: true }, { hiddenAbilities: true },
+    { laterItems: true, gen6Items: true, gen7Items: true, hiddenAbilities: true, zItems: true }]) {
     const choices = all.filter(item => !saveItems.problem(item.id, receiver));
     const expected = ids.filter(id => isItem(id) || (receiver.laterItems && isLaterItem(id))
-      || (receiver.gen6Items && isGen6Item(id)) || (receiver.megaItems && id >= 0x2a5 && id <= 0x2d5)
-      || ((receiver.gen6Items || receiver.zItems) && id >= 0x2d6 && id <= 0x2f7) || (receiver.gen7Items && id >= 0x2f8));
+      || (receiver.gen6Items && id >= 0x28a && id <= 0x2d5) || (receiver.megaItems && id >= 0x2a5 && id <= 0x2d5)
+      || (receiver.zItems && id >= 0x2d6 && id <= 0x2f7) || (receiver.gen7Items && id >= 0x2f8 && id <= 0x30f)
+      || (receiver.gen6Items && (id === 0x310 || (id === 0x311 && receiver.hiddenAbilities))));
     assert.deepEqual(choices.map(item => item.id).sort((a, b) => a - b), expected);
   }
   const names = new Map(all.map(item => [item.id, item.name]));
@@ -534,6 +536,45 @@ test('the save picker includes every valid item once, even without a disc or a h
   assert.equal(names.get(0x233), 'Dawn Stone');
   assert.equal(names.get(0x247), 'Honey');
   assert.equal(names.get(0x275), 'Shiny Stone');
+  assert.equal(names.get(0x310), 'Ability Capsule');
+  assert.equal(names.get(0x311), 'Ability Patch');
+});
+
+test('Enter selects the exact held item ahead of matching names and descriptions', async t => {
+  const dir = folder(t);
+  makeXdCard(dir, [{ party: [makeXdPokemon()] }]);
+  const opened = edit.readSlot(sp.cardCopies(dir, 'xd').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  const battle = edit.fallbackBattleData();
+  const items = saveItems.list(new Map([[3, { id: 3, name: 'Great Ball', doc: 'Better than a Poké Ball.' }]]));
+  const catalog = { battle, items, dex: battle.dex, receiver: {}, battleRules: 3 };
+  const nodes = [], ids = new Map();
+  function element() {
+    const listeners = {};
+    const node = {
+      dataset: {}, style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} },
+      append() {}, replaceChildren() {}, setAttribute() {}, blur() {}, showModal() {}, scrollIntoView() {},
+      getBoundingClientRect: () => ({ top: 0, bottom: 600, left: 0, width: 900 }),
+      querySelectorAll: () => [], querySelector: selector => nodes.find(n => n.className?.split(' ').includes(selector.slice(1))),
+      addEventListener(event, fn) { (listeners[event] ||= []).push(fn); },
+      dispatch(type, event) { for (const fn of listeners[type]) fn(event); }
+    };
+    nodes.push(node);
+    return node;
+  }
+  const document = { createElement: element, addEventListener() {}, getElementById(id) {
+    if (!ids.has(id)) ids.set(id, element());
+    return ids.get(id);
+  } };
+  const window = { coloTeamSets: teamSets, coloMoveGrip: element, colo: { pokemonEditOpen: async () => ({ ...opened, game: 'xd', catalog }) } };
+  require('node:vm').runInNewContext(fs.readFileSync(require.resolve('../src/pokemon-editor'), 'utf8'), { window, document });
+  await window.coloPokemonEditor.open(opened.place);
+  const input = nodes.find(node => node.placeholder === 'No item');
+  for (const name of ['Potion', 'Pearl', 'Repel', 'Revive', 'Poké Ball', 'Water Stone', '']) {
+    input.value = name.replace('é', 'e').toLowerCase();
+    input.dispatch('input');
+    input.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+    assert.equal(input.value, name);
+  }
 });
 
 test('evolution stones and miscellaneous items survive saving, reopening and clearing in both games', t => {
@@ -542,12 +583,13 @@ test('evolution stones and miscellaneous items survive saving, reopening and cle
     if (xd) makeXdCard(dir, [{ party: [makeXdPokemon()] }]);
     else makeColosseumCard(dir, [{ party: [makeColosseumPokemon()] }]);
     const open = () => edit.readSlot(sp.cardCopies(dir, game).copies[0].ctx, { area: 'party', box: 0, slot: 0 });
-    for (const item of [97, 13, 0x238, 0]) {
+    const receiver = { laterItems: true, gen6Items: true, hiddenAbilities: true, zItems: true };
+    for (const item of [97, 13, 0x238, 0x310, 0x311, 0x2d6, 0]) {
       const { place, identity } = open();
-      sp.editCard(dir, game, ctx => edit.applyEdit(ctx, place, identity, { item }, { receiver: { laterItems: true } }));
+      sp.editCard(dir, game, ctx => edit.applyEdit(ctx, place, identity, { item }, { receiver }));
       const { pokemon } = open();
       assert.equal(pokemon.item, item);
-      assert.equal(pokemon.rawItem, xd && item === 0x238 ? 0x266 : item);
+      assert.equal(pokemon.rawItem, xd && item >= 0x224 ? item + 0x2e : item);
       assert.equal(pokemon.ball, 4);
     }
   }
@@ -625,14 +667,19 @@ test('Gen 5 and Gen 6: editing species, forms, moves, items and hidden abilities
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { species: 684 }, { receiver: { game: 'colosseum', laterPokemon: true, gen6Pokemon: false } }), /Generation 5 and 6 Pokémon/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 506, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false } }), /Generation 5 and 6 Pokémon/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 588, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false, fairyType: false } }), /Gen 6 types/);
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /X and Y battle rules/);
+  const give = (item, receiver) => edit.applyEdit(ctx, opened.place, opened.identity, { item }, { receiver });
+  assert.throws(() => give(0x28a, { laterItems: true }), /Gen 6 items/);
 
-  // a Mega Stone needs Gen 6 items or Mega Evolution, a Z-Crystal Gen 6 items or Z-Moves
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /Mega Evolution/);
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2d6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } }), /Z-Moves/);
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true, zItems: true } }), /X and Y battle rules/);
-  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } });   // Charizardite X
-  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0 }, { receiver: { game: 'colosseum', laterItems: true } });
+  // Mega Stones also work with Mega Evolution alone. Z-Crystals always need Z-Moves.
+  assert.throws(() => give(0x2a6, { laterItems: true }), /Mega Evolution/);
+  assert.throws(() => give(0x2d6, { megaItems: true }), /Z-Moves/);
+  assert.throws(() => give(0x28a, { megaItems: true, zItems: true }), /Gen 6 items/);
+  assert.throws(() => give(0x2d6, { gen6Items: true }), /Z-Moves/);
+  assert.throws(() => give(0x310, {}), /Gen 6 items/);
+  assert.throws(() => give(0x311, { gen6Items: true }), /Hidden abilities/);
+  assert.throws(() => give(0x311, { hiddenAbilities: true }), /Gen 6 items/);
+  give(0x2a6, { megaItems: true });   // Charizardite X
+  give(0, {});
 
   // Fairy move (Moonblast, Colosseum 588) is allowed when fairyType is on even without gen6Moves
   edit.applyEdit(ctx, opened.place, opened.identity, {
@@ -768,7 +815,7 @@ test('edited flag: marks modified Pokémon in Colosseum and XD, blocks Shadowtra
   assert.equal(sp.offerProblem(xdModel, xdModel.party[1]), 'Edited Pokémon can\'t go to Shadowtrade.');
 });
 
-test('assertCanEditSave allows editing when trade managers are idle and blocks active trades', t => {
+function loadMain(t) {
   const vm = require('node:vm');
   const { createRequire } = require('node:module');
   const root = folder(t);
@@ -786,8 +833,27 @@ test('assertCanEditSave allows editing when trade managers are idle and blocks a
     __dirname: path.dirname(filename), process, setTimeout, setInterval, clearInterval, module: { exports: {} }
   };
   vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}
-    module.exports = { assertCanEditSave, trades, onlineTrades, localTrades };`, context, { filename });
-  const main = context.module.exports;
+    module.exports = { assertCanEditSave, trades, onlineTrades, localTrades, catalog(settings) {
+      config = { settings };
+      mechanicsReady = () => true;
+      return saveEditCatalog('colosseum');
+    } };`, context, { filename });
+  return context.module.exports;
+}
+
+test('the save editor respects item switches even when a battle preset enables them', t => {
+  const main = loadMain(t);
+  const ids = (battleRules, mechanicChanges) => new Set(main.catalog({ battleRules, mechanicChanges }).items.map(item => item.id));
+  const xy = ids(6);
+  assert.ok(xy.has(0x310) && xy.has(0x311));
+  assert.ok(!xy.has(0x2d6));
+  const custom = ids(7, { items: false, gen7Items: false });
+  assert.ok(!custom.has(0x28a) && !custom.has(0x2f8) && !custom.has(0x310) && !custom.has(0x311));
+  assert.ok(custom.has(0x2a6) && custom.has(0x2d6));
+});
+
+test('assertCanEditSave allows editing when trade managers are idle and blocks active trades', t => {
+  const main = loadMain(t);
 
   // Instantiate all three trade managers (as opening the Pokémon tab does): idle managers must not block editing.
   const st = main.trades();

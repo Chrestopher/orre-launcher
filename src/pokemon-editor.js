@@ -760,8 +760,12 @@
     const query = key(text);
     const rows = query ? [] : [{ value: 0, cells: [el('span', { className: 'tb-list-name', textContent: 'No item' }), el('span', { className: 'tb-list-doc', textContent: 'It holds nothing.' })] }];
     for (const item of session.catalog.items) {
-      if (query && !key(item.name).includes(query) && !key(item.doc).includes(query)) continue;
-      rows.push({ value: item.id, title: item.doc, cells: [el('span', { className: 'tb-list-name', textContent: item.name }), el('span', { className: 'tb-list-doc', textContent: item.doc })] });
+      const name = key(item.name);
+      if (query && !name.includes(query) && !key(item.doc).includes(query)) continue;
+      const row = { value: item.id, title: item.doc, cells: [el('span', { className: 'tb-list-name', textContent: item.name }), el('span', { className: 'tb-list-doc', textContent: item.doc })] };
+      // Enter picks the first result, so “Potion” should come before “Hyper Potion”.
+      if (query && name === query) rows.unshift(row);
+      else rows.push(row);
     }
     openList(input, rows, id => { draft.item = id; draft.clearItem = true; sync(); }, null, 'items');
   }
