@@ -1205,7 +1205,7 @@ async function build(forceFresh = false) {
       const cmd = port.buildCommand(root, process.platform, buildEnv, chosen.id);
       return game.buildSafely(root, saveDirectory,
         // A build that fails because antivirus deleted or blocked a tool says so instead of the compiler's error.
-        () => launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, `Build ${chosen.name}`)
+        () => launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env, ...(cmd.argv0 ? { argv0: cmd.argv0 } : {}) }, `Build ${chosen.name}`)
           .catch(error => {
             const userData = app.getPath('userData');
             throw hintedError(error) || buildTools.deletedToolsError(userData) || buildTools.blockedToolError(userData, error.output) || error;

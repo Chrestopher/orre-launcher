@@ -763,8 +763,45 @@ test('builds run the launcher\'s script, through MSYS2\'s shell on Windows', t =
   fs.writeFileSync(path.join(msys, 'usr', 'bin', 'bash.exe'), '');
   const windows = port.buildCommand('C:\\game', 'win32', { MSYS2_ROOT: msys, Path: 'C:\\WINDOWS' });
   assert.equal(windows.command, path.join(msys, 'usr', 'bin', 'bash.exe'));
+  assert.equal(windows.argv0, 'bash');
   assert.equal(windows.env.MSYSTEM, 'MINGW64');
+  assert.equal(windows.env.COLO_BUILD_ROOT, 'C:\\game');
+  assert.equal(path.basename(windows.env.COLO_BUILD_SCRIPT), 'build-colosseum.sh');
   assert.throws(() => port.buildCommand('C:\\game', 'win32', { MSYS2_ROOT: path.join(root, 'none') }), /build tools are missing/);
+});
+
+test('Windows builds keep paths with apostrophes off MSYS2 bash\'s command line', t => {
+  const { spawnSync } = require('node:child_process');
+  const root = temporary(t);
+  const msys = path.join(root, "Alex'", 'msys64');
+  const scripts = path.join(root, "Alex'", 'Colosseum Launcher', 'scripts');
+  const gameRoot = path.join(root, "Alex'", 'Colosseum Game');
+  fs.mkdirSync(path.join(msys, 'usr', 'bin'), { recursive: true });
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.mkdirSync(gameRoot, { recursive: true });
+  fs.writeFileSync(path.join(msys, 'usr', 'bin', 'bash.exe'), '');
+  const scriptFile = path.join(scripts, 'build-colosseum.sh');
+  fs.writeFileSync(scriptFile, 'printf "script=%s\\nroot=%s\\n" "$0" "$1"\n');
+  port.useLauncherScripts(scripts);
+  t.after(() => port.useLauncherScripts(null));
+  const cmd = port.buildCommand(gameRoot, 'win32', { MSYS2_ROOT: msys, Path: 'C:\\WINDOWS' });
+  assert.equal(cmd.command, path.join(msys, 'usr', 'bin', 'bash.exe'));
+  assert.equal(cmd.argv0, 'bash');
+  assert.ok(!cmd.args.some(arg => arg.includes("Alex'") || arg.includes(msys) || arg.includes(gameRoot) || arg.includes(scriptFile)));
+  assert.equal(cmd.env.COLO_BUILD_SCRIPT, scriptFile);
+  assert.equal(cmd.env.COLO_BUILD_ROOT, gameRoot);
+  if (process.platform !== 'win32') {
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'cygpath'), '#!/bin/sh\nprintf "%s\\n" "$2"\n', { mode: 0o755 });
+    const run = spawnSync('/bin/sh', cmd.args, {
+      argv0: cmd.argv0,
+      env: { PATH: `${bin}:${process.env.PATH}`, COLO_BUILD_SCRIPT: cmd.env.COLO_BUILD_SCRIPT, COLO_BUILD_ROOT: cmd.env.COLO_BUILD_ROOT },
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout, `script=${scriptFile}\nroot=${gameRoot}\n`);
+  }
 });
 
 test('Windows build retries reach the single-job settings that worked on the portable launcher for both games', async t => {
