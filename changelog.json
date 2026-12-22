@@ -122,7 +122,8 @@
       "Fixed Colosseum and XD freezing for many seconds at a time on Windows, until Windows called them Not Responding, when a controller stopped answering, as a Switch Pro controller can while Steam is open.",
       "Fixed a crash in XD's split-screen co-op when player 2 changed from the same character as player 1, including an imported character, to another one.",
       "Fixed the Game Corner's Dusk, Heal, Quick and Cherish Balls and the TMs from TM51 on showing no item picture in the Bag, and in XD their names and descriptions were drawn larger than other items', so the Heal Ball's description ran out of its box.",
-      "When Windows has run out of window handles, the game now says so and to restart the computer, instead of saying your PC needs a Vulkan or OpenGL graphics driver."
+      "When Windows has run out of window handles, the game now says so and to restart the computer, instead of saying your PC needs a Vulkan or OpenGL graphics driver.",
+      "Fixed multi-hit moves such as Water Shuriken and Double Kick stopping after one hit when Sturdy kept the target at 1 HP in Colosseum and XD."
     ]
   },
   "releases": [
