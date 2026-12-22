@@ -98,6 +98,7 @@ const { retrying, httpError } = require('./retry');
 const savePokemon = require('./save-pokemon');
 const ecards = require('./ecards');
 const savePokemonEdit = require('./save-pokemon-edit');
+const saveItems = require('./save-items');
 const shadowtrade = require('./shadowtrade');
 const { GameLink } = require('./game-link');
 const { OnlineTrades, summary: tradeSummary } = require('./online-trades');
@@ -4033,12 +4034,11 @@ async function importPokemon(places) {
 // disc's moves/items/species/pack data for the editor, validates and backs up the save before writing changes back.
 function saveEditCatalog(game) {
   const chosen = generations.normalize(withFairyType(config.settings || {}));
-  const baseReceiver = tradeReceiver(game);
   const receiver = {
-    ...baseReceiver,
-    gen6Items: baseReceiver.gen6Items || chosen.mechanics.includes('items'),
-    gen7Items: baseReceiver.gen7Items || chosen.mechanics.includes('gen7Items'),
-    // (the Mega Stones and orbs, the Z-Crystals: the game has them with Mega Evolution or Z-Moves on by themselves too)
+    ...tradeReceiver(game),
+    // The game's item rows follow the individual switches, including overrides of the rules preset.
+    gen6Items: chosen.mechanics.includes('items'),
+    gen7Items: chosen.mechanics.includes('gen7Items'),
     megaItems: chosen.mechanics.includes('megaEvolution'), zItems: chosen.mechanics.includes('zMoves'),
     fairyType: Boolean(chosen.fairyType),
     hiddenAbilities: chosen.mechanics.includes('hiddenAbilities'),
@@ -4117,7 +4117,8 @@ function saveEditCatalog(game) {
     }
   }
 
-  return { game, receiver, battleRules, battle, dex: [...dexByColosseum.values()], packSpecies, ...editFormsCatalog([...dexByColosseum.values()]) };
+  const items = battle.saveItems.filter(item => !saveItems.problem(item.id, receiver));
+  return { game, receiver, battleRules, battle, items, dex: [...dexByColosseum.values()], packSpecies, ...editFormsCatalog([...dexByColosseum.values()]) };
 }
 
 // The editor's Form and Variant: families of a Pokémon and its forms that are Pokémon of their own (generation 6's

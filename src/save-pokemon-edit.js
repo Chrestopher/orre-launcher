@@ -11,6 +11,7 @@
 // use), converting to/from XD's numbering at the save boundary. Shadow moves (Colosseum 355–357, XD 355–374) carry
 // their raw game ID so a Shadow Pokémon keeps them untouched.
 
+const saveItems = require('./save-items');
 const savePokemon = require('./save-pokemon');
 const pokemonSize = require('./pokemon-size');
 const convert = require('./trade-convert');
@@ -36,11 +37,9 @@ const GEN6_SPECIES = [520, 791];
 const LATER_MOVES = [358, 470];
 const GEN6_MOVES = [471, 624];
 const FAIRY_MOVES = [577, 580, 586, 587, 588, 608, 611];
-const LATER_ITEMS = [0x224, 0x289];
 const GEN6_ITEMS = [0x28a, 0x2eb];
-const MEGA_ITEMS = [0x2a5, 0x2d5], Z_ITEMS = [0x2d6, 0x2f7];   // among them: the Mega Stones and orbs, the Z-Crystals (generation 7's Pokémon's too)
-// generation 7's Pokémon (national + 70) and forms' rows, its moves, and its held items (the Terrain Seeds to the Memories)
-const GEN7_SPECIES = [792, 887], GEN7_MOVES = [625, 745], GEN7_ITEMS = [0x2f8, 0x30f];
+// generation 7's Pokémon (national + 70), forms and moves
+const GEN7_SPECIES = [792, 887], GEN7_MOVES = [625, 745];
 // XD's own Bonsly row (413) is Colosseum's 464; XD's own Munchlax row (414) is empty on the disc, so Munchlax is XD's
 // fourth-generation row (trade-convert.js), and one an earlier launcher wrote as 414 moves there on its next save
 const XD_BONSLY_COLO = 464, XD_EMPTY_MUNCHLAX = 414;
@@ -60,12 +59,7 @@ function writeVariant(bytes, game, variant) {
 const SHEDINJA = 303;
 const GROWTH = ['mediumFast', 'erratic', 'fluctuating', 'mediumSlow', 'fast', 'slow'];
 
-const BALLS = [
-  { id: 1, name: 'Master Ball' }, { id: 2, name: 'Ultra Ball' }, { id: 3, name: 'Great Ball' },
-  { id: 4, name: 'Poké Ball' }, { id: 5, name: 'Safari Ball' }, { id: 6, name: 'Net Ball' },
-  { id: 7, name: 'Dive Ball' }, { id: 8, name: 'Nest Ball' }, { id: 9, name: 'Repeat Ball' },
-  { id: 10, name: 'Timer Ball' }, { id: 11, name: 'Luxury Ball' }, { id: 12, name: 'Premier Ball' }
-];
+const { BALLS } = saveItems;
 
 // Colosseum's own runtime Shadow table (shadow-entries.js C_RUNTIME): +4 is the Shadow's personality.
 const C_RUNTIME_PID = id => 0x1b020 + 0xc * id + 4;
@@ -389,25 +383,16 @@ function applyEdit(ctx, place, identity, changes, options = {}) {
   const canHidden = Boolean(info.hasHidden && (receiver.hiddenAbilities || current.ability === 2));
   const ability = wantedAbility === 2 && canHidden ? 2 : (info.abilityCount < 2 ? 0 : (wantedAbility === 1 ? 1 : 0));
 
-  // Held item (keep rawItem intact if unchanged, e.g. a non-battle item the user didn't alter)
+  // Preserve an existing item even if it cannot be selected under the current rules.
   let nextRawItem = current.rawItem;
   if (changes.item !== undefined) {
     const wantedItem = Number(changes.item);
     if (wantedItem === 0 && (changes.clearItem || !current.heldKeyItem)) {
       nextRawItem = 0;
     } else if (wantedItem !== current.item) {
-      if (!Number.isInteger(wantedItem) || wantedItem < 0 || wantedItem > 0xffff) throw new Error('Invalid held item.');
-      if (wantedItem > 0 && within(LATER_ITEMS, wantedItem) && !receiver.laterItems)
-        throw new Error('Turn on Generation 4 battle rules under Settings → Later generations to hold a Generation 4 item.');
-      if (wantedItem > 0 && within(MEGA_ITEMS, wantedItem) && !receiver.gen6Items && !receiver.megaItems)
-        throw new Error('Turn on X and Y battle rules (or Mega Evolution) under Settings → Later generations to hold a Mega Stone or orb.');
-      if (wantedItem > 0 && within(Z_ITEMS, wantedItem) && !receiver.gen6Items && !receiver.zItems)
-        throw new Error('Turn on Z-Moves under Settings → Later generations to hold a Z-Crystal.');
-      if (wantedItem > 0 && within(GEN6_ITEMS, wantedItem) && !within(MEGA_ITEMS, wantedItem) && !within(Z_ITEMS, wantedItem) && !receiver.gen6Items)
-        throw new Error('Turn on X and Y battle rules (or Gen 6 items) under Settings → Later generations to hold a Generation 5 or 6 item.');
-      if (wantedItem > 0 && within(GEN7_ITEMS, wantedItem) && !receiver.gen7Items)
-        throw new Error('Turn on Sun and Moon battle rules (or Gen 7 items) under Settings → Later generations to hold a Generation 7 item.');
-      nextRawItem = wantedItem ? convert.itemFromColosseum(game, wantedItem) : 0;
+      const problem = saveItems.problem(wantedItem, receiver);
+      if (problem) throw new Error(problem);
+      nextRawItem = convert.itemFromColosseum(game, wantedItem);
     }
   }
 
@@ -696,6 +681,7 @@ function fallbackBattleData() {
   return {
     fallback: true,
     moves: gen3Moves,
+    saveItems: saveItems.list(),
     items: [],
     balls: BALLS,
     species: species3,
@@ -723,7 +709,7 @@ function fallbackBattleData() {
       7: {
         generation: 7,
         moves: gen7Moves,
-        items: [...gen6Items, ...gen7Items].map(item => ({ ...item, berry: Boolean(item.berry), generation: item.id >= GEN7_ITEMS[0] || (item.id >= 0x2ec && item.id <= Z_ITEMS[1]) ? 7 : item.id >= GEN6_ITEMS[0] ? 6 : 4 }))
+        items: [...gen6Items, ...gen7Items].map(item => ({ ...item, berry: Boolean(item.berry), generation: teamSets.itemGeneration(item.id) }))
           .sort((a, b) => a.name.localeCompare(b.name)),
         species: seventh.species,
         dex: seventh.dex
