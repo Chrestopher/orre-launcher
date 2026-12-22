@@ -261,7 +261,14 @@ test('target type badges default to on in both games and can be hidden independe
     const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
     assert.equal(env({}).COLO_TARGET_TYPES, '1');
     assert.equal(env(saved).COLO_TARGET_TYPES, '0');
-    assert.equal(env({ targetTypes: true, quickMoves: false, hdText: 'off' }).COLO_TARGET_TYPES, '1');
+    for (const [hdText, mode] of [['off', '0'], ['upscaled', 'upscaled']]) {
+      const enabled = env({ targetTypes: true, quickMoves: false, hdText });
+      assert.equal(enabled.COLO_TARGET_TYPES, '1');
+      assert.equal(enabled.COLO_HD_TEXT, mode);
+      const disabled = env({ targetTypes: false, hdText });
+      assert.equal(disabled.COLO_TARGET_TYPES, '0');
+      assert.equal(disabled.COLO_HD_TEXT, mode);
+    }
   }
 });
 

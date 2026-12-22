@@ -50,7 +50,7 @@
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form."
     ],
     "game": [
-      "Colosseum and XD now show each Pokémon’s current types below its HP bar when you choose a move’s target.",
+      "When you choose a move’s target in Colosseum or XD, each Pokémon’s types appear below its HP bar, including types added by Forest’s Curse and Trick-or-Treat. The badges follow your Text setting.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
