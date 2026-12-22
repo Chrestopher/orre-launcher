@@ -10,6 +10,7 @@ const pcBoxes = require('../src/pc-boxes');
 const xdSave = require('../src/xd-save');
 const sp = require('../src/save-pokemon');
 const edit = require('../src/save-pokemon-edit');
+const saveItems = require('../src/save-items');
 const teamSets = require('../src/team-sets');
 const saveImport = require('../src/save-import');
 const tradeConvert = require('../src/trade-convert');
@@ -512,6 +513,58 @@ test('personalityFor finds valid PID for any combination of nature, 12.5% female
       }
     }
   }
+});
+
+test('the save picker includes every valid item once, even without a disc or a held effect', () => {
+  const { isItem, isLaterItem, isGen6Item } = require('../src/crossplay');
+  const { saveItems: all } = edit.fallbackBattleData();
+  const ids = Array.from({ length: 0x310 }, (_, i) => i);
+  for (const receiver of [{}, { laterItems: true }, { megaItems: true }, { zItems: true }, { gen6Items: true },
+    { gen7Items: true }, { laterItems: true, gen6Items: true, gen7Items: true }]) {
+    const choices = all.filter(item => !saveItems.problem(item.id, receiver));
+    const expected = ids.filter(id => isItem(id) || (receiver.laterItems && isLaterItem(id))
+      || (receiver.gen6Items && isGen6Item(id)) || (receiver.megaItems && id >= 0x2a5 && id <= 0x2d5)
+      || ((receiver.gen6Items || receiver.zItems) && id >= 0x2d6 && id <= 0x2f7) || (receiver.gen7Items && id >= 0x2f8));
+    assert.deepEqual(choices.map(item => item.id).sort((a, b) => a - b), expected);
+  }
+  const names = new Map(all.map(item => [item.id, item.name]));
+  assert.equal(names.get(4), 'Poké Ball');
+  assert.equal(names.get(13), 'Potion');
+  assert.equal(names.get(97), 'Water Stone');
+  assert.equal(names.get(0x233), 'Dawn Stone');
+  assert.equal(names.get(0x247), 'Honey');
+  assert.equal(names.get(0x275), 'Shiny Stone');
+});
+
+test('evolution stones and miscellaneous items survive saving, reopening and clearing in both games', t => {
+  for (const game of ['colosseum', 'xd']) {
+    const dir = folder(t), xd = game === 'xd';
+    if (xd) makeXdCard(dir, [{ party: [makeXdPokemon()] }]);
+    else makeColosseumCard(dir, [{ party: [makeColosseumPokemon()] }]);
+    const open = () => edit.readSlot(sp.cardCopies(dir, game).copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+    for (const item of [97, 13, 0x238, 0]) {
+      const { place, identity } = open();
+      sp.editCard(dir, game, ctx => edit.applyEdit(ctx, place, identity, { item }, { receiver: { laterItems: true } }));
+      const { pokemon } = open();
+      assert.equal(pokemon.item, item);
+      assert.equal(pokemon.rawItem, xd && item === 0x238 ? 0x266 : item);
+      assert.equal(pokemon.ball, 4);
+    }
+  }
+});
+
+test('an existing key item is preserved, but key items, empty rows and disabled items cannot be assigned', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ item: 500 })] }]);
+  const ctx = sp.cardCopies(dir, 'colosseum').copies[0].ctx;
+  const { place, identity } = edit.readSlot(ctx, { area: 'party', box: 0, slot: 0 });
+  const apply = changes => edit.applyEdit(ctx, place, identity, changes);
+  for (const item of [52, 289, 501, 0xffff]) assert.throws(() => apply({ item }), /Invalid held item/);
+  for (const item of [175, 0x233]) assert.throws(() => apply({ item }), /Generation 4 battle rules/);
+  apply({ item: 0, friendship: 100 });
+  assert.equal(edit.readSlot(ctx, place).pokemon.rawItem, 500);
+  apply({ item: 0, clearItem: true });
+  assert.equal(edit.readSlot(ctx, place).pokemon.rawItem, 0);
 });
 
 test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, items and balls without a disc', () => {

@@ -98,6 +98,7 @@ const { retrying, httpError } = require('./retry');
 const savePokemon = require('./save-pokemon');
 const ecards = require('./ecards');
 const savePokemonEdit = require('./save-pokemon-edit');
+const saveItems = require('./save-items');
 const shadowtrade = require('./shadowtrade');
 const { GameLink } = require('./game-link');
 const { OnlineTrades, summary: tradeSummary } = require('./online-trades');
@@ -4117,7 +4118,8 @@ function saveEditCatalog(game) {
     }
   }
 
-  return { game, receiver, battleRules, battle, dex: [...dexByColosseum.values()], packSpecies, ...editFormsCatalog([...dexByColosseum.values()]) };
+  const items = battle.saveItems.filter(item => !saveItems.problem(item.id, receiver));
+  return { game, receiver, battleRules, battle, items, dex: [...dexByColosseum.values()], packSpecies, ...editFormsCatalog([...dexByColosseum.values()]) };
 }
 
 // The editor's Form and Variant: families of a Pokémon and its forms that are Pokémon of their own (generation 6's
