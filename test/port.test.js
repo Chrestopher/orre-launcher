@@ -1025,3 +1025,31 @@ test("the setup guide's settings take only its own keys, and new battle rules st
   assert.equal(seventh.randomizerGen7, true);
   assert.equal(seventh.battleRules, 7);
 });
+
+test('uiScale, muteUnfocused, abilityFree and noTradeEvolutions normalize and pass env vars when enabled', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'colo-quick-wins-'));
+  try {
+    const def = port.normalizeSettings({}, 'linux');
+    assert.equal(def.uiScale, 100);
+    assert.equal(def.muteUnfocused, false);
+    assert.equal(def.abilityFree, false);
+    assert.equal(def.noTradeEvolutions, false);
+    const plain = port.buildEnvironment(def, '/disc.iso', root);
+    assert.equal(plain.COLO_MUTE_UNFOCUSED, undefined);
+    assert.equal(plain.COLO_NO_ABILITIES, undefined);
+    assert.equal(plain.COLO_NO_TRADE_EVOLUTIONS, undefined);
+
+    assert.equal(port.normalizeSettings({ uiScale: 50 }, 'linux').uiScale, 80);
+    assert.equal(port.normalizeSettings({ uiScale: 200 }, 'linux').uiScale, 150);
+    assert.equal(port.normalizeSettings({ uiScale: 125 }, 'linux').uiScale, 125);
+
+    for (const game of ['colosseum', 'xd']) {
+      const env = port.buildEnvironment(port.normalizeSettings({ muteUnfocused: true, abilityFree: true, noTradeEvolutions: true }, 'linux'), '/disc.iso', root, { game });
+      assert.equal(env.COLO_MUTE_UNFOCUSED, '1', game);
+      assert.equal(env.COLO_NO_ABILITIES, '1', game);
+      assert.equal(env.COLO_NO_TRADE_EVOLUTIONS, '1', game);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

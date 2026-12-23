@@ -1450,8 +1450,8 @@ function refresh(data) {
 }
 
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
-const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'pronouns', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed'];
-const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'mints', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
+const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'pronouns', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed', 'uiScale'];
+const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'muteUnfocused', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'mints', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'noTradeEvolutions', 'abilityFree', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -1714,12 +1714,17 @@ function runWizardAction(method) {
 
 function renderTheme() { $('shell').classList.toggle('dark', $('darkMode').checked); }
 $('darkMode').addEventListener('input', renderTheme);
+$('uiScale').addEventListener('input', () => {
+  renderRanges();
+  window.colo.setUiScale?.(Number($('uiScale').value));
+});
 
 function renderRanges() {
   $('brightness-value').textContent = `${$('brightness').value}%`;
   $('sharpen-value').textContent = Number($('sharpen').value) ? `${$('sharpen').value}%` : 'Off';
   $('battleSpeed-value').textContent = `${Number($('battleSpeed').value).toFixed(1)}×`;
   $('expAllShare-value').textContent = `${Number($('expAllShare').value)}×`;
+  $('uiScale-value').textContent = `${$('uiScale').value}%`;
 }
 
 // Same as the launcher and Primary, and a monitor chosen in the game's own settings menu (monitor2, ...).
@@ -3277,7 +3282,84 @@ $('randomizer-reroll').addEventListener('click', async () => {
     await saveSettings();
   } catch (error) { showError(error); }
 });
-$('randomizer-spoilers').addEventListener('click', () => window.colo.randomizerSpoilers().catch(showError));
+let spoilerCache = null;
+function renderSpoilerModal() {
+  if (!spoilerCache) return;
+  const q = $('spoiler-search').value.trim().toLowerCase(), hideSnagged = $('spoiler-hide-snagged').checked;
+  const sections = [];
+  for (const sec of spoilerCache.sections || []) {
+    const total = sec.items.length, snaggedCount = sec.items.filter(item => item.snagged).length;
+    const shown = sec.items.filter(item => {
+      if (hideSnagged && item.snagged) return false;
+      if (!q) return true;
+      return `${item.wasName} ${item.nowName}`.toLowerCase().includes(q);
+    });
+    if (!shown.length) continue;
+    const wrap = document.createElement('section');
+    wrap.className = 'spoiler-section';
+    const head = document.createElement('h2');
+    head.textContent = sec.title;
+    if (sec.id === 'shadows' || sec.id === 'extra') {
+      const meta = document.createElement('small');
+      meta.textContent = `${snaggedCount} / ${total} snagged`;
+      head.append(' ', meta);
+    }
+    const list = document.createElement('ul');
+    list.className = 'spoiler-list';
+    for (const item of shown) {
+      const li = document.createElement('li');
+      li.className = `spoiler-row${item.snagged ? ' snagged' : ''}`;
+      const text = document.createElement('span');
+      text.className = 'spoiler-row-text';
+      if (item.same) {
+        const now = document.createElement('strong');
+        now.textContent = item.nowName;
+        text.append(now);
+      } else {
+        const was = document.createElement('span');
+        was.className = 'spoiler-was';
+        was.textContent = item.wasName;
+        const arrow = document.createElement('span');
+        arrow.className = 'spoiler-arrow';
+        arrow.textContent = '→';
+        const now = document.createElement('strong');
+        now.textContent = item.nowName;
+        text.append(was, arrow, now);
+      }
+      li.append(text);
+      if (item.snagged) {
+        const badge = document.createElement('span');
+        badge.className = 'badge spoiler-snagged';
+        badge.textContent = 'Snagged';
+        li.append(badge);
+      }
+      list.append(li);
+    }
+    wrap.append(head, list);
+    sections.push(wrap);
+  }
+  if (!sections.length) {
+    const empty = document.createElement('p');
+    empty.className = 'helper';
+    empty.textContent = 'No Pokémon match.';
+    sections.push(empty);
+  }
+  $('spoiler-sections').replaceChildren(...sections);
+}
+$('spoiler-search').addEventListener('input', renderSpoilerModal);
+$('spoiler-hide-snagged').addEventListener('change', renderSpoilerModal);
+$('spoiler-open-txt').addEventListener('click', () => window.colo.randomizerSpoilers().catch(showError));
+$('randomizer-spoilers').addEventListener('click', async () => {
+  try {
+    spoilerCache = await window.colo.randomizerSpoilersData();
+    $('spoiler-dialog-title').textContent = spoilerCache.title || 'Spoiler list';
+    $('spoiler-dialog-seed').textContent = spoilerCache.seed ? `SEED ${spoilerCache.seed}` : 'RANDOMIZER SPOILERS';
+    $('spoiler-search').value = '';
+    $('spoiler-hide-snagged').checked = false;
+    renderSpoilerModal();
+    $('spoiler-dialog').showModal();
+  } catch (error) { showError(error); }
+});
 $('randomizer-apply').addEventListener('click', () => {
   const apply = current?.randomizerApply;
   if (!apply || current?.active) return;
