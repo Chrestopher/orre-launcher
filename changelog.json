@@ -52,6 +52,7 @@
     ],
     "game": [
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
+      "Fixed Jump Kick and Hi Jump Kick dealing no crash damage to the user when they miss or hit Protect under Generation 5 to 7 rules.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
       "F9 cheat toggles are now saved and restored automatically on your next session (still disabled in online battles).",
