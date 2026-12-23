@@ -6,10 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-test('the party renders before sprites, follows a save during loading, and ignores old game sprites', async () => {
+function partyPage() {
   const nodes = new Map();
   const element = () => ({
-    children: [], classList: { toggle() {}, add() {} }, addEventListener() {}, setAttribute() {},
+    children: [], classList: { toggle() {}, add() {} }, setAttribute() {},
+    addEventListener(type, handler) { this[type] = handler; },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; }
   });
@@ -17,8 +18,7 @@ test('the party renders before sprites, follows a save during loading, and ignor
     if (!nodes.has(id)) nodes.set(id, element());
     return nodes.get(id);
   };
-  let game = 'colosseum', slot = 1, level = 20, changed, extraRequests = 0;
-  const page = () => ({ game, slot, model: { party: [{ species: 197, area: 'party', slot: 0, level }], boxes: [] } });
+  let changed, extraRequests = 0;
   const first = Promise.withResolvers(), sprites = [];
   const window = { colo: {
     pokemonPage: async () => first.promise,
@@ -33,6 +33,13 @@ test('the party renders before sprites, follows a save during loading, and ignor
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { document: { getElementById, createElement: element }, window }, { filename });
   const tick = () => new Promise(resolve => setImmediate(resolve));
   const title = () => getElementById('pokemon-grid').children[0].title;
+  return { window, first, sprites, tick, title, getElementById, changed, extraRequests: () => extraRequests };
+}
+
+test('the party renders before sprites, follows a save during loading, and ignores old game sprites', async () => {
+  const { window, first, sprites, tick, title, changed, extraRequests } = partyPage();
+  let game = 'colosseum', slot = 1, level = 20;
+  const page = () => ({ game, slot, model: { party: [{ species: 197, area: 'party', slot: 0, level }], boxes: [] } });
   window.coloPokemon.show();
   await tick();
   const old = page();
@@ -74,5 +81,38 @@ test('the party renders before sprites, follows a save during loading, and ignor
   assert.equal(sprites.length, 3, 'another save slot has its own pack registry');
   sprites[2].resolve([{ id: 197, name: 'Umbreon' }]);
   await tick();
-  assert.equal(extraRequests, 0);
+  assert.equal(extraRequests(), 0);
+});
+
+test('editing into a new pack species refreshes its name and sprite, even in the same slot', async () => {
+  const { window, sprites, tick, title, getElementById: $, extraRequests } = partyPage();
+  let species = 197, packStamp = 'original';
+  window.colo.pokemonPage = async () => ({ game: 'colosseum', slot: 1, packStamp, canEdit: true,
+    model: { party: [{ species, area: 'party', slot: 0, level: 20 }], boxes: [] } });
+  window.coloPokemonEditor = { setGameRunning() {}, async open(place, { onSaved }) {
+    species = 252;
+    await onSaved({ result: { ...place, species, nickname: 'Aura' } });
+  } };
+  window.coloPokemon.show();
+  await tick();
+  sprites[0].resolve([{ id: 197, name: 'Umbreon' }]);
+  await tick();
+  $('pokemon-grid').children[0].click();
+  await $('pokemon-edit').click();
+  assert.equal(sprites.length, 2);
+  sprites[1].resolve([{ id: 252, name: 'Aura', sprite: 'aura.png' }]);
+  await tick();
+  assert.match(title(), /^Aura, level 20/);
+  assert.equal($('pokemon-detail-sprite').children[0].src, 'aura.png');
+  await $('pokemon-edit').click();
+  assert.equal(sprites.length, 2, 'a known species can reuse the catalog');
+
+  packStamp = 'restored';
+  await window.coloPokemon.refresh();
+  assert.equal(sprites.length, 3, 'a restored registry can reuse the same ID for another species');
+  sprites[2].resolve([{ id: 252, name: 'Nova', sprite: 'nova.png' }]);
+  await tick();
+  assert.match(title(), /^Nova, level 20/);
+  assert.equal($('pokemon-detail-sprite').children[0].src, 'nova.png');
+  assert.equal(extraRequests(), 0);
 });

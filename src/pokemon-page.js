@@ -23,10 +23,10 @@ const STAGE = {
 };
 
 // Show the party immediately. Fill in sprites and names once, independently of save refreshes.
-async function species(game, slot) {
-  if (dexFor?.game === game && dexFor.slot === slot) return;
+async function species(game, slot, packStamp) {
+  if (dexFor?.game === game && dexFor.slot === slot && dexFor.packStamp === packStamp) return;
   dex = null;
-  const request = { game, slot };
+  const request = { game, slot, packStamp };
   dexFor = request;
   try {
     const list = await window.colo.pokemonSpecies();
@@ -162,6 +162,8 @@ async function editPokemon() {
     await window.coloPokemonEditor.open({ area: pokemon.area, box: pokemon.box, slot: pokemon.slot }, {
       onSaved: async ({ result, backup }) => {
         selected = { area: result.area, box: result.box, slot: result.slot };
+        // The editor may have loaded a new species inside an existing pack.
+        if (!dex?.has(result.species)) dexFor = null;
         await refresh();
         setStatus(`Saved changes to ${result.nickname} in your save file.${backup ? ' Your previous save was backed up.' : ''}`);
       }
@@ -279,7 +281,7 @@ async function refresh() {
       } while (refreshAgain);
       if (next.game !== data?.game || next.slot !== data?.slot) { selected = null; box = 0; }
       data = next;
-      species(next.game, next.slot);
+      species(next.game, next.slot, next.packStamp);
       window.coloPokemonEditor?.setGameRunning(Boolean(data?.gameRunning));
       render();
     } catch (error) { setStatus(message(error)); } finally { loading = null; }
