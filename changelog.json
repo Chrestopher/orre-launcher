@@ -1,7 +1,6 @@
 {
   "beta": {
     "launcher": [
-      "On December 24 and 25, you can turn Santa hats on or off under Settings → Graphics in both games.",
       "The held item search in Edit Pokémon now lists exact matches first and includes all items your settings allow, even items like Water Stone that have no effect when held.",
       "Text and UI size: scale the launcher's text and controls from 80% to 150% under Settings → Launcher → Appearance.",
       "Randomizer spoiler lists now open inside the launcher with search and a Hide snagged toggle, while still letting you open the plain text file.",
@@ -52,7 +51,6 @@
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form."
     ],
     "game": [
-      "Wes, Rui, Michael and selected Pokémon wear Santa hats by default on Christmas Eve and Christmas Day.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
