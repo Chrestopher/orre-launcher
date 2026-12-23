@@ -140,6 +140,7 @@ function renderEntry(entry) {
 
 const isFormRow = entry => entry.status?.kind === 'generation' && entry.national >= 10000;
 function renderList() {
+  entries.clear();
   // (a form with stats of its own, 10000 on, is its base's: shown under its base's Look, not as an entry of its own)
   const listed = species.filter(entry => !isFormRow(entry)), disc = listed.filter(entry => !entry.pack);
   const packs = listed.filter(entry => entry.status.kind === 'pack').length, later = listed.filter(entry => entry.status.kind === 'generation').length;
@@ -353,16 +354,17 @@ async function decodeHdTextures(model) {
 const closeBitmaps = model => { for (const source of model.textures) source.bitmap?.close(); };
 
 async function showModel(entry) {
-  const mine = ++request;
+  const mine = ++request, chosen = form;
   $('pokedex-motion-field').hidden = true;
   $('pokedex-playback').hidden = true;
   setStatus(`Reading ${entry.name} from your disc…`, { busy: true });
   $('pokedex-stage').classList.remove('ready');
   try {
-    const model = await window.colo.pokedexModel(entry.key, form), motion = openingMotion(model);
-    const clip = motion >= 0 ? await window.colo.pokedexClip(entry.key, form, motion) : null;
+    const model = await window.colo.pokedexModel(entry.key, chosen), motion = openingMotion(model);
+    if (mine !== request || !visible) return;
+    const clip = motion >= 0 ? await window.colo.pokedexClip(entry.key, chosen, motion) : null;
     // The game's blink, played over the idle now and then
-    const blink = model.blink >= 0 ? await window.colo.pokedexClip(entry.key, form, model.blink) : null;
+    const blink = model.blink >= 0 ? await window.colo.pokedexClip(entry.key, chosen, model.blink) : null;
     await decodeHdTextures(model);
     if (mine !== request || !visible || !startViewer()) return closeBitmaps(model);
     renderMotions(model, motion);
@@ -378,9 +380,19 @@ async function showModel(entry) {
 }
 
 // `wanted`: the look to show first (a form's, from an evolution chain), else its first
-function select(entry, wanted = null) {
+async function select(entry, wanted = null) {
+  const mine = ++request;
   selected = entry;
   cry.show(entry);
+  if (entry.hasCry === undefined) {
+    entry.details ||= window.colo.pokedexDetails(entry.key, entry.forms).then(details => {
+      entry.hasCry = details.hasCry;
+      entry.forms = details.forms;
+    }).catch(() => {}).finally(() => { entry.details = null; });
+    await entry.details;
+    if (mine !== request || !visible) return;
+    cry.show(entry);
+  }
   const choices = lookChoices(entry);
   look = (choices.find(item => item.id === wanted) || choices[0])?.id ?? null;
   form = chosenLook(entry);
@@ -552,7 +564,7 @@ window.coloPokedex = {
   show() {
     visible = true;
     if (!species) loading ||= load();
-    else if (selected && form) showModel(selected);
+    else select(selected || species[0], look);
   },
   hide() {
     visible = false;
