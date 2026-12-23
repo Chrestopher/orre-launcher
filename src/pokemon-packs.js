@@ -1529,6 +1529,17 @@ function packTables(tables, built, pokemon = [], looks = {}) {
   return out;
 }
 
+// ownRows writes pack evolutions into their source Pokémon. Keep cached previews pristine across Reload,
+// copying only the rows and overflow lists that may change. Sprites and other assets stay shared.
+function previewEvolutionRows(pokemon, packs) {
+  const sources = new Set(packs.flatMap(pack => (pack.evolvesFrom || []).map(each => each.from)));
+  if (!sources.size) return pokemon;
+  return pokemon.map(each => sources.has(each.id) ? {
+    ...each, row: Buffer.from(each.row),
+    more: each.more && { ...each.more, evolutions: [...each.more.evolutions] }
+  } : each);
+}
+
 // The game's own Pokémon as a later generation has them (src/generations.js ownSpecies), and with the evolutions into
 // pack Pokémon their "evolvesFrom" gives (`packs`, loadPacks'), as the parts of their rows the game's file changes:
 // [{ id, evolutions (5 of 6 bytes), moves (20 of 4) }], only those that differ from the disc. The evolutions go in the
@@ -1943,6 +1954,6 @@ function formNumber(folder, look) {
 
 module.exports = { formNumber, DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
   decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
-  exportSpec, packTables, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
+  exportSpec, packTables, previewEvolutionRows, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };

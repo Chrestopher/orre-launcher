@@ -461,6 +461,32 @@ function lucario(game) {
     images: { body: null, face: null }, icon: null, cry: { rate: 32000, samples: new Int16Array(4), wav: Buffer.from('cry') } };
 }
 
+test('reloading custom evolutions keeps cached generation rows and overflow evolutions intact', () => {
+  const game = tables(), cached = lucario(game), untouched = { id: 475 };
+  const preview = level => {
+    const bytes = Buffer.from([4, 0, 0, level, 4, 76]);
+    const custom = level ? [{ evolvesFrom: [{ from: cached.id, bytes }] }] : [];
+    const pokemon = packs.previewEvolutionRows([cached, untouched], custom);
+    packs.ownRows(game, { ownSpecies: [] }, pokemon, custom);
+    assert.equal(pokemon[1], untouched);
+    assert.equal(pokemon[0].images, cached.images);
+    return pokemon[0];
+  };
+  const first = preview(35), changed = preview(60);
+  assert.equal(first.row.readUInt16BE(0x9e), 35);
+  assert.equal(changed.row.readUInt16BE(0x9e), 60);
+  assert.equal(changed.row[0xa2], 0);
+  assert.equal(preview(null).row[0x9c], 0);
+
+  // With all five slots taken, a pack adds its evolution to the overflow list instead.
+  for (let i = 0; i < 5; i++) cached.row[0x9c + 6 * i] = 1;
+  cached.more.evolutions.push(Buffer.from([4, 0, 0, 20, 4, 75]));
+  const levels = level => preview(level).more.evolutions.map(bytes => bytes.readUInt16BE(2));
+  assert.deepEqual(levels(35), [20, 35]);
+  assert.deepEqual(levels(60), [20, 60]);
+  assert.deepEqual(levels(null), [20]);
+});
+
 test('a pack takes all seven generations\' Pokémon: the ones the settings bring, as the game\'s own are', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packs-'));
   try {

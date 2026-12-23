@@ -1448,8 +1448,9 @@ function readPokemonPacks(rom, settings = config.settings, { respectBinary = tru
     : { pokemon: [], problems: [], registry: { ids: {} }, registryChanged: false, missing: [] };
   // the game's own Pokémon as the generation has them (its level-up moves, and evolutions into its Pokémon), and with the
   // packs' evolutions into theirs ("evolvesFrom")
-  const own = preview === 'save' ? { rows: [], problems: [] } : pokemonPacks.ownRows(tables, built, fromGenerations.pokemon, packs.pokemon);
-  return { tables, packTables: forPacks, ...packs, built, generationPokemon: fromGenerations.pokemon, ownRows: own.rows,
+  const generationPokemon = preview === 'pokedex' ? pokemonPacks.previewEvolutionRows(fromGenerations.pokemon, packs.pokemon) : fromGenerations.pokemon;
+  const own = preview === 'save' ? { rows: [], problems: [] } : pokemonPacks.ownRows(tables, built, generationPokemon, packs.pokemon);
+  return { tables, packTables: forPacks, ...packs, built, generationPokemon, ownRows: own.rows,
     problems: [...packs.problems, ...fromGenerations.problems, ...own.problems] };
 }
 
