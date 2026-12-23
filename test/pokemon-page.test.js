@@ -55,6 +55,19 @@ test('the party renders before sprites, follows a save during loading, and ignor
   await tick();
   assert.match(title(), /^Umbreon, level 22/);
   assert.equal(sprites.length, 2);
+
+  // An external save while the tab is hidden doesn't send a launcher event.
+  window.coloPokemon.hide();
+  level = 23;
+  const sync = Promise.withResolvers();
+  window.colo.shadowtradeSync = () => sync.promise;
+  window.coloPokemon.show();
+  await tick();
+  assert.match(title(), /^Umbreon, level 23/, 'check the save on entry before trade sync finishes');
+  assert.equal(sprites.length, 2, 'reuse the sprites when only the save changed');
+  sync.resolve();
+  await tick();
+
   slot = 2;
   changed();
   await tick();

@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "The Pokémon tab and Edit Pokémon open faster, and the launcher refreshes your party and boxes when your save changes.",
+      "The Pokémon tab and Edit Pokémon open faster, and the launcher checks for changes to your save whenever you open the Pokémon tab.",
       "The Pokédex opens faster by loading models, alternate looks and cries as you browse.",
       "The held item search in Edit Pokémon now lists exact matches first and includes all items your settings allow, even items like Water Stone that have no effect when held.",
       "Text and UI size: scale the launcher's text and controls from 80% to 150% under Settings → Launcher → Appearance.",

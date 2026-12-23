@@ -3771,18 +3771,10 @@ const pageCard = savePokemon.createCardReader();
 function preloadPokemon() {
   const fields = games.allFields(config), discs = {};
   for (const game of [config.game, ...games.ids().filter(id => id !== config.game)]) {
-    // New Game and Continue can switch the active card while the launcher is in the background.
-    let last;
-    const load = () => {
-      try {
-        const model = pageCard(cardDirectory(game), game);
-        if (last !== undefined && last !== model && game === config.game && !storyLive?.current()?.model)
-          broadcast('pokemon-changed', game);
-        last = model;
-      } catch (_) { /* retry incomplete writes and report read errors on the page */ }
-    };
-    setImmediate(load);
-    setInterval(load, 1500).unref();
+    // Warm each card once. Opening the Pokémon tab checks the active slot and file stamps again.
+    setImmediate(() => {
+      try { pageCard(cardDirectory(game), game); } catch (_) { /* retry and report errors on the page */ }
+    });
     try { discs[game] = port.validateRom(fields[game]?.rom, game); } catch (_) { /* not set up */ }
   }
   if (!Object.keys(discs).length) return;
