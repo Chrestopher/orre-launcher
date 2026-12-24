@@ -52,6 +52,7 @@
       "Fixed the HD texture download failing with \"unknown encoding: idna\" on Windows when Smart App Control or antivirus blocked part of the launcher's tools: the message now says what blocked it and what to do.",
       "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first.",
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form.",
+      "Fixed Steam Deck's on-screen keyboard typing doubled letters in Steam Game Mode and controller buttons switching tabs or scrolling the launcher while typing in a text field.",
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [

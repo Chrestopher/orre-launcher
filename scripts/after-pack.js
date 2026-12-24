@@ -6,7 +6,9 @@
 // look unavailable, but in the Steam Deck's Game Mode they look available and
 // the sandbox still fails, so a Steam shortcut added by hand without
 // --no-sandbox never opened the launcher there. The script also sets
-// COLO_LAUNCHER_NO_SANDBOX, so the launcher knows it no longer needs that option.
+// COLO_LAUNCHER_NO_SANDBOX, so the launcher knows it no longer needs that option,
+// and defaults GTK_IM_MODULE=simple under Steam so SteamOS Game Mode's on-screen
+// keyboard does not send every typed character twice into Electron.
 //
 // The script also starts the launcher from a copy of the AppImage's files in
 // the cache folder, made once per build. An AppImage runs from a mount that
@@ -39,6 +41,7 @@ function wrapperScript(binary, id) {
     '#!/bin/sh',
     '# Starts the launcher without the Chromium sandbox, from a copy outside the AppImage: see scripts/after-pack.js.',
     'export COLO_LAUNCHER_NO_SANDBOX=1',
+    'if [ -n "${SteamGameId:-}${SteamAppId:-}" ] && [ -z "${GTK_IM_MODULE+x}" ]; then export GTK_IM_MODULE=simple; fi',
     'app="$(dirname "$0")"',
     'copies="${XDG_CACHE_HOME:-$HOME/.cache}/colosseum-launcher/app"',
     `copy="$copies/${id}"`,
