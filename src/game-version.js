@@ -152,7 +152,9 @@ async function download(git, args, options, label, { run, stopped = () => false,
 // serve one by its hash), so a download is the size of that commit, however long the repository's history.
 async function shallowCheckout(directory, repository, commit, label, { git, fetch, run, capture, env }) {
   fs.mkdirSync(directory, { recursive: true });
-  await run(git, ['init', '-q', directory], { env }, `Prepare ${label}`);
+  // Run inside `directory` rather than passing it as an argument: MSYS2 git treats an unquoted apostrophe in a
+  // Windows path without spaces as a single-quote delimiter.
+  await run(git, ['init', '-q'], { cwd: directory, env }, `Prepare ${label}`);
   await run(git, ['config', 'core.longpaths', 'true'], { cwd: directory, env }, `Prepare ${label}`);
   await run(git, ['remote', 'add', 'origin', repository], { cwd: directory, env }, `Prepare ${label}`);
   await fetch(['fetch', '--depth', '1', '--progress', 'origin', commit], { cwd: directory, env }, `Download ${label}`);

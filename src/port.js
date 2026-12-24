@@ -812,8 +812,13 @@ function buildCommand(root, platform = process.platform, base = process.env, gam
   // Its tools/env.sh reads PYTHON as a command. Use the bundled Python 3.14's command-line override because the
   // port runs it with -I, which ignores PYTHON_CPU_COUNT. Recompute this for each retry, including a single job.
   if (/^[1-9]\d*$/.test(env.JOBS)) env.PYTHON = `${env.PYTHON || 'python3 -X utf8'} -X cpu_count=${env.JOBS}`;
-  return { command: bash, args: ['-c', 'exec sh "$(cygpath -u "$1")" "$(cygpath -u "$2")"', 'colosseum-launcher', script, root],
-    cwd: root, env };
+  // MSYS2 parses a native parent's Windows command line with single quotes as delimiters, while Node/libuv only
+  // double-quotes spaces, tabs and ". An apostrophe in a Windows username or folder path (in bash's own path or an
+  // argument without spaces) is stripped and swallows the rest of the command line, ending bash with exit 127.
+  // Keep every user path off the command line: pass argv0 as a plain name and hand the paths through the environment.
+  return { command: bash, argv0: 'bash',
+    args: ['-c', 'exec sh "$(cygpath -u "$COLO_BUILD_SCRIPT")" "$(cygpath -u "$COLO_BUILD_ROOT")"'],
+    cwd: root, env: { ...env, COLO_BUILD_SCRIPT: script, COLO_BUILD_ROOT: root } };
 }
 
 // How many build jobs run at once: one a core, but no more than the memory holds, about 1.5 GB each, as compiling
