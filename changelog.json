@@ -53,6 +53,7 @@
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
+      "Fixed Colosseum Spheal’s spots repeating across its body on Intel OpenGL graphics drivers.",
       "Colosseum: fixed the Realgam Tower Game Corner counter blocking the rematch with Cipher Peon Bluno, Rosso or Verde.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
