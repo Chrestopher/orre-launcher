@@ -2,6 +2,7 @@
   "beta": {
     "launcher": [
       "Fixed Windows builds failing immediately with \"No such file or directory\" when your Windows account name or game folder has an apostrophe in it.",
+      "Fixed following animations for the game's own Hitmontop, Seedot, Spheal, Shellder, Golem, Hitmonlee and Unown models so they stay right side up and keep their shape when walking and running.",
       "The held item search in Edit Pokémon now lists exact matches first and includes all items your settings allow, even items like Water Stone that have no effect when held.",
       "Text and UI size: scale the launcher's text and controls from 80% to 150% under Settings → Launcher → Appearance.",
       "Randomizer spoiler lists now open inside the launcher with search and a Hide snagged toggle, while still letting you open the plain text file.",
@@ -41,6 +42,8 @@
       "The launcher retries a timed-out disc read in smaller steps so a slow drive is less likely to interrupt loading Pokémon packs or preparing character models.",
       "The launcher now tells you once when your disc isn't the original game but a modified one, such as a fan hack: the port is made for the original disc, and later generations' Pokémon, moves and other features may crash with a modified one. You can still play it.",
       "Fixed the message when 3DS Pokémon couldn't be made from a damaged ROM file: a long list of Pokémon numbers cut it off, and now it says the ROM is damaged and to decrypt it again.",
+      "Online battles with your Story party keep the natures your mints gave, and the Pokémon editor, trades and the Online page show them.",
+      "Nature mints have a switch under Settings → Gameplay, on by default, and the Story editor can put them in shops and chests.",
       "Updated the party and PC box icons of Snivy, Emboar, Musharna, Zoroark, Litwick, Stunfisk, Froakie, Sylveon, Dedenne, Incineroar, Lycanroc, Mimikyu, Venipede, Amoonguss, Alomomola, Bouffalant, Diggersby, Dragalge, Gourgeist, Toucannon, Mareanie, Toxapex, Shiinotic, Pheromosa, Gurdurr, Whirlipede, Archen, Tynamo, Eelektross, Heatmor, Volcarona, Kyurem, Bergmite, Avalugg, Noivern and Celesteela: their shinies have their own poses, and faces that were hidden or cut off now show.",
       "Fixed language packs failing to download with \"operation not permitted\" on Windows when antivirus briefly held the launcher's folder; if Windows keeps blocking it, the message now says how to allow it instead of asking you to check your connection.",
       "Fixed following Battle Revolution Pokémon that fell apart or lost their shape when they walked or ran: Kangaskhan ran on its belly, Sandshrew went flat and Sandslash curled into a still ball when running, Ninetales lay flat with its tails stretched out, Jigglypuff's and Heracross's bodies came apart, and Scizor stretched out. Hitmontop walked above the ground and now spins on its head as it does in battle.",
@@ -50,6 +53,7 @@
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form."
     ],
     "game": [
+      "Colosseum: fixed the Realgam Tower Game Corner counter blocking the rematch with Cipher Peon Bluno, Rosso or Verde.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
@@ -122,6 +126,7 @@
       "Fixed the game closing at start on some Linux X11 desktops with the Vulkan renderer: it now switches to OpenGL there, and a computer with no working graphics driver gets a message saying so.",
       "When Pokémon XD or Colosseum stops responding, it now always leaves a note saying where it stopped for the bug report, even when the game is stuck inside a write or a crash.",
       "Pokémon follow you: a Pokémon from your party walks behind you in Colosseum and XD, as in HeartGold and SoulSilver, and nothing bumps into it. It follows your first Pokémon by default, or you can pick any Pokémon in your party with FOLLOW in the Party menu. Every Pokémon has a walk and a run of its own, taken from the 3DS games when you've chosen your 3DS ROM. Optional: turn it on under Settings → Gameplay, or in the game's own Settings.",
+      "Nature mints: the vitamin shops in Colosseum's Agate Village and XD's Phenac City also sell Sword and Shield's 21 mints, which change a Pokémon's nature and its stats but not its size, gender or shininess.",
       "Fixed Colosseum and XD freezing for many seconds at a time on Windows, until Windows called them Not Responding, when a controller stopped answering, as a Switch Pro controller can while Steam is open.",
       "Fixed a crash in XD's split-screen co-op when player 2 changed from the same character as player 1, including an imported character, to another one.",
       "Fixed the Game Corner's Dusk, Heal, Quick and Cherish Balls and the TMs from TM51 on showing no item picture in the Bag, and in XD their names and descriptions were drawn larger than other items', so the Heal Ball's description ran out of its box.",

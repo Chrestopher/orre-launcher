@@ -469,6 +469,23 @@ test('Shadow aura is off unless turned on, in Colosseum and XD, and the game is 
   }
 });
 
+test('Santa hats use the game calendar unless switched off in the launcher', () => {
+  const saved = process.env.COLO_SANTA_HATS;
+  process.env.COLO_SANTA_HATS = '1';
+  try {
+    assert.equal(port.normalizeSettings({}).santaHats, true);
+    for (const game of ['colosseum', 'xd']) {
+      const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
+      assert.equal(env({}).COLO_SANTA_HATS, undefined);
+      assert.equal(env({ santaHats: false }).COLO_SANTA_HATS, '0');
+      assert.equal(env({ santaHats: true }).COLO_SANTA_HATS, undefined);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.COLO_SANTA_HATS;
+    else process.env.COLO_SANTA_HATS = saved;
+  }
+});
+
 test('Battle lighting is on unless turned off, in Colosseum and XD', () => {
   const env = (settings, options) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', options);
   const saved = process.env.COLO_BATTLE_LIGHT;
@@ -567,6 +584,21 @@ test('Premier Balls for any ten balls are on unless turned off, in both games; o
     assert.equal(env({ premierBalls: false }, 'xd').COLO_PREMIER_BALLS, undefined);
   } finally {
     if (saved !== undefined) process.env.COLO_PREMIER_BALLS = saved;
+  }
+});
+
+test('nature mints are on unless turned off, in both games, whatever the battle rules', () => {
+  const saved = process.env.COLO_MINTS;
+  delete process.env.COLO_MINTS;
+  const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
+  try {
+    assert.equal(port.normalizeSettings({}).mints, true);
+    assert.equal(env({}).COLO_MINTS, '1');
+    assert.equal(env({}, 'xd').COLO_MINTS, '1', 'XD too');
+    assert.equal(env({ mints: false }).COLO_MINTS, undefined, 'off: no mints sold, and using one does nothing');
+    assert.equal(env({ mints: false }, 'xd').COLO_MINTS, undefined);
+  } finally {
+    if (saved !== undefined) process.env.COLO_MINTS = saved;
   }
 });
 
