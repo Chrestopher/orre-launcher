@@ -366,7 +366,8 @@ async function pruneBuildLeftovers(root, protect = [], onError = () => {}, shoul
 }
 
 // `toolFolder` is the build tools this build runs with, recorded for playing it later (toolRoot).
-async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(), source = release, toolFolder = null } = {}) {
+async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(), source = release, toolFolder = null,
+  rename = renameRetrying } = {}) {
   const game = games.ofSource(source).id;
   const binary = port.binaryPath(root, process.platform, game);
   const directory = path.dirname(binary);
@@ -375,7 +376,7 @@ async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(
   const journal = `${directory}.launcher-transaction.json`;
   if (hadBuild) fs.writeFileSync(journal, JSON.stringify({ directory, previous }), { flag: 'wx' });
   try {
-    if (hadBuild) saves.moveBuildKeepingSaves(directory, previous, saveDir, backups);
+    if (hadBuild) await saves.moveBuildKeepingSaves(directory, previous, saveDir, backups, { rename });
     // A disc or ROM the player kept in the build folder stays where they put it, for this build to read too.
     if (hadBuild) try { keepRoms.carryRoms(previous, directory); } catch (_) { /* it stays in the old build, which keeps it */ }
     const result = await compile();
@@ -385,7 +386,7 @@ async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(
     const record = { ...identity(undefined, undefined, source), toolRoot: toolFolder, builtAt: new Date().toISOString() };
     const file = metadataPath(root, game);
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(record, null, 2));
-    fs.renameSync(`${file}.tmp`, file);
+    await rename(`${file}.tmp`, file);
     fs.rmSync(journal, { force: true });
     return result;
   } catch (error) {
@@ -393,8 +394,8 @@ async function buildSafely(root, saveDir, compile, { backups = saves.backupRoot(
     if (hadBuild && fs.existsSync(previous)) {
       // the discs and ROMs carried in go back with the build they were in
       try { if (fs.existsSync(directory)) keepRoms.carryRoms(directory, previous); } catch (_) { /* kept where it is */ }
-      if (fs.existsSync(directory)) fs.renameSync(directory, `${directory}.failed-${crypto.randomUUID()}`);
-      fs.renameSync(previous, directory);
+      if (fs.existsSync(directory)) await rename(directory, `${directory}.failed-${crypto.randomUUID()}`);
+      await rename(previous, directory);
     }
     fs.rmSync(journal, { force: true });
     throw error;
