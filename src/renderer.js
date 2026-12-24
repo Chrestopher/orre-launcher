@@ -1404,6 +1404,7 @@ function refresh(data) {
   for (const key of SELECTS) $(key).value = String(config.settings[key]);
   renderRanges();
   for (const key of SWITCHES) $(key).checked = config.settings[key];
+  renderSantaHats();
   renderMechanics(config.settings);
   $('graphicsPreset').value = config.settings.graphicsPreset || 'custom';
   renderPreset();
@@ -1449,9 +1450,16 @@ function refresh(data) {
   offerPendingModels();
 }
 
+// Keep the saved switch independent of the dates it is offered, including across midnight.
+function renderSantaHats(now = new Date()) {
+  const show = now.getMonth() === 11 && (now.getDate() === 24 || now.getDate() === 25);
+  const row = $('santaHats-field');
+  if (row.hidden === show) row.hidden = !show;
+}
+
 // The settings that are a list or a range, and the ones that are a switch: each saves under its element's id.
 const SELECTS = ['ownModels', 'gen4Models', 'laterModels', 'difficultyLevels', 'difficultyLevelsFrom', 'difficultyTeam', 'difficultyShadows', 'buttonPrompts', 'promptPad', 'battleRules', 'widescreen', 'resolution', 'frameRate', 'vsync', 'fullscreenMode', 'exclusiveResolution', 'display', 'msaa', 'anisotropic', 'sharpen', 'brightness', 'aspect', 'presentFilter', 'fsrMode', 'textureLoading', 'renderer', 'hdText', 'expAllShare', 'shinyOdds', 'prizeMoney', 'pokeCoupons', 'language', 'pronouns', 'textSpeed', 'battleSpeed', 'fastForward', 'fastForwardSpeed', 'coopHero', 'coopSplit', 'coopPads', 'padMode', 'updateChannel', 'randomizerSeed', 'uiScale'];
-const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'muteUnfocused', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'mints', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'noTradeEvolutions', 'abilityFree', 'cstickMove', 'partnerPass', 'battleLighting', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
+const SWITCHES = ['difficultyEvolve', 'smartTrainers', 'difficultySets', 'randomizer', 'randomizerStarters', 'randomizerShadow', 'randomizerTrainers', 'randomizerGifts', 'randomizerGen1', 'randomizerGen2', 'randomizerGen3', 'randomizerGen4', 'randomizerGen5', 'randomizerGen6', 'randomizerGen7', 'randomizerPacks', 'randomizerSimilar', 'randomizerNoLegendaries', 'randomizerNoRepeats', 'randomizerBaseForms', 'generation4Pokemon', 'generation6Pokemon', 'generation7Pokemon', 'fairyType', 'fullscreen', 'hudEdges', 'skipMovies', 'fastForwardSounds', 'muteAlarm', 'muteUnfocused', 'skipBattleAnimations', 'quickMoves', 'quickStatus', 'shinyShadow', 'shinyStarters', 'chooseHero', 'chooseStarters', 'tmNames', 'infiniteTms', 'premierBalls', 'mints', 'expAll', 'healAfterBattle', 'skipMovePrompt', 'noTradeEvolutions', 'abilityFree', 'cstickMove', 'partnerPass', 'battleLighting', 'santaHats', 'cryVolumeOwn', 'shadowAura', 'pokemonSizes', 'pokemonFollow', 'moveRelearner', 'skipMtBattleQuestion', 'coop', 'pokeSpotPool', 'overlay', 'backgroundInput', 'gbaAutoPower', 'gbaTradeAnytime', 'fxaa', 'textures', 'hdModels', 'shaderWarmup', 'autoUpdate', 'autoBackups', 'shareUsage', 'discordPresence', 'offerLogReports', 'darkMode'];
 
 // The languages: English, the launcher's packs and any found in the languages folder. One chosen and then
 // removed from the folder stays listed, as the game plays in English without it; so does one this game has no pack
@@ -3807,7 +3815,10 @@ window.coloGamepadNav.start({
   }
 });
 window.colo.windowState().then(renderWindowState).catch(showError);
-setInterval(() => { if (current?.active) renderActivity(current.active); }, 1000);
+setInterval(() => {
+  renderSantaHats();
+  if (current?.active) renderActivity(current.active);
+}, 1000);
 sync().then(() => {
   watchNewSettings(current.newSettings);
   for (const line of current.logs) appendLog(line);
