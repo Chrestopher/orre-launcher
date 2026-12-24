@@ -252,6 +252,9 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     infiniteTms: Boolean(input.infiniteTms),
     // A Premier Ball for every ten balls of any kind bought at once, as in later games. On unless turned off: it only adds.
     premierBalls: input.premierBalls !== false,
+    // Sword and Shield's nature mints, sold where each game sells vitamins and used from the bag: a mint sets a Pokémon's
+    // nature and leaves its personality (size, gender, shininess, Wurmple's evolution) as it is. On unless turned off.
+    mints: input.mints !== false,
     // Exp All: the Pokémon that battled get the game's own EXP from a knockout, and the rest of the party expAllShare of
     // what one of them gets, with a held EXP. SHARE still adding its own share. Off unless turned on.
     expAll: Boolean(input.expAll),
@@ -285,6 +288,8 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // In battle, the lights behind the Pokémon come from the front and all are 15% brighter (host/battlelight.c). On
     // unless turned off.
     battleLighting: input.battleLighting !== false,
+    // Remember the player's preference year-round. The game checks the local date while running.
+    santaHats: input.santaHats !== false,
     // A Shadow Pokémon's black aura stays on it all battle once you know it's one (host/shadowaura.c), in both games. Off
     // unless turned on.
     shadowAura: Boolean(input.shadowAura),
@@ -516,6 +521,7 @@ const FEATURE_ENVIRONMENT = {
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
   premierBalls: ['COLO_PREMIER_BALLS'],
+  mints: ['COLO_MINTS'],
   expAll: ['COLO_EXP_ALL'],
   skipMovePrompt: ['COLO_SKIP_MOVE_PROMPT'],
   healAfterBattle: ['COLO_HEAL_AFTER_BATTLE'],
@@ -523,6 +529,7 @@ const FEATURE_ENVIRONMENT = {
   cstickMove: ['COLO_CSTICK_MOVE'],
   partnerPass: ['COLO_PARTNER_PASS'],
   battleLighting: ['COLO_BATTLE_LIGHT'],
+  santaHats: ['COLO_SANTA_HATS'],
   shadowAura: ['COLO_SHADOW_AURA'],
   pokemonSizes: ['COLO_POKEMON_SIZES'],
   follower: ['COLO_FOLLOWER', 'COLO_POKEMON_WALKS'],
@@ -608,6 +615,7 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
   // Unset is the original games' rule: one Premier Ball for ten or more Poké Balls only.
   if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
+  if (settings.mints) env.COLO_MINTS = '1';
   if (settings.expAll) env.COLO_EXP_ALL = settings.expAllShare.toFixed(2);
   if (settings.skipMovePrompt) env.COLO_SKIP_MOVE_PROMPT = '1';
   if (settings.noTradeEvolutions) env.COLO_NO_TRADE_EVOLUTIONS = '1';
@@ -619,6 +627,9 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Unset is on in the game: the Trade Center opens before the story's end.
   if (settings.gbaTradeAnytime === false) env.COLO_GBA_TRADE_ANYTIME = '0';
   if (settings.battleLighting === false) env.COLO_BATTLE_LIGHT = '0';
+  // Leave the date check active even if the game stays open past midnight.
+  if (settings.santaHats === false) env.COLO_SANTA_HATS = '0';
+  else delete env.COLO_SANTA_HATS;
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
   if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
