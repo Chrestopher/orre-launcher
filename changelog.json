@@ -51,6 +51,7 @@
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form."
     ],
     "game": [
+      "Fixed Colosseum Spheal’s spots repeating across its body on Intel OpenGL graphics drivers.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
