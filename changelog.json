@@ -1,10 +1,11 @@
 {
   "beta": {
     "launcher": [
-      "Fixed Steam Deck's on-screen keyboard typing doubled letters in Steam Game Mode and controller buttons switching tabs or scrolling the launcher while typing in a text field.",
+      "Fixed Windows builds failing immediately with \"No such file or directory\" when your Windows account name or game folder has an apostrophe in it.",
       "Fixed following animations for the game's own Hitmontop, Seedot, Spheal, Shellder, Golem, Hitmonlee and Unown models so they stay right side up and keep their shape when walking and running.",
       "The held item search in Edit Pokémon now lists exact matches first and includes all items your settings allow, even items like Water Stone that have no effect when held.",
       "Text and UI size: scale the launcher's text and controls from 80% to 150% under Settings → Launcher → Appearance.",
+      "Fixed Windows builds failing with \"operation not permitted\" when antivirus briefly held the previous build folder; if a folder stays locked, the launcher now names antivirus or OneDrive instead of retrying with fewer jobs.",
       "Randomizer spoiler lists now open inside the launcher with search and a Hide snagged toggle, while still letting you open the plain text file.",
       "Story editor: edit added Shadow Pokémon directly from the Shadow Pokémon panel, press Enter in search to open the first match, and bulk-add shop items with checkboxes and category buttons.",
       "Added settings for Ability-free mode under Battles, No-trade evolutions under Gameplay, and Mute when unfocused under Sound, and F9 cheat toggles are now remembered between sessions.",
@@ -51,12 +52,15 @@
       "Fixed the HD texture download failing with \"unknown encoding: idna\" on Windows when Smart App Control or antivirus blocked part of the launcher's tools: the message now says what blocked it and what to do.",
       "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first.",
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form.",
+      "Fixed Steam Deck's on-screen keyboard typing doubled letters in Steam Game Mode and controller buttons switching tabs or scrolling the launcher while typing in a text field.",
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
+      "Fixed Colosseum Spheal’s spots repeating across its body on Intel OpenGL graphics drivers.",
       "Colosseum: fixed the Realgam Tower Game Corner counter blocking the rematch with Cipher Peon Bluno, Rosso or Verde.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
+      "Fixed Windows builds stopping early with \"Access is denied\" when antivirus or Windows Search briefly held the game's freshly patched source files.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
       "F9 cheat toggles are now saved and restored automatically on your next session (still disabled in online battles).",
       "Ability-free mode: optionally treat every Pokémon's ability as Illuminate in Colosseum and XD without modifying your save, under Settings → Battles.",
@@ -133,7 +137,8 @@
       "Fixed the Game Corner's Dusk, Heal, Quick and Cherish Balls and the TMs from TM51 on showing no item picture in the Bag, and in XD their names and descriptions were drawn larger than other items', so the Heal Ball's description ran out of its box.",
       "When Windows has run out of window handles, the game now says so and to restart the computer, instead of saying your PC needs a Vulkan or OpenGL graphics driver.",
       "Fixed multi-hit moves such as Water Shuriken and Double Kick stopping after one hit when Sturdy kept the target at 1 HP in Colosseum and XD.",
-      "Fixed online co-op losing key items or story flags when both players picked up items or progressed events around the same time, such as the Shadow Lab DNA samples or the Pyrite Town Windmill Gear quest."
+      "Fixed online co-op losing key items or story flags when both players picked up items or progressed events around the same time, such as the Shadow Lab DNA samples or the Pyrite Town Windmill Gear quest.",
+      "Following Pokémon now return to their Poké Ball while your party heals at Pokémon Centers and healing machines, and keep following you when a scripted scene moves your partner aside, such as in the Pre Gym."
     ]
   },
   "releases": [
