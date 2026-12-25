@@ -56,6 +56,7 @@ const presence = require('./presence');
 const parties = require('./parties');
 const formats = require('./formats');
 const storyParty = require('./story-party');
+const { battleMember } = require('./battle-personality');
 const crossplay = require('./crossplay');
 const pokedexNames = require('./pokedex');
 const heroLook = require('./hero-look');
@@ -1205,7 +1206,7 @@ async function build(forceFresh = false) {
       const cmd = port.buildCommand(root, process.platform, buildEnv, chosen.id);
       return game.buildSafely(root, saveDirectory,
         // A build that fails because antivirus deleted or blocked a tool says so instead of the compiler's error.
-        () => launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env }, `Build ${chosen.name}`)
+        () => launch(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env, ...(cmd.argv0 ? { argv0: cmd.argv0 } : {}) }, `Build ${chosen.name}`)
           .catch(error => {
             const userData = app.getPath('userData');
             throw hintedError(error) || buildTools.deletedToolsError(userData) || buildTools.blockedToolError(userData, error.output) || error;
@@ -2938,10 +2939,10 @@ let storyLaterMade = null;
 const STORY_ALL_GENERATIONS = { battleRules: 7, generationPokemon: [4, 6, 7] };
 function storyLater(discData, rom, root = config.repo) {
   const game = discData.game;
-  let takes = true, priced = true, hiddenTaken = true, speciesEdits = true, extras = true;
+  let takes = true, priced = true, hiddenTaken = true, speciesEdits = true, extras = true, mints = true;
   try {
     const features = binaryReady(root) ? onlineFeatures(root, game) : null;
-    if (features) { takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden; speciesEdits = features.storySpecies; extras = features.storyExtras; }
+    if (features) { takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden; speciesEdits = features.storySpecies; extras = features.storyExtras; mints = features.mints; }
   } catch (_) { /* not set up yet: as the next game will */ }
   const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] }, prices = { ok: priced };
   const chosen = generations.normalize(withFairyType(config.settings || {}));
@@ -2950,7 +2951,8 @@ function storyLater(discData, rom, root = config.repo) {
   let disc = null, packsStamp = 0;
   try { if (supports('pokemonPacks') || supports('generations')) disc = packsDisc(rom, 'The Story editor\'s later Pokémon are read'); } catch (_) { /* no Colosseum disc for XD's */ }
   try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
-  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, speciesEdits, extras, chosen, packsStamp, tradeReceiver(game)]);
+  const mintsOn = config.settings?.mints !== false;
+  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, speciesEdits, extras, mints, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
   let later = { species: [], moves: [], items: [], shadows, prices, hidden, abilities: {}, partial: !disc };
   if (disc) {
@@ -2964,6 +2966,11 @@ function storyLater(discData, rom, root = config.repo) {
     later.profiles = require('./story-species').profiles(discData, { built: {}, ownRows: [] }, [], generations.eggMoves(3, []));
   }
   later.items.push(...storyEdits.cornerItems(discData, later.moves, extras));
+  // the nature mints, which a game with them (`mints`) has under any battle rules (host/mints.c), as it has the Game
+  // Corner's TMs and balls: bag items too, and of use with the Mints switch
+  for (const { id, name, price } of require('./generations/mints.json').items)
+    later.items.push({ id: tradeConvert.itemFromColosseum(game, id), name, price, coupons: 0, group: 'mints', bagOnly: true,
+      available: mints && mintsOn, needsUpdate: !mints });
   try { later.sets = storyEdits.competitiveSets(discData, later, chosen); }
   catch (error) { log(`Story editor: the competitive movesets couldn't be read (${error.message}).`); }
   const data = { ...discData, later: { ...later, extras, speciesEdits, fairy: chosen.fairyType } };
@@ -4592,13 +4599,15 @@ function onlineFeatures(root, id = config.game) {
         storyExtras: bytes.includes('story edits: encounters:'),
         storySpecies: bytes.includes('story edits: species overrides:'), storyPrices: bytes.includes('story edits: prices'), storyHidden: bytes.includes('story edits: hidden abilities'),
         // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
-        storyTeams: bytes.includes('story teams: ') };
+        storyTeams: bytes.includes('story teams: '),
+        // the nature mints (host/mints.c, both games)
+        mints: bytes.includes('COLO_MINTS') };
     }
     return onlineBinary;
   } catch (_) {
     return { online: false, story: false, members: false, rules: false, timers: false, picks: false, platinum: false, crossPlatinum: false, crossGen6: false, crossplay: false, spectate: false, replays: false,
       looks: false, storyEdits: false, storyLater: false, storyExtras: false, storySpecies: false, storyPrices: false, storyHidden: false, storyTeams: false, randomizer: false, randomizerGenerations: false, randomizerGen6: false, randomizerGen7: false, randomizerPacks: false, randomizerNoRepeats: false, randomizerBaseForms: false,
-      randomizerSpread: false, randomizerFullBand: false, fairy: false, mechanics: false, music: false, battle: null };
+      randomizerSpread: false, randomizerFullBand: false, mints: false, fairy: false, mechanics: false, music: false, battle: null };
   }
 }
 
@@ -4699,7 +4708,7 @@ function storyState() {
     crossLeftOut: party ? crossplay.storyMembers(party.members, storyParty.wireMember, partyNames(), config.online.battleRules >= 4 ? crossLater(ownRoomRules()) : {}).leftOut.map(each => each.why[0]) : [],
     members: (party?.members || []).map(member => ({ species: member.species, nickname: member.nickname, level: member.level, shiny: member.shiny,
       // all the team builder needs to copy it into a party of the player's own
-      set: { species: member.species, nickname: member.nickname, item: member.item, ability: member.ability, nature: member.rnd % 25,
+      set: { species: member.species, nickname: member.nickname, item: member.item, ability: member.ability, nature: member.nature,
         genderByte: member.rnd & 0xff, shiny: member.shiny, moves: member.moves.map(([move]) => move).filter(Boolean), evs: member.evs,
         ivs: member.ivs, friendship: member.friendship, ball: member.ball } })) };
 }
@@ -4736,7 +4745,7 @@ function battleParty(size, { cross = false, platinum = false, rules = ownRoomRul
       for (const { why } of leftOut) log(`Online: left out of the Story party for a room for both games: ${why.join(' ')}`);
       members = kept;
     }
-    members = members.slice(0, parties.PARTY_SIZE);
+    members = members.slice(0, parties.PARTY_SIZE).map(battleMember);
     // (and the looks its save forces, which a room passes on to the other player's game: src/story-party.js wireVariants; their sizes too)
     const variants = storyParty.wireVariants(members), sizes = storyParty.wireSizes(members);
     return { party: members.map(member => member.species), members: members.map(storyParty.wireMember),
@@ -5436,6 +5445,8 @@ function state() {
     otherGame: otherGameState(),
     active: activityState(), appUpdate, logs: activityLog.snapshot(), logResetSequence: activityLog.resetSequence(),
     saveDirectory: currentSaveDirectory(), backupDirectory: saves.backupRoot(), saveSlots: saveSlots(), saveSlotsSupported: playsSaveSlots(),
+    // the Nature mints switch: not for a game on disk from before them (one not built yet will have them)
+    mintsSupported: !binaryReady() || onlineFeatures(config.repo).mints,
     backups: saves.listBackups().filter(item => item.source === currentSaveDirectory()),
     crashReports: crashReports.summary(crashReports.directory()), directPlayFailure, reportOffer: publicOffer(), openglOffer, closeGameOffer: publicCloseGameOffer(), discNotice,
     // The run on the memory card, and whether the game on disk can play one.
