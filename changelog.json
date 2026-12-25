@@ -67,6 +67,7 @@
       "Fixed Windows builds stopping early with \"Access is denied\" when antivirus or Windows Search briefly held the game's freshly patched source files.",
       "Mute when unfocused: optionally mute the game's sound while another window is in front, under Settings → Sound or in-game Settings.",
       "F9 cheat toggles are now saved and restored automatically on your next session (still disabled in online battles).",
+      "Under Generation 7 battle rules, Gale Wings' in-game description now notes that Flying-type moves go first only at full HP.",
       "Ability-free mode: optionally treat every Pokémon's ability as Illuminate in Colosseum and XD without modifying your save, under Settings → Battles.",
       "No-trade evolutions: optionally trigger trade evolutions on level-up (level 36, holding the required item, or with Karrablast/Shelmet in your party) in both games, under Settings → Gameplay.",
       "XD: fixed trainers leaving out every Pokémon after one you removed in the Story editor, such as Greesix battling with 3 of his 5 without Snover or his Shadow Pokémon.",
