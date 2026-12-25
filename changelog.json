@@ -61,6 +61,7 @@
       "Fixed a multi-second freeze on Windows when opening the PC Box in XD for the first time with later generations' Pokémon turned on.",
       "Colosseum: fixed the Realgam Tower Game Corner counter blocking the rematch with Cipher Peon Bluno, Rosso or Verde.",
       "Extra TMs (TM51 through TM184) now show their real move descriptions in the Bag and shops in both games instead of placeholder text.",
+      "Fixed Dragon Tail and Circle Throw sometimes failing to force out a higher-level Pokémon, playing their animation twice, or dragging out a Pokémon through a broken Substitute, Suction Cups or Ingrain.",
       "Fixed Jump Kick and Hi Jump Kick dealing no crash damage to the user when they miss or hit Protect under Generation 5 to 7 rules.",
       "In Colosseum, holding B while dialogue prints speeds up text just like in XD.",
       "Fixed Windows builds stopping early with \"Access is denied\" when antivirus or Windows Search briefly held the game's freshly patched source files.",
