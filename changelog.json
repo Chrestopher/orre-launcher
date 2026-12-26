@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "In Shadow Legacy, each Pokémon’s move menu now opens on its last confirmed move during battle.",
       "Orre Expanded can now build and play approved Colosseum campaigns using just your US Colosseum disc, with separate saves for each campaign.",
       "Fixed a crash when continuing Shadow Legacy or retrying a battle, and existing saves still work after updating the game.",
       "Orre Expanded shows updates for the selected campaign, with installed and available builds in Settings and Update & play on the title screen.",

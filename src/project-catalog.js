@@ -19,7 +19,7 @@ function engineFor({ engine = 'xd' }) {
 function recipe(item) {
   if (item.id === 'shadow-legacy' || item.repository === 'https://git.softwareauralabs.com/chase/shadow-legacy.git') {
     check(engineFor(item) === 'xd' && item.id === 'shadow-legacy' && item.repository === 'https://git.softwareauralabs.com/chase/shadow-legacy.git' &&
-      item.commit === 'e6069c9bbfb9114682800ff7fb90115f5e1b1fe1' && item.sdkRelease === release,
+      item.commit === '950f4b5b6ab2ba127b7925e05295903c1b301142' && item.sdkRelease === release,
       'Shadow Legacy needs a launcher-reviewed source revision');
     return 'shadow';
   }

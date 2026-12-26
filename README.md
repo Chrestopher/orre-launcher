@@ -88,7 +88,7 @@ Maintainers choose the public campaigns and exact source revisions in [projects.
 From a launcher checkout with Node.js 22, run this command to register Shadow Legacy or refresh its entry. Substitute another public HTTPS clone URL and full commit for a different campaign.
 
 ```sh
-npm run register:project -- https://git.softwareauralabs.com/chase/shadow-legacy.git e6069c9bbfb9114682800ff7fb90115f5e1b1fe1
+npm run register:project -- https://git.softwareauralabs.com/chase/shadow-legacy.git 950f4b5b6ab2ba127b7925e05295903c1b301142
 ```
 
 The command reads the public manifest at that commit without credentials. It updates the local catalog and increments its revision. It never runs project code or pushes changes. Supported hosts are GitHub, GitLab.com and git.softwareauralabs.com. New projects use the Orre SDK 1.0.0-beta.2 `game` recipe. Set `engine` to `xd` or `colosseum` in the manifest. Colosseum campaigns require only the US revision 0 Colosseum disc for build and play. Older catalog entries default to XD. Keep the engine fixed for a given project ID so its save profile stays compatible.
