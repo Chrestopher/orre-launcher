@@ -288,9 +288,13 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // In battle, the lights behind the Pokémon come from the front and all are 15% brighter (host/battlelight.c). On
     // unless turned off.
     battleLighting: input.battleLighting !== false,
+    // Remember the player's preference year-round. The game checks the local date while running.
+    santaHats: input.santaHats !== false,
     // A Shadow Pokémon's black aura stays on it all battle once you know it's one (host/shadowaura.c), in both games. Off
     // unless turned on.
     shadowAura: Boolean(input.shadowAura),
+    xdShadowMoves: input.xdShadowMoves === true,
+    xdShadowDamage: input.xdShadowDamage === true,
     // Every Pokémon's battle model is drawn at the size its personality gives it, in both games, Microscopic to Gigantic
     // (host/pokemonsize.c). Off unless turned on.
     pokemonSizes: Boolean(input.pokemonSizes),
@@ -527,7 +531,9 @@ const FEATURE_ENVIRONMENT = {
   cstickMove: ['COLO_CSTICK_MOVE'],
   partnerPass: ['COLO_PARTNER_PASS'],
   battleLighting: ['COLO_BATTLE_LIGHT'],
+  santaHats: ['COLO_SANTA_HATS'],
   shadowAura: ['COLO_SHADOW_AURA'],
+  xdShadowMoves: ['COLO_XD_SHADOW_MOVES', 'COLO_XD_SHADOW_DAMAGE'],
   pokemonSizes: ['COLO_POKEMON_SIZES'],
   follower: ['COLO_FOLLOWER', 'COLO_POKEMON_WALKS'],
   muteAlarm: ['COLO_MUTE_ALARM'],
@@ -624,8 +630,13 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Unset is on in the game: the Trade Center opens before the story's end.
   if (settings.gbaTradeAnytime === false) env.COLO_GBA_TRADE_ANYTIME = '0';
   if (settings.battleLighting === false) env.COLO_BATTLE_LIGHT = '0';
+  // Leave the date check active even if the game stays open past midnight.
+  if (settings.santaHats === false) env.COLO_SANTA_HATS = '0';
+  else delete env.COLO_SANTA_HATS;
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
+  env.COLO_XD_SHADOW_MOVES = settings.xdShadowMoves ? '1' : '0';
+  env.COLO_XD_SHADOW_DAMAGE = settings.xdShadowMoves && settings.xdShadowDamage ? '1' : '0';
   if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
   if (settings.pokemonFollow) env.COLO_FOLLOWER = '1';
   if (settings.pokeSpotPool === false) env.COLO_POKESPOT_POOL = '0';
@@ -806,8 +817,13 @@ function buildCommand(root, platform = process.platform, base = process.env, gam
   // Its tools/env.sh reads PYTHON as a command. Use the bundled Python 3.14's command-line override because the
   // port runs it with -I, which ignores PYTHON_CPU_COUNT. Recompute this for each retry, including a single job.
   if (/^[1-9]\d*$/.test(env.JOBS)) env.PYTHON = `${env.PYTHON || 'python3 -X utf8'} -X cpu_count=${env.JOBS}`;
-  return { command: bash, args: ['-c', 'exec sh "$(cygpath -u "$1")" "$(cygpath -u "$2")"', 'colosseum-launcher', script, root],
-    cwd: root, env };
+  // MSYS2 parses a native parent's Windows command line with single quotes as delimiters, while Node/libuv only
+  // double-quotes spaces, tabs and ". An apostrophe in a Windows username or folder path (in bash's own path or an
+  // argument without spaces) is stripped and swallows the rest of the command line, ending bash with exit 127.
+  // Keep every user path off the command line: pass argv0 as a plain name and hand the paths through the environment.
+  return { command: bash, argv0: 'bash',
+    args: ['-c', 'exec sh "$(cygpath -u "$COLO_BUILD_SCRIPT")" "$(cygpath -u "$COLO_BUILD_ROOT")"'],
+    cwd: root, env: { ...env, COLO_BUILD_SCRIPT: script, COLO_BUILD_ROOT: root } };
 }
 
 // How many build jobs run at once: one a core, but no more than the memory holds, about 1.5 GB each, as compiling
