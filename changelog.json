@@ -57,6 +57,7 @@
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
+      "When the game freezes, Send logs now shows if OpenGL was waiting to display a frame.",
       "Colosseum can now use all 18 XD Shadow moves with species-specific sets for the original encounters, the randomizer and the Story editor.",
       "If players start different battles at the same time in online co-op, the guest now disconnects so the host can finish the battle and the guest can rejoin afterward.",
       "XD: fixed Cipher Key Lair’s Shadow Monitor download filling the list and Miror B.’s pool with duplicate Shadow Torchics when More Shadow Pokémon is on; unsnagged duplicate Torchics already on a save are cleared on load while snagged ones stay in your Party or PC.",
