@@ -61,7 +61,9 @@
     "game": [
       "See the type multiplier as you switch targets in Colosseum and XD, with a silver arrow in Colosseum and a pulsing outline in XD.",
       "When you choose a move’s target in Colosseum or XD, each Pokémon’s types appear below its HP bar, including types added by Forest’s Curse and Trick-or-Treat. The badges follow your Text setting.",
+      "When the game freezes, Send logs now shows if OpenGL was waiting to display a frame.",
       "Colosseum can now use all 18 XD Shadow moves with species-specific sets for the original encounters, the randomizer and the Story editor.",
+      "If players start different battles at the same time in online co-op, the guest now disconnects so the host can finish the battle and the guest can rejoin afterward.",
       "XD: fixed Cipher Key Lair’s Shadow Monitor download filling the list and Miror B.’s pool with duplicate Shadow Torchics when More Shadow Pokémon is on; unsnagged duplicate Torchics already on a save are cleared on load while snagged ones stay in your Party or PC.",
       "Fixed Colosseum Spheal’s spots repeating across its body on Intel OpenGL graphics drivers.",
       "Fixed a multi-second freeze on Windows when opening the PC Box in XD for the first time with later generations' Pokémon turned on.",
