@@ -57,6 +57,7 @@
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
+      "Fixed More Shadow Pokémon giving Wakin an extra Shadow Pokémon before you can get Poké Balls in Phenac City.",
       "When the game freezes, Send logs now shows if OpenGL was waiting to display a frame.",
       "Colosseum can now use all 18 XD Shadow moves with species-specific sets for the original encounters, the randomizer and the Story editor.",
       "If players start different battles at the same time in online co-op, the guest now disconnects so the host can finish the battle and the guest can rejoin afterward.",
