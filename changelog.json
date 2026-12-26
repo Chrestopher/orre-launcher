@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Wes keeps his original battle stance when he spots a Shadow Pokémon or readies a Snag Ball in XD.",
       "Run Make 3DS Pokémon assets again to restore missing smoke puffs that left a frozen spike above Weezing’s smaller head.",
       "Under Gameplay → Shiny and Shadow Pokémon, turn on XD Shadow moves and optionally use XD’s damage rules in Colosseum.",
       "Fixed Windows builds failing immediately with \"No such file or directory\" when your Windows account name or game folder has an apostrophe in it.",

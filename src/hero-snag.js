@@ -27,7 +27,7 @@ const field = require('./hero-field');
 const { colosseumPkx } = require('./xd-disc');
 
 // The files' version: made again when it changes (raise it whenever what buildSnagModel makes changes)
-const VERSION = 4;
+const VERSION = 5;
 // Michael's snag model, and its slots
 const MICHAEL_SNAG = 'pkx_rinto_1102.fsys';
 const SNAG_SLOTS = [6, 7];
@@ -433,7 +433,7 @@ function withBallJoint(hero, clip, held, michael, raw, mBall, { flies = false } 
 // (`michaelXd`, pkx_rinto_1102) in its slots 6 and 7, and, given his battle model (`throwXd`, pkx_rinto_1101), his
 // Poké Ball throw in its slot 1. `cameraScale` is the hero's height against his (CAMERA_SCALE), which the file ends
 // with. Returns the new file.
-function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1, closeUp = { in: CLOSE_UP_IN, out: CLOSE_UP_OUT }, sourcePins = false } = {}) {
+function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1, closeUp = { in: CLOSE_UP_IN, out: CLOSE_UP_OUT }, sourcePins = false, keepReadyStance = false } = {}) {
   const heroPkx = colosseumPkx(heroXd), hero = hsd.parseModel(heroPkx), heroLayout = xdLayout(heroXd);
   if (heroLayout.count <= Math.max(SLOT_THROW, ...SNAG_SLOTS)) throw new Error('A battle model file isn\'t as expected.');
   if (!(cameraScale > 0.5 && cameraScale < 2.5)) throw new Error('A hero\'s height isn\'t as expected.');
@@ -473,6 +473,20 @@ function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1, cl
     const index = slotClip(xd, slot), timing = clipTiming(michaelDat, index), raw = hsd.parseClip(pkx, index);
     const source = withLimbsSet(michael, michaelRig, raw, { pins: sourcePins });
     let moved = field.fieldClip(michael, hero, fieldRig, source);
+    const idle = keepReadyStance && slot === 6 ? hsd.parseClip(heroPkx, slotClip(heroXd, 0)) : null;
+    const stance = idle ? hero.joints.map((_, j) => j).filter(j => j !== limbs.spine[0] && !isUnder(hero, j, limbs.spine[0])) : [];
+    function copyStance(clip, pose) {
+      const stride = clip.values.length / clip.samples;
+      for (let f = 0; f < clip.samples; f++) {
+        const frame = (f % pose.frames) * hero.joints.length * 9;
+        for (const j of stance) {
+          const start = frame + j * 9;
+          clip.values.set(pose.values.subarray(start, start + 9), f * stride + j * 9);
+        }
+      }
+    }
+    // Use the resolved pelvis position while fitting the hand and its ball to the shot.
+    if (idle) copyStance(moved, withLimbsSet(hero, heroRig, idle, { pins: true }));
     // the ball hand where Michael's ball is (scaled as the camera is), the Snag Ball held in its palm, the Poké Ball where
     // the hero's own throw holds it
     const reach = reachOf(ball), mBall = slotJoints(xd, slot)[held];
@@ -492,7 +506,10 @@ function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1, cl
     }
     const fitted = fitToKeys(hero, targeted, keyed, new Set(targeted.pinned));
     field.steadyTurns(fitted.values, fitted.samples, rest);
-    return { ...withBallJoint(hero, { ...fitted, keyed }, pointOf, michael, raw, mBall, { flies: slot === SLOT_THROW }), ...timing };
+    const clip = withBallJoint(hero, { ...fitted, keyed }, pointOf, michael, raw, mBall, { flies: slot === SLOT_THROW });
+    // Store the native leg keys and IK targets together so XD solves the same stance as in the idle.
+    if (idle) copyStance(clip, idle);
+    return { ...clip, ...timing };
   });
 
   // the model: the hero's own, its animation lists longer by the clips (each one's face as the hero's idle or throw has it)
