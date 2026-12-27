@@ -65,16 +65,19 @@ const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')
 
 // Writes `sprites` (pokemon-packs.js hdSprites) to `folder` for `game`, and removes the images there of sprites that
 // aren't. Returns { folder, written, kept, removed }, or { folder: null } when there are none.
-function writeFolder(folder, sprites, game) {
+function writeFolder(folder, sprites, game, progress = () => {}) {
   const known = readJson(path.join(folder, NAMES_FILE)), names = {}, wanted = new Map();
   for (const sprite of sprites) {
     // The low-resolution name can stay the same across a scale or source change.
     const hash = crypto.createHash('sha1').update(sprite.data);
     for (const bytes of [sprite.palette, sprite.png, sprite.shinyPng]) if (bytes) hash.update(bytes);
-    const key = [game, sprite.kind, sprite.scale, sprite.outline ? 'outline' : 'plain', hash.digest('hex')].join(':');
+    const key = ['v2', game, sprite.kind, sprite.scale, sprite.outline ? 'outline' : 'plain', hash.digest('hex')].join(':');
     const name = Object.hasOwn(known, key) ? known[key] : textureName(sprite, game);
+    // A single low-res texture can have several HD sources. Only the first
+    // source owns the output file, so never mark the others as cached.
+    if (!name || wanted.has(name + '.png')) continue;
     names[key] = name;
-    if (name && !wanted.has(`${name}.png`)) wanted.set(`${name}.png`, { sprite, cached: known[key] === name });
+    wanted.set(name + '.png', { sprite, cached: known[key] === name });
   }
   let written = 0, kept = 0, removed = 0;
   if (wanted.size) fs.mkdirSync(folder, { recursive: true });
@@ -85,6 +88,8 @@ function writeFolder(folder, sprites, game) {
     try { fs.rmSync(path.join(folder, file), { force: true }); removed++; } catch (_) { /* in use: it stays, unread */ }
   }
   const have = new Set(present);
+  const total = [...wanted].filter(([file, entry]) => !entry.cached || !have.has(file)).length;
+  if (total) progress(0, total);
   for (const [file, { sprite, cached }] of wanted) {
     if (cached && have.has(file)) { kept++; continue; }
     let image = sprite.image();
@@ -95,10 +100,28 @@ function writeFolder(folder, sprites, game) {
     fs.writeFileSync(part, png(image.width, image.height, image.rgba));
     fs.renameSync(part, target);
     written++;
+    progress(written, total);
   }
   if (!wanted.size && !present.some(file => /^tex1_/i.test(file))) return { folder: null, written, kept, removed };
   fs.writeFileSync(path.join(folder, NAMES_FILE), JSON.stringify(names));
   return { folder: wanted.size ? folder : null, written, kept, removed };
 }
 
-module.exports = { xdTexels, roundFace, textureName, writeFolder, NAMES_FILE };
+function writeInWorker(folder, inputs, game, progress = () => {}) {
+  const { Worker } = require('node:worker_threads');
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'hd-sprites-worker.js'), { workerData: { folder, inputs, game } });
+    let result;
+    worker.on('message', message => {
+      if (message.result) result = message.result;
+      else progress(message.done, message.total);
+    });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      if (code === 0 && result) resolve(result);
+      else reject(new Error('HD sprite worker exited without completing (code ' + code + ')'));
+    });
+  });
+}
+
+module.exports = { writeInWorker, xdTexels, roundFace, textureName, writeFolder, NAMES_FILE };

@@ -129,7 +129,8 @@ test('outlined models affect only later generations and keep XD frames separate'
     assets: { body: packs.spriteFile('body', HEADERS.body, body), face: packs.spriteFile('face', HEADERS.face, body) },
     icon: packs.boxIcon(body, body) }];
   const forms = [{ id: 25, form: 1, model: Buffer.alloc(0x100), body: packs.spriteFile('body', HEADERS.body, picture(100)) }];
-  const read = packs.hdSpriteReader(packs.compile({ pokemon, forms }));
+  const bytes = packs.compile({ pokemon, forms });
+  const read = options => packs.hdSprites(bytes, options);
   const xd = read({ game: 'xd' }).filter(s => s.kind === 'dance');
   assert.deepEqual(xd.map(s => [s.scale, s.outline]), [[4, true], [4, true]]);
   assert.deepEqual(read({ game: 'colosseum' }).filter(s => s.outline).map(s => [s.kind, s.scale]), [['body', 4]]);
@@ -143,5 +144,47 @@ test('outlined models affect only later generations and keep XD frames separate'
     assert.deepEqual(pixel(64, y + 3), [0, 0, 0, 255]);
     assert.deepEqual(pixel(64, y + 20), [255, 0, 0, 255]);
     assert.equal(pixel(64, y + 255)[3], 0);
+  }
+});
+
+test('only the source actually written owns a shared texture name', t => {
+  const folder = temp();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const data = Buffer.alloc(64 * 64 * 4);
+  const source = alpha => ({
+    kind: 'body', width: 64, height: 64, data, scale: 2, png: picture(128, alpha),
+    image: () => packs.decodePng(picture(128, alpha))
+  });
+  const a = source(120), b = source(240);
+  const write = sprites => hdSprites.writeFolder(folder, sprites, 'colosseum');
+  assert.equal(write([a, b]).written, 1);
+  assert.equal(write([a, b]).kept, 1);
+  assert.equal(write([b]).written, 1);
+  const file = path.join(folder, hdSprites.textureName(b, 'colosseum') + '.png');
+  assert.equal(packs.decodePng(fs.readFileSync(file)).rgba[3], 240);
+  assert.equal(write([b]).kept, 1);
+});
+
+test('worker preserves XD sheets, mirrored faces and Colosseum icons and reports cache misses', async t => {
+  const folder = temp();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const body = picture(128), shiny = picture(128, 120);
+  const bytes = packs.compile({ pokemon: [{ id: 474, generation: 4, base: { id: 25 }, name: 'TEST', row: Buffer.alloc(0x11c),
+    assets: { body: packs.spriteFile('body', HEADERS.body, body), face: packs.spriteFile('face', HEADERS.face, body, shiny, packs.threeDsFace) },
+    icon: packs.boxIcon(body, shiny) }] });
+  const inputs = packs.hdSpriteInputs(bytes);
+  for (const game of ['xd', 'colosseum']) {
+    const expected = path.join(folder, game + '-expected'), actual = path.join(folder, game);
+    const { written } = hdSprites.writeFolder(expected, packs.hdSprites(bytes, { game }), game);
+    const progress = [];
+    const run = () => hdSprites.writeInWorker(actual, inputs, game, (done, total) => progress.push([done, total]));
+    assert.equal((await run()).written, written);
+    assert.deepEqual(progress[0], [0, written]);
+    assert.deepEqual(progress.at(-1), [written, written]);
+    for (const file of fs.readdirSync(expected))
+      assert.deepEqual(fs.readFileSync(path.join(actual, file)), fs.readFileSync(path.join(expected, file)));
+    progress.length = 0;
+    assert.equal((await run()).kept, written);
+    assert.deepEqual(progress, []);
   }
 });

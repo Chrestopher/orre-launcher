@@ -331,23 +331,40 @@ const HD_SPRITES = new WeakMap();   // sprite file -> { kind, png, shinyPng, rea
 const HD_ICONS = new WeakMap();
 const SPRITES_IN = new WeakMap();   // compile's file -> the sprite files in it that HD_SPRITES has
 
-// Defer selecting the game and scale until the launch settings are final.
-function hdSpriteReader(bytes) {
-  // Retain only the sprite inputs, never the whole model pack between launches.
+// Keep only the inputs needed to render the sprites, never the model pack. Worker
+// messages can carry the source bytes but cannot carry functions or WeakMaps.
+function hdSpriteInputs(bytes) {
   const { files = [], laterBoxes = new Set() } = SPRITES_IN.get(bytes) || {};
-  return options => renderSprites(files, laterBoxes, options);
-}
-
-function hdSprites(bytes, options) { return hdSpriteReader(bytes)(options); }
-
-function renderSprites(files, laterBoxes, { game } = {}) {
-  const fit = (source, w, h) => source.width < w || source.height < h ? enlarge(source, w, h) : resize(source, w, h);
   return files.flatMap(file => {
     const outline = laterBoxes.has(file);
-    if (HD_ICONS.has(file)) return game === 'xd' && outline
-      ? danceSprites(file, HD_ICONS.get(file), HD_MOST, (png, w, h) => fit(decodePng(png), w, h)).map(sheet => ({ ...sheet, outline })) : [];
-    const { kind, png, shinyPng, read, scale: nativeScale } = HD_SPRITES.get(file), [w, h] = SPRITE_SIZE[kind];
-    if ((!outline && nativeScale < 2) || (game === 'xd' && kind === 'body')) return [];
+    if (HD_ICONS.has(file)) return outline ? [{ icon: file, source: HD_ICONS.get(file) }] : [];
+    const { read, ...source } = HD_SPRITES.get(file);
+    if (!outline && source.scale < 2) return [];
+    const reader = read === threeDsFace ? '3ds' : read === battleRevolutionFace ? 'pbr' : 'png';
+    return [{ file, outline, reader, ...source }];
+  });
+}
+
+function hdSprites(bytes, options) { return renderSprites(hdSpriteInputs(bytes), options); }
+
+// Worker threads receive Uint8Arrays for Buffers. Use views to avoid copying.
+function asBuffer(data) {
+  return data && Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+}
+
+function renderSprites(inputs, { game } = {}) {
+  const fit = (source, w, h) => source.width < w || source.height < h ? enlarge(source, w, h) : resize(source, w, h);
+  return inputs.flatMap(input => {
+    if (input.icon) {
+      if (game !== 'xd') return [];
+      const source = { ...input.source, files: input.source.files.map(asBuffer) };
+      return danceSprites(input.icon, source, HD_MOST, (png, w, h) => fit(decodePng(png), w, h))
+        .map(sheet => ({ ...sheet, outline: true }));
+    }
+    const { kind, outline, reader, scale: nativeScale } = input, [w, h] = SPRITE_SIZE[kind];
+    const file = asBuffer(input.file), png = asBuffer(input.png), shinyPng = asBuffer(input.shinyPng);
+    const read = reader === '3ds' ? threeDsFace : reader === 'pbr' ? battleRevolutionFace : decodePng;
+    if (game === 'xd' && kind === 'body') return [];
     const scale = outline ? HD_MOST : nativeScale;
     const width = file.readUInt16BE(0), height = file.readUInt16BE(2), data = file.subarray(SPRITE_HEAD);
     const image = () => {
@@ -1950,7 +1967,7 @@ function formNumber(folder, look) {
 }
 
 module.exports = { formNumber, DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
-  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, hdSpriteReader, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
+  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, hdSpriteInputs, renderSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
   exportSpec, packTables, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };

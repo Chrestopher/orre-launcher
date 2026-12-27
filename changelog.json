@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "HD textures now include 4× Gen 4–7 PC box icons with black outlines to match the original icons, including animated icons in XD.",
+      "HD textures now include 4× Gen 4–7 PC box icons with black outlines to match the original icons, including animated icons in XD. The launcher shows progress while preparing them and refreshes cached icons when their artwork changes.",
       "Fixed Doduo still looking striped with HD textures enabled in Colosseum and XD.",
       "Under Gameplay → Shiny and Shadow Pokémon, Colosseum can import XD Shadow animations from the disc you selected for Pokémon XD.",
       "Run Make 3DS Pokémon assets again to restore missing smoke puffs that left a frozen spike above Weezing’s smaller head.",
