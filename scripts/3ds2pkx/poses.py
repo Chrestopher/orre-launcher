@@ -5,14 +5,13 @@ usual view misses (such as Litwick) towards the viewer.
 
 `face` and `body` are the poses of the two pictures: (battle motion, frame, degrees turned, degrees tilted towards the
 viewer); no `body` is the face's. `crop` moves the face's frame (portrait.render); `mirror` draws the face the other way round.
-`head_only` hides separate body meshes behind the face, without changing the box picture.
 `eyes`, a (battle motion, frame), gives both pictures the eyes and mouth it has there, in place of their poses' own.
 Alternate forms (make_pack.make_forms) keep the usual picture, but for those in FORMS, by (number, form).
 """
 
 
-def _pose(face, body=None, crop=None, mirror=False, eyes=None, head_only=False):
-    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes, 'head_only': head_only}
+def _pose(face, body=None, crop=None, mirror=False, eyes=None):
+    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes}
 
 
 PICTURES = {
@@ -41,8 +40,6 @@ PICTURES = {
           _pose((16, 14, 0, 0), crop=(0.54, 0.01, 0.08))),
     604: (_pose((0, 0, 5, 5), crop=(1.5, 0.1, 0.05)),   # Eelektross
           _pose((12, 28, 10, 0), (8, 32, 0, 0), crop=(1.5, 0.1, 0.05))),
-    605: (_pose((0, 0, -20, -20), crop=(0.49, 0, 0.16), head_only=True),   # Elgyem
-          _pose((12, 12, 0, -20), crop=(0.61, 0.06, 0.15), head_only=True)),
     607: (_pose((0, 0, -70, 0), (0, 0, -60, 0), crop=(0.78, 0, 0.06)),   # Litwick
           _pose((16, 7, -60, 0), (16, 7, -55, 0), crop=(0.78, 0, 0.06), mirror=True)),
     618: (_pose((0, 0, -18, 60), (0, 0, -20, 60), crop=(0.6, 0, 0.16)),   # Stunfisk

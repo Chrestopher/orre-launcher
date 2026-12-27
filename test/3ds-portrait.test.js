@@ -14,25 +14,6 @@ function run(code) {
   return result.stdout.trim();
 }
 
-test('3DS pictures: head-only framing hides separate meshes only in the portrait', { skip: !python }, () => {
-  const draws = JSON.parse(run(`
-import json, portrait
-seen = []
-def draw(parts, size, window, **kwargs):
-    seen.append([p['name'] for p in parts])
-    return bytes(size * size * 4)
-portrait._draw = draw
-def part(name, weight):
-    return dict(name=name, vertices=[(0,0,0), (1,0,0), (0,1,0)], normals=[(0,0,1)]*3,
-                faces=[(0,1,2)], kind='opaque', head=[weight,0,0])
-body = part('body', 0)
-portrait.render([body, part('head', 1)], head_only=True)
-portrait.render([body], only='face', head_only=True)
-print(json.dumps(seen))
-`));
-  assert.deepEqual(draws, [['body', 'head'], ['head'], ['body']]);
-});
-
 test('3DS pictures: a cloud drawn by its far side shows around the body inside it, not over it (Gastly)', { skip: !python }, () => {
   const [middle, edge] = JSON.parse(run(`
 import json, portrait
@@ -240,7 +221,7 @@ const POSED = {
   36: [495, 500, 518, 571, 607, 618, 656, 700, 702, 727, 745, 778],
   37: [543, 591, 594, 626, 660, 691, 711, 733, 747, 748, 756, 795],
   38: [533, 544, 566, 602, 604, 631, 637, 646, 712, 713, 715, 797],
-  39: [551, 552, 605, 633, 643, 644],
+  39: [551, 552, 633, 643, 644],
 };
 
 test('3DS pictures: every Pokémon posed by hand is made again for players who have it already', { skip: !python }, () => {
