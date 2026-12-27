@@ -1,10 +1,10 @@
 {
-  "revision": 8,
+  "revision": 9,
   "projects": [
     {
       "id": "shadow-legacy",
       "repository": "https://git.softwareauralabs.com/chase/shadow-legacy.git",
-      "commit": "950f4b5b6ab2ba127b7925e05295903c1b301142",
+      "commit": "3fb33fd7f8dcea398e2ccb4769d1d5f0d03749d0",
       "engine": "xd",
       "enabled": true,
       "name": "Shadow Legacy",

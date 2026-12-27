@@ -1,6 +1,8 @@
 {
   "beta": {
     "launcher": [
+      "Fixed a Shadow Legacy crash when returning to the field after changing moves in the party menu following a battle.",
+      "Wild Pokémon and their names now appear where you encounter them on the roads to Pyrite Town, The Under and Agate Village in Shadow Legacy.",
       "Run Make 3DS Pokémon assets again to restore missing smoke puffs that left a frozen spike above Weezing’s smaller head.",
       "In Shadow Legacy, each Pokémon’s move menu now opens on its last confirmed move during battle.",
       "Orre Expanded can now build and play approved Colosseum campaigns using just your US Colosseum disc, with separate saves for each campaign.",
