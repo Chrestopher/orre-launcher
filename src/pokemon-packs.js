@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { enlarge, danceSprites } = require('./sprite-scale');
 const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
@@ -319,34 +320,43 @@ function spriteFile(kind, header, png, shinyPng = null, read = decodePng) {
   const shiny = kind === 'face' && shinyPng ? resize(read(shinyPng), width, height) : image;
   const file = Buffer.concat([header, encodeRgba8(kind === 'body' ? image : { width, height: height * 2, rgba: Buffer.concat([image.rgba, shiny.rgba]) })]);
   const scale = Math.min(HD_MOST, Math.floor(Math.min(source.width / width, source.height / height)));
-  if (scale >= 2) HD_SPRITES.set(file, { kind, png, shinyPng: kind === 'face' ? shinyPng : null, read, scale });
+  HD_SPRITES.set(file, { kind, png, shinyPng: kind === 'face' ? shinyPng : null, read, scale });
   return file;
 }
 
-// HD sprites: the game shows a sprite at the screen's size, so one made from a bigger picture (the 3DS converter's
-// 128x128 faces and bodies, a pack's own) looked soft, 42 pixels across stretched over a hundred or more. Each sprite
-// spriteFile makes from a picture at least twice its size remembers how to make itself again at a whole multiple of
-// its size, up to HD_MOST (3x for a 128x128 face, 2x for a body), and compile notes the ones it puts in the game's
-// file (hdSprites), for src/hd-sprites.js to write as HD textures named after them. Nothing is kept of the picture but
-// the PNG it came from, until it's wanted.
+// Keep the original PNGs until launch. Regular HD uses whole multiples that fit the
+// source. Gen 4–7 box icons always use 4×, including animated XD sheets.
 const HD_MOST = 4, SPRITE_HEAD = 0x80;   // (the disc's sprite headers are 0x80 bytes, readGameTables)
 const HD_SPRITES = new WeakMap();   // sprite file -> { kind, png, shinyPng, read, scale }
+const HD_ICONS = new WeakMap();
 const SPRITES_IN = new WeakMap();   // compile's file -> the sprite files in it that HD_SPRITES has
 
-// The sprites in compile's file (`bytes`) that can be HD: [{ kind ('face' or 'body'), width, height (the texture's,
-// 42x84 for a face), data (its texels as the game has them, RGBA8), scale, image() (the HD picture, RGBA, scale times
-// the texture's size) }].
-function hdSprites(bytes) {
-  return (SPRITES_IN.get(bytes) || []).map(file => {
-    const { kind, png, shinyPng, read, scale } = HD_SPRITES.get(file), [w, h] = SPRITE_SIZE[kind];
+// Defer selecting the game and scale until the launch settings are final.
+function hdSpriteReader(bytes) {
+  // Retain only the sprite inputs, never the whole model pack between launches.
+  const { files = [], laterBoxes = new Set() } = SPRITES_IN.get(bytes) || {};
+  return options => renderSprites(files, laterBoxes, options);
+}
+
+function hdSprites(bytes, options) { return hdSpriteReader(bytes)(options); }
+
+function renderSprites(files, laterBoxes, { game } = {}) {
+  const fit = (source, w, h) => source.width < w || source.height < h ? enlarge(source, w, h) : resize(source, w, h);
+  return files.flatMap(file => {
+    const outline = laterBoxes.has(file);
+    if (HD_ICONS.has(file)) return game === 'xd' && outline
+      ? danceSprites(file, HD_ICONS.get(file), HD_MOST, (png, w, h) => fit(decodePng(png), w, h)).map(sheet => ({ ...sheet, outline })) : [];
+    const { kind, png, shinyPng, read, scale: nativeScale } = HD_SPRITES.get(file), [w, h] = SPRITE_SIZE[kind];
+    if ((!outline && nativeScale < 2) || (game === 'xd' && kind === 'body')) return [];
+    const scale = outline ? HD_MOST : nativeScale;
     const width = file.readUInt16BE(0), height = file.readUInt16BE(2), data = file.subarray(SPRITE_HEAD);
     const image = () => {
-      const normal = resize(read(png), w * scale, h * scale);
+      const normal = fit(read(png), w * scale, h * scale);
       if (kind === 'body') return normal;
-      const shiny = shinyPng ? resize(read(shinyPng), w * scale, h * scale) : normal;
+      const shiny = shinyPng ? fit(read(shinyPng), w * scale, h * scale) : normal;
       return { width: w * scale, height: h * scale * 2, rgba: Buffer.concat([normal.rgba, shiny.rgba]) };
     };
-    return { kind, width, height, data, scale, image };
+    return [{ kind, width, height, data, scale, image, png, shinyPng, outline }];
   });
 }
 
@@ -439,7 +449,9 @@ function boxIcon(png, shinyPng = null) {
     }
     return { palette, indexes };
   };
-  return { width, height, images: [paletted(pictures[0]), pictures[1] ? paletted(pictures[1]) : null] };
+  const icon = { width, height, images: [paletted(pictures[0]), pictures[1] ? paletted(pictures[1]) : null] };
+  HD_ICONS.set(icon, { files: [png, shinyPng], width: normal.width, height: normal.height, left, top });
+  return icon;
 }
 // boxIcon, or none if the picture can't be read: the box then shows the Pokémon its looks stand in for
 function boxIconOrNone(png, shinyPng) {
@@ -917,13 +929,17 @@ function compile(contents) {
   const sprite = data => { if (data && HD_SPRITES.has(data)) hd.add(data); return data; };
   // a box icon's two images as ICON has them (normal, then shiny): u16 colours (0: none), u16 0, the colours (RGB5A3)
   // padded to 4, then the pixels' colours (a byte each) padded to 4
-  const iconImages = icon => icon.images.map(image => {
+  const iconImages = icon => {
+    if (HD_ICONS.has(icon)) hd.add(icon);
+    return icon.images.map(iconImage);
+  };
+  function iconImage(image) {
     if (!image) return Buffer.alloc(4);
     const palette = Buffer.alloc(4 + image.palette.length * 2);
     palette.writeUInt16BE(image.palette.length, 0);
     image.palette.forEach((v, i) => palette.writeUInt16BE(v, 4 + i * 2));
     return Buffer.concat([padded(palette), padded(image.indexes)]);
-  });
+  }
   if (pokemon.length) {
     const parts = [u32(pokemon.length)];
     for (const each of pokemon) {
@@ -1143,7 +1159,18 @@ function compile(contents) {
   const header = Buffer.alloc(16);
   header.writeUInt32BE(MAGIC, 0); header.writeUInt32BE(VERSION, 4); header.writeUInt32BE(chunks.length / 3, 8);
   const file = Buffer.concat([header, ...chunks]);
-  SPRITES_IN.set(file, [...hd]);
+  // Use generation metadata, since the games assign imported species non-national IDs.
+  const laterBoxes = new Set(), laterIds = new Set();
+  function rememberBox(entry) {
+    for (const picture of [entry.body, entry.bodyShiny, entry.icon]) if (picture) laterBoxes.add(picture);
+  }
+  for (const entry of pokemon) if (entry.generation >= 4 && !entry.doll) {
+    laterIds.add(entry.id);
+    rememberBox(entry.assets);
+    if (entry.icon) laterBoxes.add(entry.icon);
+  }
+  for (const entry of formBoxes) if (laterIds.has(entry.id)) rememberBox(entry);
+  SPRITES_IN.set(file, { files: [...hd], laterBoxes });
   return file;
 }
 
@@ -1923,7 +1950,7 @@ function formNumber(folder, look) {
 }
 
 module.exports = { formNumber, DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
-  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
+  decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, hdSpriteReader, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
   exportSpec, packTables, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };

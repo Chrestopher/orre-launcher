@@ -82,3 +82,66 @@ test('the folder keeps the file\'s images: made once, and an image of a sprite g
     assert.equal(round.rgba[(63 * 126 + 63) * 4 + 3], 255);
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
+
+test('the HD textures switch is the only box icon setting', () => {
+  const port = require('../src/port');
+  const html = fs.readFileSync(require.resolve('../src/index.html'), 'utf8');
+  assert.match(html, /id="textures" type="checkbox"/);
+  for (const key of ['romSprites', 'outlineBoxIcons', 'boxIconStyle', 'upscaleSprites', 'gen7BoxSprites']) {
+    assert.ok(!html.includes('id="' + key + '"'));
+    const settings = port.normalizeSettings({ textures: false, [key]: true });
+    assert.equal(settings.textures, false);
+    assert.ok(!(key in settings));
+  }
+});
+
+test('XD box sheets match the tiled animation and bob one native pixel per frame', () => {
+  const rgba = Buffer.alloc(64 * 64 * 4);
+  rgba.set([255, 0, 0, 255], (32 * 64 + 32) * 4);
+  const normal = png(64, 64, rgba);
+  rgba.set([0, 255, 0, 255], (32 * 64 + 32) * 4);
+  const icon = packs.boxIcon(normal, png(64, 64, rgba));
+  const bytes = packs.compile({ pokemon: [{ id: 474, generation: 5, base: { id: 25 }, name: 'TEST',
+    row: Buffer.alloc(0x11c), assets: {}, icon }] });
+  const sprites = packs.hdSprites(bytes, { game: 'xd' });
+  assert.equal(sprites.length, 2);
+  assert.notEqual(hdSprites.textureName(sprites[0], 'xd'), hdSprites.textureName(sprites[1], 'xd'));
+  const tiles = Buffer.alloc(64 * 192);
+  for (const y of [63, 126, 189]) tiles[((y >> 2) * 8 + 3) * 32 + (y & 3) * 8 + 7] = 1;
+  assert.deepEqual(sprites[0].data, tiles);
+  for (const [i, sprite] of sprites.entries()) {
+    const { width, height, rgba } = sprite.image();
+    assert.deepEqual([width, height], [256, 768]);
+    for (const y of [63, 126, 189]) {
+      const pos = ((y * 4 + 1) * width + 31 * 4 + 1) * 4;
+      assert.equal(rgba[pos + i], 255);
+      assert.ok(rgba[pos + 3] > 0);
+      assert.equal(rgba[pos - 4 * width * 4 + 3], 0);
+    }
+  }
+});
+
+test('outlined models affect only later generations and keep XD frames separate', t => {
+  const folder = temp();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const body = picture(128);
+  const pokemon = [{ id: 474, generation: 4, base: { id: 25 }, name: 'TEST', row: Buffer.alloc(0x11c),
+    assets: { body: packs.spriteFile('body', HEADERS.body, body), face: packs.spriteFile('face', HEADERS.face, body) },
+    icon: packs.boxIcon(body, body) }];
+  const forms = [{ id: 25, form: 1, model: Buffer.alloc(0x100), body: packs.spriteFile('body', HEADERS.body, picture(100)) }];
+  const read = packs.hdSpriteReader(packs.compile({ pokemon, forms }));
+  const xd = read({ game: 'xd' }).filter(s => s.kind === 'dance');
+  assert.deepEqual(xd.map(s => [s.scale, s.outline]), [[4, true], [4, true]]);
+  assert.deepEqual(read({ game: 'colosseum' }).filter(s => s.outline).map(s => [s.kind, s.scale]), [['body', 4]]);
+  const plain = xd.map(s => ({ ...s, outline: false }));
+  hdSprites.writeFolder(folder, plain, 'xd');
+  assert.equal(hdSprites.writeFolder(folder, xd, 'xd').written, 1);
+  const image = packs.decodePng(fs.readFileSync(path.join(folder, hdSprites.textureName(xd[0], 'xd') + '.png')));
+  const pixel = (x, y) => [...image.rgba.subarray((y * 256 + x) * 4, (y * 256 + x + 1) * 4)];
+  for (const y of [0, 256, 512]) {
+    assert.equal(pixel(64, y)[3], 0);
+    assert.deepEqual(pixel(64, y + 3), [0, 0, 0, 255]);
+    assert.deepEqual(pixel(64, y + 20), [255, 0, 0, 255]);
+    assert.equal(pixel(64, y + 255)[3], 0);
+  }
+});

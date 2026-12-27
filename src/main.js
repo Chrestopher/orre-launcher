@@ -1924,7 +1924,7 @@ const packsSprites = new Map();
 function writePacksFile(file, contents) {
   const limit = port.packsFileLimit(config.repo), mb = bytes => `${Math.ceil(bytes / 1e6)} MB`;
   const { bytes, looks, withLooks } = pokemonPacks.compileWithin(contents, limit);
-  packsSprites.set(file, pokemonPacks.hdSprites(bytes));
+  packsSprites.set(file, pokemonPacks.hdSpriteReader(bytes));
   if (withLooks) log(`Replace all models is left out of this game: with it, the game's Pokémon would come to ${mb(withLooks)}, more than the ${mb(limit)} the game can read. The game's own Pokémon look as on the disc.`);
   if (bytes.length > limit) {
     const error = new Error(`The Pokémon for this game come to ${mb(bytes.length)}, more than the ${mb(limit)} the game can read, so it wasn't started: without them, your saved Pokémon would forget their later generations' moves. Turn off a generation's Pokémon or some Pokémon packs, then play again.`);
@@ -1949,7 +1949,7 @@ function writePacksFile(file, contents) {
 // as sharp as the game's own size.
 function makeHdSprites(packsFile, folder, game) {
   try {
-    const made = hdSprites.writeFolder(folder, packsSprites.get(packsFile) || [], game);
+    const made = hdSprites.writeFolder(folder, packsSprites.get(packsFile)?.({ game }) || [], game);
     if (made.written) log(`HD textures: ${made.written} battle faces and sprites of later generations' and packs' Pokémon made sharper for the game.`);
     return made.folder;
   } catch (error) {
