@@ -452,3 +452,19 @@ test('each game has its own HD texture pack: Colosseum its pinned one, XD its ow
   assert.equal(port.pbrTexturesInstalled(pbrWork), true, 'and still counts as installed');
   assert.deepEqual(port.dropLeftOutPbrTextures(pbrWork), [], 'once removed, nothing to do');
 });
+
+test('Doduo’s striped body texture is removed from both base HD packs as well as Battle Revolution', t => {
+  const body = 'tex1_128x16_35b0a39ad3a81354_4.png';
+  assert.ok(port.PBR_TEXTURE_PACK.leaveOut.includes(body));
+  for (const id of ['colosseum', 'xd']) {
+    const root = temporary(t);
+    const pack = port.texturePack(id);
+    const folder = path.join(port.texturePackDirectory(root), pack.folder);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, '.release'), JSON.stringify({ sha256: pack.sha256, patch: pack.patch.sha256 }));
+    fs.writeFileSync(path.join(folder, body), 'png');
+    assert.deepEqual(port.dropLeftOutTextures(root, id), [body], id);
+    assert.equal(fs.existsSync(path.join(folder, body)), false);
+    assert.equal(port.texturePackInstalled(root, id), true);
+  }
+});
