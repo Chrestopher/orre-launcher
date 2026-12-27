@@ -2295,7 +2295,7 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
 
 
 def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, portrait_cache=None,
-               pose=None, faces=(), eyes=None, crop=None, mirror=False, only=None):
+               pose=None, faces=(), eyes=None, crop=None, mirror=False, only=None, head_only=False):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries.
     `pose`: (battle motion, frame, degrees turned, degrees tilted towards the viewer) to draw it in instead, with the
@@ -2496,7 +2496,7 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
     layout = portrait_cache.setdefault('layout', {}) if portrait_cache is not None else None
     turned, tilted = pose[2:] if pose is not None else (0.0, 0.0)
     return portrait.render(parts, has_head=has_head, layout_cache=layout, turned=turned, tilted=tilted, crop=crop, mirror=mirror,
-                           only=only)
+                           only=only, head_only=head_only)
 
 
 def _pictured_names(hidden, parsed_motions, pose_motions):
@@ -2511,7 +2511,7 @@ def _menu_pictures(draw, posed, portrait_cache, log):
     if posed:   # (without the cache, which is the usual pose's)
         try:
             body, face = draw(pose=posed['face'], crop=posed['crop'], mirror=posed['mirror'], eyes=posed['eyes'],
-                              only='face' if posed['body'] else None)
+                              head_only=posed['head_only'], only='face' if posed['body'] else None)
             if posed['body']:
                 body = draw(pose=posed['body'], eyes=posed['eyes'], only='body')[0]
             return {'body': body, 'face': face}

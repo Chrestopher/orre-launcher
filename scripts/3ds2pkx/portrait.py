@@ -678,7 +678,7 @@ def _unblocked(parts, eyes, window):
     return out, hidden_map
 
 
-def render(parts, has_head=True, layout_cache=None, turned=0.0, tilted=0.0, crop=None, mirror=False, only=None):
+def render(parts, has_head=True, layout_cache=None, turned=0.0, tilted=0.0, crop=None, mirror=False, only=None, head_only=False):
     """(body PNG, face PNG) of the model's parts; `only` ('body' or 'face') draws just that one, None for the other.
 
     If `layout_cache` is a dict, view-space vertices/normals, camera windows, and limb-unblocking
@@ -747,6 +747,9 @@ def render(parts, has_head=True, layout_cache=None, turned=0.0, tilted=0.0, crop
         body = gftexture.encode_png(BODY, BODY, bytes(body))
     if only == 'body':
         return body, None
+    if head_only:
+        # Keep whole meshes attached to the head so the crop never cuts through a triangle.
+        face_parts = [p for p in face_parts if max(p['head'], default=0) >= 0.5] or face_parts
     face = _down(_draw(face_parts, FACE * SUPER, face_window), FACE * SUPER, SUPER, background=(0, 0, 0))
     if mirror:
         face = b''.join(face[i:i + 4] for row in range(0, len(face), FACE * 4) for i in range(row + FACE * 4 - 4, row - 1, -4))

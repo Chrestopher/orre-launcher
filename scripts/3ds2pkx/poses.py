@@ -5,13 +5,14 @@ usual view misses (such as Litwick) towards the viewer.
 
 `face` and `body` are the poses of the two pictures: (battle motion, frame, degrees turned, degrees tilted towards the
 viewer); no `body` is the face's. `crop` moves the face's frame (portrait.render); `mirror` draws the face the other way round.
+`head_only` hides separate body meshes behind the face, without changing the box picture.
 `eyes`, a (battle motion, frame), gives both pictures the eyes and mouth it has there, in place of their poses' own.
 Alternate forms (make_pack.make_forms) keep the usual picture, but for those in FORMS, by (number, form).
 """
 
 
-def _pose(face, body=None, crop=None, mirror=False, eyes=None):
-    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes}
+def _pose(face, body=None, crop=None, mirror=False, eyes=None, head_only=False):
+    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes, 'head_only': head_only}
 
 
 PICTURES = {
@@ -25,6 +26,10 @@ PICTURES = {
           _pose((3, 9, 0, 0), crop=(1.1, 0, 0))),
     544: (_pose((0, 0, 45, -10), crop=(1.1, 0, 0)),   # Whirlipede
           _pose((12, 12, 45, 0), crop=(1.1, 0, 0))),
+    551: (_pose((0, 0, -4, 0), crop=(0.92, -0.05, 0)),   # Sandile
+          _pose((12, 12, 0, -20), crop=(1.08, 0, 0))),
+    552: (_pose((0, 0, -12, -15), crop=(1.1, 0, 0)),   # Krokorok
+          _pose((12, 12, 5, 0), crop=(1.08, 0, 0))),
     566: (_pose((0, 0, 35, -10), crop=(1.1, 0.03, 0)),   # Archen
           _pose((12, 27, 0, 0), (3, 10, 10, 0), crop=(1.1, 0, 0))),
     571: (None, _pose((12, 12, 0, 0), (16, 12, 0, 0))),   # Zoroark
@@ -36,6 +41,8 @@ PICTURES = {
           _pose((16, 14, 0, 0), crop=(0.54, 0.01, 0.08))),
     604: (_pose((0, 0, 5, 5), crop=(1.5, 0.1, 0.05)),   # Eelektross
           _pose((12, 28, 10, 0), (8, 32, 0, 0), crop=(1.5, 0.1, 0.05))),
+    605: (_pose((0, 0, -20, -20), crop=(0.49, 0, 0.16), head_only=True),   # Elgyem
+          _pose((12, 12, 0, -20), crop=(0.61, 0.06, 0.15), head_only=True)),
     607: (_pose((0, 0, -70, 0), (0, 0, -60, 0), crop=(0.78, 0, 0.06)),   # Litwick
           _pose((16, 7, -60, 0), (16, 7, -55, 0), crop=(0.78, 0, 0.06), mirror=True)),
     618: (_pose((0, 0, -18, 60), (0, 0, -20, 60), crop=(0.6, 0, 0.16)),   # Stunfisk
@@ -44,8 +51,15 @@ PICTURES = {
           _pose((3, 7, 0, 0), crop=(0.95, 0, 0))),
     631: (_pose((0, 0, 20, -12), crop=(1.3, -0.05, -0.05)),   # Heatmor
           _pose((1, 36, 0, -25), (1, 38, 20, -12), crop=(1.15, 0.17, -0.14), eyes=(8, 25))),
+    633: (_pose((0, 0, 0, 0), (12, 22, 4, -10), crop=(0.6, 0.08, -0.2)),   # Deino
+          _pose((3, 9, 5, -12), (17, 18, -15, -10), crop=(0.86, 0.06, 0.02))),
     637: (_pose((0, 0, -10, -20), (0, 0, 0, 0), crop=(1.15, 0, 0.05)),   # Volcarona
           _pose((17, 42, -20, -15), (13, 36, -15, -15), crop=(1.15, 0, 0.05))),
+    # Reshiram's outstretched wings shrink its body in the square box icon. Use frames mid-wingbeat.
+    643: (_pose((0, 0, 20, -15), (8, 27, -26, -16), crop=(1.3, -0.04, 0.08)),
+          _pose((0, 0, -10, -35), (8, 28, -34, -18), crop=(1.25, 0, 0.1))),
+    644: (_pose((0, 0, 0, 0), (0, 0, 14, -12), crop=(1.13, -0.04, 0.11)),   # Zekrom
+          _pose((0, 0, 20, -15), (12, 24, 0, -12), crop=(1.22, -0.04, 0.06))),
     646: (_pose((0, 0, -5, -15), (0, 0, 15, -15), crop=(1.5, 0, 0.15)),   # Kyurem
           _pose((0, 0, -28, -30), (8, 64, 0, 0), crop=(1.35, 0, 0.08))),
     656: (None, _pose((16, 7, 0, 0))),      # Froakie
