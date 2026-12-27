@@ -294,6 +294,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // unless turned on.
     shadowAura: Boolean(input.shadowAura),
     xdShadowMoves: input.xdShadowMoves === true,
+    xdShadowAnimations: input.xdShadowAnimations === true,
     xdShadowDamage: input.xdShadowDamage === true,
     // Every Pokémon's battle model is drawn at the size its personality gives it, in both games, Microscopic to Gigantic
     // (host/pokemonsize.c). Off unless turned on.
@@ -533,7 +534,7 @@ const FEATURE_ENVIRONMENT = {
   battleLighting: ['COLO_BATTLE_LIGHT'],
   santaHats: ['COLO_SANTA_HATS'],
   shadowAura: ['COLO_SHADOW_AURA'],
-  xdShadowMoves: ['COLO_XD_SHADOW_MOVES', 'COLO_XD_SHADOW_DAMAGE'],
+  xdShadowMoves: ['COLO_XD_SHADOW_MOVES', 'COLO_XD_SHADOW_ANIMATIONS', 'COLO_XD_SHADOW_DAMAGE'],
   pokemonSizes: ['COLO_POKEMON_SIZES'],
   follower: ['COLO_FOLLOWER', 'COLO_POKEMON_WALKS'],
   muteAlarm: ['COLO_MUTE_ALARM'],
@@ -550,7 +551,7 @@ const FEATURE_ENVIRONMENT = {
 // What the game reads when it starts, as run.sh and run.cmd set it up. `customTextures` is the custom
 // textures folder, for playing (texturePackFolders). `game` is which game (games.js): its renderer, display
 // and input settings are every game's, the rest only where the game has that feature.
-function buildEnvironment(settings, disc, root, { customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
+function buildEnvironment(settings, disc, root, { shadowAnimations = null, customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
   spread = false, fullBand = false, game = games.DEFAULT } = {}) {
   if (!root) throw new Error('The port folder is required to configure texture packs.');
   const env = {
@@ -636,6 +637,8 @@ function buildEnvironment(settings, disc, root, { customTextures = null, pbrText
   // Said either way: unset is off in the game, but was on in the games Beta built before it changed.
   env.COLO_SHADOW_AURA = settings.shadowAura ? '1' : '0';
   env.COLO_XD_SHADOW_MOVES = settings.xdShadowMoves ? '1' : '0';
+  if (settings.xdShadowMoves && settings.xdShadowAnimations && shadowAnimations) env.COLO_XD_SHADOW_ANIMATIONS = shadowAnimations;
+  else delete env.COLO_XD_SHADOW_ANIMATIONS;
   env.COLO_XD_SHADOW_DAMAGE = settings.xdShadowMoves && settings.xdShadowDamage ? '1' : '0';
   if (settings.pokemonSizes) env.COLO_POKEMON_SIZES = '1';
   if (settings.pokemonFollow) env.COLO_FOLLOWER = '1';

@@ -3204,6 +3204,8 @@ async function playGame(installation = null, battle = null, { restarted = false 
   fs.mkdirSync(cacheFolder, { recursive: true });
   const languageEnv = supports('languagePacks')
     ? await languagePacks.playEnvironment(settings, languageFolder(), { rom, game: chosen.id, cacheFolder, battle: Boolean(battle) }) : {};
+  const shadowAnimations = !battle && chosen.id === 'colosseum' && settings.xdShadowMoves && settings.xdShadowAnimations
+    ? require('./xd-shadow-animations').prepare(games.allFields(config).xd?.rom, cacheFolder, log) : null;
   const { file: packsFile, own: packPokemon } = preparePlayPacks(rom, cacheFolder, battle, settings);
   // its Pokémon's faces and sprites in HD, with the HD textures on
   const spriteFolder = packsFile && settings.textures && supports('hdTextures') ? makeHdSprites(packsFile, path.join(cacheFolder, `hd-sprites-${chosen.id}`), chosen.id) : null;
@@ -3241,7 +3243,7 @@ async function playGame(installation = null, battle = null, { restarted = false 
   if (before) throw heldGameError(before, battle || playingTogether ? null : installation && installation === config.previousInstall ? 'playPrevious' : 'play');
   if (!battle) closeAdoptLink();
   const storyLink = !battle ? await openStoryLink(chosen.id) : null;
-  const playEnv = { ...port.buildEnvironment(settings, rom, root, { customTextures: customTextureDirectory(), pbrTextures: pbrTextureFolder(settings), usumTextures: usumTextureFolder(settings),
+  const playEnv = { ...port.buildEnvironment(settings, rom, root, { shadowAnimations, customTextures: customTextureDirectory(), pbrTextures: pbrTextureFolder(settings), usumTextures: usumTextureFolder(settings),
     ...randomizerCapabilities(root, true, packPokemon > 0), game: chosen.id }),
     ...saves.gameDataEnvironment(), ...bindingsEnvironment(settings),
     ...languageEnv,

@@ -1125,3 +1125,47 @@ test('XD Shadow damage follows the parent switch without losing the preference',
     assert.equal(port.buildEnvironment(settings, 'disc', '/port', { game: 'xd' }).COLO_XD_SHADOW_DAMAGE, undefined);
   }
 });
+
+test('XD Shadow animations need a converted pack, the parent switch and Colosseum, independently of damage', () => {
+  const key = 'COLO_XD_SHADOW_ANIMATIONS';
+  for (const xdShadowMoves of [true, false]) for (const xdShadowAnimations of [true, false, undefined]) {
+    for (const xdShadowDamage of [true, false]) {
+      const settings = port.normalizeSettings({ xdShadowMoves, xdShadowAnimations, xdShadowDamage });
+      assert.equal(settings.xdShadowAnimations, Boolean(xdShadowAnimations));
+      const env = (game, shadowAnimations) => port.buildEnvironment(settings, 'disc', '/port', { game, shadowAnimations });
+      assert.equal(env('colosseum', 'effects.bin')[key], xdShadowMoves && xdShadowAnimations ? 'effects.bin' : undefined);
+      assert.equal(env('colosseum', null)[key], undefined);
+      assert.equal(env('xd', 'effects.bin')[key], undefined);
+    }
+  }
+});
+
+test('XD Shadow animations fall back when the disc is missing, wrong or incomplete', t => {
+  const animations = require('../src/xd-shadow-animations');
+  const folder = temporary(t), logs = [];
+  assert.equal(animations.prepare('', folder, note => logs.push(note)), null);
+  assert.equal(animations.prepare(path.join(folder, 'missing.iso'), folder, note => logs.push(note)), null);
+  assert.equal(logs.length, 2);
+  assert.throws(() => animations.pack({ gameId: 'GC6E01' }), /North American/);
+  assert.throws(() => animations.pack({ gameId: 'GXXE01', file: () => Buffer.alloc(0) }), /original disc/);
+  assert.deepEqual(fs.readdirSync(folder), []);
+});
+
+test('the XD disc converts to the 36 aligned WZX entries expected by Colosseum', { skip: !process.env.TEST_XD_DISC }, t => {
+  const animations = require('../src/xd-shadow-animations');
+  const file = animations.prepare(process.env.TEST_XD_DISC, temporary(t), message => assert.fail(message));
+  const data = fs.readFileSync(file);
+  assert.equal(data.toString('ascii', 0, 4), 'XWZ1');
+  assert.equal(data.length, 7422240);
+  let previous = 0;
+  for (let i = 0; i < 36; i++) {
+    const offset = data.readUInt32BE(4 + 4 * i);
+    assert.ok(offset > previous && offset % 32 === 0 && offset + 160 <= data.length);
+    assert.equal(data.readUInt32BE(offset + 104), 2);
+    assert.ok(data.readUInt32BE(offset + 116) > 1);
+    previous = offset;
+  }
+  let hash = 2166136261;
+  for (const byte of data) hash = Math.imul(hash ^ byte, 16777619);
+  assert.equal(hash >>> 0, 0x7e41d5a7);
+});
