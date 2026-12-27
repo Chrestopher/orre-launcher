@@ -2115,6 +2115,7 @@ function preparePlayPacks(rom, folder, battle = null, settings = config.settings
 let pokedexTextures = { key: null, index: new Map() };
 function pokedexTextureIndex(fresh = false) {
   const settings = { ...config.settings, textures: Boolean(config.repo && config.settings.textures && port.texturePackInstalled(config.repo, config.game)) };
+  if (settings.textures) port.dropLeftOutTextures(config.repo, config.game);
   if (pbrTexturesWanted(settings)) port.dropLeftOutPbrTextures(pbrWork());
   const folders = port.texturePackFolders(settings, config.repo, customTextureDirectory(), pbrTextureFolder(), usumTextureFolder()), key = folders.join('\n');
   if (fresh || key !== pokedexTextures.key) pokedexTextures = { key, index: texturePackLookup.indexFolders(folders) };

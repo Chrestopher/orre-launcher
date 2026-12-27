@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed Doduo still looking striped with HD textures enabled in Colosseum and XD.",
       "Under Gameplay → Shiny and Shadow Pokémon, Colosseum can import XD Shadow animations from the disc you selected for Pokémon XD.",
       "Run Make 3DS Pokémon assets again to restore missing smoke puffs that left a frozen spike above Weezing’s smaller head.",
       "Under Gameplay → Shiny and Shadow Pokémon, turn on XD Shadow moves and optionally use XD’s damage rules in Colosseum.",
