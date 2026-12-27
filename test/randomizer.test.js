@@ -210,6 +210,25 @@ test('a run has Generation 4 Pokémon when they are added and the game knows the
   assert.equal(randomizer.environmentValue(on(only4), { laterGenerations: true }), 'C0FFEE11:19:7');
 });
 
+test('new Similar strength runs use the full range in both games without changing older saves', () => {
+  const caps = { spread: true, fullBand: true };
+  const run = randomizer.plannedRun(on(), caps);
+  assert.deepEqual(run, { seed: 'C0FFEE11', options: 1555, generations: 7 });
+  for (const game of ['colosseum', 'xd']) {
+    const env = port.buildEnvironment(port.normalizeSettings(on()), 'disc', '/port', { ...caps, game });
+    assert.equal(env.COLO_RANDOMIZER, 'C0FFEE11:1555:7');
+  }
+  assert.equal(randomizer.environmentValue(on({ randomizerSimilar: false }), caps), 'C0FFEE11:3:7');
+  const old = randomizer.plannedRun(on(), { spread: true });
+  assert.equal(randomizer.runsEqual(old, run), true);
+  assert.equal(randomizer.spoilerMatches('seed C0FFEE11 options 531 generations 7', run), false);
+  const plain = Buffer.alloc(32);
+  for (const stamp of [old, run]) {
+    randomizer.writeStamp(plain, 0, stamp);
+    assert.deepEqual(randomizer.runOf(plain, 0), stamp);
+  }
+});
+
 test('similar strength spreads its picks when the game knows how, and only with similar strength on', () => {
   assert.equal(randomizer.SPREAD, 512);
   assert.equal(randomizer.environmentValue(on(), { spread: true }), 'C0FFEE11:531:7');
@@ -514,4 +533,28 @@ test('applyRunToSave works on XD saves (enable, update to Gen 5+6, revert) and f
   assert.deepEqual(randomizer.readSave(folder, 'xd'), { exists: true, run: null });
   pack = xdSave.newestPack(fs.readFileSync(path.join(folder, 'PokemonXD.dat'))).plain;
   assert.equal(pack.readUInt16BE(xdSave.sectionAt(pack, 'darkPokemon') + 1 * 0x48 + 0x1a), 418);
+});
+
+test('spoilerData parses starters, gifts, shadows and extra shadows with snagged flags', () => {
+  const raw = [
+    'seed 1234ABCD options 15 generations 7',
+    'starter 196 25',
+    'gift 311 133',
+    'shadow 1 296 150 snagged',
+    'shadow 2 153 249',
+    'extra 1 25 25 snagged'
+  ].join('\n');
+  const species = [
+    { national: 25, name: 'Pikachu' }, { national: 133, name: 'Eevee' }, { national: 150, name: 'Mewtwo' },
+    { national: 153, name: 'Bayleef' }, { national: 196, name: 'Espeon' }, { national: 249, name: 'Lugia' },
+    { national: 296, name: 'Makuhita' }, { national: 311, name: 'Plusle' }
+  ];
+  const data = randomizer.spoilerData(raw, species, [], 'colosseum');
+  assert.equal(data.seed, '1234ABCD');
+  assert.equal(data.sections.length, 4);
+  assert.deepEqual(data.sections[0].items[0], { was: 196, now: 25, wasName: 'Espeon', nowName: 'Pikachu', snagged: false });
+  assert.equal(data.sections[2].items[0].snagged, true);
+  assert.equal(data.sections[2].items[1].snagged, false);
+  assert.equal(data.sections[3].items[0].same, true);
+  assert.equal(data.sections[3].items[0].snagged, true);
 });

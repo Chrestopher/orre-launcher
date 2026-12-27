@@ -23,6 +23,8 @@ const BASE_FORMS = 256;
 // stats, widened only when too few are), so a run of few generations doesn't give the same few Pokémon to most trainers.
 // Sent with similar strength whenever the game knows it; not a setting of its own.
 const SPREAD = 512;
+// New runs draw from every eligible match. Older saves keep the 24 closest and their old rolls.
+const FULL_BAND = 1024;
 // A pack's own Pokémon in the game's spoiler log: this much past its place in the species table, as it may share its base's number.
 const PACK_SPECIES = 0x10000;
 const GENERATIONS = { randomizerGen1: 1, randomizerGen2: 2, randomizerGen3: 4, randomizerGen4: 8, randomizerGen5: 16, randomizerGen6: 32, randomizerGen7: 64 };
@@ -105,9 +107,12 @@ const hasGen7 = (settings, gen7Randomizer) => Boolean(settings.randomizerGen7 &&
 // as it is when a pack is added later. noRepeats and baseForms: the game knows those options (a game before them would
 // keep only the first eight bits). spread: the game spreads similar strength's choices (SPREAD); a save keeps how its
 // run was made.
-function plannedRun(settings, { laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false, spread = false } = {}) {
+function plannedRun(settings, { laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false, spread = false, fullBand = false } = {}) {
   let options = flags(settings, OPTIONS) & (packPokemon ? ~0 : ~PACKS) & (noRepeats ? ~0 : ~NO_REPEATS) & (baseForms ? ~0 : ~BASE_FORMS);
-  if (spread && (options & OPTIONS.randomizerSimilar)) options |= SPREAD;
+  if (options & OPTIONS.randomizerSimilar) {
+    if (fullBand) options |= SPREAD | FULL_BAND;
+    else if (spread) options |= SPREAD;
+  }
   if (!settings.randomizer || !settings.randomizerSeed || !(options & PARTS)) return null;
   const mask = GAME_GENERATIONS | (hasGen4(settings, laterGenerations) ? GEN4 : 0) | (hasGen56(settings, gen6Randomizer) ? GEN56 : 0) | (hasGen7(settings, gen7Randomizer) ? GEN7 : 0);
   let generations = flags(settings, GENERATIONS) & mask;
@@ -121,12 +126,12 @@ function environmentValue(settings, capabilities = {}) {
   return run ? `${run.seed}:${run.options}:${run.generations}` : null;
 }
 
-// Whether two runs have the same seed, visible switches and generations (SPREAD is an internal choice-distribution flag,
-// not a player-facing switch).
+// Upgrading the picker alone should never prompt the player to change their save.
 function runsEqual(a, b) {
   if (!a && !b) return true;
   if (!a || !b) return false;
-  return a.seed === b.seed && (a.options & ~SPREAD) === (b.options & ~SPREAD) && a.generations === b.generations;
+  const visible = ~(SPREAD | FULL_BAND);
+  return a.seed === b.seed && (a.options & visible) === (b.options & visible) && a.generations === b.generations;
 }
 
 // The run a save's unscrambled slot holds, or null for the normal game. at: where the stamp is (XD's moves).
@@ -197,6 +202,31 @@ const SPOILER_TEXT = {
 // left out: thousands of lines, and each trainer's turn to surprise (in XD a row is its deck's kind * 4096 plus its
 // row, which says nothing to a player either). species are named by their National Pokédex
 // numbers, and packs (Pokémon packs' own, { packId, name }) by their places in the species table.
+function spoilerData(raw, species, packs = [], gameId = 'colosseum') {
+  const words = SPOILER_TEXT[gameId] || SPOILER_TEXT.colosseum;
+  const nameOf = number => number >= PACK_SPECIES
+    ? packs.find(entry => entry.packId === number - PACK_SPECIES)?.name || 'a Pokémon of a pack that isn\'t here now'
+    : species.find(entry => entry.national === number)?.name || `#${number}`;
+  const lines = String(raw).trim().split('\n'), [, seed] = (lines[0] || '').split(' ');
+  const rows = lines.map(line => line.split(' '));
+  const sections = [];
+  const push = (id, title, kind, map) => {
+    const items = rows.filter(parts => parts[0] === kind).map(map);
+    if (items.length) sections.push({ id, title, items });
+  };
+  const swap = ([, was, now]) => ({ was: Number(was), now: Number(now), wasName: nameOf(Number(was)), nowName: nameOf(Number(now)), snagged: false });
+  push('starters', words.starters, 'starter', swap);
+  push('gifts', words.gifts, 'gift', swap);
+  push('shadows', 'Shadow Pokémon', 'shadow', ([, id, was, now, mark]) => ({
+    id: Number(id), was: Number(was), now: Number(now), wasName: nameOf(Number(was)), nowName: nameOf(Number(now)), snagged: mark === 'snagged'
+  }));
+  push('extra', 'Extra Shadow Pokémon', 'extra', ([, id, was, now, mark]) => ({
+    id: Number(id), was: Number(was), now: Number(now), wasName: nameOf(Number(was)), nowName: nameOf(Number(now)),
+    same: was === now, snagged: mark === 'snagged'
+  }));
+  return { title: words.title, seed: seed || '', game: gameId, sections };
+}
+
 function spoilerText(raw, species, packs = [], gameId = 'colosseum') {
   const words = SPOILER_TEXT[gameId] || SPOILER_TEXT.colosseum;
   const nameOf = number => number >= PACK_SPECIES
@@ -359,4 +389,4 @@ function applyRunToSave(saveDirectory, run, { gameId = 'colosseum', backups = sa
   return { ...result, backup: backup.directory || null };
 }
 
-module.exports = { OPTIONS, GENERATIONS, PACKS, NO_REPEATS, BASE_FORMS, SPREAD, SPOILER_FILE, FROZEN_MARK, hasGen4, hasGen56, hasGen7, newSeed, normalizeSeed, normalize, plannedRun, environmentValue, runsEqual, runOf, writeStamp, readSave, createSaveReader, spoilerText, spoilerHeader, spoilerSeed, spoilerMatches, parseSpoilerShadows, runSummary, applyRunToSave };
+module.exports = { OPTIONS, GENERATIONS, PACKS, NO_REPEATS, BASE_FORMS, SPREAD, FULL_BAND, SPOILER_FILE, FROZEN_MARK, hasGen4, hasGen56, hasGen7, newSeed, normalizeSeed, normalize, plannedRun, environmentValue, runsEqual, runOf, writeStamp, readSave, createSaveReader, spoilerData, spoilerText, spoilerHeader, spoilerSeed, spoilerMatches, parseSpoilerShadows, runSummary, applyRunToSave };

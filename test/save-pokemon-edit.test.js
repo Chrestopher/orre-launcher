@@ -10,9 +10,11 @@ const pcBoxes = require('../src/pc-boxes');
 const xdSave = require('../src/xd-save');
 const sp = require('../src/save-pokemon');
 const edit = require('../src/save-pokemon-edit');
+const saveItems = require('../src/save-items');
 const teamSets = require('../src/team-sets');
 const saveImport = require('../src/save-import');
 const tradeConvert = require('../src/trade-convert');
+const pokemonSize = require('../src/pokemon-size');
 const { summary: tradeSummary } = require('../src/online-trades');
 
 const utf16 = (bytes, offset, value) => Buffer.from(value, 'utf16le').swap16().copy(bytes, offset);
@@ -399,6 +401,32 @@ test('XD: edits Pokémon with 1-byte IVs, bit-6 ability, XD Gen 4 numbering, and
   assert.equal(reread.rawNickname, 'BONSLY');
 });
 
+test('XD: Munchlax goes on its fourth-generation row, never XD\'s empty one, and one already there moves on its next save', t => {
+  const dir = folder(t);
+  makeXdCard(dir, [{ party: [makeXdPokemon({ species: 133, level: 20 }), makeXdPokemon({ species: 414, level: 13, rnd: 7 })] }]);
+  const place = slot => ({ area: 'party', box: 0, slot });
+  const open = slot => edit.readSlot(sp.cardCopies(dir, 'xd').copies[0].ctx, place(slot));
+  const raw = slot => sp.slotAt(sp.cardCopies(dir, 'xd').copies[0].ctx, place(slot)).bytes.readUInt16BE(0);
+
+  // without Generation 4 Pokémon, Munchlax can't be chosen (XD's own row has no stats, types or model)
+  const eevee = open(0);
+  assert.throws(() => sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, eevee.place, eevee.identity, { species: 472 }, { receiver: { game: 'xd' } })), /Generation 4/);
+  sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, eevee.place, eevee.identity, { species: 472 }, { receiver: { game: 'xd', laterPokemon: true } }));
+  assert.equal(raw(0), 474);
+  assert.equal(open(0).pokemon.species, 472);
+
+  // one an earlier launcher put on row 414 reads as Munchlax, stays there while the game has no Gen 4 rows to move it to...
+  const old = open(1);
+  assert.equal(old.pokemon.species, 472);
+  sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, old.place, old.identity, { level: 14 }, { receiver: { game: 'xd' } }));
+  assert.equal(raw(1), 414);
+  // ...and moves to 474 on any save with them on, even with nothing else changed
+  const again = open(1);
+  sp.editCard(dir, 'xd', ctx => edit.applyEdit(ctx, again.place, again.identity, {}, { receiver: { game: 'xd', laterPokemon: true } }));
+  assert.equal(raw(1), 474);
+  assert.equal(open(1).pokemon.species, 472);
+});
+
 test('XD: editing a Shadow Pokémon syncs darkPokemon record (PID, IVs, ball) and keeps XD Shadow moves', t => {
   const dir = folder(t);
   const origRnd = 0x44556677;
@@ -487,6 +515,100 @@ test('personalityFor finds valid PID for any combination of nature, 12.5% female
   }
 });
 
+test('the save picker includes every valid item once, even without a disc or a held effect', () => {
+  const { isItem, isLaterItem } = require('../src/crossplay');
+  const { saveItems: all } = edit.fallbackBattleData();
+  const ids = Array.from({ length: 0x312 }, (_, i) => i);
+  for (const receiver of [{}, { laterItems: true }, { megaItems: true }, { zItems: true }, { gen6Items: true },
+    { gen7Items: true }, { hiddenAbilities: true },
+    { laterItems: true, gen6Items: true, gen7Items: true, hiddenAbilities: true, zItems: true }]) {
+    const choices = all.filter(item => !saveItems.problem(item.id, receiver));
+    const expected = ids.filter(id => isItem(id) || (receiver.laterItems && isLaterItem(id))
+      || (receiver.gen6Items && id >= 0x28a && id <= 0x2d5) || (receiver.megaItems && id >= 0x2a5 && id <= 0x2d5)
+      || (receiver.zItems && id >= 0x2d6 && id <= 0x2f7) || (receiver.gen7Items && id >= 0x2f8 && id <= 0x30f)
+      || (receiver.gen6Items && (id === 0x310 || (id === 0x311 && receiver.hiddenAbilities))));
+    assert.deepEqual(choices.map(item => item.id).sort((a, b) => a - b), expected);
+  }
+  const names = new Map(all.map(item => [item.id, item.name]));
+  assert.equal(names.get(4), 'Poké Ball');
+  assert.equal(names.get(13), 'Potion');
+  assert.equal(names.get(97), 'Water Stone');
+  assert.equal(names.get(0x233), 'Dawn Stone');
+  assert.equal(names.get(0x247), 'Honey');
+  assert.equal(names.get(0x275), 'Shiny Stone');
+  assert.equal(names.get(0x310), 'Ability Capsule');
+  assert.equal(names.get(0x311), 'Ability Patch');
+});
+
+test('Enter selects the exact held item ahead of matching names and descriptions', async t => {
+  const dir = folder(t);
+  makeXdCard(dir, [{ party: [makeXdPokemon()] }]);
+  const opened = edit.readSlot(sp.cardCopies(dir, 'xd').copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+  const battle = edit.fallbackBattleData();
+  const items = saveItems.list(new Map([[3, { id: 3, name: 'Great Ball', doc: 'Better than a Poké Ball.' }]]));
+  const catalog = { battle, items, dex: battle.dex, receiver: {}, battleRules: 3 };
+  const nodes = [], ids = new Map();
+  function element() {
+    const listeners = {};
+    const node = {
+      dataset: {}, style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} },
+      append() {}, replaceChildren() {}, setAttribute() {}, blur() {}, showModal() {}, scrollIntoView() {},
+      getBoundingClientRect: () => ({ top: 0, bottom: 600, left: 0, width: 900 }),
+      querySelectorAll: () => [], querySelector: selector => nodes.find(n => n.className?.split(' ').includes(selector.slice(1))),
+      addEventListener(event, fn) { (listeners[event] ||= []).push(fn); },
+      dispatch(type, event) { for (const fn of listeners[type]) fn(event); }
+    };
+    nodes.push(node);
+    return node;
+  }
+  const document = { createElement: element, addEventListener() {}, getElementById(id) {
+    if (!ids.has(id)) ids.set(id, element());
+    return ids.get(id);
+  } };
+  const window = { coloTeamSets: teamSets, coloMoveGrip: element, colo: { pokemonEditOpen: async () => ({ ...opened, game: 'xd', catalog }) } };
+  require('node:vm').runInNewContext(fs.readFileSync(require.resolve('../src/pokemon-editor'), 'utf8'), { window, document });
+  await window.coloPokemonEditor.open(opened.place);
+  const input = nodes.find(node => node.placeholder === 'No item');
+  for (const name of ['Potion', 'Pearl', 'Repel', 'Revive', 'Poké Ball', 'Water Stone', '']) {
+    input.value = name.replace('é', 'e').toLowerCase();
+    input.dispatch('input');
+    input.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+    assert.equal(input.value, name);
+  }
+});
+
+test('evolution stones and miscellaneous items survive saving, reopening and clearing in both games', t => {
+  for (const game of ['colosseum', 'xd']) {
+    const dir = folder(t), xd = game === 'xd';
+    if (xd) makeXdCard(dir, [{ party: [makeXdPokemon()] }]);
+    else makeColosseumCard(dir, [{ party: [makeColosseumPokemon()] }]);
+    const open = () => edit.readSlot(sp.cardCopies(dir, game).copies[0].ctx, { area: 'party', box: 0, slot: 0 });
+    const receiver = { laterItems: true, gen6Items: true, hiddenAbilities: true, zItems: true };
+    for (const item of [97, 13, 0x238, 0x310, 0x311, 0x2d6, 0]) {
+      const { place, identity } = open();
+      sp.editCard(dir, game, ctx => edit.applyEdit(ctx, place, identity, { item }, { receiver }));
+      const { pokemon } = open();
+      assert.equal(pokemon.item, item);
+      assert.equal(pokemon.rawItem, xd && item >= 0x224 ? item + 0x2e : item);
+      assert.equal(pokemon.ball, 4);
+    }
+  }
+});
+
+test('an existing key item is preserved, but key items, empty rows and disabled items cannot be assigned', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ item: 500 })] }]);
+  const ctx = sp.cardCopies(dir, 'colosseum').copies[0].ctx;
+  const { place, identity } = edit.readSlot(ctx, { area: 'party', box: 0, slot: 0 });
+  const apply = changes => edit.applyEdit(ctx, place, identity, changes);
+  for (const item of [52, 289, 501, 0xffff]) assert.throws(() => apply({ item }), /Invalid held item/);
+  for (const item of [175, 0x233]) assert.throws(() => apply({ item }), /Generation 4 battle rules/);
+  apply({ item: 0, friendship: 100 });
+  assert.equal(edit.readSlot(ctx, place).pokemon.rawItem, 500);
+  apply({ item: 0, clearItem: true });
+  assert.equal(edit.readSlot(ctx, place).pokemon.rawItem, 0);
+});
+
 test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, items and balls without a disc', () => {
   const fb = edit.fallbackBattleData();
   assert.equal(fb.fallback, true);
@@ -545,14 +667,19 @@ test('Gen 5 and Gen 6: editing species, forms, moves, items and hidden abilities
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { species: 684 }, { receiver: { game: 'colosseum', laterPokemon: true, gen6Pokemon: false } }), /Generation 5 and 6 Pokémon/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 506, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false } }), /Generation 5 and 6 Pokémon/);
   assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { moves: [{ id: 588, ppUps: 0 }] }, { receiver: { game: 'colosseum', laterMoves: true, gen6Moves: false, fairyType: false } }), /Gen 6 types/);
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /X and Y battle rules/);
+  const give = (item, receiver) => edit.applyEdit(ctx, opened.place, opened.identity, { item }, { receiver });
+  assert.throws(() => give(0x28a, { laterItems: true }), /Gen 6 items/);
 
-  // a Mega Stone needs Gen 6 items or Mega Evolution, a Z-Crystal Gen 6 items or Z-Moves
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, gen6Items: false } }), /Mega Evolution/);
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2d6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } }), /Z-Moves/);
-  assert.throws(() => edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x28a }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true, zItems: true } }), /X and Y battle rules/);
-  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0x2a6 }, { receiver: { game: 'colosseum', laterItems: true, megaItems: true } });   // Charizardite X
-  edit.applyEdit(ctx, opened.place, opened.identity, { item: 0 }, { receiver: { game: 'colosseum', laterItems: true } });
+  // Mega Stones also work with Mega Evolution alone. Z-Crystals always need Z-Moves.
+  assert.throws(() => give(0x2a6, { laterItems: true }), /Mega Evolution/);
+  assert.throws(() => give(0x2d6, { megaItems: true }), /Z-Moves/);
+  assert.throws(() => give(0x28a, { megaItems: true, zItems: true }), /Gen 6 items/);
+  assert.throws(() => give(0x2d6, { gen6Items: true }), /Z-Moves/);
+  assert.throws(() => give(0x310, {}), /Gen 6 items/);
+  assert.throws(() => give(0x311, { gen6Items: true }), /Hidden abilities/);
+  assert.throws(() => give(0x311, { hiddenAbilities: true }), /Gen 6 items/);
+  give(0x2a6, { megaItems: true });   // Charizardite X
+  give(0, {});
 
   // Fairy move (Moonblast, Colosseum 588) is allowed when fairyType is on even without gen6Moves
   edit.applyEdit(ctx, opened.place, opened.identity, {
@@ -688,7 +815,7 @@ test('edited flag: marks modified Pokémon in Colosseum and XD, blocks Shadowtra
   assert.equal(sp.offerProblem(xdModel, xdModel.party[1]), 'Edited Pokémon can\'t go to Shadowtrade.');
 });
 
-test('assertCanEditSave allows editing when trade managers are idle and blocks active trades', t => {
+function loadMain(t) {
   const vm = require('node:vm');
   const { createRequire } = require('node:module');
   const root = folder(t);
@@ -706,8 +833,27 @@ test('assertCanEditSave allows editing when trade managers are idle and blocks a
     __dirname: path.dirname(filename), process, setTimeout, setInterval, clearInterval, module: { exports: {} }
   };
   vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}
-    module.exports = { assertCanEditSave, trades, onlineTrades, localTrades };`, context, { filename });
-  const main = context.module.exports;
+    module.exports = { assertCanEditSave, trades, onlineTrades, localTrades, catalog(settings) {
+      config = { settings };
+      mechanicsReady = () => true;
+      return saveEditCatalog('colosseum');
+    } };`, context, { filename });
+  return context.module.exports;
+}
+
+test('the save editor respects item switches even when a battle preset enables them', t => {
+  const main = loadMain(t);
+  const ids = (battleRules, mechanicChanges) => new Set(main.catalog({ battleRules, mechanicChanges }).items.map(item => item.id));
+  const xy = ids(6);
+  assert.ok(xy.has(0x310) && xy.has(0x311));
+  assert.ok(!xy.has(0x2d6));
+  const custom = ids(7, { items: false, gen7Items: false });
+  assert.ok(!custom.has(0x28a) && !custom.has(0x2f8) && !custom.has(0x310) && !custom.has(0x311));
+  assert.ok(custom.has(0x2a6) && custom.has(0x2d6));
+});
+
+test('assertCanEditSave allows editing when trade managers are idle and blocks active trades', t => {
+  const main = loadMain(t);
 
   // Instantiate all three trade managers (as opening the Pokémon tab does): idle managers must not block editing.
   const st = main.trades();
@@ -761,6 +907,39 @@ test('a forced variant (the editor\'s Variant) goes in the Pokémon\'s last byte
   assert.equal(edit.variantOf(Buffer.alloc(0x138), 'colosseum'), null);
 });
 
+test('a size of its own (the editor\'s Size) is kept with the Pokémon, and one without keeps its size through a new nature', t => {
+  const dir = folder(t);
+  makeColosseumCard(dir, [{ party: [makeColosseumPokemon({ species: 25, nickname: 'PIKACHU', rnd: 0x12345678 })] }]);
+  const where = { area: 'party', box: 0, slot: 0 };
+  let { copies } = sp.cardCopies(dir, 'colosseum');
+  let opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.size, null);
+  // the slider moved and put back: the size it already has is no change, so it isn't marked Edited
+  const before = Buffer.from(sp.slotAt(copies[0].ctx, opened.place).bytes);
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { size: pokemonSize.fromPersonality(0x12345678) }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  assert.deepEqual(Buffer.from(sp.slotAt(copies[0].ctx, opened.place).bytes), before);
+  // a new nature is a new personality: the size it had is written down, so it looks the same in battle
+  const nature = (opened.pokemon.nature + 1) % 25;
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { nature }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.nature, nature);
+  assert.notEqual(opened.pokemon.rnd, 0x12345678);
+  assert.equal(opened.pokemon.size, pokemonSize.fromPersonality(0x12345678));
+  // one chosen, and back to its personality's
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { size: 173 }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.size, 173);
+  assert.deepEqual([...sp.slotAt(copies[0].ctx, opened.place).bytes.subarray(0x132, 0x135)], [0x53, 0x5a, 173]);   // 'S' 'Z'
+  assert.equal(opened.pokemon.variant, null, 'the variant\'s bytes are its own');
+  sp.editCard(dir, 'colosseum', ctx => edit.applyEdit(ctx, opened.place, opened.identity, { size: null }));
+  ({ copies } = sp.cardCopies(dir, 'colosseum'));
+  opened = edit.readSlot(copies[0].ctx, where);
+  assert.equal(opened.pokemon.size, null);
+});
+
 test('moves dragged into another order are saved in it, each with its own PP and PP Ups, in Colosseum and XD', t => {
   // Colosseum: Confusion (25 PP, used down to 7) and Disable (1 PP Up, 13 left), then Disable first
   const dir = folder(t);
@@ -788,4 +967,21 @@ test('moves dragged into another order are saved in it, each with its own PP and
   assert.ok(xdSave.newestPack(fs.readFileSync(path.join(xdDir, 'PokemonXD.dat'))), 'XD save checksums are valid after the edit');
   const xdAfter = edit.readSlot(sp.cardCopies(xdDir, 'xd').copies[0].ctx, xd.place).pokemon;
   assert.deepEqual(xdAfter.moves.map(m => [m.id, m.pp, m.ppUps]), [[39, 12, 2], [33, 30, 0]]);
+});
+
+test('a minted Pokémon shows the mint\'s nature, and a new nature keeps its personality', t => {
+  const dir = folder(t);
+  const rnd = 0x1237003b;   // Brave (2); the mint made it Adamant (3)
+  const mon = makeColosseumPokemon({ species: 197, rnd });
+  mon.writeUInt16BE(0x4d03, 0xd4);
+  makeColosseumCard(dir, [{ party: [mon] }]);
+  const ctx = sp.cardCopies(dir, 'colosseum').copies[0].ctx;
+  const opened = edit.readSlot(ctx, { area: 'party', box: 0, slot: 0 });
+  assert.equal(opened.pokemon.nature, 3);
+  assert.equal(opened.pokemon.mintNature, 3);
+  edit.applyEdit(ctx, opened.place, opened.identity, { nature: 10 });
+  const after = edit.readSlot(ctx, opened.place).pokemon;
+  assert.equal(after.rnd, rnd, 'the personality, and so its size, gender and shininess, stay');
+  assert.equal(after.nature, 10);
+  assert.equal(sp.slotAt(ctx, opened.place).bytes.readUInt16BE(0xd4), 0x4d0a, 'the mint\'s word has the new nature');
 });

@@ -3,11 +3,12 @@
 (() => {
   const $ = id => document.getElementById(id);
   const T = window.coloTeamSets;
+  const P = window.coloPokemonSize;
   const LIST_LIMIT = 700;
   const SHEDINJA = 303;
   const message = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   const number = national => `#${String(national).padStart(3, '0')}`;
-  const key = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = text => String(text || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
   const el = (tag, props = {}, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
     for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
@@ -58,17 +59,6 @@
     return base;
   }
 
-  function itemsOf() {
-    const b = battle(), r = receiver();
-    if (r.gen7Items) return b.generations?.[7]?.items || b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [];
-    const items = r.gen6Items ? (b.generations?.[6]?.items || b.generations?.[4]?.items || b.items || [])
-      : r.laterItems ? (b.generations?.[4]?.items || b.items || []) : (b.items || []);
-    // the Mega Stones and orbs with Mega Evolution on by itself, the Z-Crystals with Z-Moves (generation 7's Pokémon's too)
-    const more = (r.megaItems || r.zItems) ? (b.generations?.[6]?.items || []).filter(item =>
-      (r.megaItems && item.id >= 0x2a5 && item.id <= 0x2d5) || (r.zItems && item.id >= 0x2d6 && item.id <= 0x2f7)) : [];
-    return more.length ? [...items, ...more.filter(item => !items.some(each => each.id === item.id))].sort((a, b) => a.name.localeCompare(b.name)) : items;
-  }
-
   function pickable() {
     if (!session) return [];
     const r = receiver(), allowGen4 = Boolean(r.laterPokemon), allowGen6 = Boolean(r.gen6Pokemon), allowGen7 = Boolean(r.gen7Pokemon), isXd = session.game === 'xd';
@@ -76,7 +66,7 @@
     for (const entry of session.byId.values()) {
       const id = entry.id;
       const isGen3 = (id >= 1 && id <= 251) || (id >= 277 && id <= 411);
-      const isXdOwn = isXd && (id === 464 || id === 472);
+      const isXdOwn = isXd && id === 464;   // (XD's own Bonsly; its Munchlax row is empty, so Munchlax is Generation 4's)
       const isGen4 = id >= 413 && id <= 519;
       const isGen56 = id >= 520 && id <= 791, isGen7 = id >= 792 && id <= 887;
       if (isGen3 || isXdOwn || (isGen4 && allowGen4) || (isGen56 && allowGen6) || (isGen7 && allowGen7) || entry.pack) out.push(entry);
@@ -208,9 +198,8 @@
 
   function itemDocText(draft) {
     if (draft.heldKeyItem && !draft.clearItem) return 'This Pokémon holds a key item. Clear it or pick another item to replace it.';
-    if (draft.item) return session.itemById.get(draft.item)?.doc || 'Held item from your save.';
-    if (battle().fallback && !itemsOf().length) return 'Set up Pokémon Colosseum\'s disc on the Play page to browse held items.';
-    return 'Choose an item for it to hold in battle.';
+    if (draft.item) return session.itemById.get(draft.item)?.doc || '';
+    return 'Choose an item for this Pokémon to hold.';
   }
 
   function renderSet() {
@@ -299,6 +288,39 @@
       : 'Choose your 3DS ROM under Settings → Later generations for the looks of this Pokémon\'s forms.';
     variant.addEventListener('change', () => { draft.variant = variant.value === '' ? null : Number(variant.value); drawPortrait(); });
 
+    // Size: how big it is drawn in battle (src/pokemon-size.js), shown with Pokémon sizes on: a slider and a box that move
+    // together. Left alone, draft.size stays as the save has it (null: its personality's).
+    let sizeRow = null;
+    if (session.sizes) {
+      const bounds = { min: P.LOWEST / 100, max: P.HIGHEST / 100, step: 0.01 };
+      const slider = el('input', { type: 'range', className: 'tb-ev-range', ...bounds });
+      const size = el('input', { className: 'online-input tb-number', type: 'number', ...bounds });
+      slider.setAttribute('aria-label', 'Size');
+      size.setAttribute('aria-label', 'Size');
+      const sizeDoc = el('small', { className: 'tb-doc' });
+      const shown = () => draft.size ?? P.fromPersonality(draft.rnd);
+      const showSize = typing => {
+        slider.value = (shown() / 100).toFixed(2);
+        if (!typing) size.value = (shown() / 100).toFixed(2);
+        sizeDoc.textContent = `Size: ${P.nameOf(shown())}`;
+      };
+      slider.addEventListener('input', () => { draft.size = Math.round(Number(slider.value) * 100); showSize(); });
+      // while a size is typed, the slider follows it; the box is tidied once it is done. An emptied box is the smallest size
+      size.addEventListener('input', () => {
+        const scale = Math.round(Number(size.value) * 100);
+        if (size.value === '') draft.size = P.LOWEST;
+        else if (P.valid(scale)) draft.size = scale;
+        showSize(true);
+      });
+      size.addEventListener('change', () => {
+        draft.size = Math.max(P.LOWEST, Math.min(P.HIGHEST, Math.round(Number(size.value) * 100)));
+        showSize();
+      });
+      showSize();
+      sizeRow = el('div', { className: 'tb-row' },
+        field('Size', el('span', { className: 'pe-size' }, slider, size), sizeDoc, 'tb-wide'));
+    }
+
     const changeBtn = el('button', { type: 'button', className: 'subtle tb-small', textContent: 'Change Pokémon' });
     if (draft.shadow) {
       changeBtn.disabled = true;
@@ -365,10 +387,11 @@
     const traits = el('div', { className: 'tb-row tb-row-traits' },
       field('Held item', itemWrap, itemDoc, 'tb-wide'),
       field('Ability', ability, abilityDoc, 'tb-wide'));
-    const looksRow = el('div', { className: 'tb-row tb-row-traits pe-row-forms' },
+    const looksRow = el('div', { className: 'tb-row tb-row-traits' },
       field('Form', form, el('small', { className: 'tb-doc', textContent: family ? 'A form with stats of its own: its stats are worked out again.' : '' }), 'tb-wide'),
       field('Variant', variant, el('small', { className: 'tb-doc', textContent: looks.length ? 'Its look in the game, kept whatever its gender.' : '' }), 'tb-wide'));
     identity.querySelector('.tb-identity-main').append(traits, looksRow);
+    if (sizeRow) identity.querySelector('.tb-identity-main').append(sizeRow);
 
     // Moves
     const moves = el('div', { className: 'tb-moves' });
@@ -736,9 +759,13 @@
   function openItems(input, draft, text, sync) {
     const query = key(text);
     const rows = query ? [] : [{ value: 0, cells: [el('span', { className: 'tb-list-name', textContent: 'No item' }), el('span', { className: 'tb-list-doc', textContent: 'It holds nothing.' })] }];
-    for (const item of itemsOf()) {
-      if (query && !key(item.name).includes(query) && !key(item.doc).includes(query)) continue;
-      rows.push({ value: item.id, title: item.doc, cells: [el('span', { className: 'tb-list-name', textContent: item.name }), el('span', { className: 'tb-list-doc', textContent: item.doc })] });
+    for (const item of session.catalog.items) {
+      const name = key(item.name);
+      if (query && !name.includes(query) && !key(item.doc).includes(query)) continue;
+      const row = { value: item.id, title: item.doc, cells: [el('span', { className: 'tb-list-name', textContent: item.name }), el('span', { className: 'tb-list-doc', textContent: item.doc })] };
+      // Enter picks the first result, so “Potion” should come before “Hyper Potion”.
+      if (query && name === query) rows.unshift(row);
+      else rows.push(row);
     }
     openList(input, rows, id => { draft.item = id; draft.clearItem = true; sync(); }, null, 'items');
   }
@@ -777,7 +804,8 @@
           evs: draft.evs,
           ivs: draft.ivs,
           moves: draft.moves.map(m => (m.shadow ? { shadow: true, rawId: m.rawId } : { id: m.id, ppUps: m.ppUps || 0 })),
-          variant: draft.variant
+          variant: draft.variant,
+          size: draft.size
         }
       });
       saving = false;
@@ -815,10 +843,7 @@
         if (existing) moveById.set(id, { ...existing, type: 'Fairy' });
       }
     }
-    const itemById = new Map((b.items || []).map(item => [item.id, item]));
-    for (const list of [b.generations?.[7]?.items, b.generations?.[6]?.items, b.generations?.[4]?.items]) {
-      for (const item of list || []) if (!itemById.has(item.id)) itemById.set(item.id, item);
-    }
+    const itemById = new Map(b.saveItems.map(item => [item.id, item]));
 
     const draft = {
       species: pokemon.species,
@@ -840,9 +865,11 @@
       shadow: pokemon.shadow,
       shadowId: pokemon.shadowId,
       edited: Boolean(pokemon.edited),
-      variant: pokemon.variant ?? null
+      variant: pokemon.variant ?? null,
+      size: pokemon.size ?? null,
+      rnd: pokemon.rnd
     };
-    session = { game: data.game, boxName: data.boxName, place: data.place, identity: data.identity, draft, catalog, byId, packById, moveById, itemById, onSaved };
+    session = { game: data.game, sizes: data.sizes, boxName: data.boxName, place: data.place, identity: data.identity, draft, catalog, byId, packById, moveById, itemById, onSaved };
     view = 'set';
     render();
     if (!$('pokemon-editor').open) $('pokemon-editor').showModal();
