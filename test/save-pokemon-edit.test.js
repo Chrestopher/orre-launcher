@@ -851,7 +851,9 @@ test('the XD editor keeps enabled species and forms without a Colosseum disc', t
   assert.equal(names.get(684), 'Greninja');
   assert.equal(names.get(792), 'Rowlet');
   assert.equal(names.has(505), false, 'base Rotom is disabled');
-  assert.deepEqual(Array.from(catalog.formFamilies.find(family => family.includes(753)) || []), [753, 754, 755, 756, 757]);
+  assert.ok(!catalog.formFamilies.some(family => family.includes(753)), 'the form selector requires the base species');
+  const both = main.catalog({ generationPokemon: [4, 6] }, 'xd');
+  assert.deepEqual(Array.from(both.formFamilies.find(family => family.includes(753))), [505, 753, 754, 755, 756, 757]);
   const fourth = main.catalog({ generationPokemon: [4] }, 'xd');
   assert.equal(fourth.dex.find(entry => entry.id === 505)?.name, 'Rotom');
   assert.ok(!fourth.dex.some(entry => entry.id === 753 || entry.id === 792));

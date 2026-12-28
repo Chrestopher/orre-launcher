@@ -4283,7 +4283,7 @@ function editFormsCatalog(dex) {
   // (generation 6's file's forms, and generation 7's own after them, 10878 on)
   const g6 = generations.load(6), g7 = generations.load(7);
   const formSpecies = [...Object.entries(g6.species), ...Object.entries(g7.species).filter(([number]) => !g6.species[number])];
-  const grouped = new Map(), formNames = {}, formBases = {};
+  const grouped = new Map(), formNames = {};
   for (const [number, spec] of formSpecies) {
     if (Number(number) < generations.FIRST_FORM || !spec.formOf) continue;
     const id = generations.speciesId(Number(number));
@@ -4291,15 +4291,10 @@ function editFormsCatalog(dex) {
     /* its name in the Form list: Showdown's "Rotom-Heat" as "Rotom (Heat)", as each form's row is named the Pokémon's */
     const [base, ...forme] = String(spec.name || '').split('-');
     if (forme.length) formNames[id] = `${base} (${forme.join(' ')})`;
-    formBases[id] = spec.formOf;
     if (!grouped.has(spec.formOf)) grouped.set(spec.formOf, []);
     grouped.get(spec.formOf).push(id);
   }
-  // Rotom's appliances are Generation 6 rows even when its Generation 4 base isn't enabled.
-  for (const [base, forms] of grouped) {
-    const family = byNational.has(base) ? [byNational.get(base), ...forms] : forms;
-    if (family.length > 1) families.push(family);
-  }
+  for (const [base, forms] of grouped) if (byNational.has(base)) families.push([byNational.get(base), ...forms]);
   const variants = {}, withRows = new Set(grouped.keys());   /* (a Pokémon whose forms are rows: its Form, not a look) */
   // the forms that are rows, by their base and folder: without generation 6's Pokémon on (no rows in the game), such a
   // form is a look only, its base's types, stats and abilities kept (an Alola form's Ice type needs its row)
@@ -4310,7 +4305,7 @@ function editFormsCatalog(dex) {
     rowFolders.get(spec.formOf).add(spec.folder);
   }
   const sources = modelSources();
-  for (const national of new Set([...byNational.keys(), ...grouped.keys()])) {
+  for (const national of byNational.keys()) {
     if ([201, 351, 386].includes(national)) continue;   /* (the disc's own forms are those Pokémon's) */
     let listed = [];
     try { listed = JSON.parse(fs.readFileSync(path.join(usumModels(), String(national), 'forms', 'forms.json'), 'utf8')); } catch { /* none made */ }
@@ -4339,7 +4334,7 @@ function editFormsCatalog(dex) {
     }
     if (looks.length) variants[national] = [{ value: 0, label: 'Standard look' }, ...looks];
   }
-  return { formFamilies: families, formNames, formBases, variants };
+  return { formFamilies: families, formNames, variants };
 }
 
 function editOptionsFor(catalog) {
