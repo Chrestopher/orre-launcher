@@ -165,6 +165,26 @@ test('only the source actually written owns a shared texture name', t => {
   assert.equal(write([b]).kept, 1);
 });
 
+test('an interrupted replacement invalidates only affected icons before a retry', t => {
+  const folder = temp();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const source = (id, alpha) => ({
+    kind: 'body', width: 64, height: 64, data: Buffer.alloc(64 * 64 * 4, id),
+    scale: 2, png: picture(128, alpha), image: () => packs.decodePng(picture(128, alpha))
+  });
+  const original = source(1, 120), replacement = source(1, 240), unchanged = source(2, 255);
+  const write = (sprites, progress) => hdSprites.writeFolder(folder, sprites, 'colosseum', progress);
+  const file = path.join(folder, hdSprites.textureName(original, 'colosseum') + '.png');
+  write([original, unchanged]);
+  assert.throws(() => write([replacement, unchanged, source(3, 180)], done => {
+    if (done === 1) throw new Error('interrupted');
+  }), /interrupted/);
+  assert.equal(packs.decodePng(fs.readFileSync(file)).rgba[3], 240);
+  assert.deepEqual(write([original, unchanged]), { folder, written: 1, kept: 1, removed: 0 });
+  assert.equal(packs.decodePng(fs.readFileSync(file)).rgba[3], 120);
+  assert.equal(write([original, unchanged]).kept, 2);
+});
+
 test('worker preserves XD sheets, mirrored faces and Colosseum icons and reports cache misses', async t => {
   const folder = temp();
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));

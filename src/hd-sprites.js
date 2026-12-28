@@ -63,6 +63,12 @@ function textureName(sprite, game) {
 
 const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return {}; } };
 
+function writeIndex(folder, names) {
+  const target = path.join(folder, NAMES_FILE);
+  fs.writeFileSync(target + '.part', JSON.stringify(names));
+  fs.renameSync(target + '.part', target);
+}
+
 // Writes `sprites` (pokemon-packs.js hdSprites) to `folder` for `game`, and removes the images there of sprites that
 // aren't. Returns { folder, written, kept, removed }, or { folder: null } when there are none.
 function writeFolder(folder, sprites, game, progress = () => {}) {
@@ -89,7 +95,14 @@ function writeFolder(folder, sprites, game, progress = () => {}) {
   }
   const have = new Set(present);
   const total = [...wanted].filter(([file, entry]) => !entry.cached || !have.has(file)).length;
-  if (total) progress(0, total);
+  if (total) {
+    // Invalidate old owners before replacing any PNG. If interrupted, a retry
+    // can trust only files that were already current before this batch.
+    const retained = Object.entries(known).filter(([key, name]) =>
+      names[key] === name && have.has(name + '.png'));
+    if (retained.length !== Object.keys(known).length) writeIndex(folder, Object.fromEntries(retained));
+    progress(0, total);
+  }
   for (const [file, { sprite, cached }] of wanted) {
     if (cached && have.has(file)) { kept++; continue; }
     let image = sprite.image();
@@ -103,7 +116,7 @@ function writeFolder(folder, sprites, game, progress = () => {}) {
     progress(written, total);
   }
   if (!wanted.size && !present.some(file => /^tex1_/i.test(file))) return { folder: null, written, kept, removed };
-  fs.writeFileSync(path.join(folder, NAMES_FILE), JSON.stringify(names));
+  writeIndex(folder, names);
   return { folder: wanted.size ? folder : null, written, kept, removed };
 }
 
