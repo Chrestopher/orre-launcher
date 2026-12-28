@@ -2123,7 +2123,7 @@ function preparePlayPacks(rom, folder, battle = null, settings = config.settings
   if (battle) {
     if ((battle.rules?.battleRules > generations.COLOSSEUM_RULES || battle.rules?.fairy || battle.rules?.mechanics) && supports('generations'))
       return { file: prepareBattleRules(packsDisc(rom, 'The room\'s battle rules are made'), folder, battle.rules.battleRules, Boolean(battle.rules.fairy),
-        { ...(battle.rules.mechanics || {}), gen6Types: Boolean(battle.rules.fairy) }), own: 0 };
+        { ...(battle.rules.mechanics || {}), gen6Types: Boolean(battle.rules.fairy), gen89: false }), own: 0 };
     if (!ownModelsOn() || !supports('pbrAssets')) return { file: null, own: 0 };
     try { return { file: prepareOwnModels(packsDisc(rom, 'Your models of the game\'s own Pokémon are given to the game'), folder), own: 0 }; }
     catch (error) { if (error.stopsPlay) throw error; log(`Your models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
@@ -3000,10 +3000,13 @@ let storyLaterMade = null;
 const STORY_ALL_GENERATIONS = { battleRules: 7, generationPokemon: [4, 6, 7] };
 function storyLater(discData, rom, root = config.repo) {
   const game = discData.game;
-  let takes = true, priced = true, hiddenTaken = true, extras = true, mints = true;
+  let takes = true, priced = true, hiddenTaken = true, extras = true, mints = true, gen89Ready = true;
   try {
     const features = binaryReady(root) ? onlineFeatures(root, game) : null;
-    if (features) { takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden; extras = features.storyExtras; mints = features.mints; }
+    if (features) {
+      takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden;
+      extras = features.storyExtras; mints = features.mints; gen89Ready = Boolean(features.gen89);
+    }
   } catch (_) { /* not set up yet: as the next game will */ }
   const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] }, prices = { ok: priced };
   const chosen = generations.normalize(withFairyType(config.settings || {}));
@@ -3013,11 +3016,11 @@ function storyLater(discData, rom, root = config.repo) {
   try { if (supports('pokemonPacks') || supports('generations')) disc = packsDisc(rom, 'The Story editor\'s later Pokémon are read'); } catch (_) { /* no Colosseum disc for XD's */ }
   try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
   const mintsOn = config.settings?.mints !== false;
-  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, extras, mints, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
+  const key = JSON.stringify([game, rom, disc, takes, priced, hiddenTaken, extras, mints, gen89Ready, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
   let later = { species: [], moves: [], items: [], shadows, prices, hidden, abilities: {}, partial: !disc };
   if (disc) {
-    try { later = { ...storyLaterLists(discData, disc, chosen, takes), shadows, prices, hidden, abilities: {} }; }
+    try { later = { ...storyLaterLists(discData, disc, chosen, takes, gen89Ready), shadows, prices, hidden, abilities: {} }; }
     catch (error) { log(`Story editor: the later generations' Pokémon couldn't be read (${error.message}).`); later.partial = true; }
     try { later.abilities = storyAbilities(discData, disc, later.species, chosen); }
     catch (error) { log(`Story editor: the Pokémon's abilities under your battle rules couldn't be read (${error.message}).`); }
@@ -3034,7 +3037,7 @@ function storyLater(discData, rom, root = config.repo) {
   storyLaterMade = { key, disc: discData, data };
   return data;
 }
-function storyLaterLists(discData, disc, chosen, takes) {
+function storyLaterLists(discData, disc, chosen, takes, gen89Ready) {
   const game = discData.game, own = new Set(discData.species.map(each => each.id));
   // (XD's numbers: Colosseum's from 413 on, two more, the packs' too: host/mechanics.c colo_xd_species. Not XD's own
   // Bonsly and Munchlax rows, 413 and 414: they have no National Dex number on the disc, so the game won't put them in a
@@ -3060,12 +3063,15 @@ function storyLaterLists(discData, disc, chosen, takes) {
   const ownMoves = new Set(discData.moves.map(move => move.id)), nowMoves = new Set((now.built.moves || []).map(move => move.id));
   const storyMoves = new Map((all.built.moves || []).map(move => [move.id, move]));
   // Keep disabled Gen 8/9 moves known so opening and saving a trainer never erases them.
-  for (const move of generations.editorMoves) storyMoves.set(move.id, move);
+  for (const move of generations.editorMoves) {
+    storyMoves.set(move.id, move);
+    if (!gen89Ready) nowMoves.delete(move.id);
+  }
   const moves = [...storyMoves.values()].filter(move => !ownMoves.has(moveId(move.id)))
     .map(move => ({ id: moveId(move.id), name: name(move.name), available: takes && nowMoves.has(move.id) }));
   // the held items Edit Pokémon lets a Pokémon hold with these settings (save-pokemon-edit.js's ranges)
   const receiver = tradeReceiver(game), mechanics = chosen.mechanics || [];
-  const holds = id => id >= 0x327 ? mechanics.includes('gen89') : id >= 0x2a5 && id <= 0x2d5 ? receiver.gen6Items || mechanics.includes('megaEvolution')
+  const holds = id => id >= 0x327 ? gen89Ready && mechanics.includes('gen89') : id >= 0x2a5 && id <= 0x2d5 ? receiver.gen6Items || mechanics.includes('megaEvolution')
     : id >= 0x2d6 && id <= 0x2f7 ? receiver.gen6Items || mechanics.includes('zMoves')
       : id >= 0x2ec ? receiver.gen7Items || mechanics.includes('gen7Items')
         : id >= 0x28a ? receiver.gen6Items || mechanics.includes('items') : receiver.laterItems;
@@ -4036,7 +4042,7 @@ function tradeReceiver(game) {
   const rules = Number(settings.battleRules) || 0;
   return { game, laterPokemon: later, laterMoves: later || rules >= 4, laterItems: rules >= 4,
     gen6Pokemon: gen6, gen6Moves: gen6 || rules >= 6, gen6Items: rules >= 6,
-    gen89: mechanics.choose(rules, settings.mechanicChanges).includes('gen89'),
+    gen89: mechanics.choose(rules, settings.mechanicChanges).includes('gen89') && Boolean(onlineFeatures(config.repo, game).gen89),
     gen7Pokemon: gen7, gen7Moves: gen7 || rules >= 7, gen7Items: rules >= 7 };
 }
 
@@ -4949,7 +4955,6 @@ function crossLater(rules) {
   const chosen = formats.chosenMechanics(rules);
   return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, gen7: rules.battleRules >= 7, fairy: Boolean(rules.fairy),
     gen6Items: mechanics.has(chosen, 'items'), megaItems: mechanics.has(chosen, 'megaEvolution'), zItems: mechanics.has(chosen, 'zMoves'),
-    gen89: mechanics.has(chosen, 'gen89'),
     gen7Items: mechanics.has(chosen, 'gen7Items'),
     hiddenAbilities: mechanics.has(chosen, 'hiddenAbilities'),
     secondAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 1)),
