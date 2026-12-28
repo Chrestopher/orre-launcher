@@ -174,7 +174,9 @@ function asLook(entry, id) {
   const hiddenAbility = look.info?.abilities ? null : entry.hiddenAbility;
   // (a form that is a Pokémon of its own in the game, Alolan Vulpix: its own evolutions, from its row)
   const row = formRowOf(entry, id);
-  return { ...entry, ...look.info, hiddenAbility, status: { ...entry.status, label: look.title, note: look.note, locked: false, kind: 'form' },
+  // A regional form has its own Story row. Cosmetic looks share the base species.
+  const source = row || (look.info?.stats ? null : entry);
+  return { ...entry, ...look.info, hiddenAbility, story: source?.story, storyName: source?.storyName, status: { ...entry.status, label: look.title, note: look.note, locked: false, kind: 'form' },
     ...(row ? { chain: row } : {}) };
 }
 // The form row (an entry not listed, pokemon-packs.js formRowOf) that a look of `entry`'s is, or null
@@ -190,6 +192,11 @@ function baseOf(row) {
 }
 
 function renderInfo(entry) {
+  $('pokedex-story').hidden = !entry.story;
+  if (entry.story) {
+    $('pokedex-story').textContent = 'Story · ' + entry.storyName;
+    entry = { ...entry, ...entry.story };
+  }
   $('pokedex-info').hidden = false;
   $('pokedex-number').textContent = number(entry.national);
   $('pokedex-name').textContent = entry.name;
@@ -410,7 +417,7 @@ function combine(disc, packs) {
 }
 
 // Which game's list is wanted: one read for a game since left is dropped.
-let listFor = 0;
+let listFor = 0, resumeKey = null;
 // `choose`: the key of the entry to show once read (a pack just made), else the first.
 async function load(choose = null) {
   const mine = listFor;
@@ -551,8 +558,9 @@ $('pokedex-retry').addEventListener('click', () => {
 window.coloPokedex = {
   show() {
     visible = true;
-    if (!species) loading ||= load();
+    if (!species) loading ||= load(resumeKey);
     else if (selected && form) showModel(selected);
+    resumeKey = null;
   },
   hide() {
     visible = false;
@@ -570,6 +578,7 @@ window.coloPokedex = {
     species = null;
     selected = null;
     listFor++;
-    loading = visible ? load(keep) : null;
+    resumeKey = keep ?? resumeKey;
+    loading = visible ? load(resumeKey) : null;
   },
 };

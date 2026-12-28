@@ -98,16 +98,40 @@ function bytes(field, values) {
   else b.set(values);
   return b.toString('hex');
 }
-function compile(data, ids, edits, lines, skipped) {
+function forEachField(data, ids, edits, apply, skipped) {
   for (const [key, edit] of Object.entries(edits || {})) {
     const id = edit.pack ? ids.packs.get(edit.pack) : Number(key);
     const ready = data.later?.speciesEdits !== false && range(id, 1, 4095) &&
       ids.available.species.has(id) && ids.packOf.get(id) === edit.pack;
     for (const f of Object.keys(sizes)) if (Object.hasOwn(edit, f)) {
-      if (ready && valid(f, edit[f], data, ids, true)) lines.push(`species ${id} ${f} ${bytes(f, edit[f])}`);
+      if (ready && valid(f, edit[f], data, ids, true)) apply(id, f, edit[f], edit.pack);
       else skipped.species = (skipped.species || 0) + 1;
     }
   }
 }
 
-module.exports = { profile, profiles, normalize, compile };
+function compile(data, ids, edits, lines, skipped) {
+  forEachField(data, ids, edits, (id, field, value) => {
+    lines.push(`species ${id} ${field} ${bytes(field, value)}`);
+  }, skipped);
+}
+
+// Only the Pokédex page receives these changes.
+function pokedexFields(data, ids, edits) {
+  const fields = new Map();
+  const names = { ...data.later.abilityNames, ...data.abilityNames };
+  const types = require('./pokedex').TYPE_NAMES;
+  forEachField(data, ids, edits, (id, field, value, pack) => {
+    const key = pack ? 'pack:' + pack : id;
+    const row = fields.get(key) || {};
+    if (field === 'stats') row.stats = value;
+    else if (field === 'types') row.types = [...new Set(value.map(n => types[n]))];
+    else if (field === 'abilities') row.abilities = [...new Set(value.filter(Boolean).map(n => names[n]))];
+    else if (field === 'hidden' && data.later.hidden?.on) row.hiddenAbility = names[value] || null;
+    else return;
+    fields.set(key, row);
+  }, {});
+  return fields;
+}
+
+module.exports = { profile, profiles, normalize, compile, pokedexFields };

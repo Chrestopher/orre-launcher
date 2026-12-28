@@ -348,6 +348,7 @@ function save() {
       if (saveTimer || sent !== edits) return;
       state.versions = next.versions;
       state.active = next.active;
+      window.coloPokedex?.reset();
       if (!state.versions.some(version => version.id === currentId)) currentId = state.active || state.versions[0]?.id || null;
       renderBar();
       renderList();
@@ -1521,6 +1522,7 @@ function wire() {
       if (result?.cancelled) return;
       state.versions = result.versions;
       state.active = result.active;
+      window.coloPokedex?.reset();
       const id = result.imported?.[result.imported.length - 1];
       selectVersion(id || currentId);
       const version = current();

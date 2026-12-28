@@ -5861,7 +5861,14 @@ function registerHandlers() {
   // (the team builder's Pokémon too: Colosseum's disc's, in XD as well)
   ipcMain.handle('pokedex', () => {
     if (!supports('teamBuilder')) requireFeature('pokedex', 'The Pokédex');
-    return pokedexList(supports('pokedex') ? port.validateRom(config.rom, config.game) : teamDisc());
+    const list = pokedexList(supports('pokedex') ? port.validateRom(config.rom, config.game) : teamDisc());
+    if (!supports('storyEditor')) return list;
+    try {
+      return storyEdits.pokedexStory(list, readStoryStore()[config.game], () => storyDiscData());
+    } catch (error) {
+      list.problems.push(`Couldn't load Story edits. ${error.message}`);
+      return list;
+    }
   });
   // gameTakesSets: false when the installed game is from before sets, and battles with its species only
   // categories: each later generation's own physical or special for a move, as its battle rules make it

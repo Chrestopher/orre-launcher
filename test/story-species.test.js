@@ -132,3 +132,32 @@ for (const [game,disc] of [['colosseum',process.env.COLO_TEST_DISC],['xd',proces
     assert.equal(fields(d,baseline).changes,8);
   });
 }
+
+test('Pokédex follows only active, playable Story fields and keeps packs distinct from their base', () => {
+  const d = sample('xd');
+  d.later.hidden = { on: true };
+  d.later.species = [{ id: 4002, pack: 'night/one', available: true }, { id: 415, available: true }];
+  const list = { species: [{ id: 197, national: 197, types: ['Dark'] }], packs: [
+    { key: 'pack:night/one', pack: {}, national: 197, speciesId: 4002, status: { kind: 'pack' } },
+    { key: 'pack:generation:387', pack: {}, speciesId: 415, status: { kind: 'generation' } }
+  ] };
+  const versions = [
+    { id: 'a', name: 'Night', species: { 197: { types: [17,7], hidden: 0, abilities: [28,0] },
+      252: { pack: 'night/one', stats: baseline.stats }, 4002: { pack: 'missing/two', types: [3,3] },
+      415: { types: [18,18], hidden: 2 } } },
+    { id: 'b', name: 'Day', species: { 197: { types: [10,10] } } }
+  ];
+  const show = active => se.pokedexStory(list, se.normalizeStore({xd: { active, versions }}).xd, () => d);
+  const a = show('a');
+  assert.deepEqual(a.species[0].story, { types: ['Dark','Ghost'], hiddenAbility: null, abilities: ['Synchronize'] });
+  assert.equal(a.species[0].storyName, 'Night');
+  assert.deepEqual(a.packs[0].story, { stats: baseline.stats });
+  assert.deepEqual(a.packs[1].story, { hiddenAbility: 'Drizzle' });
+  assert.deepEqual(show('b').species[0].story, { types: ['Fire'] });
+  assert.equal(show(null), list);
+  assert.equal(list.species[0].story, undefined);
+  d.later.hidden.on = false;
+  assert.equal(show('a').packs[1].story, undefined);
+  d.later.speciesEdits = false;
+  assert.deepEqual(show('a'), list);
+});

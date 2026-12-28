@@ -1001,6 +1001,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .pokedex-shiny[aria-pressed="true"] svg { fill: currentColor; }
 .pokedex-shiny:disabled { opacity: .45; cursor: default; }
 .pokedex-info { flex: none; display: grid; gap: 10px; padding: 13px 18px 16px; border-top: 1px solid var(--dex-line); }
+.pokedex-story { justify-self: start; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 4px 9px; border-radius: 6px; background: var(--dex-selected); color: var(--dex-accent); font-size: 12px; font-weight: 650; }
 .pokedex-heading { display: flex; align-items: baseline; gap: 9px; }
 .pokedex-number { color: var(--dex-muted); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pokedex-types { margin-left: auto; display: flex; gap: 4px; align-self: center; }

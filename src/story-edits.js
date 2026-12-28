@@ -1192,7 +1192,20 @@ function runTeams(data, files) {
   return { trainers, shadows, decks };
 }
 
-module.exports = { cornerItems, abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_PRICE, MAX_VERSIONS, itemPrice, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
+function pokedexStory(list, store, readData) {
+  const active = store?.versions.find(v => v.id === store.active);
+  if (!active || !Object.keys(active.species || {}).length) return list;
+  const data = readData(), ids = idsOf(data);
+  const fields = speciesEdits.pokedexFields(data, ids, speciesEdits.normalize(active.species, data, ids));
+  const apply = entry => {
+    const key = entry.pack && entry.status.kind !== 'generation' ? entry.key : entry.speciesId ?? entry.id;
+    const story = fields.get(key);
+    return story ? { ...entry, story, storyName: active.name } : entry;
+  };
+  return { ...list, species: list.species.map(apply), packs: list.packs.map(apply) };
+}
+
+module.exports = { pokedexStory, cornerItems, abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_PRICE, MAX_VERSIONS, itemPrice, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
   addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
   normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow,
   RUN_DECKS, parseRunTeams, runTeams };

@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "The Pokédex shows base stats, types and abilities from your active Story version, including pack Pokémon.",
       "In Story editor → Base Pokémon, change base stats, types, abilities, level-up moves, Egg Moves and TM compatibility for a whole species and share them with your version. Pack edits follow the Pokémon across different save slots and pack installations.",
       "Under Gameplay → Shiny and Shadow Pokémon, turn on XD Shadow moves and optionally use XD’s damage rules in Colosseum.",
       "Fixed Windows builds failing immediately with \"No such file or directory\" when your Windows account name or game folder has an apostrophe in it.",
