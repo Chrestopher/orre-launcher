@@ -158,6 +158,25 @@ function defaultSpeciesInfo(colosseumId, { gen6Stats = false } = {}) {
 }
 
 const editorMoves = new Map(generations.editorMoves.map(move => [move.id, move]));
+
+// The disc catalog is cached and shared with the team builder. Keep these
+// changes local to the editor and keep saved moves readable when disabled.
+function editorBattleData(battle, enabled) {
+  const result = { ...battle, editorMoves: generations.editorMoves };
+  if (!enabled) return result;
+  const current = battle.generations?.[7] || battle.generations?.[6] || battle.generations?.[4] || battle;
+  const moves = (current.moves || []).map(move => {
+    switch (move.id) {
+      case 100: return { ...move, priority: -6, doc: 'Switches the user out late in the turn.' };
+      case 229: return { ...move, power: 50, doc: 'Clears hazards, binding and Leech Seed. Raises Speed by 1 on a hit.' };
+      case 336: return { ...move, sound: true, doc: "Raises the Attack of the user and its ally by 1." };
+      default: return move;
+    }
+  });
+  result.generations = { ...battle.generations, 7: { ...current, moves } };
+  return result;
+}
+
 function defaultMovePp(colosseumId) {
   if (editorMoves.has(colosseumId)) return editorMoves.get(colosseumId).pp;
   const national = colosseumId >= 358 ? colosseumId - 3 : colosseumId;
@@ -733,5 +752,5 @@ module.exports = {
   variantOf, writeVariant, VARIANT_AT,
   BALLS, GROWTH, SHADOW_MOVES, SHADOW_MOVE_NAMES, XD_BONSLY_COLO,
   isShadowMove, shadowMoveName, isShiny, statsOf, genderRatioOf, defaultSpeciesInfo, defaultMovePp,
-  personalityFor, readSlot, applyEdit, fallbackBattleData
+  personalityFor, readSlot, applyEdit, fallbackBattleData, editorBattleData
 };

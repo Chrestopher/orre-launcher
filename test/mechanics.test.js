@@ -49,6 +49,19 @@ test('Gen 8/9 is opt-in and requires Gen 7 battle rules', () => {
   assert.deepEqual(mechanics.choose(7, { modernBattle: true, gen8Moves: true, gen9CompetitiveItems: true }), mechanics.preset(7));
 });
 
+test('Gen 8/9 temporarily enables Fairy types and restores the previous preference on disable', () => {
+  const settings = require('../src/port').normalizeSettings;
+  for (const gen6Types of [false, true]) {
+    const start = settings({ battleRules: 7, mechanicChanges: { gen6Types } });
+    const on = settings({ ...start, mechanicChanges: { ...start.mechanicChanges, gen89: true } });
+    assert.equal(on.fairyType, true);
+    const reloaded = settings(JSON.parse(JSON.stringify(on)));
+    const off = settings({ ...reloaded, mechanicChanges: { ...reloaded.mechanicChanges, gen89: false } });
+    assert.equal(off.fairyType, gen6Types);
+    assert.deepEqual(off.mechanicChanges, start.mechanicChanges);
+  }
+});
+
 test('one switch gates all eight held items', () => {
   const items = require('../src/save-items');
   for (let id = 0x327; id <= 0x32e; id++) {

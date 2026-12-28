@@ -118,7 +118,10 @@ function normalize(input = {}) {
   if (input.fairyType === true && !('gen6Types' in changes) && !mechanics.preset(rules).includes('gen6Types')) changes.gen6Types = true;
   const chosen = mechanics.choose(rules, changes);
   const learnsets = [COLOSSEUM_RULES, ...known].includes(Number(input.learnsets)) ? Number(input.learnsets) : 'auto';
-  return { battleRules: rules, generationPokemon: pokemon, mechanics: chosen, mechanicChanges: mechanics.changesFrom(rules, chosen),
+  const mechanicChanges = mechanics.changesFrom(rules, chosen);
+  // Remember an explicit opt-out while the new Fairy moves require the type chart.
+  if (chosen.includes('gen89') && changes.gen6Types === false) mechanicChanges.gen6Types = false;
+  return { battleRules: rules, generationPokemon: pokemon, mechanics: chosen, mechanicChanges,
     learnsets, fairyType: chosen.includes('gen6Types') };
 }
 
@@ -202,10 +205,11 @@ function moveAi(tables, number, row) {
 
 // Built in even when disabled, so pack names and saved move IDs stay recognizable.
 // Colosseum's optional XD Shadow moves reserve slots 800–817.
+const noMetronome = new Set([775, 776, 777, 784, 789, 790, 791, 817, 818, 821, 822, 823, 824, 825]);
 const editorMoves = require('./generations/gen89-moves.json').moves.map(move => ({
   ...move, id: colosseumMove(move.number) + (move.number >= 797 && move.number <= 814 ? 60 : 0),
   priority: 0, protect: move.range !== 'RANGE_USER' && move.number !== 777,
-  mirror: true, kingsRock: !move.effectChance, metronome: true, mimic: true, assist: true, sleepTalk: true
+  mirror: true, kingsRock: !move.effectChance, metronome: !noMetronome.has(move.number), mimic: true, assist: true, sleepTalk: true
 }));
 
 function editorMoveRows(tables, data) {
@@ -347,7 +351,10 @@ function rules(tables, data, moves, chosen = mechanicList(data)) {
     const effect = data.colosseum.oldMoves?.[move.name]?.effect;
     const wanted = writeMove(Buffer.from(row), move, learned, tables, { power, chance: chanceFor(move, row, effect === undefined) });
     if (effect !== undefined) wanted.writeUInt16BE(effect, MV.effect);
-    if (id === 229 && data.generation === 7 && mechanics.has(chosen, 'gen89')) wanted.writeUInt16BE(50, MV.power); // Rapid Spin
+    if (data.generation === 7 && mechanics.has(chosen, 'gen89')) {
+      if (id === 229) wanted.writeUInt16BE(50, MV.power); // Rapid Spin
+      if (id === 336) wanted[FLAGS.sound] = 1; // Howl
+    }
     if (!wanted.equals(row)) changed.push({ id, row: wanted });
   }
   // The game's own Pokémon with the abilities the generation gives them (Diamond and Pearl gave many a second one:

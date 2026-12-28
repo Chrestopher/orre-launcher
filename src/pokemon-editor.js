@@ -49,7 +49,8 @@
   }
 
   function movesOf() {
-    return [...generationMoves(), ...(battle().editorMoves || [])];
+    const moves = generationMoves();
+    return receiver().gen89 ? [...moves, ...(battle().editorMoves || [])] : moves;
   }
 
   function generationMoves() {
@@ -106,7 +107,7 @@
 
   const speciesName = id => session?.byId.get(id)?.name || `#${id}`;
   const learnset = id => new Map([...(speciesInfo(id)?.learnset || []), ...(receiver().fairyType ? (battle().fairy?.learnsets?.[id] || []) : [])]);
-  const moveGen = () => (receiver().gen6Moves || rules() >= 6 ? 6 : receiver().laterMoves || rules() >= 4 ? 4 : 3);
+  const moveGen = () => (receiver().gen7Moves || rules() >= 7 ? 7 : receiver().gen6Moves || rules() >= 6 ? 6 : receiver().laterMoves || rules() >= 4 ? 4 : 3);
   const maxPpOf = (move, ppUps) => (move?.pp ? Math.floor(move.pp * (5 + ppUps) / 5) : null);
 
   function updateFooter() {

@@ -625,6 +625,25 @@ test('an existing key item is preserved, but key items, empty rows and disabled 
   assert.equal(edit.readSlot(ctx, place).pokemon.rawItem, 0);
 });
 
+test('editor descriptions follow the Gen 8/9 rule without changing the shared move catalog', () => {
+  const fallback = edit.fallbackBattleData();
+  for (const source of [fallback, { moves: fallback.moves }]) {
+    const original = source.generations?.[7].moves || source.moves;
+    const before = structuredClone(original);
+    const on = edit.editorBattleData(source, true);
+    const row = id => on.generations[7].moves.find(m => m.id === id);
+    assert.equal(row(100).priority, -6);
+    assert.match(row(100).doc, /Switches/);
+    assert.equal(row(229).power, 50);
+    assert.match(row(229).doc, /Speed/);
+    assert.match(row(336).doc, /ally/);
+    const off = edit.editorBattleData(source, false);
+    assert.equal(off.editorMoves.find(m => m.id === 866).name, 'Grassy Glide');
+    assert.deepEqual(off.generations?.[7].moves || off.moves, before);
+    assert.deepEqual(original, before);
+  }
+});
+
 test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, items and balls without a disc', () => {
   const fb = edit.fallbackBattleData();
   assert.equal(fb.fallback, true);

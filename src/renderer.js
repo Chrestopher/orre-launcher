@@ -1827,8 +1827,10 @@ function mechanicsValue(rules) {
   // new rules: their preset, with Gen 6 types as they come with them (or as they were, leaving rules of neither)
   if (rules !== before) return { mechanicChanges: {}, fairyType: rules >= 6 || (before < 6 && $('fairyType').checked) };
   const chosen = [...document.querySelectorAll('#mechanics-list input[data-mechanic]')].filter(input => input.checked).map(input => input.dataset.mechanic);
-  if ($('fairyType').checked) chosen.push('gen6Types');
-  return { mechanicChanges: MECHANICS.changesFrom(rules, chosen), fairyType: $('fairyType').checked };
+  const prior = current?.config?.settings?.mechanicChanges;
+  const fairyType = prior?.gen89 && prior.gen6Types === false ? false : $('fairyType').checked;
+  if (fairyType) chosen.push('gen6Types');
+  return { mechanicChanges: MECHANICS.changesFrom(rules, chosen), fairyType };
 }
 
 function settingsValue() {

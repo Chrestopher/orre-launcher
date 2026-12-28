@@ -1940,6 +1940,7 @@ test('Gen 8/9 follows Mega Evolution speed at once in Customize rules only for G
     assert.deepEqual(ids.slice(-2), ['megaSpeed', 'gen89']);
     const [span, input] = rows.at(-1).children;
     assert.equal(span.children[0].textContent, 'Gen 8/9 moves, items, and move changes');
+    assert.match(span.children[1].textContent, /Back up your save.*permanently remove/);
     assert.equal(input.checked, on);
     assert.equal(input.disabled, false);
   }

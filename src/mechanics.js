@@ -71,7 +71,7 @@
     { id: 'megaSpeed', bit: 24, generation: 7, engine: true, name: 'Mega Evolution speed at once',
       note: 'A Pokémon that Mega Evolves moves at its new Speed in the same turn, as in generation 7.' },
     { id: 'gen89', bit: 25, generation: 8, engine: true, name: 'Gen 8/9 moves, items, and move changes',
-      note: 'Adds 30 moves and 8 held items. Updates Howl, Rapid Spin and Teleport. Includes Fairy types and works with Pokémon packs and both editors.' }
+      note: 'Adds 30 moves and 8 held items. Updates Howl, Rapid Spin and Teleport. Enables Fairy types. Back up your save before turning this off or changing rules. Saving in-game without this option can permanently remove the new moves from your Pokémon.' }
   ];
   const byId = new Map(MECHANICS.map(each => [each.id, each]));
   // The generations whose battle rules there are: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6), Sun and Moon's (7)

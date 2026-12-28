@@ -150,6 +150,11 @@ test('Wave Crash and Headlong Rush retain their IDs and effects under Gen 8/9', 
     const off = build(false), on = build(true);
     assert.ok(!off.moves.some(m => m.id === 837 || m.id === 841));
     assert.equal(on.moves.length, off.moves.length + 30);
+    const metronome = id => on.moves.find(m => m.id === id).row[generations.FLAGS.metronome];
+    assert.equal(metronome(866), 1); // Grassy Glide
+    assert.equal(metronome(820), 0); // Wicked Blow
+    assert.equal(metronome(828), 0); // Astral Barrage
+    assert.equal(on.rules.changed.find(m => m.id === 336).row[generations.FLAGS.sound], 1);
     assert.deepEqual(on.ownSpecies, off.ownSpecies);
     for (const [id, type, pp, animation, effect] of [[837, 'water', 10, 127, 198], [841, 'ground', 5, 276, 221]]) {
       const { row } = on.moves.find(m => m.id === id);
