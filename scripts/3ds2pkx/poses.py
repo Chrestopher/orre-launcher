@@ -6,12 +6,14 @@ usual view misses (such as Litwick) towards the viewer.
 `face` and `body` are the poses of the two pictures: (battle motion, frame, degrees turned, degrees tilted towards the
 viewer); no `body` is the face's. `crop` moves the face's frame (portrait.render); `mirror` draws the face the other way round.
 `eyes`, a (battle motion, frame), gives both pictures the eyes and mouth it has there, in place of their poses' own.
+For a separate body pose, body_eye_center mirrors the open half of the idle eye across that U coordinate.
 Alternate forms (make_pack.make_forms) keep the usual picture, but for those in FORMS, by (number, form).
 """
 
 
-def _pose(face, body=None, crop=None, mirror=False, eyes=None):
-    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes}
+def _pose(face, body=None, crop=None, mirror=False, eyes=None, body_eye_center=None):
+    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes,
+            'body_eye_center': body_eye_center}
 
 
 PICTURES = {
@@ -27,6 +29,10 @@ PICTURES = {
           _pose((12, 12, 45, 0), crop=(1.1, 0, 0))),
     545: (_pose((0, 0, 0, 0), crop=(1.0, 0, 0.1)),   # Scolipede
           _pose((12, 43, -20, -15), (12, 43, -10, 0), crop=(1.15, 0, 0.1))),
+    551: (_pose((0, 0, -4, 0), crop=(0.92, -0.05, 0)),   # Sandile
+          _pose((12, 12, 0, -20), crop=(1.08, 0, 0))),
+    552: (_pose((0, 0, -12, -15), crop=(1.1, 0, 0)),   # Krokorok
+          _pose((12, 12, 5, 0), crop=(1.08, 0, 0))),
     562: (_pose((0, 0, 10, 10), (0, 0, 20, 0), crop=(1.25, 0, 0.03)),   # Yamask
           _pose((12, 48, 0, 0), crop=(1.45, 0.1, -0.05))),
     566: (_pose((0, 0, 35, -10), crop=(1.1, 0.03, 0)),   # Archen
@@ -64,8 +70,15 @@ PICTURES = {
           _pose((3, 7, 0, 0), crop=(0.95, 0, 0))),
     631: (_pose((0, 0, 20, -12), crop=(1.3, -0.05, -0.05)),   # Heatmor
           _pose((1, 36, 0, -25), (1, 38, 20, -12), crop=(1.15, 0.17, -0.14), eyes=(8, 25))),
+    633: (_pose((0, 0, 0, 0), (12, 22, 4, -10), crop=(0.6, 0.08, -0.2)),   # Deino
+          _pose((3, 9, 5, -12), (17, 18, -15, -10), crop=(0.86, 0.06, 0.02))),
     637: (_pose((0, 0, -10, -20), (0, 0, 0, 0), crop=(1.15, 0, 0.05)),   # Volcarona
           _pose((17, 42, -20, -15), (13, 36, -15, -15), crop=(1.15, 0, 0.05))),
+    # Reshiram's outstretched wings shrink its body in the square box icon. Use frames mid-wingbeat.
+    643: (_pose((0, 0, 20, -15), (8, 27, -26, -16), crop=(1.3, -0.04, 0.08)),
+          _pose((0, 0, -10, -35), (8, 28, -34, -18), crop=(1.25, 0, 0.1))),
+    644: (_pose((0, 0, 0, 0), (0, 0, 14, -12), crop=(1.13, -0.04, 0.11)),   # Zekrom
+          _pose((0, 0, 20, -15), (12, 24, 0, -12), crop=(1.22, -0.04, 0.06))),
     646: (_pose((0, 0, -5, -15), (0, 0, 15, -15), crop=(1.5, 0, 0.15)),   # Kyurem
           _pose((0, 0, -28, -30), (8, 64, 0, 0), crop=(1.35, 0, 0.08))),
     652: (_pose((0, 0, 10, -30), (0, 0, 10, -15), crop=(1.15, 0, 0)),   # Chesnaught
@@ -101,8 +114,8 @@ PICTURES = {
     727: (None, _pose((8, 9, 0, 0))),       # Incineroar
     733: (_pose((0, 0, 55, 0), (0, 0, 60, 0), crop=(1.5, 0.15, -0.1)),   # Toucannon
           _pose((4, 7, -30, 0), crop=(1.6, -0.18, -0.08))),
-    739: (_pose((0, 0, -10, -20), (0, 0, -10, -5), crop=(1.2, 0, 0.1)),   # Crabrawler
-          _pose((12, 16, 0, -5), (12, 16, 0, 0), crop=(1.2, 0, 0.12))),
+    739: (_pose((0, 0, -10, -20), (3, 14, -20, 0), crop=(1.2, 0, 0.1)),   # Crabrawler
+          _pose((12, 16, 0, -5), (3, 7, -30, 0), crop=(1.2, 0, 0.12), body_eye_center=-0.75)),
     745: (None, _pose((12, 22, 0, 0))),     # Lycanroc
     747: (_pose((0, 0, -20, -38), crop=(0.9, 0, 0)),   # Mareanie
           _pose((12, 30, 0, 0))),
