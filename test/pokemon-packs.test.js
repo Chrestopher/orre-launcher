@@ -32,6 +32,29 @@ function tables() {
 
 const noTarget = () => { throw new Error('no evolutions here'); };
 
+test('party previews notice edits inside an existing pack without reading the model', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-stamp-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const entry = path.join(root, 'moon', 'moonfang');
+  fs.mkdirSync(entry, { recursive: true });
+  const write = (name, bytes) => fs.writeFileSync(path.join(entry, name), bytes);
+  write('pokemon.json', '{"base":"Umbreon","name":"Moonfang"}');
+  write('body.png', 'first');
+  write('model.pkx', Buffer.alloc(0x140));
+  const stamp = () => packs.previewStamp(root);
+  const before = stamp();
+  assert.equal(stamp(), before);
+  write('pokemon.json', '{"base":"Umbreon","name":"Nova"}');
+  const renamed = stamp();
+  assert.notEqual(renamed, before);
+  write('body.png', 'updated');
+  const repainted = stamp();
+  assert.notEqual(repainted, renamed);
+  fs.mkdirSync(path.join(root, 'moon', 'another'));
+  fs.writeFileSync(path.join(root, 'moon', 'another', 'pokemon.json'), '{}');
+  assert.notEqual(stamp(), repainted);
+});
+
 test('a Pokémon starts as its base and changes what its pokemon.json says', () => {
   const game = tables();
   const built = packs.buildRow({ base: 'umbreon', name: 'Moonfang', types: ['Dark', 'Ghost'], abilities: ['Levitate'],

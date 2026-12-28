@@ -3833,17 +3833,20 @@ function saveSpecies(game, editing = true) {
 }
 
 // A new pack or a restored registry can change what a species ID means without changing slots.
-function pokemonPackStamp(game) {
+// Only inspect files inside packs on explicit refreshes, never on every live game update.
+let packFilesStamp = '';
+function pokemonPackStamp(game, checkPacks) {
+  if (checkPacks) packFilesStamp = pokemonPacks.previewStamp(pokemonPacksDirectory());
   const registry = path.join(cardDirectory(game), pokemonPacks.REGISTRY_FILE);
   return [pokemonPacksDirectory(), registry].map(file => {
     try {
       const stat = fs.statSync(file, { throwIfNoEntry: false });
       return stat ? [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : '-';
     } catch (_) { return '-'; }
-  }).join('/');
+  }).concat(packFilesStamp).join('/');
 }
 
-function pokemonPage() {
+function pokemonPage(checkPacks = false) {
   const game = config.game;
   let model = null, source = null, notice = null, canTrade = true;
   const live = storyGame === game ? storyLive?.current() : null;
@@ -3874,7 +3877,7 @@ function pokemonPage() {
   }
   const gameRunning = storyGame === game || heldGame()?.game === game;
   const slot = playsSaveSlots(game) ? saves.activeSlot(process.env, process.platform, game) : 1;
-  return { game, slot, packStamp: pokemonPackStamp(game), source, model, notice, canTrade: canTrade && Boolean(model), canEdit: Boolean(model) && !gameRunning, gameRunning,
+  return { game, slot, packStamp: pokemonPackStamp(game, checkPacks), source, model, notice, canTrade: canTrade && Boolean(model), canEdit: Boolean(model) && !gameRunning, gameRunning,
     pool: shadowtrade.poolFor(game, saveRandomized(game)), trades: trades().view(), live: live?.head || null };
 }
 
@@ -4209,11 +4212,17 @@ function saveEditCatalog(game, editing = true) {
   } catch (_) { /* without disc sprites/packs */ }
 
   // Merge sprites into fallback dex entries if needed.
-  if (battle.dex) {
+  if (editing && battle.fallback) {
     for (const entry of battle.dex) {
       const found = dexByColosseum.get(entry.id);
       if (found) Object.assign(entry, { sprite: found.sprite, spriteShiny: found.spriteShiny || null });
       else dexByColosseum.set(entry.id, entry);
+    }
+    // Without Colosseum's disc the bundled lists are the only source of later Pokémon.
+    // Each includes earlier generations, so prefer the active rules and filter by the Pokémon's own generation.
+    const order = battleRules >= 7 ? [7, 6, 4] : (battleRules >= 6 || receiver.gen6Stats) ? [6, 4, 7] : [4, 6, 7];
+    for (const gen of order) for (const entry of battle.generations[gen].dex) {
+      if (chosen.generationPokemon.includes(entry.generation) && !dexByColosseum.has(entry.id)) dexByColosseum.set(entry.id, entry);
     }
   }
   const items = battle.saveItems.filter(item => !saveItems.problem(item.id, receiver));
@@ -4334,9 +4343,10 @@ function pokemonEditOpen(place) {
   const read = savePokemonEdit.readSlot(copies[0].ctx, where, editOptionsFor(catalog));
   if (read.pokemon.egg) throw new Error('Eggs can\'t be edited.');
   // A Pokémon from a disabled generation still needs its name, sprite and forms.
-  if (!catalog.dex.some(entry => entry.id === read.pokemon.species) && teamDiscReady()) {
+  if (!catalog.dex.some(entry => entry.id === read.pokemon.species)) {
     try {
-      const entry = generationDex(teamDisc(), 7).find(each => each.id === read.pokemon.species);
+      const all = catalog.battle.fallback ? catalog.battle.generations[7].dex : generationDex(teamDisc(), 7);
+      const entry = all.find(each => each.id === read.pokemon.species);
       if (entry) {
         catalog.dex.push(entry);
         Object.assign(catalog, editFormsCatalog(catalog.dex));
@@ -5824,7 +5834,7 @@ function registerHandlers() {
       : `Removed randomizer settings from ${shortGameName(config.game)}'s save (reverted to normal game).`);
     return { ...state(), randomizerApplied: { revert: !planned, frozenCount: result.frozenCount, backup: Boolean(result.backup) } };
   });
-  ipcMain.handle('pokemon-page', () => pokemonPage());
+  ipcMain.handle('pokemon-page', (_event, checkPacks) => pokemonPage(checkPacks));
   ipcMain.handle('pokemon-species', () => {
     const { species, packs } = saveSpecies(config.game);
     return [...packs.map(entry => ({ ...entry, id: entry.speciesId })), ...species]

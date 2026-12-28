@@ -164,7 +164,7 @@ async function editPokemon() {
         selected = { area: result.area, box: result.box, slot: result.slot };
         // The editor may have loaded a new species inside an existing pack.
         if (!dex?.has(result.species)) dexFor = null;
-        await refresh();
+        await refresh(true);
         setStatus(`Saved changes to ${result.nickname} in your save file.${backup ? ' Your previous save was backed up.' : ''}`);
       }
     });
@@ -269,15 +269,18 @@ function render() {
   if (tradeView) renderTradePanel();
 }
 
-let refreshAgain = false;
-async function refresh() {
+let refreshAgain = false, checkPackFiles = false;
+async function refresh(checkPacks = false) {
+  checkPackFiles ||= checkPacks === true;
   if (loading) { refreshAgain = true; return loading; }
   loading = (async () => {
     try {
       let next;
       do {
         refreshAgain = false;
-        next = await window.colo.pokemonPage();
+        const scan = checkPackFiles;
+        checkPackFiles = false;
+        next = await window.colo.pokemonPage(scan);
       } while (refreshAgain);
       if (next.game !== data?.game || next.slot !== data?.slot) { selected = null; box = 0; }
       data = next;
@@ -1079,7 +1082,7 @@ $('ecard-choose').addEventListener('click', async () => {
 
 function show() {
   visible = true;
-  refresh();
+  refresh(true);
   refreshEcards();
   window.colo.shadowtradeSync().then(refresh).catch(() => {});
   Promise.all([window.colo.onlineTrade('view'), window.colo.localTrade('view')])
@@ -1092,7 +1095,7 @@ $('pokemon-tab-boxes').addEventListener('click', () => { tab = 'boxes'; render()
 $('pokemon-box').addEventListener('change', event => { box = Number(event.target.value); render(); });
 $('pokemon-box-prev').addEventListener('click', () => { const n = data?.model?.boxes.length || 1; box = (box + n - 1) % n; render(); });
 $('pokemon-box-next').addEventListener('click', () => { const n = data?.model?.boxes.length || 1; box = (box + 1) % n; render(); });
-$('pokemon-refresh').addEventListener('click', () => { setStatus(''); refresh(); refreshEcards(); window.colo.shadowtradeSync().then(refresh).catch(error => setStatus(message(error))); });
+$('pokemon-refresh').addEventListener('click', () => { setStatus(''); refresh(true); refreshEcards(); window.colo.shadowtradeSync().then(refresh).catch(error => setStatus(message(error))); });
 $('pokemon-edit').addEventListener('click', editPokemon);
 $('pokemon-trade').addEventListener('click', trade);
 $('shadowtrade-confirm-send').addEventListener('click', confirmTrade);

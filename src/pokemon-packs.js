@@ -802,6 +802,28 @@ function listFolders(dir) {
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 }
 
+// Editing a file in place doesn't change the packs folder's timestamp. Check just the inputs
+// loadPacks uses, including assets whose validation can remove an entry from the list.
+function previewStamp(dir) {
+  const hash = require('node:crypto').createHash('sha256');
+  const add = file => {
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (stat) hash.update(JSON.stringify([file, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]));
+  };
+  try {
+    for (const pack of listFolders(dir)) {
+      const root = path.join(dir, pack);
+      add(path.join(root, PACK_FILE));
+      for (const folder of listFolders(root)) {
+        const entry = path.join(root, folder);
+        add(path.join(entry, ENTRY_FILE));
+        for (const asset of [...ASSETS, 'cry']) add(path.join(entry, FILES[asset]));
+      }
+    }
+  } catch (_) { return 'unreadable'; }
+  return hash.digest('hex');
+}
+
 // Every pack in `dir`, checked against `tables` (readGameTables). Pokémon with something
 // wrong are left out, each with a problem saying what. ids gives each its row. Previews keep
 // model paths for the Pokédex instead of reading the bytes needed to launch the game.
@@ -1998,6 +2020,6 @@ function formNumber(folder, look) {
 
 module.exports = { formNumber, DOLL_MODEL, DOLL_FLAG, dollLooks, FIRST_ID, LAST_ID, FIRST_PAST_GAP, REGISTRY_FILE, FILES, packsDirectory, readGameTables, readRegistry, writeRegistry, assignIds,
   decodePng, mirrored, threeDsFace, resize, encodeRgba8, spriteFile, hdSprites, hdSpriteInputs, renderSprites, battleRevolutionFace, boxIcon, buildRow, evolutionBytes, loadPacks, compile, compileWithin, generationPokemon, ownRows, ownModels, OWN_NATIONALS, pokedexEntries, applyBuiltToPokedex, laterAbility, abilityDisplayName, readCry,
-  exportSpec, packTables, previewEvolutionRows, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
+  exportSpec, packTables, previewStamp, previewEvolutionRows, NotInGame, formatJson, ENTRY_FILE, PACK_FILE, FOLDER, FORM_LOOK, formLooks, formModelFile, formModels, formDisplayName, formRowDisplayName, FORM_FEMALE, FIRST_3DS, FEMALE_LOOK, femaleLooks,
   // A species the original game hasn't: a pack's, or a later generation's
   isPackSpecies: id => (id >= FIRST_ID && id <= LAST_ID) || id >= 413 };

@@ -95,7 +95,7 @@ contextBridge.exposeInMainWorld('colo', {
   // a dropped file's path, for replays dropped on the Online page
   droppedPath: file => { try { return webUtils.getPathForFile(file) || null; } catch (_) { return null; } },
   onReplays: callback => ipcRenderer.on('replays', () => callback()),
-  pokemonPage: () => ipcRenderer.invoke('pokemon-page'),
+  pokemonPage: checkPacks => ipcRenderer.invoke('pokemon-page', checkPacks),
   pokemonSpecies: () => ipcRenderer.invoke('pokemon-species'),
   ecardState: () => ipcRenderer.invoke('ecard-state'),
   ecardNext: file => ipcRenderer.invoke('ecard-next', file),

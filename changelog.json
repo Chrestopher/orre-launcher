@@ -1,8 +1,8 @@
 {
   "beta": {
     "launcher": [
-      "The Pokémon tab and Edit Pokémon open faster, and the Pokémon tab checks your save and packs when you open it.",
-      "Edit Pokémon lets you switch between Rotom’s appliance forms even when Generation 4 Pokémon are turned off.",
+      "The Pokémon tab and Edit Pokémon open faster, and opening or refreshing the tab picks up changes to your save and custom Pokémon.",
+      "Edit Pokémon keeps enabled Pokémon available in XD without a Colosseum disc and lets you switch Rotom’s appliance forms with Generation 4 turned off.",
       "The Pokédex opens faster, picks up custom evolution changes on Reload and keeps model controls in sync as you browse.",
       "HD textures now include 4× Gen 4–7 PC box icons with black outlines to match the original icons, including animated icons in XD. The launcher shows progress while preparing them and retries interrupted icon updates the next time you play.",
       "Run Make 3DS Pokémon assets again for clearer battle portraits and box icons for Sandile, Krokorok, Deino, Reshiram and Zekrom, plus new PC box poses for Crabrawler.",

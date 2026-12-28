@@ -84,6 +84,35 @@ test('the party renders before sprites, follows a save during loading, and ignor
   assert.equal(extraRequests(), 0);
 });
 
+test('opening and refreshing the tab checks nested pack files even during a live update', async () => {
+  const { window, tick, sprites, title, changed, getElementById: $ } = partyPage();
+  const checks = [], live = Promise.withResolvers();
+  let packStamp = 'first', changedFile = false;
+  window.colo.pokemonPage = async scan => {
+    checks.push(scan);
+    if (scan && changedFile) packStamp = 'renamed';
+    if (!scan && changedFile) await live.promise;
+    return { game: 'xd', slot: 1, packStamp, model: { party: [{ species: 252, level: 20 }], boxes: [] } };
+  };
+  window.coloPokemon.show();
+  await tick();
+  sprites[0].resolve([{ id: 252, name: 'Moonfang' }]);
+  await tick();
+  assert.match(title(), /^Moonfang/);
+  assert.equal(checks.filter(Boolean).length, 1);
+  changedFile = true;
+  changed();
+  assert.equal(checks.at(-1), false);
+  $('pokemon-refresh').click();
+  live.resolve();
+  await tick();
+  assert.equal(checks.filter(Boolean).length, 2);
+  assert.equal(sprites.length, 2);
+  sprites[1].resolve([{ id: 252, name: 'Nova' }]);
+  await tick();
+  assert.match(title(), /^Nova/);
+});
+
 test('editing into a new pack species refreshes its name and sprite, even in the same slot', async () => {
   const { window, sprites, tick, title, getElementById: $, extraRequests } = partyPage();
   let species = 197, packStamp = 'original';
