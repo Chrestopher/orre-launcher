@@ -64,7 +64,7 @@ const isLetter = code => (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code
 // options: `later` (Gen 4 rules), `gen6` (Gen 6 rules: Gen 5-6 species/moves/items), `fairy` (Fairy moves),
 // `gen6Items` (Gen 6 held items mechanic), `megaItems` and `zItems` (the Mega Stones and orbs, the Z-Crystals: with Mega Evolution or Z-Moves on), `hiddenAbilities` (ability slot 2), `secondAbility`, `hiddenAbility`,
 // `gen7` (Sun and Moon's rules: Gen 7 species and moves), `gen7Items` (Gen 7 held items mechanic).
-function memberProblems(species, wire, names = {}, shadow = false, { later = false, gen6 = false, fairy = false, gen6Items = false, megaItems = false, zItems = false, hiddenAbilities = false, secondAbility = null, hiddenAbility = null, gen7 = false, gen7Items = false } = {}) {
+function memberProblems(species, wire, names = {}, shadow = false, { later = false, gen6 = false, fairy = false, gen6Items = false, megaItems = false, zItems = false, hiddenAbilities = false, secondAbility = null, hiddenAbility = null, gen7 = false, gen7Items = false, gen89 = false } = {}) {
   const name = names.species?.(species) || `Pokémon #${species}`;
   const itemName = id => names.item?.(id) || `item #${id}`, moveName = id => names.move?.(id) || `move #${id}`;
   if (shadow) return [`${name} is a Shadow Pokémon: it stays home until it's purified.`];
@@ -85,7 +85,8 @@ function memberProblems(species, wire, names = {}, shadow = false, { later = fal
   }
   if (item && !isItem(item) && !(later && isLaterItem(item)) && !((gen6 || gen6Items) && isGen6Item(item))
     && !(megaItems && item >= 0x2a5 && item <= 0x2d5) && !(zItems && item >= 0x2d6 && item <= 0x2eb)
-    && !(zItems && within([GEN7_Z_ITEMS], item)) && !(gen7Items && within([GEN7_ITEMS], item)))
+    && !(zItems && within([GEN7_Z_ITEMS], item)) && !(gen7Items && within([GEN7_ITEMS], item))
+    && !(gen89 && item >= 0x327 && item <= 0x32e))
     out.push(`${name} holds ${itemName(item)}, which the other game doesn't have as a held item.`);
   const second = (later || gen6 || gen7) && secondAbility ? secondAbility(species) : hasSecondAbility(species);
   const hidden = hiddenAbilities && hiddenAbility ? hiddenAbility(species) : false;

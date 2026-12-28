@@ -1759,6 +1759,7 @@ function renderExclusiveResolutions(chosen) {
 
 // Choices that only matter with another one on are dimmed until then.
 function renderDependents(busy = false) {
+  $('fairyType').disabled = busy || Boolean(current?.config?.settings?.mechanics?.includes('gen89'));
   const english = $('language').value === 'en';
   $('pronouns').disabled = busy || !english;
   $('pronouns-note').textContent = english
@@ -1796,11 +1797,12 @@ function renderDependents(busy = false) {
 // mechanic the generation 4 engine plays isn't listed under Colosseum's rules. Changing the rules starts again from
 // their preset.
 const MECHANICS = window.coloMechanics;
-const GENERATION_NAMES = { 4: 'Gen 4', 5: 'Gen 5', 6: 'Gen 6' };
+const GENERATION_NAMES = { 4: 'Gen 4', 5: 'Gen 5', 6: 'Gen 6', 8: 'Gen 8/9' };
 function renderMechanics(settings) {
   const rules = Number(settings.battleRules) || 3, chosen = new Set(settings.mechanics || []);
   renderRulesNote(rules);
-  const rows = MECHANICS.MECHANICS.filter(each => each.id !== 'gen6Types' && !(each.engine && rules < 4)).map(each => {
+  const rows = MECHANICS.MECHANICS.filter(each => each.id !== 'gen6Types' && !(each.engine && rules < 4) &&
+    (each.id !== 'gen89' || rules === 7)).map(each => {
     const label = document.createElement('label'), span = document.createElement('span'), strong = document.createElement('strong');
     const small = document.createElement('small'), input = document.createElement('input'), mark = document.createElement('i');
     label.className = 'switch';

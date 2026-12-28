@@ -2128,10 +2128,13 @@ function preparePlayPacks(rom, folder, battle = null, settings = config.settings
     try { return { file: prepareOwnModels(packsDisc(rom, 'Your models of the game\'s own Pokémon are given to the game'), folder), own: 0 }; }
     catch (error) { if (error.stopsPlay) throw error; log(`Your models of the game's own Pokémon weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
   }
+  const gen89 = generations.normalize(settings).mechanics.includes('gen89');
+  if (gen89 && !onlineFeatures(config.repo).gen89)
+    throw new Error('Update the game to use Gen 8/9 moves, items, and move changes.');
   if (supports('pokemonPacks')) {
     try { return preparePokemonPacks(packsDisc(rom, `${activeGame().shortName}'s Pokémon packs and later generations are made`), folder, settings); }
     catch (error) {
-      if (error.stopsPlay) throw error;
+      if (gen89 || error.stopsPlay) throw error;
       log(`Pokémon packs weren't loaded: ${error.message}`);
       // XD can teach Gen 3 Egg Moves even without a Colosseum disc.
       if (config.game === 'xd') {
@@ -2144,7 +2147,7 @@ function preparePlayPacks(rom, folder, battle = null, settings = config.settings
   }
   if (!supports('generations')) return { file: null, own: 0 };
   try { return { file: prepareGenerations(teamDisc(`${activeGame().shortName}'s later generations are made`), folder, settings), own: 0 }; }
-  catch (error) { if (error.stopsPlay) throw error; log(`Later generations weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
+  catch (error) { if (gen89 || error.stopsPlay) throw error; log(`Later generations weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
 }
 
 // The player can add or remove sprites inside an existing folder while the launcher is running.
@@ -3051,27 +3054,30 @@ function storyLaterLists(discData, disc, chosen, takes) {
     species.push({ id, name: `${name(each.name)}${each.form ? ` (${each.form})` : ''}`, national: each.national || each.base?.national || null,
       generation: each.generation || null, pack: each.generation ? null : each.key, abilities: abilities[1] ? abilities : [abilities[0]],
       setKey: each.generation ? storyEdits.setKey(each.id, each.national || each.base?.national) : 0,
-      learnset: storyEdits.learnset(each.row, 0xba).map(([level, move]) => [level, moveId(move)]),
+      learnset: [...storyEdits.learnset(each.row, 0xba), ...(each.more?.moves || [])].map(([level, move]) => [level, moveId(move)]),
       sprite: each.images?.body ? listImageUrl(each.images.body) : null, available: takes && nowIds.has(each.id) });
   }
   const ownMoves = new Set(discData.moves.map(move => move.id)), nowMoves = new Set((now.built.moves || []).map(move => move.id));
-  const moves = (all.built.moves || []).filter(move => !ownMoves.has(moveId(move.id)))
+  const storyMoves = new Map((all.built.moves || []).map(move => [move.id, move]));
+  // Keep disabled Gen 8/9 moves known so opening and saving a trainer never erases them.
+  for (const move of generations.editorMoves) storyMoves.set(move.id, move);
+  const moves = [...storyMoves.values()].filter(move => !ownMoves.has(moveId(move.id)))
     .map(move => ({ id: moveId(move.id), name: name(move.name), available: takes && nowMoves.has(move.id) }));
   // the held items Edit Pokémon lets a Pokémon hold with these settings (save-pokemon-edit.js's ranges)
   const receiver = tradeReceiver(game), mechanics = chosen.mechanics || [];
-  const holds = id => id >= 0x2a5 && id <= 0x2d5 ? receiver.gen6Items || mechanics.includes('megaEvolution')
+  const holds = id => id >= 0x327 ? mechanics.includes('gen89') : id >= 0x2a5 && id <= 0x2d5 ? receiver.gen6Items || mechanics.includes('megaEvolution')
     : id >= 0x2d6 && id <= 0x2f7 ? receiver.gen6Items || mechanics.includes('zMoves')
       : id >= 0x2ec ? receiver.gen7Items || mechanics.includes('gen7Items')
         : id >= 0x28a ? receiver.gen6Items || mechanics.includes('items') : receiver.laterItems;
   // (each priced as the game's own row has it: generations/item-prices.json)
   const ownItems = new Set(discData.items.map(item => item.id)), items = [], prices = require('./generations/item-prices.json').prices;
-  for (const generation of [4, 6, 7]) {
+  for (const generation of [4, 6, 7, 9]) {
     for (const item of require(`./generations/gen${generation}-items.json`).items) {
       const id = tradeConvert.itemFromColosseum(game, item.id);
       if (ownItems.has(id) || items.some(each => each.id === id) || item.id < 0x224) continue;
       // (`group`: the list's heading and the setting that turns it on, story-editor-page.js ITEM_GROUPS)
       const group = item.id >= 0x2a5 && item.id <= 0x2d5 ? 'mega' : item.id >= 0x2d6 && item.id <= 0x2f7 ? 'z'
-        : item.id >= 0x2ec ? 'gen7' : item.id >= 0x28a ? 'gen6' : 'gen4';
+        : item.id >= 0x327 ? 'gen9' : item.id >= 0x2ec ? 'gen7' : item.id >= 0x28a ? 'gen6' : 'gen4';
       items.push({ id, name: item.name, price: prices[item.id] ?? 0, coupons: 0, group, available: takes && holds(item.id) });
     }
   }
@@ -4030,6 +4036,7 @@ function tradeReceiver(game) {
   const rules = Number(settings.battleRules) || 0;
   return { game, laterPokemon: later, laterMoves: later || rules >= 4, laterItems: rules >= 4,
     gen6Pokemon: gen6, gen6Moves: gen6 || rules >= 6, gen6Items: rules >= 6,
+    gen89: mechanics.choose(rules, settings.mechanicChanges).includes('gen89'),
     gen7Pokemon: gen7, gen7Moves: gen7 || rules >= 7, gen7Items: rules >= 7 };
 }
 
@@ -4189,8 +4196,11 @@ async function importPokemon(places) {
 function saveEditCatalog(game, editing = true) {
   const editorSettings = withFairyType(config.settings || {});
   const chosen = generations.normalize(editorSettings);
+  if (editing && chosen.mechanics.includes('gen89') && !onlineFeatures(config.repo, game).gen89)
+    throw new Error('Update the game to edit saves with Gen 8/9 moves and items enabled.');
   const receiver = {
     ...tradeReceiver(game),
+    gen89: chosen.mechanics.includes('gen89'),
     // The game's item rows follow the individual switches, including overrides of the rules preset.
     gen6Items: chosen.mechanics.includes('items'),
     gen7Items: chosen.mechanics.includes('gen7Items'),
@@ -4211,6 +4221,7 @@ function saveEditCatalog(game, editing = true) {
     } catch (_) { /* fallback below */ }
   }
   battle ||= savePokemonEdit.fallbackBattleData();
+  if (receiver.gen89) battle = { ...battle, editorMoves: generations.editorMoves };
 
   // Sprites, stats and pack species (all keyed by Colosseum species ID so the editor handles Colosseum and XD alike).
   const dexByColosseum = new Map();
@@ -4237,6 +4248,7 @@ function saveEditCatalog(game, editing = true) {
           id: each.id,
           national: each.base.national,
           name: listed?.name || pokedexNames.displayName(each.name),
+          learnset: [...storyEdits.learnset(each.row, 0xba), ...(each.more?.moves || [])].map(([level, move]) => [move, 'Lv. ' + level]),
           types: listed?.types || [],
           stats: Array.from({ length: 6 }, (_, i) => each.row.readUInt16BE(0x84 + i * 2)),
           gender: each.row[0x02],
@@ -4704,6 +4716,7 @@ function onlineFeatures(root, id = config.game) {
         picks: xd ? bytes.includes('online: XD picks, ') : bytes.includes('online: picks, '),
         // Pokémon Platinum's battle rules (src/generations.js), from the room's rules file: Colosseum's game has always
         // played them, and XD's once it turns their later generation's numbers into its own (host/xd/online.c)
+        gen89: bytes.includes('gen89: moves, items and move changes enabled'),
         platinum: !xd || bytes.includes('online: XD Platinum rules '),
         // and in a room for both games: the shared set of Pokémon (host/crossplay.c) has the fourth generation's under
         // them, in both games' builds of one commit, and generations 5 and 6's under X and Y's rules
@@ -4936,6 +4949,7 @@ function crossLater(rules) {
   const chosen = formats.chosenMechanics(rules);
   return { later: rules.battleRules >= 4, gen6: rules.battleRules >= 6, gen7: rules.battleRules >= 7, fairy: Boolean(rules.fairy),
     gen6Items: mechanics.has(chosen, 'items'), megaItems: mechanics.has(chosen, 'megaEvolution'), zItems: mechanics.has(chosen, 'zMoves'),
+    gen89: mechanics.has(chosen, 'gen89'),
     gen7Items: mechanics.has(chosen, 'gen7Items'),
     hiddenAbilities: mechanics.has(chosen, 'hiddenAbilities'),
     secondAbility: id => Boolean(species[id]?.abilities?.some(ability => ability.slot === 1)),

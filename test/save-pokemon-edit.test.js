@@ -254,6 +254,22 @@ test('Colosseum: edits party Pokémon in place, recalculates stats/EXP/PP, prese
   assert.equal(rawMon.readUInt32BE(0x110), 0xdeadbeef, 'spare bytes preserved');
 });
 
+test('save editor gates Wave Crash and Headlong Rush and round-trips their PP and move IDs in both games', t => {
+  for (const game of ['colosseum', 'xd']) {
+    const dir = folder(t), xd = game === 'xd';
+    if (xd) makeXdCard(dir, [{ party: [makeXdPokemon({ species: 133 })] }]);
+    else makeColosseumCard(dir, [{ party: [makeColosseumPokemon()] }]);
+    const place = { area: 'party', box: 0, slot: 0 };
+    const ctx = sp.cardCopies(dir, game).copies[0].ctx;
+    const opened = edit.readSlot(ctx, place);
+    const changes = { moves: [{ id: 837 }, { id: 841, ppUps: 3 }] };
+    assert.throws(() => edit.applyEdit(ctx, place, opened.identity, changes, { receiver: { game, gen7Moves: true } }), /Gen 8.9 moves/);
+    sp.editCard(dir, game, copy => edit.applyEdit(copy, place, opened.identity, changes, { receiver: { game, gen89: true } }));
+    const saved = edit.readSlot(sp.cardCopies(dir, game).copies[0].ctx, place);
+    assert.deepEqual(saved.pokemon.moves.map(m => [m.id, m.rawId, m.pp]), [[837, xd ? 854 : 837, 10], [841, xd ? 858 : 841, 8]]);
+  }
+});
+
 test('Colosseum: preserves original personality and partial EXP when nature/gender/shiny/level are unchanged', t => {
   const dir = folder(t);
   const origRnd = 0x13579bdf;
@@ -1002,4 +1018,24 @@ test('a minted Pokémon shows the mint\'s nature, and a new nature keeps its per
   assert.equal(after.rnd, rnd, 'the personality, and so its size, gender and shininess, stay');
   assert.equal(after.nature, 10);
   assert.equal(sp.slotAt(ctx, opened.place).bytes.readUInt16BE(0xd4), 0x4d0a, 'the mint\'s word has the new nature');
+});
+
+test('save editor gives pack Rillaboom Grassy Glide in both games', t => {
+  const g = require('../src/generations');
+  const glide = g.editorMoves.find(m => m.name === 'Grassy Glide');
+  for (const game of ['colosseum', 'xd']) {
+    const dir = folder(t), xd = game === 'xd';
+    if (xd) makeXdCard(dir, [{ party: [makeXdPokemon({ species: 133 })] }]);
+    else makeColosseumCard(dir, [{ party: [makeColosseumPokemon()] }]);
+    const opts = { allowedPackSpecies: new Set([1100]), receiver: { game, gen89: true },
+      speciesInfo: id => id === 1100 ? { ...edit.defaultSpeciesInfo(133), id, name: 'Rillaboom' } : edit.defaultSpeciesInfo(id) };
+    const place = { area: 'party', box: 0, slot: 0 };
+    const ctx = sp.cardCopies(dir, game).copies[0].ctx;
+    const opened = edit.readSlot(ctx, place, opts);
+    const changes = { species: 1100, moves: [{ id: glide.id }] };
+    sp.editCard(dir, game, copy => edit.applyEdit(copy, place, opened.identity, changes, opts));
+    const saved = edit.readSlot(sp.cardCopies(dir, game).copies[0].ctx, place, opts).pokemon;
+    assert.equal(saved.species, 1100);
+    assert.deepEqual(saved.moves.map(m => [m.id, m.rawId, m.pp]), [[866, xd ? 883 : 866, 20]]);
+  }
 });

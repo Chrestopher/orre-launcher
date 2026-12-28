@@ -36,7 +36,7 @@
   function speciesInfo(id) {
     if (!session) return { abilities: [], gender: T.GENDER.none, learnset: [] };
     const pack = session.packById.get(id);
-    if (pack) return { gender: pack.gender, abilities: pack.abilities, learnset: [] };
+    if (pack) return { gender: pack.gender, abilities: pack.abilities, learnset: pack.learnset || [] };
     const b = battle(), gen6 = b.generations?.[6]?.species?.[id], gen4 = b.generations?.[4]?.species?.[id], own = b.species?.[id];
     const gen7 = b.generations?.[7]?.species?.[id];
     if (id >= 792 && id <= 887) return gen7 || { abilities: [], gender: T.GENDER.none, learnset: [] };
@@ -49,6 +49,10 @@
   }
 
   function movesOf() {
+    return [...generationMoves(), ...(battle().editorMoves || [])];
+  }
+
+  function generationMoves() {
     const b = battle(), r = receiver();
     if (r.gen7Moves) return b.generations?.[7]?.moves || b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [];
     if (r.gen6Moves) return b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [];
@@ -833,7 +837,7 @@
       : (r.gen6Moves || catalog.battleRules >= 6) ? (b.generations?.[6]?.moves || b.generations?.[4]?.moves || b.moves || [])
       : (r.laterMoves || catalog.battleRules >= 4) ? (b.generations?.[4]?.moves || b.moves || [])
         : (b.moves || []);
-    const moveById = new Map(primaryMoves.map(m => [m.id, m]));
+    const moveById = new Map([...primaryMoves, ...(b.editorMoves || [])].map(m => [m.id, m]));
     for (const list of [b.generations?.[7]?.moves, b.generations?.[6]?.moves, b.generations?.[4]?.moves, b.fairy?.moves, b.moves]) {
       for (const m of list || []) if (!moveById.has(m.id)) moveById.set(m.id, m);
     }

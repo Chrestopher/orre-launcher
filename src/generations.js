@@ -200,6 +200,27 @@ function moveAi(tables, number, row) {
   return id;
 }
 
+// Built in even when disabled, so pack names and saved move IDs stay recognizable.
+// Colosseum's optional XD Shadow moves reserve slots 800–817.
+const editorMoves = require('./generations/gen89-moves.json').moves.map(move => ({
+  ...move, id: colosseumMove(move.number) + (move.number >= 797 && move.number <= 814 ? 60 : 0),
+  priority: 0, protect: move.range !== 'RANGE_USER' && move.number !== 777,
+  mirror: true, kingsRock: !move.effectChance, metronome: true, mimic: true, assist: true, sleepTalk: true
+}));
+
+function editorMoveRows(tables, data) {
+  const learned = learnMoveTable(tables, data);
+  return editorMoves.map(move => {
+    const row = writeMove(Buffer.from(tables.moveRows[move.animation]), move, learned, tables, { chance: move.effectChance || 0 });
+    // Wave Crash borrows Double-Edge's recoil script from the disc.
+    const effect = move.number === 834 ? tables.moveRows[38].readUInt16BE(MV.effect) : move.effect;
+    row.writeUInt16BE(effect, MV.effect);
+    // MOVE stores a length-prefixed UTF-16 name (up to 32 code units in both ports).
+    return { id: move.id, number: move.number, name: move.name.toUpperCase(),
+      description: move.doc, category: move.category, row, exact: true, ai: 0 };
+  });
+}
+
 // The new moves a generation brings that Colosseum can play, by Colosseum's number: { id, name, description, row,
 // number (its own), exact, note }. Problems in the hand-written file are thrown.
 function newMoves(tables, data) {
@@ -326,6 +347,7 @@ function rules(tables, data, moves, chosen = mechanicList(data)) {
     const effect = data.colosseum.oldMoves?.[move.name]?.effect;
     const wanted = writeMove(Buffer.from(row), move, learned, tables, { power, chance: chanceFor(move, row, effect === undefined) });
     if (effect !== undefined) wanted.writeUInt16BE(effect, MV.effect);
+    if (id === 229 && data.generation === 7 && mechanics.has(chosen, 'gen89')) wanted.writeUInt16BE(50, MV.power); // Rapid Spin
     if (!wanted.equals(row)) changed.push({ id, row: wanted });
   }
   // The game's own Pokémon with the abilities the generation gives them (Diamond and Pearl gave many a second one:
@@ -673,6 +695,14 @@ function build(tables, settings) {
       const name = (file.species[each.number] || load(6).species[each.number])?.hidden, id = name ? abilityId(name) : 0;
       if (id && !out.speciesChanges.some(change => change.id === each.id)) out.speciesChanges.push({ id: each.id, stats: null, hidden: id });
     }
+  if (chosen.mechanics.includes('gen89')) {
+    const data = load(chosen.battleRules);
+    for (const move of out.moves) {
+      const full = data.moves[move.number]?.name;
+      if (full?.endsWith(' Terrain')) move.name = full.toUpperCase();
+    }
+    out.moves.push(...editorMoveRows(tables, data));
+  }
   const features = mechanics.features(chosen.mechanics);
   if (chosen.battleRules > COLOSSEUM_RULES) out.rules = rules(tables, load(chosen.battleRules), out.moves, chosen.mechanics);
   else if (features) {
@@ -708,6 +738,8 @@ function laterNames(built) {
         standIn: data.colosseum.abilities?.[ability.name] || null });
     }
   }
+  for (const { number, id, name } of editorMoves)
+    add(moves, number, { id, name, loaded: loadedMoves.has(id) });
   for (const [number, move] of Object.entries(loadFairy().newMoves))
     add(moves, Number(number), { id: colosseumMove(Number(number)), name: move.name, loaded: loadedMoves.has(colosseumMove(Number(number))) });
   // their Pokémon (and forms, FIRST_FORM on), as build makes them: { number, generation (its file's), name }; and the
@@ -749,4 +781,4 @@ function oneSpecies(tables, built, number, later = laterNames(built)) {
 }
 
 module.exports = { eggMoves, gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
-  newMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };
+  newMoves, editorMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

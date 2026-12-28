@@ -137,6 +137,9 @@ function problems(p, receiver = {}) {
   if (!kept.length) say('no-moves', 'It knows only Shadow moves: teach it another move first.');
   if (p.item < 0) say('key-item', 'It holds an item that can\'t be traded: take it off first.');
   else if (p.item && within(LATER_ITEMS, p.item)) { if (!receiver.laterItems) say('later-item', 'It holds a Generation 4 item the other player\'s game can\'t have: take it off first.'); }
+  else if (within([0x327, 0x32e], p.item)) {
+    if (!receiver.gen89) say('later-item', 'The receiving game needs Gen 8/9 moves, items, and move changes enabled. Remove the item first.');
+  }
   else if (p.item && within(GEN7_ITEMS, p.item)) { if (!receiver.gen7Items) say('later-item', 'It holds a Generation 7 item the other player\'s game can\'t have: take it off first.'); }
   else if (p.item && within(GEN6_ITEMS, p.item)) { if (!receiver.gen6Items) say('later-item', 'It holds a Generation 5 or 6 item the other player\'s game can\'t have: take it off first.'); }
   else if (p.item && !holdable(p.item)) say('item', 'It holds an item the other game doesn\'t have: take it off first.');
