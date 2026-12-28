@@ -1416,7 +1416,18 @@ function withFairyType(settings) {
 }
 // Share the generated rows and body sprites between the Pokédex, party and editor.
 // Never cache custom packs or a save slot's registry. Asset conversion invalidates the preview.
-let previewCache = null;
+let previewCache = null, modelRevision = 0;
+// Both converters finish one Pokémon at a time. Even a failed or stopped run can replace a
+// model without changing the number made. Discard older worker results and refresh open pages too.
+async function runModelConverter(command, label) {
+  try { await runToolScript(command, label); }
+  finally {
+    previewCache = null;
+    generationDexCache.clear();
+    modelRevision++;
+  }
+}
+
 function previewKey(rom, settings, looks) {
   return JSON.stringify([rom, generations.normalize(settings), looks.sources, looks.ownSource,
     looks.modelsDirectories, looks.ownDirectory, looks.formsDirectory, looks.dollImages?.body?.toString('base64')]);
@@ -1605,8 +1616,7 @@ async function makePbrModels() {
   await ensureBuildTools();
   let gamecube = null;   // the game's own disc, for the Pokémon's particles: without it they're made with none
   try { gamecube = port.validateRom(config.rom, config.game); } catch (_) { /* not chosen yet */ }
-  await runToolScript(() => port.pbrModelsCommand(root, config.pbrDisc, pbrWork(), wanted, process.platform, toolEnv(), gamecube), 'Make Battle Revolution assets');
-  previewCache = null;
+  await runModelConverter(() => port.pbrModelsCommand(root, config.pbrDisc, pbrWork(), wanted, process.platform, toolEnv(), gamecube), 'Make Battle Revolution assets');
   const { made } = pbrState();
   log(`Battle Revolution assets: ${made} of ${wanted.length} Pokémon made. They show in the Pokédex, and in your next game.`);
   ensureWalks();
@@ -1669,8 +1679,7 @@ async function makeUsumModels() {
   if (!wanted.length) throw new Error('Turn on Generation 5 and 6 Pokémon first: their models, icons and cries are what this makes.');
   if (!fs.existsSync(port.usumModelsScript())) throw new Error('The 3DS model converter scripts are missing from this launcher build.');
   await ensureBuildTools();
-  await runToolScript(() => port.usumModelsCommand(config.usumRom, usumWork(), wanted, process.platform, toolEnv()), 'Make 3DS Pokémon assets');
-  previewCache = null;
+  await runModelConverter(() => port.usumModelsCommand(config.usumRom, usumWork(), wanted, process.platform, toolEnv()), 'Make 3DS Pokémon assets');
   const { made } = usumState();
   log(`3DS Pokémon assets: ${made} of ${wanted.length} Pokémon made. They show in the Pokédex, and in your next game.`);
   ensureWalks();
@@ -2134,15 +2143,29 @@ function preparePlayPacks(rom, folder, battle = null, settings = config.settings
   catch (error) { if (error.stopsPlay) throw error; log(`Later generations weren't loaded: ${error.message}`); return { file: null, own: 0 }; }
 }
 
-// The HD textures the Pokédex draws with: the folders the game would read, the player's custom textures and then
-// the HD pack once it's turned on and downloaded. Indexed again when the folders change and each time the list is read.
-let pokedexTextures = { key: null, index: new Map() };
+// The player can add or remove sprites inside an existing folder while the launcher is running.
+// Check those on list reads, keeping the large downloaded packs indexed between editor opens.
+let pokedexTextures = { key: null }, customSprites = null, customSpriteRevision = 0;
+function refreshCustomSprites() {
+  const next = texturePackLookup.indexFolders([customTextureDirectory()]);
+  if (next.size === customSprites?.size && [...next].every(([name, file]) => customSprites.get(name) === file)) return;
+  customSprites = next;
+  customSpriteRevision++;
+}
+
 function pokedexTextureIndex(fresh = false) {
+  if (!customSprites) refreshCustomSprites();
   const settings = { ...config.settings, textures: Boolean(config.repo && config.settings.textures && port.texturePackInstalled(config.repo, config.game)) };
   if (settings.textures) port.dropLeftOutTextures(config.repo, config.game);
   if (pbrTexturesWanted(settings)) port.dropLeftOutPbrTextures(pbrWork());
-  const folders = port.texturePackFolders(settings, config.repo, customTextureDirectory(), pbrTextureFolder(), usumTextureFolder()), key = folders.join('\n');
-  if (fresh || key !== pokedexTextures.key) pokedexTextures = { key, index: texturePackLookup.indexFolders(folders) };
+  const folders = port.texturePackFolders(settings, config.repo, null, pbrTextureFolder(), usumTextureFolder()), key = folders.join('\n');
+  if (fresh || key !== pokedexTextures.key) pokedexTextures = { key, packs: texturePackLookup.indexFolders(folders) };
+  if (pokedexTextures.customRevision !== customSpriteRevision) {
+    const index = customSprites.size ? new Map(pokedexTextures.packs) : pokedexTextures.packs;
+    for (const [name, file] of customSprites) index.set(name, file);
+    pokedexTextures.index = index;
+    pokedexTextures.customRevision = customSpriteRevision;
+  }
   return pokedexTextures.index;
 }
 
@@ -2200,6 +2223,7 @@ function gameLogos() {
 const TEXTURE_SCHEME = 'colo-texture';
 // (its shiny sprite likewise, from colo-texture://sprite/<number>/shiny)
 function withHdSprites(rom, species, fresh = true) {
+  refreshCustomSprites();
   const index = pokedexTextureIndex(fresh);
   if (!index.size) return species;
   const hd = (national, shiny) => texturePackLookup.findReplacement(index, pokedexData.spriteTexture(rom, national, shiny));
@@ -3790,7 +3814,7 @@ function preloadPokemon() {
   if (!Object.keys(discs).length) return;
   const settings = generations.normalize(config.settings);
   const looks = { ...modelLooks(), listing: true, bodyOnly: true };
-  const key = previewKey(discs.colosseum, settings, looks);
+  const key = previewKey(discs.colosseum, settings, looks), revision = modelRevision;
   let worker;
   try {
     worker = new Worker(path.join(__dirname, 'pokemon-preload-worker.js'), { workerData: { discs, settings, looks } });
@@ -3800,8 +3824,9 @@ function preloadPokemon() {
   }
   worker.on('message', ({ rom, species, sprites, shinySprites, battle, preview }) => {
     if (battle) battleData.remember(rom, battle);
-    else if (preview) previewCache ||= { key, ...require('node:v8').deserialize(preview) };
-    else pokedexData.remember(rom, species, sprites, shinySprites);
+    else if (preview) {
+      if (revision === modelRevision) previewCache ||= { key, ...require('node:v8').deserialize(preview) };
+    } else pokedexData.remember(rom, species, sprites, shinySprites);
   });
   worker.on('error', error => log(`Could not preload Pokémon data: ${error.message}`));
 }
@@ -3836,14 +3861,17 @@ function saveSpecies(game, editing = true) {
 // Only inspect files inside packs on explicit refreshes, never on every live game update.
 let packFilesStamp = '';
 function pokemonPackStamp(game, checkPacks) {
-  if (checkPacks) packFilesStamp = pokemonPacks.previewStamp(pokemonPacksDirectory());
+  if (checkPacks) {
+    packFilesStamp = pokemonPacks.previewStamp(pokemonPacksDirectory());
+    refreshCustomSprites();
+  }
   const registry = path.join(cardDirectory(game), pokemonPacks.REGISTRY_FILE);
   return [pokemonPacksDirectory(), registry].map(file => {
     try {
       const stat = fs.statSync(file, { throwIfNoEntry: false });
       return stat ? [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : '-';
     } catch (_) { return '-'; }
-  }).concat(packFilesStamp).join('/');
+  }).concat(packFilesStamp, customSpriteRevision).join('/');
 }
 
 function pokemonPage(checkPacks = false) {
@@ -5538,6 +5566,7 @@ function state() {
     texturesInstalled: repoReady && supports('hdTextures') && port.texturePackInstalled(config.repo, config.game),
     pbr: pbrState(),
     usum: usumState(),
+    modelRevision,
     // (a fresh setup downloads the pack and its patch of fixed images)
     texturePack: (pack => pack && { size: pack.size + (pack.patch?.size || 0), unpacked: pack.unpacked })(port.texturePack(config.game)) || { size: 0, unpacked: 0 },
     languages: languagePacks.choices(languageFolder(), languagePacks.catalogFor(config.game), config.settings.language),
@@ -5838,7 +5867,7 @@ function registerHandlers() {
   ipcMain.handle('pokemon-species', () => {
     const { species, packs } = saveSpecies(config.game);
     return [...packs.map(entry => ({ ...entry, id: entry.speciesId })), ...species]
-      .map(({ id, name, types, sprite, spriteShiny }) => ({ id, name, types, sprite, spriteShiny }));
+      .map(({ id, name, types, stats, sprite, spriteShiny }) => ({ id, name, types, stats, sprite, spriteShiny }));
   });
   ipcMain.handle('ecard-state', () => ecardState());
   ipcMain.handle('ecard-next', (_event, file) => ecardChooseNext(file));

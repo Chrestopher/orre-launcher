@@ -32,7 +32,10 @@ async function species(game, slot, packStamp) {
     const list = await window.colo.pokemonSpecies();
     if (request !== dexFor) return;
     dex = new Map(list.map(entry => [entry.id, entry]));
-    if (visible && data?.game === game) render();
+    if (visible && data?.game === game) {
+      render();
+      if ($('save-import').open) renderImport();
+    }
   } catch (_) { if (request === dexFor) dexFor = null; }
 }
 
