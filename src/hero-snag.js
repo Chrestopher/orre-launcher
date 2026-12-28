@@ -27,7 +27,7 @@ const field = require('./hero-field');
 const { colosseumPkx } = require('./xd-disc');
 
 // The files' version: made again when it changes (raise it whenever what buildSnagModel makes changes)
-const VERSION = 6;
+const VERSION = 7;
 // Michael's snag model, and its slots
 const MICHAEL_SNAG = 'pkx_rinto_1102.fsys';
 const SNAG_SLOTS = [6, 7];
@@ -429,6 +429,39 @@ function withBallJoint(hero, clip, held, michael, raw, mBall, { flies = false } 
   return { ...clip, values, keyed: [...clip.keyed, new Set([0, 1, 2, 3, 4, 5, 6, 7, 8])], carrier: true, release };
 }
 
+// Wes's idle uses a common, model-aligned parent for the pelvis and both foot targets.
+// Spread the feet across the shot and shorten the stride, then lower the hips to bend the knees.
+function widenReady(model, rig, limbs, idle) {
+  const pelvis = refsOf(rig, limbs.hips, PLACE)[0];
+  const feet = limbs.legs.map(leg => {
+    const effector = model.joints.findIndex((joint, j) => joint.parent === leg[2] && rig[j].type === EFFECTOR);
+    return { ankle: leg[3], target: refsOf(rig, effector, PLACE)[0] };
+  });
+  for (let f = 0; f < idle.frames; f++) {
+    const offset = j => (f * model.joints.length + j) * 9;
+    const original = posed(model, rig, idle.values, f);
+    idle.values[offset(pelvis) + 7] -= 0.42;
+    for (const { target } of feet) {
+      const at = offset(target) + 6, side = Math.sign(idle.values[at]);
+      idle.values[at] += side * 1.65;
+      idle.values[at + 2] -= side * 0.95;
+    }
+    // The targets sit beyond the ankles. Correct their height after solving the knees
+    // so each sole stays at its original height through the idle's breathing motion.
+    for (let pass = 0; pass < 5; pass++) {
+      const pose = posed(model, rig, idle.values, f);
+      for (const { ankle, target } of feet)
+        idle.values[offset(target) + 7] += original[ankle][13] - pose[ankle][13];
+    }
+    // Preserve the boots' pitch as the shins turn.
+    const bent = posed(model, rig, idle.values, f);
+    for (const { ankle } of feet) {
+      valuesFor(idle.values, offset(ankle), bent[model.joints[ankle].parent],
+        [...original[ankle].slice(0, 12), ...placeOf(bent[ankle]), 1]);
+    }
+  }
+}
+
 // Pitch Wes toward +Z at the waist before fitting the ball hand. His neck follows the chest
 // but keeps its original orientation so he still looks at the opponent.
 function leanReady(model, clip, limbs, weight) {
@@ -505,6 +538,7 @@ function buildSnagModel(heroXd, michaelXd, { throwXd = null, cameraScale = 1, cl
     }
     // Use the resolved pelvis position while fitting the hand and its ball to the shot.
     if (idle) {
+      widenReady(hero, heroRig, limbs, idle);
       copyStance(moved, withLimbsSet(hero, heroRig, idle, { pins: true }));
       leanReady(hero, moved, limbs, weight);
     }

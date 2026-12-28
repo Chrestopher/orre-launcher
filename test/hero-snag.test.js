@@ -175,3 +175,32 @@ test('ready stance tips the torso farther forward in the wide shot without tilti
     near(place(world[5]), [0, 0, 0]);
   }
 });
+
+test('Wes spreads his feet and lowers his hips in the XD reveal without lifting or tilting his boots',
+  { skip: !process.env.COLO_TEST_XD_ROM }, t => {
+    const { Disc } = require('../src/disc'), fsys = require('../src/fsys');
+    const hsd = require('../src/hsd-model'), retarget = require('../src/hero-retarget');
+    const { colosseumPkx } = require('../src/xd-disc');
+    const disc = new Disc(process.env.COLO_TEST_XD_ROM);
+    t.after(() => disc.close());
+    const read = name => Buffer.from(fsys.entries(disc.file(name))[0].data());
+    const wes = require('../src/hero-colors').heroesFor('xd').find(hero => hero.id === 'wes');
+    const xd = snag.buildSnagModel(read(wes.battle.file), read(snag.MICHAEL_SNAG), {
+      throwXd: read(snag.MICHAEL_BATTLE), cameraScale: snag.CAMERA_SCALE.wes, keepReadyStance: true,
+    });
+    const pkx = colosseumPkx(xd), model = hsd.parseModel(pkx), rig = snag.rigOf(pkx);
+    const { hips, legs } = retarget.limbs(retarget.skeletonOf(model));
+    const idle = hsd.parseClip(pkx, snag.slotClip(xd, 0)), ready = hsd.parseClip(pkx, snag.slotClip(xd, 6));
+    const gap = (pose, axis) => Math.abs(pose[legs[0][3]][axis] - pose[legs[1][3]][axis]);
+    for (let f = 0; f < ready.frames; f++) {
+      const a = snag.posed(model, rig, idle.values, f % idle.frames), b = snag.posed(model, rig, ready.values, f);
+      assert.ok(gap(b, 12) > gap(a, 12));
+      assert.ok(gap(b, 14) < gap(a, 14));
+      assert.ok(b[hips][13] < a[hips][13]);
+      for (const leg of legs) {
+        const ankle = leg[3];
+        near(a[ankle].slice(0, 12), b[ankle].slice(0, 12), 0.001);
+        near([a[ankle][13]], [b[ankle][13]], 0.01);
+      }
+    }
+  });
