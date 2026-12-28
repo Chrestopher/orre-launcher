@@ -3832,19 +3832,25 @@ function preloadPokemon() {
 }
 
 // Both games share the later generations, but have their own disc sprites, IDs and pack registry.
-function saveSpecies(game, editing = true) {
+function saveSpecies(game, { editorSettings, includeDex = true } = {}) {
   const rom = port.validateRom(config.rom, game);
-  const species = editing ? withHdSprites(rom, pokedexData.list(rom), false)
+  const species = includeDex ? withHdSprites(rom, pokedexData.list(rom), false)
     .map(({ id, national, name, types, abilities, stats, sprite, spriteShiny }) =>
       ({ id, national, name, types, abilities, stats, sprite: asListImage(sprite), spriteShiny: asListImage(spriteShiny) })) : [];
   const result = { species, packs: [], custom: [] };
   if (game !== games.DEFAULT && !teamDiscReady()) return result;
   try {
     const disc = packsDisc(rom, 'Pokémon packs are read');
-    const loaded = readPokemonPacks(disc, config.settings, { respectBinary: false, preview: 'save' });
+    // The party previews requested settings. The editor supplies the rules the installed game can play.
+    const loaded = readPokemonPacks(disc, editorSettings ?? config.settings, { respectBinary: false, preview: 'save' });
     result.custom = loaded.pokemon;
-    if (!editing) return result;
+    if (!includeDex) return result;
     const all = [...loaded.pokemon, ...loaded.generationPokemon];
+    // XD's native Bonsly has no National number on disc. Build just its missing picker row.
+    if (editorSettings && game === 'xd' && !all.some(each => each.id === savePokemonEdit.XD_BONSLY_COLO)) {
+      const bonsly = loaded.packTables.later.makeSpecies(generations.numberOfSpecies(savePokemonEdit.XD_BONSLY_COLO));
+      if (bonsly) all.push(bonsly.looks);
+    }
     const byNational = new Map(species.map(entry => [entry.national, entry]));
     result.packs = pokemonPacks.pokedexEntries(all, loaded.tables).map((entry, i) => {
       const { base, images } = all[i], fallback = byNational.get(base.national);
@@ -4177,7 +4183,8 @@ async function importPokemon(places) {
 // --- Edit a Pokémon in the save (src/save-pokemon-edit.js): only while that game is closed. Reads the Pokémon and the
 // disc's moves/items/species/pack data for the editor, validates and backs up the save before writing changes back.
 function saveEditCatalog(game, editing = true) {
-  const chosen = generations.normalize(withFairyType(config.settings || {}));
+  const editorSettings = withFairyType(config.settings || {});
+  const chosen = generations.normalize(editorSettings);
   const receiver = {
     ...tradeReceiver(game),
     // The game's item rows follow the individual switches, including overrides of the rules preset.
@@ -4205,10 +4212,13 @@ function saveEditCatalog(game, editing = true) {
   const dexByColosseum = new Map();
   let packSpecies = [];
   try {
-    const list = saveSpecies(game, editing);
+    const list = saveSpecies(game, { editorSettings, includeDex: editing });
     for (const entry of [...list.packs, ...list.species]) {
       const id = tradeConvert.speciesToColosseum(game, entry.speciesId ?? entry.id);
-      dexByColosseum.set(id, { id, national: entry.national, name: entry.name, types: entry.types, abilities: entry.abilities, stats: entry.stats, sprite: entry.sprite, spriteShiny: entry.spriteShiny || null });
+      // Under older rules, a generated row can carry its stand-in's abilities. List the editor's regular abilities.
+      const row = entry.status?.kind === 'generation' && battleDataModule.rulesSpecies(battle, battleRules, receiver, id);
+      const abilities = row?.abilities?.filter(a => a.slot < 2).map(a => a.name) || entry.abilities;
+      dexByColosseum.set(id, { id, national: entry.national, name: entry.name, types: entry.types, abilities, stats: entry.stats, sprite: entry.sprite, spriteShiny: entry.spriteShiny || null });
     }
     const packSprite = new Map((list.packs || []).map(entry => [entry.pack?.key, entry]));
     if (list.custom.length) {
@@ -4250,7 +4260,8 @@ function saveEditCatalog(game, editing = true) {
     // Each includes earlier generations, so prefer the active rules and filter by the Pokémon's own generation.
     const order = battleRules >= 7 ? [7, 6, 4] : (battleRules >= 6 || receiver.gen6Stats) ? [6, 4, 7] : [4, 6, 7];
     for (const gen of order) for (const entry of battle.generations[gen].dex) {
-      if (chosen.generationPokemon.includes(entry.generation) && !dexByColosseum.has(entry.id)) dexByColosseum.set(entry.id, entry);
+      const native = game === 'xd' && entry.id === savePokemonEdit.XD_BONSLY_COLO;
+      if ((native || chosen.generationPokemon.includes(entry.generation)) && !dexByColosseum.has(entry.id)) dexByColosseum.set(entry.id, entry);
     }
   }
   const items = battle.saveItems.filter(item => !saveItems.problem(item.id, receiver));

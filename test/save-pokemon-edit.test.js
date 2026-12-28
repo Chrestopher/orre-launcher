@@ -846,6 +846,8 @@ test('the XD editor keeps enabled species and forms without a Colosseum disc', t
   const catalog = main.catalog({ generationPokemon: [6, 7] }, 'xd');
   assert.ok(catalog.battle.fallback);
   const names = new Map(catalog.dex.map(entry => [entry.id, entry.name]));
+  assert.equal(names.get(464), 'Bonsly', 'XD has its own Bonsly even with Gen 4 disabled');
+  assert.ok(!names.has(472), 'XD’s empty Munchlax slot still requires Gen 4');
   assert.equal(names.get(684), 'Greninja');
   assert.equal(names.get(792), 'Rowlet');
   assert.equal(names.has(505), false, 'base Rotom is disabled');

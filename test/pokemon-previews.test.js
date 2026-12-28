@@ -51,6 +51,75 @@ test('the trade and import species list keeps all six base stats for disc and pa
   assert.deepEqual(list.find(entry => entry.id === 252).stats, custom);
 });
 
+// Use the real generation and pack builders with just the disc species these examples need.
+function editorLauncher(t) {
+  const pokedex = require('../src/pokedex');
+  const { speciesFromNational } = require('../src/save-import');
+  const species = [['Aron', 304], ['Sudowoodo', 185], ['Ralts', 280], ['Glalie', 362]].map(([name, national]) => {
+    const row = Buffer.alloc(0x11c);
+    if (name === 'Ralts') { row[0x32] = 28; row[0x33] = 36; }
+    return { id: speciesFromNational(national), name, national, row };
+  });
+  const moves = new Map(Array.from({ length: 354 }, (_, i) => [String(i + 1), i + 1]));
+  moves.get = () => 33; // every new move can use Tackle's animation
+  const tables = { species, moves, moveRows: Array.from({ length: 358 }, () => Buffer.alloc(0x38)), tmMoves: new Map(),
+    types: pokedex.TYPES.map(s => s.toLowerCase()),
+    abilities: new Map([['sturdy', 5], ['rock head', 69], ['synchronize', 28], ['trace', 36], ['thick fat', 47]]) };
+  const victini = { abilities: [{ slot: 0, name: 'Victory Star' }] };
+  const { context, root } = launcher(t, {
+    './pokedex': { ...pokedex, create: () => ({ list: () => [] }) },
+    './pokemon-packs': { ...require('../src/pokemon-packs'), readGameTables: () => tables },
+    './battle-data': { ...require('../src/battle-data'), create: () => () => ({
+      species: {}, saveItems: [], generations: { 6: { species: { 520: victini } } }
+    }) }
+  });
+  context.currentSaveDirectory = () => root;
+  context.fairyBattleData = () => null;
+  context.configForTest.settings = { generationPokemon: [6], battleRules: 3 };
+  return context;
+}
+
+test('the editor and save writer use the same custom Pokémon stats as the installed game', t => {
+  const context = editorLauncher(t);
+  const dir = path.join(context.pokemonPacksDirectory(), 'ice', 'polar');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pokemon.json'), JSON.stringify({ base: 'Beartic', name: 'Polar' }));
+  context.configForTest.settings.battleRules = 7;
+  // Warm the party preview with the requested rules before editing on an older game.
+  assert.equal(context.saveSpecies('colosseum').custom[0].row.readUInt16BE(0x86), 130);
+  for (const supported of [false, true]) {
+    context.mechanicsReady = context.fairyTypeReady = () => supported;
+    const attack = supported ? 130 : 110;
+    const catalog = context.saveEditCatalog('colosseum');
+    assert.equal(catalog.dex.find(entry => entry.pack).stats[1], attack);
+    const write = context.saveEditCatalog('colosseum', false);
+    assert.equal(context.editOptionsFor(write).speciesInfo(252).stats[1], attack);
+  }
+});
+
+test('only XD offers its native Bonsly with Generation 4 off and both discs available', t => {
+  const context = editorLauncher(t);
+  const config = context.configForTest;
+  config.games = { colosseum: { rom: config.rom } };
+  assert.ok(!context.saveEditCatalog('colosseum').dex.some(entry => entry.id === 464));
+  config.game = 'xd';
+  for (const generationPokemon of [[], [6], [4]]) {
+    config.settings.generationPokemon = generationPokemon;
+    const catalog = context.saveEditCatalog('xd');
+    assert.ok(!catalog.battle.fallback);
+    assert.deepEqual(Array.from(catalog.dex.filter(entry => entry.id === 464), entry => entry.name), ['Bonsly']);
+    if (!generationPokemon.includes(4)) assert.ok(!catalog.dex.some(entry => entry.id === 472));
+  }
+});
+
+test('the editor picker lists Victini’s own ability even under Colosseum rules', t => {
+  const context = editorLauncher(t);
+  const catalog = context.saveEditCatalog('colosseum');
+  assert.ok(!catalog.battle.fallback);
+  const victini = catalog.dex.find(entry => entry.id === 520);
+  assert.deepEqual(Array.from(victini.abilities), ['Victory Star']);
+});
+
 for (const [source, convert] of [['3DS', 'makeUsumModels'], ['Battle Revolution', 'makePbrModels']]) {
   test(`a stopped ${source} conversion keeps completed models, even if the startup preview arrives late`, async t => {
     const preview = () => ({ built: {}, fromGenerations: { pokemon: [{ doll: !fs.existsSync(model) }], problems: [] } });
