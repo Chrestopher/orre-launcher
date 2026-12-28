@@ -160,3 +160,18 @@ test('a Colosseum battle model read as XD\'s: its slots\' motions in use, timing
   snag.slotAsColosseum(xd, 0x84 + 7 * 0xd0, 0, back);
   assert.deepEqual(back, pkx.subarray(seven, seven + 0xd0));
 });
+
+test('ready stance tips the torso farther forward in the wide shot without tilting the gaze or moving the feet', () => {
+  const model = { joints: [-1, 0, 1, 2, 3, 0].map(parent => ({ parent })) };
+  const rig = model.joints.map(() => plain());
+  const frame = [0, 4, 2, 1, 1, 0].flatMap(y => [1, 1, 1, 0, 0, 0, 0, y, 0]);
+  const clip = { samples: 2, values: new Float32Array([...frame, ...frame]) };
+  snag.leanReady(model, clip, { spine: [1, 2, 3, 4], chest: 2 }, f => f);
+  for (const f of [0, 1]) {
+    const world = snag.posed(model, rig, clip.values, f);
+    const pitch = (f ? 5 : 11) * Math.PI / 180;
+    near(place(world[1]), [0, 4, 0]);
+    near(place(world[4]), [0, 5 + 3 * Math.cos(pitch), 3 * Math.sin(pitch)]);
+    near(place(world[5]), [0, 0, 0]);
+  }
+});
