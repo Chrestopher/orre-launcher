@@ -6,12 +6,14 @@ usual view misses (such as Litwick) towards the viewer.
 `face` and `body` are the poses of the two pictures: (battle motion, frame, degrees turned, degrees tilted towards the
 viewer); no `body` is the face's. `crop` moves the face's frame (portrait.render); `mirror` draws the face the other way round.
 `eyes`, a (battle motion, frame), gives both pictures the eyes and mouth it has there, in place of their poses' own.
+For a separate body pose, body_eye_center mirrors the open half of the idle eye across that U coordinate.
 Alternate forms (make_pack.make_forms) keep the usual picture, but for those in FORMS, by (number, form).
 """
 
 
-def _pose(face, body=None, crop=None, mirror=False, eyes=None):
-    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes}
+def _pose(face, body=None, crop=None, mirror=False, eyes=None, body_eye_center=None):
+    return {'face': face, 'body': body, 'crop': crop, 'mirror': mirror, 'eyes': eyes,
+            'body_eye_center': body_eye_center}
 
 
 PICTURES = {
@@ -112,8 +114,8 @@ PICTURES = {
     727: (None, _pose((8, 9, 0, 0))),       # Incineroar
     733: (_pose((0, 0, 55, 0), (0, 0, 60, 0), crop=(1.5, 0.15, -0.1)),   # Toucannon
           _pose((4, 7, -30, 0), crop=(1.6, -0.18, -0.08))),
-    739: (_pose((0, 0, -10, -20), (0, 0, -10, -5), crop=(1.2, 0, 0.1)),   # Crabrawler
-          _pose((12, 16, 0, -5), (12, 16, 0, 0), crop=(1.2, 0, 0.12))),
+    739: (_pose((0, 0, -10, -20), (3, 14, -20, 0), crop=(1.2, 0, 0.1)),   # Crabrawler
+          _pose((12, 16, 0, -5), (3, 7, -30, 0), crop=(1.2, 0, 0.12), body_eye_center=-0.75)),
     745: (None, _pose((12, 22, 0, 0))),     # Lycanroc
     747: (_pose((0, 0, -20, -38), crop=(0.9, 0, 0)),   # Mareanie
           _pose((12, 30, 0, 0))),
