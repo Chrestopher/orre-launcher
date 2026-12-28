@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Fixed pixelated party and PC box icons for female Butterfree and other imported 3DS forms with HD textures on.",
       "HD textures now include 4× Gen 4–7 PC box icons with black outlines to match the original icons, including animated icons in XD. The launcher shows progress while preparing them and retries interrupted icon updates the next time you play.",
       "Run Make 3DS Pokémon assets again for clearer battle portraits and box icons for Sandile, Krokorok, Deino, Reshiram and Zekrom, plus new PC box poses for Crabrawler.",
       "Fixed Doduo still looking striped with HD textures enabled in Colosseum and XD.",

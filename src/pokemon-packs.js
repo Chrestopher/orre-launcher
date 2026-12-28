@@ -325,7 +325,7 @@ function spriteFile(kind, header, png, shinyPng = null, read = decodePng) {
 }
 
 // Keep the original PNGs until launch. Regular HD uses whole multiples that fit the
-// source. Gen 4–7 box icons always use 4×, including animated XD sheets.
+// source. Gen 4–7 and imported form box icons use 4×, including animated XD sheets.
 const HD_MOST = 4, SPRITE_HEAD = 0x80;   // (the disc's sprite headers are 0x80 bytes, readGameTables)
 const HD_SPRITES = new WeakMap();   // sprite file -> { kind, png, shinyPng, read, scale }
 const HD_ICONS = new WeakMap();
@@ -334,9 +334,9 @@ const SPRITES_IN = new WeakMap();   // compile's file -> the sprite files in it 
 // Keep only the inputs needed to render the sprites, never the model pack. Worker
 // messages can carry the source bytes but cannot carry functions or WeakMaps.
 function hdSpriteInputs(bytes) {
-  const { files = [], laterBoxes = new Set() } = SPRITES_IN.get(bytes) || {};
+  const { files = [], outlinedBoxes = new Set() } = SPRITES_IN.get(bytes) || {};
   return files.flatMap(file => {
-    const outline = laterBoxes.has(file);
+    const outline = outlinedBoxes.has(file);
     if (HD_ICONS.has(file)) return outline ? [{ icon: file, source: HD_ICONS.get(file) }] : [];
     const { read, ...source } = HD_SPRITES.get(file);
     if (!outline && source.scale < 2) return [];
@@ -1176,18 +1176,15 @@ function compile(contents) {
   const header = Buffer.alloc(16);
   header.writeUInt32BE(MAGIC, 0); header.writeUInt32BE(VERSION, 4); header.writeUInt32BE(chunks.length / 3, 8);
   const file = Buffer.concat([header, ...chunks]);
-  // Use generation metadata, since the games assign imported species non-national IDs.
-  const laterBoxes = new Set(), laterIds = new Set();
-  function rememberBox(entry) {
-    for (const picture of [entry.body, entry.bodyShiny, entry.icon]) if (picture) laterBoxes.add(picture);
+  const outlinedBoxes = new Set();
+  function rememberBox({ body, bodyShiny }, icon) {
+    for (const picture of [body, bodyShiny, icon]) if (picture) outlinedBoxes.add(picture);
   }
-  for (const entry of pokemon) if (entry.generation >= 4 && !entry.doll) {
-    laterIds.add(entry.id);
-    rememberBox(entry.assets);
-    if (entry.icon) laterBoxes.add(entry.icon);
-  }
-  for (const entry of formBoxes) if (laterIds.has(entry.id)) rememberBox(entry);
-  SPRITES_IN.set(file, { files: [...hd], laterBoxes });
+  for (const entry of pokemon) if (entry.generation >= 4 && !entry.doll) rememberBox(entry.assets, entry.icon);
+  // FBOX pictures are imported even when the species is on the disc (e.g. female
+  // Butterfree). The disc's HD pack only covers its original pictures.
+  for (const form of formBoxes) rememberBox(form, form.icon);
+  SPRITES_IN.set(file, { files: [...hd], outlinedBoxes });
   return file;
 }
 
