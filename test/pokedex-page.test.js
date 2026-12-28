@@ -77,6 +77,15 @@ test('the Pokédex has Pause and a frame slider under its model, hidden until a 
   assert.match(stage, /<div id="pokedex-playback" class="customize-playback pokedex-playback" hidden><button id="pokedex-play"[^>]*>Pause<\/button><input id="pokedex-frame" type="range"/);
 });
 
+test('Reload asks the launcher to refresh converted models', async () => {
+  const { $, window } = await page();
+  const load = window.colo.pokedex;
+  let requested;
+  window.colo.pokedex = refresh => { requested = refresh; return load(); };
+  $('pokedex-reload').click();
+  assert.equal(requested, true);
+});
+
 test('Pause holds the motion and Play plays it on', async () => {
   const { $, viewers } = await page();
   const viewer = viewers.at(-1);

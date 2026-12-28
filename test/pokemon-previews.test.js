@@ -112,6 +112,42 @@ test('only XD offers its native Bonsly with Generation 4 off and both discs avai
   }
 });
 
+test('editing a disabled Beartic uses the save writer’s stats without changing the cached Gen 7 row', t => {
+  const { context, root } = launcher(t, {
+    './save-pokemon': { ...require('../src/save-pokemon'), cardCopies: () => ({ copies: [{ ctx: {} }] }), model: () => ({}) },
+    './save-pokemon-edit': { ...require('../src/save-pokemon-edit'), readSlot: () => ({ pokemon: { species: 640 } }) }
+  });
+  context.assertCanEditSave = () => {};
+  context.saveDirectoryOf = () => root;
+  const row = { id: 640, national: 614, name: 'Beartic', stats: [95, 130, 80, 70, 80, 50], sprite: 'bear' };
+  context.generationDex = () => [row];
+  for (const fallback of [false, true]) {
+    context.saveEditCatalog = () => ({ dex: [], packSpecies: [], battleRules: 3, receiver: {},
+      battle: { fallback, generations: { 7: { dex: [row] } } } });
+    const { catalog } = context.pokemonEditOpen({ area: 'party', slot: 0 });
+    assert.equal(catalog.dex[0].stats[1], 110);
+    assert.deepEqual(catalog.dex[0].stats, context.editOptionsFor(catalog).speciesInfo(640).stats);
+    assert.equal(catalog.dex[0].sprite, 'bear');
+    assert.equal(row.stats[1], 130);
+  }
+});
+
+test('explicit Pokédex Reload picks up added and removed models while ordinary reads reuse previews', t => {
+  const { context, handlers, root } = launcher(t, {
+    './generations': { ...require('../src/generations'), build: () => ({}) },
+    './pokemon-packs': { ...require('../src/pokemon-packs'), readGameTables: () => ({}), packTables: () => ({}),
+      generationPokemon: () => ({ pokemon: [{ doll: !fs.existsSync(model) }], problems: [] }) }
+  });
+  const model = path.join(root, 'model.pkx');
+  context.pokedexList = rom => context.readPokemonPacks(rom, undefined, { preview: 'pokedex', respectBinary: false }).generationPokemon[0];
+  assert.equal(handlers.pokedex().doll, true);
+  fs.writeFileSync(model, Buffer.alloc(0x140));
+  assert.equal(handlers.pokedex().doll, true);
+  assert.equal(handlers.pokedex(null, true).doll, false);
+  fs.unlinkSync(model);
+  assert.equal(handlers.pokedex(null, true).doll, true);
+});
+
 test('the editor picker lists Victini’s own ability even under Colosseum rules', t => {
   const context = editorLauncher(t);
   const catalog = context.saveEditCatalog('colosseum');

@@ -434,12 +434,12 @@ function combine(disc, packs) {
 // Which game's list is wanted: one read for a game since left is dropped.
 let listFor = 0;
 // `choose`: the key of the entry to show once read (a pack just made), else the first.
-async function load(choose = null) {
+async function load(choose = null, reload = false) {
   const mine = listFor;
   pendingSelection = null;
   setStatus('Reading your disc…', { busy: true });
   try {
-    const list = await window.colo.pokedex();
+    const list = await window.colo.pokedex(reload);
     if (mine !== listFor) return;
     species = combine(list.species, list.packs);
     packProblems = list.problems;
@@ -565,7 +565,7 @@ $('pokedex-reload').addEventListener('click', () => {
   stopViewer();
   species = null;
   selected = null;
-  loading = load(keep);
+  loading = load(keep, true);
 });
 $('pokedex-retry').addEventListener('click', () => {
   stopViewer();

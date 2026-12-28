@@ -116,7 +116,7 @@ contextBridge.exposeInMainWorld('colo', {
   onLocalTrades: callback => ipcRenderer.on('local-trades', (_event, view) => callback(view)),
   onTogether: callback => ipcRenderer.on('together-state', (_event, state) => callback(state)),
   onShadowtradeWaiting: callback => ipcRenderer.on('shadowtrade-waiting', (_event, game) => callback(game)),
-  pokedex: () => ipcRenderer.invoke('pokedex'),
+  pokedex: (reload = false) => ipcRenderer.invoke('pokedex', reload),
   pokedexDetails: (key, forms) => ipcRenderer.invoke('pokedex-details', key, forms),
   battleData: () => ipcRenderer.invoke('battle-data'),
   pokedexModel: (key, form) => ipcRenderer.invoke('pokedex-model', key, form),

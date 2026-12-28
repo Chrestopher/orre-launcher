@@ -1417,13 +1417,17 @@ function withFairyType(settings) {
 // Share the generated rows and body sprites between the Pokédex, party and editor.
 // Never cache custom packs or a save slot's registry. Asset conversion invalidates the preview.
 let previewCache = null, modelRevision = 0;
+function clearModelPreviews() {
+  previewCache = null;
+  generationDexCache.clear();
+}
+
 // Both converters finish one Pokémon at a time. Even a failed or stopped run can replace a
 // model without changing the number made. Discard older worker results and refresh open pages too.
 async function runModelConverter(command, label) {
   try { await runToolScript(command, label); }
   finally {
-    previewCache = null;
-    generationDexCache.clear();
+    clearModelPreviews();
     modelRevision++;
   }
 }
@@ -4379,7 +4383,8 @@ function pokemonEditOpen(place) {
   const { copies } = savePokemon.cardCopies(saveDirectoryOf(game), game);
   if (!copies.length) throw new Error(`There is no ${shortGameName(game)} save yet: play and save once first.`);
   const catalog = saveEditCatalog(game);
-  const read = savePokemonEdit.readSlot(copies[0].ctx, where, editOptionsFor(catalog));
+  const options = editOptionsFor(catalog);
+  const read = savePokemonEdit.readSlot(copies[0].ctx, where, options);
   if (read.pokemon.egg) throw new Error('Eggs can\'t be edited.');
   // A Pokémon from a disabled generation still needs its name, sprite and forms.
   if (!catalog.dex.some(entry => entry.id === read.pokemon.species)) {
@@ -4387,7 +4392,8 @@ function pokemonEditOpen(place) {
       const all = catalog.battle.fallback ? catalog.battle.generations[7].dex : generationDex(teamDisc(), 7);
       const entry = all.find(each => each.id === read.pokemon.species);
       if (entry) {
-        catalog.dex.push(entry);
+        // Gen 7 supplies the artwork, but the stats must match what saving this Pokémon will write.
+        catalog.dex.push({ ...entry, stats: options.speciesInfo(entry.id)?.stats ?? entry.stats });
         Object.assign(catalog, editFormsCatalog(catalog.dex));
       }
     } catch (_) { /* no sprite available */ }
@@ -6016,8 +6022,9 @@ function registerHandlers() {
   });
   ipcMain.handle('pokedex-details', (_event, key, forms) => pokedexDetails(key, forms));
   // (the team builder's Pokémon too: Colosseum's disc's, in XD as well)
-  ipcMain.handle('pokedex', () => {
+  ipcMain.handle('pokedex', (_event, reload) => {
     if (!supports('teamBuilder')) requireFeature('pokedex', 'The Pokédex');
+    if (reload === true) clearModelPreviews();
     return pokedexList(supports('pokedex') ? port.validateRom(config.rom, config.game) : teamDisc());
   });
   // gameTakesSets: false when the installed game is from before sets, and battles with its species only
