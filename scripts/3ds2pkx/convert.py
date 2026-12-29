@@ -1423,6 +1423,40 @@ def _puffs(gf, gf_mats, tex_dict, skip):
     return out
 
 
+def _puff_scale(skin):
+    """Billboards retain their world matrix's column lengths. Keep their area but undo the
+    stretch of the smoke joint (almost 4:1 on Torkoal's idle). Leave collapsed puffs hidden."""
+    x, y, _ = mat4.column_lengths(skin)
+    if min(x, y) < 1e-4:
+        return (1.0, 1.0)
+    return (math.sqrt(y / x), math.sqrt(x / y))
+
+
+def _round_puffs(skeleton, order, fields, sampled, motions, timelines, puffs):
+    # The puff's bind world is a translation, so its animated axes are its parent's skinning
+    # matrix columns. Sample once per parent, including neutral keys to reset between motions.
+    parents = {fields[i]['parent_index'] for i in puffs}
+    if not parents:
+        return
+    for idx, timeline in timelines.items():
+        scales = {p: [] for p in parents}
+        for frame in timeline:
+            skin = _posed(skeleton, order, fields, motions[idx], frame)
+            for p in parents:
+                scales[p].append(_puff_scale(skin[p]))
+        for i in puffs:
+            b = fields[i]
+            if any(t.bone_index == i for t in sampled[idx]):
+                continue  # _put_away already hid this puff
+            xy = scales[b['parent_index']]
+            keys = [channel_keys([v[k] * b['scale'][k] for v in xy], 0.001, b['scale'][k], needed=True)
+                    for k in range(2)]
+            sampled[idx].append(IRBoneTrack(
+                bone_name=b['name'], bone_index=i, rotation=[[], [], []], location=[[], [], []],
+                scale=keys + [[]], rest_local_matrix=b['local_matrix'], rest_rotation=b['rotation'],
+                rest_position=b['position'], rest_scale=b['scale'], end_frame=float(len(timeline) - 1)))
+
+
 def _puff_tracks(puff_ids, frames, loop):
     """IRMaterialTracks that step each puff (mesh id, first picture) through its sheet's 8 pictures over a motion of
     `frames` frames, PUFF_STEP frames each: the sheet's U moves an eighth a step (its coordinates read the first)."""
@@ -3297,6 +3331,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             if st:
                 core_colours[st[1]] += cols
         puff_ids = []
+        puff_start = len(bone_fields)
         for k, (mi, mn, mat_name, point, bone, size, first) in enumerate(_puffs(gf, gf_mats, tex_dict, always_hidden)):
             parent = orig_to_pos.get(bone)
             if parent is None:
@@ -3341,6 +3376,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
             hit_motion=hit if hit == HIT_MOTION else None
         )
+        _round_puffs(gf['skeleton'], order, bone_fields, sampled, parsed_motions, timelines, range(puff_start, len(bone_fields)))
         for mot_idx in used_indices:   # (the puffs swell and fade on through every motion)
             mat_tracks[mot_idx] = list(mat_tracks.get(mot_idx, [])) + _puff_tracks(puff_ids, lengths[mot_idx],
                                                                                     mot_idx in IDLE_SLOTS)

@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Run Make 3DS Pokémon assets again to fix Torkoal’s smoke stretching into thin streaks.",
       "Fixed pixelated party and PC box icons for female Butterfree and other imported 3DS forms with HD textures on.",
       "The Pokémon tab and Edit Pokémon open faster and pick up changes to custom sprites when you reopen them.",
       "Refreshing the Pokémon tab picks up changes to your save and custom Pokémon.",
@@ -27,7 +28,7 @@
       "Added settings for Ability-free mode under Battles, No-trade evolutions under Gameplay, and Mute when unfocused under Sound, and F9 cheat toggles are now remembered between sessions.",
       "Fixed a following Mawile from the game's own models turning its jaw straight up and leaning back when it ran: it now walks faster instead.",
       "Set a Pokémon's size with a slider in the Pokémon editor, from 0.30x to 2.00x, when Pokémon sizes is on. Changing its nature, gender or shininess doesn't change its size, and Online Trades keep it.",
-      "Fixed Munchlax in XD having no picture or model and freezing a battle when sent out, and the Story editor not adding Munchlax or Bonsly to XD teams. Munchlax in XD needs Generation 4 Pokémon on, and one already in your save is fixed the next time you save it in Edit Pokémon.",
+      "Fixed Munchlax in XD having no picture or model and freezing a battle when sent out, and the Story editor leaving Munchlax or Bonsly out of XD teams, including older saved and imported teams. Munchlax in XD needs Generation 4 Pokémon on, and one already in your save is fixed the next time you save it in Edit Pokémon.",
       "The Pokédex shows that Feebas evolves into Milotic at level 20.",
       "In the Story editor, a move slot now opens a list you can search, and Backspace with the search empty clears the move.",
       "Fixed the Pokédex’s Look menu naming forms with Pokédex entries when the 3DS ROM is Sun or Moon, which also left Alola forms without their own models in the game. Run Make 3DS Pokémon assets again to fix them.",
@@ -74,8 +75,11 @@
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
-      "Fixed the German Options hint spilling out of its box on XD’s title screen.",
+      "Make Battle Revolution assets now keeps finished Pokémon and retries unfinished ones with fewer workers if a conversion stops unexpectedly.",
+      "Fixed mixed capitalization in battle and summary screens when using XD Shadow moves in Colosseum.",
       "Fixed More Shadow Pokémon giving Wakin an extra Shadow Pokémon before you can get Poké Balls in Phenac City.",
+      "In Colosseum, More Shadow Pokémon now skips the battle you watch in Agate Village, and extra Shadow Pokémon seen only there no longer block Ho-Oh on existing saves.",
+      "Fixed the German Options hint spilling out of its box on XD’s title screen.",
       "When the game freezes, Send logs now shows if OpenGL was waiting to display a frame.",
       "All 18 Shadow moves can use attack and hit effects from your XD disc, independently of the damage setting.",
       "Colosseum can now use all 18 XD Shadow moves with species-specific sets for the original encounters, the randomizer and the Story editor.",

@@ -328,3 +328,17 @@ print(json.dumps({'attack': {m: [[f, list(o)] for f, o in keys(off)] for m, ((_,
   // the blinks move only the layers a face table names
   assert.deepEqual(out.blink, ['eye']);
 });
+
+test('3DS smoke puffs stay round when Torkoal stretches its smoke joints', { skip: !python }, () => {
+  run(`
+import ast, math, mat4
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_puff_scale']
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
+for x, y in [(2, 0.5), (0.4, 1.5), (0.06, 0.06)]:
+    skin = mat4.mul(mat4.euler((0.4, 1, 2)), mat4.scaling((x, y, 1)))
+    a, b = _puff_scale(skin)
+    assert math.isclose(x*a, y*b) and math.isclose(a*b, 1)
+assert _puff_scale(mat4.scaling((0, 0, 1))) == (1, 1)
+`);
+});
