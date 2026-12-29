@@ -205,7 +205,7 @@ function moveAi(tables, number, row) {
 
 // Built in even when disabled, so pack names and saved move IDs stay recognizable.
 // Colosseum's optional XD Shadow moves reserve slots 800–817.
-const noMetronome = new Set([775, 776, 777, 784, 789, 790, 791, 817, 818, 821, 822, 823, 824, 825]);
+const noMetronome = new Set([775, 776, 777, 784, 789, 790, 791, 817, 818, 821, 822, 823, 824, 825, 831]);
 const editorMoves = require('./generations/gen89-moves.json').moves.map(move => ({
   ...move, id: colosseumMove(move.number) + (move.number >= 797 && move.number <= 814 ? 60 : 0),
   priority: 0, protect: move.range !== 'RANGE_USER' && move.number !== 777,
@@ -705,6 +705,7 @@ function build(tables, settings) {
   if (chosen.mechanics.includes('gen89')) {
     const data = load(chosen.battleRules);
     for (const move of out.moves) {
+      if (move.number === 718) move.row.writeUInt16BE(120, MV.power); // Multi-Attack
       const full = data.moves[move.number]?.name;
       if (full?.endsWith(' Terrain')) move.name = full.toUpperCase();
     }

@@ -170,6 +170,7 @@ function editorBattleData(battle, enabled) {
       case 100: return { ...move, priority: -6, doc: 'Switches the user out late in the turn.' };
       case 229: return { ...move, power: 50, doc: 'Clears hazards, binding and Leech Seed. Raises Speed by 1 on a hit.' };
       case 336: return { ...move, sound: true, doc: "Raises the Attack of the user and its ally by 1." };
+      case generations.colosseumMove(718): return { ...move, power: 120 }; // Multi-Attack
       default: return move;
     }
   });

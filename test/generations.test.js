@@ -138,7 +138,7 @@ test("Acupressure is aimed at the user, as the move it plays as is (the game's t
   assert.equal(acupressure.row.readUInt16BE(0x1a), 244);
 });
 
-test('Wave Crash and Headlong Rush retain their IDs and effects under Gen 8/9', () => {
+test('Gen 8/9 writes the optional moves and changes only the power of Multi-Attack', () => {
   const game = tables();
   for (const generation of [4, 6, 7]) {
     for (const how of Object.values(generations.load(generation).colosseum.moves).filter(Boolean))
@@ -149,7 +149,31 @@ test('Wave Crash and Headlong Rush retain their IDs and effects under Gen 8/9', 
     const build = gen89 => generations.build(game, { battleRules: 7, mechanicChanges: { gen89 } });
     const off = build(false), on = build(true);
     assert.ok(!off.moves.some(m => m.id === 837 || m.id === 841));
-    assert.equal(on.moves.length, off.moves.length + 30);
+    assert.equal(on.moves.length, off.moves.length + 36);
+    const multi = built => built.moves.find(m => m.number === 718).row;
+    const expected = Buffer.from(multi(off));
+    assert.equal(expected.readUInt16BE(0x16), 90);
+    expected.writeUInt16BE(120, 0x16);
+    assert.deepEqual(multi(on), expected);
+    assert.deepEqual(multi(build(false)), multi(off));
+    const enabled = generations.laterNames(on), disabled = generations.laterNames(off);
+    for (const [number, name, power, pp, chance] of [
+      [803, 'Grassy Glide', 55, 20, 0], [817, 'Wicked Blow', 75, 5, 0],
+      [827, 'Dire Claw', 60, 15, 50], [831, 'Springtide Storm', 100, 5, 30],
+      [840, 'Esper Wing', 80, 10, 100], [846, 'Bleakwind Storm', 100, 10, 30],
+      [847, 'Wildbolt Storm', 100, 10, 20], [848, 'Sandsear Storm', 100, 10, 20]
+    ]) {
+      const { id, row } = on.moves.find(m => m.number === number);
+      assert.deepEqual(enabled.move(name), { name, id, loaded: true });
+      assert.equal(enabled.move(number).id, id);
+      assert.equal(disabled.move(name).loaded, false);
+      assert.equal(row.readUInt16BE(0x16), power);
+      assert.deepEqual([row[1], row[4], row[5]], [pp, name.endsWith(' Storm') ? 80 : 100, chance]);
+      if (number >= 827) {
+        assert.equal(row.readUInt16BE(0x1a), number - 200);
+        assert.equal(row[generations.FLAGS.metronome], number === 831 ? 0 : 1);
+      }
+    }
     const metronome = id => on.moves.find(m => m.id === id).row[generations.FLAGS.metronome];
     assert.equal(metronome(866), 1); // Grassy Glide
     assert.equal(metronome(820), 0); // Wicked Blow
@@ -512,7 +536,7 @@ test('built-in Gen 8/9 moves require Gen 7 and do not overwrite Shadow moves', (
       for (const name of [how.as, how.effectAs]) if (name) game.moves.set(key(name), 33);
   const settings = { mechanicChanges: { gen89: true } };
   const catalog = generations.editorMoves;
-  assert.equal(new Set(catalog.map(m => m.id)).size, 30);
+  assert.equal(new Set(catalog.map(m => m.id)).size, 36);
   const sands = catalog.find(m => m.number === 815);
   assert.equal(generations.load(7).moves[sands.animation].name, 'Sand Attack');
   assert.deepEqual([sands.effect, sands.effectChance, sands.category, sands.power, sands.accuracy],

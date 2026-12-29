@@ -254,7 +254,7 @@ test('Colosseum: edits party Pokémon in place, recalculates stats/EXP/PP, prese
   assert.equal(rawMon.readUInt32BE(0x110), 0xdeadbeef, 'spare bytes preserved');
 });
 
-test('save editor gates Wave Crash and Headlong Rush and round-trips their PP and move IDs in both games', t => {
+test('save editor gates Gen 8/9 moves and round-trips their PP and move IDs in both games', t => {
   for (const game of ['colosseum', 'xd']) {
     const dir = folder(t), xd = game === 'xd';
     if (xd) makeXdCard(dir, [{ party: [makeXdPokemon({ species: 133 })] }]);
@@ -262,11 +262,13 @@ test('save editor gates Wave Crash and Headlong Rush and round-trips their PP an
     const place = { area: 'party', box: 0, slot: 0 };
     const ctx = sp.cardCopies(dir, game).copies[0].ctx;
     const opened = edit.readSlot(ctx, place);
-    const changes = { moves: [{ id: 837 }, { id: 841, ppUps: 3 }] };
+    const changes = { moves: [{ id: 837 }, { id: 841, ppUps: 3 }, { id: 830 }, { id: 851 }] };
     assert.throws(() => edit.applyEdit(ctx, place, opened.identity, changes, { receiver: { game, gen7Moves: true } }), /Gen 8.9 moves/);
     sp.editCard(dir, game, copy => edit.applyEdit(copy, place, opened.identity, changes, { receiver: { game, gen89: true } }));
     const saved = edit.readSlot(sp.cardCopies(dir, game).copies[0].ctx, place);
-    assert.deepEqual(saved.pokemon.moves.map(m => [m.id, m.rawId, m.pp]), [[837, xd ? 854 : 837, 10], [841, xd ? 858 : 841, 8]]);
+    assert.deepEqual(saved.pokemon.moves.map(m => [m.id, m.rawId, m.pp]), [
+      [837, xd ? 854 : 837, 10], [841, xd ? 858 : 841, 8], [830, xd ? 847 : 830, 15], [851, xd ? 868 : 851, 10]
+    ]);
   }
 });
 
@@ -637,6 +639,10 @@ test('editor descriptions follow the Gen 8/9 rule without changing the shared mo
     assert.equal(row(229).power, 50);
     assert.match(row(229).doc, /Speed/);
     assert.match(row(336).doc, /ally/);
+    if (source.generations) {
+      assert.equal(row(721).power, 120);
+      assert.equal(original.find(m => m.id === 721).power, 90);
+    }
     const off = edit.editorBattleData(source, false);
     assert.equal(off.editorMoves.find(m => m.id === 866).name, 'Grassy Glide');
     assert.deepEqual(off.generations?.[7].moves || off.moves, before);

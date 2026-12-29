@@ -73,7 +73,7 @@
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
-      "An optional setting for offline Sun and Moon battles adds 30 moves and eight held items. Howl boosts the user and allies that can hear it, Rapid Spin raises Speed and Teleport switches the user out late in the turn.",
+      "An optional setting for offline Sun and Moon battles adds 36 moves and eight held items. Multi-Attack has 120 power, Howl boosts the user and allies that can hear it, Rapid Spin raises Speed and Teleport switches the user out late in the turn.",
       "Fixed More Shadow Pokémon giving Wakin an extra Shadow Pokémon before you can get Poké Balls in Phenac City.",
       "When the game freezes, Send logs now shows if OpenGL was waiting to display a frame.",
       "All 18 Shadow moves can use attack and hit effects from your XD disc, independently of the damage setting.",
