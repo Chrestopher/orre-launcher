@@ -1985,10 +1985,10 @@ async function makeHdSprites(packsFile, folder, game) {
         detail: done + ' of ' + total + ' textures',
         percent: Math.floor(done * 100 / total) });
     });
-    if (made.written) log(`HD textures: ${made.written} battle faces and sprites of later generations' and packs' Pokémon made sharper for the game.`);
+    if (made.written) log(`HD textures: prepared ${made.written} Pokémon portraits and icons for the game.`);
     return made.folder;
   } catch (error) {
-    log(`The HD battle faces of later generations' and packs' Pokémon couldn't be made (${error.message}); they show at the game's own size.`);
+    log(`Couldn't prepare HD Pokémon portraits and icons (${error.message}). The game will show them at their original size.`);
     return null;
   } finally {
     if (operation) broadcast('activity', activityState());
