@@ -314,6 +314,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // The game's language: English, or a language pack's code (language-packs.js).
     language: languagePacks.normalizeLanguage(input.language),
     pronouns: choiceSetting(input.pronouns, ['he', 'she', 'they'], 'he'),
+    switchHidapi: platform === 'darwin' && input.switchHidapi === true,
     // Controllers keep playing while another window has focus; off unless chosen.
     backgroundInput: Boolean(input.backgroundInput),
     // Each controller its own player (Battle Mode), or every controller player 1.
@@ -555,6 +556,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   spread = false, fullBand = false, game = games.DEFAULT } = {}) {
   if (!root) throw new Error('The port folder is required to configure texture packs.');
   const env = {
+    ...(settings.switchHidapi ? { SDL_JOYSTICK_HIDAPI_SWITCH: '1' } : {}),
     // The game never takes typed text, but SDL starts text input with its window, and on a Steam Deck
     // that opens Steam's on-screen keyboard over the game. A player's own setting stands.
     SDL_ENABLE_SCREEN_KEYBOARD: '0',
