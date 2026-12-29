@@ -25,8 +25,10 @@ test('a sprite from a picture at least twice its size is HD in the file compile 
   const face = packs.spriteFile('face', HEADERS.face, picture(128), null, packs.threeDsFace);
   const body = packs.spriteFile('body', HEADERS.body, picture(128));
   const small = packs.spriteFile('face', HEADERS.face, picture(48));
-  const bytes = packs.compile({ forms: [{ id: 37, form: 1, model: Buffer.alloc(0x100), face, body, displayName: 'ALOLA VULPIX' },
-    { id: 38, form: 1, model: Buffer.alloc(0x100), face: small }] });
+  const bytes = packs.compile({ pokemon: [
+    { id: 474, base: { id: 25 }, name: 'TEST', row: Buffer.alloc(0x11c), assets: { face } },
+    { id: 475, base: { id: 25 }, name: 'SMALL', row: Buffer.alloc(0x11c), assets: { body, face: small } }
+  ] });
   const sprites = packs.hdSprites(bytes);
   assert.deepEqual(sprites.map(each => [each.kind, each.width, each.height, each.scale]), [['face', 42, 84, 3], ['body', 64, 64, 2]]);
   assert.deepEqual(sprites[0].data, face.subarray(0x80));
@@ -121,15 +123,36 @@ test('XD box sheets match the tiled animation and bob one native pixel per frame
   }
 });
 
-test('outlined models affect only later generations and keep XD frames separate', t => {
+test('female Butterfree gets normal and shiny HD box pictures even without a later-generation species row', () => {
+  const normal = picture(128), shiny = picture(128, 120);
+  const forms = [{ id: 12, national: 12, form: packs.FORM_FEMALE, kind: 'female', model: Buffer.alloc(0x100),
+    body: packs.spriteFile('body', HEADERS.body, normal), bodyShiny: packs.spriteFile('body', HEADERS.body, shiny),
+    icon: packs.boxIcon(normal, shiny) }];
+  const bytes = packs.compile({ forms });
+  for (const [game, kind, height] of [['xd', 'dance', 768], ['colosseum', 'body', 256]]) {
+    const sprites = packs.hdSprites(bytes, { game });
+    assert.deepEqual(sprites.map(s => [s.kind, s.scale, s.outline]), [[kind, 4, true], [kind, 4, true]]);
+    assert.notEqual(hdSprites.textureName(sprites[0], game), hdSprites.textureName(sprites[1], game));
+    for (const sprite of sprites) {
+      const image = sprite.image();
+      assert.deepEqual([image.width, image.height], [256, height]);
+    }
+  }
+});
+
+test('outlined later-generation icons leave custom pack icons alone and keep XD frames separate', t => {
   const folder = temp();
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const body = picture(128);
-  const pokemon = [{ id: 474, generation: 4, base: { id: 25 }, name: 'TEST', row: Buffer.alloc(0x11c),
-    assets: { body: packs.spriteFile('body', HEADERS.body, body), face: packs.spriteFile('face', HEADERS.face, body) },
-    icon: packs.boxIcon(body, body) }];
-  const forms = [{ id: 25, form: 1, model: Buffer.alloc(0x100), body: packs.spriteFile('body', HEADERS.body, picture(100)) }];
-  const bytes = packs.compile({ pokemon, forms });
+  const custom = picture(128, 120);
+  const pokemon = [
+    { id: 474, generation: 4, base: { id: 25 }, name: 'TEST', row: Buffer.alloc(0x11c),
+      assets: { body: packs.spriteFile('body', HEADERS.body, body), face: packs.spriteFile('face', HEADERS.face, body) },
+      icon: packs.boxIcon(body, body) },
+    { id: 475, base: { id: 25 }, name: 'CUSTOM', row: Buffer.alloc(0x11c),
+      assets: { body: packs.spriteFile('body', HEADERS.body, custom) }, icon: packs.boxIcon(custom) }
+  ];
+  const bytes = packs.compile({ pokemon });
   const read = options => packs.hdSprites(bytes, options);
   const xd = read({ game: 'xd' }).filter(s => s.kind === 'dance');
   assert.deepEqual(xd.map(s => [s.scale, s.outline]), [[4, true], [4, true]]);
