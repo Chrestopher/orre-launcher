@@ -251,6 +251,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     tmNames: input.tmNames !== false,
     // Teaching a TM leaves it in the bag, as in later games. Off unless turned on: it changes what TMs are worth.
     infiniteTms: Boolean(input.infiniteTms),
+    historicalTms: Boolean(input.historicalTms),
     // A Premier Ball for every ten balls of any kind bought at once, as in later games. On unless turned off: it only adds.
     premierBalls: input.premierBalls !== false,
     // Sword and Shield's nature mints, sold where each game sells vitamins and used from the bag: a mint sets a Pokémon's
@@ -524,6 +525,7 @@ const FEATURE_ENVIRONMENT = {
   starters: ['COLO_CHOOSE_STARTERS'],
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
+  historicalTms: ['COLO_HISTORICAL_TMS'],
   premierBalls: ['COLO_PREMIER_BALLS'],
   mints: ['COLO_MINTS'],
   expAll: ['COLO_EXP_ALL'],
@@ -619,6 +621,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
+  if (settings.historicalTms) env.COLO_HISTORICAL_TMS = '1';
   // Unset is the original games' rule: one Premier Ball for ten or more Poké Balls only.
   if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
   if (settings.mints) env.COLO_MINTS = '1';

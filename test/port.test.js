@@ -621,8 +621,8 @@ test('nature mints are on unless turned off, in both games, whatever the battle 
   }
 });
 
-test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned on; XD has the first two', () => {
-  const keys = { infiniteTms: 'COLO_INFINITE_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
+test('Infinite TMs, historical TMs, Exp All and C-Stick movement default off in supported games', () => {
+  const keys = { infiniteTms: 'COLO_INFINITE_TMS', historicalTms: 'COLO_HISTORICAL_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
   const saved = Object.fromEntries([...Object.values(keys), 'COLO_EXP_ALL'].map(key => [key, process.env[key]]));
   for (const key of [...Object.values(keys), 'COLO_EXP_ALL']) delete process.env[key];
   const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);

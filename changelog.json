@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Turn on Historical TM compatibility under Settings → Gameplay to include moves a Pokémon learned by TM or Move Tutor in other generations.",
       "Choose which generations of items to shuffle into item boxes under Settings → Randomizer.",
       "Turn Show Pokémon types on or off under Settings → Battles for Colosseum and XD.",
       "Run Make 3DS Pokémon assets again to fix Torkoal’s smoke stretching into thin streaks.",
@@ -77,6 +78,7 @@
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
     "game": [
+      "With Historical TM compatibility on, both games check the move each TM teaches, including moves changed in the Story editor.",
       "Randomized item boxes keep their quantities and respect Story editor rewards, key items, Master Balls and Time Flutes.",
       "When you choose a move’s target, each Pokémon’s current types appear below its HP bar in both games.",
       "Use Pomeg, Kelpsy, Qualot, Hondew, Grepa and Tamato Berries from the bag to lower one effort value by up to 10 and raise friendship in both games.",
