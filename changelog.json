@@ -73,6 +73,7 @@
     ],
     "game": [
       "Fixed More Shadow Pokémon giving Wakin an extra Shadow Pokémon before you can get Poké Balls in Phenac City.",
+      "In Colosseum, More Shadow Pokémon now skips the battle you watch in Agate Village, and extra Shadow Pokémon seen only there no longer block Ho-Oh on existing saves.",
       "When the game freezes, Send logs now shows if OpenGL was waiting to display a frame.",
       "All 18 Shadow moves can use attack and hit effects from your XD disc, independently of the damage setting.",
       "Colosseum can now use all 18 XD Shadow moves with species-specific sets for the original encounters, the randomizer and the Story editor.",
