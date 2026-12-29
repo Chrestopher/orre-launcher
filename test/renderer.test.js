@@ -1963,6 +1963,13 @@ test('changing battle rules, generation Pokémon, Fairy type, Customize rules or
   data.usum = { made: 12 };
   await ui.refresh();
   assert.equal(pokedexResets, 4, '3DS asset conversion progress resets Pokédex');
+
+  data.modelRevision = 1;
+  await ui.refresh();
+  assert.equal(pokedexResets, 5, 'replacing an existing model refreshes the Pokédex even with the same count');
+  assert.equal(pokemonDexResets, 5, 'the Pokémon tab also picks up the new sprites');
+  await ui.refresh();
+  assert.equal(pokedexResets, 5, 'the same conversion only refreshes the lists once');
 });
 
 test('applying or reverting randomizer settings on the active save opens the confirmation modal and refreshes on confirm', async () => {

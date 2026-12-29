@@ -1013,7 +1013,8 @@ function pokedexKey(data) {
     `${settings.ownModels}/${settings.gen4Models}/${settings.laterModels}`,
     Boolean(settings.textures),
     data.pbr?.made || 0,
-    data.usum?.made || 0
+    data.usum?.made || 0,
+    data.modelRevision || 0
   ]);
 }
 function renderGame(data) {
