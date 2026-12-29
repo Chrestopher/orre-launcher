@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "Run Make 3DS Pokémon assets again to fix Torkoal’s smoke stretching into thin streaks.",
       "Fixed pixelated party and PC box icons for female Butterfree and other imported 3DS forms with HD textures on.",
       "The Pokémon tab and Edit Pokémon open faster and pick up changes to custom sprites when you reopen them.",
       "Refreshing the Pokémon tab picks up changes to your save and custom Pokémon.",
