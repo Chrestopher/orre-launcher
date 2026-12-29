@@ -221,6 +221,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     battleSpeed: battleSpeedSetting(input.battleSpeed),
     // In battle, Z (R1 or RB on other controllers) opens the moves and A, B, X or Y uses one at once; on unless turned off.
     quickMoves: input.quickMoves !== false,
+    targetTypes: input.targetTypes !== false,
     // Status conditions and stat changes show over the move that caused them, and the battle moves on; on unless turned off.
     quickStatus: input.quickStatus !== false,
     // How Quick moves shows each move's button (src/prompts.js): as the controller or keyboard in use (auto), or one style.
@@ -250,6 +251,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     tmNames: input.tmNames !== false,
     // Teaching a TM leaves it in the bag, as in later games. Off unless turned on: it changes what TMs are worth.
     infiniteTms: Boolean(input.infiniteTms),
+    historicalTms: Boolean(input.historicalTms),
     // A Premier Ball for every ten balls of any kind bought at once, as in later games. On unless turned off: it only adds.
     premierBalls: input.premierBalls !== false,
     // Sword and Shield's nature mints, sold where each game sells vitamins and used from the bag: a mint sets a Pokémon's
@@ -523,6 +525,7 @@ const FEATURE_ENVIRONMENT = {
   starters: ['COLO_CHOOSE_STARTERS'],
   tmNames: ['COLO_TM_NAMES'],
   infiniteTms: ['COLO_INFINITE_TMS'],
+  historicalTms: ['COLO_HISTORICAL_TMS'],
   premierBalls: ['COLO_PREMIER_BALLS'],
   mints: ['COLO_MINTS'],
   expAll: ['COLO_EXP_ALL'],
@@ -544,6 +547,7 @@ const FEATURE_ENVIRONMENT = {
   playAs: ['COLO_CHOOSE_HERO', 'COLO_PLAYER', 'COLO_HERO_MODEL', 'COLO_HERO_VEHICLES'],
   battleSpeed: ['COLO_BATTLE_SPEED'],
   quickMoves: ['COLO_QUICK_MOVES', 'COLO_FAST_STATUS', 'SMS_BUTTON_PROMPTS', 'SMS_BUTTON_PROMPT_PAD'],
+  targetTypes: ['COLO_TARGET_TYPES'],
   hdText: ['COLO_HD_TEXT'],
   gbaLink: ['COLO_GBA_TRADE_ANYTIME']
 };
@@ -552,7 +556,7 @@ const FEATURE_ENVIRONMENT = {
 // textures folder, for playing (texturePackFolders). `game` is which game (games.js): its renderer, display
 // and input settings are every game's, the rest only where the game has that feature.
 function buildEnvironment(settings, disc, root, { shadowAnimations = null, customTextures = null, pbrTextures = null, usumTextures = null, laterGenerations = false, gen6Randomizer = false, gen7Randomizer = false, packPokemon = false, noRepeats = false, baseForms = false,
-  spread = false, fullBand = false, game = games.DEFAULT } = {}) {
+  spread = false, fullBand = false, itemBoxes = false, game = games.DEFAULT } = {}) {
   if (!root) throw new Error('The port folder is required to configure texture packs.');
   const env = {
     // The game never takes typed text, but SDL starts text input with its window, and on a Steam Deck
@@ -598,7 +602,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   if (settings.fastForwardSpeed && settings.fastForwardSpeed !== 4) env.COLO_FAST_FORWARD_SPEED = String(settings.fastForwardSpeed);
   if (settings.fastForwardSounds) env.COLO_FAST_FORWARD_SOUND = '1';
   if (settings.muteAlarm) env.COLO_MUTE_ALARM = '1';
-  const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, gen7Randomizer, packPokemon, noRepeats, baseForms, spread, fullBand });
+  const run = randomizer.environmentValue(settings, { laterGenerations, gen6Randomizer, gen7Randomizer, packPokemon, noRepeats, baseForms, spread, fullBand, itemBoxes });
   if (run) env.COLO_RANDOMIZER = run;
   if (settings.hdModels === false) env.COLO_HD_MODELS = '0';
   // Unset is on in the game, as it is in a game built before these settings.
@@ -617,6 +621,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   if (settings.chooseStarters === false) env.COLO_CHOOSE_STARTERS = '0';
   if (settings.tmNames === false) env.COLO_TM_NAMES = '0';
   if (settings.infiniteTms) env.COLO_INFINITE_TMS = '1';
+  if (settings.historicalTms) env.COLO_HISTORICAL_TMS = '1';
   // Unset is the original games' rule: one Premier Ball for ten or more Poké Balls only.
   if (settings.premierBalls) env.COLO_PREMIER_BALLS = '1';
   if (settings.mints) env.COLO_MINTS = '1';
@@ -651,6 +656,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   if (settings.skipBattleAnimations) env.COLO_BATTLE_SPEED = 'skip';
   else if (settings.battleSpeed !== 1) env.COLO_BATTLE_SPEED = String(settings.battleSpeed);
   if (settings.quickMoves) env.COLO_QUICK_MOVES = '1';
+  env.COLO_TARGET_TYPES = settings.targetTypes === false ? '0' : '1';
   if (settings.quickStatus) env.COLO_FAST_STATUS = '1';
   // The pictures themselves are the launcher's (main.js: SMS_BUTTON_PROMPT_DIR).
   env.SMS_BUTTON_PROMPTS = prompts.normalizeStyle(settings.buttonPrompts);

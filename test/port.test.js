@@ -253,6 +253,25 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
   }
 });
 
+test('target type badges default to on in both games and can be hidden independently of Quick moves and HD text', () => {
+  assert.equal(port.normalizeSettings({}).targetTypes, true);
+  const saved = port.normalizeSettings({ targetTypes: false });
+  assert.equal(port.normalizeSettings(saved).targetTypes, false);
+  for (const game of ['colosseum', 'xd']) {
+    const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
+    assert.equal(env({}).COLO_TARGET_TYPES, '1');
+    assert.equal(env(saved).COLO_TARGET_TYPES, '0');
+    for (const [hdText, mode] of [['off', '0'], ['upscaled', 'upscaled']]) {
+      const enabled = env({ targetTypes: true, quickMoves: false, hdText });
+      assert.equal(enabled.COLO_TARGET_TYPES, '1');
+      assert.equal(enabled.COLO_HD_TEXT, mode);
+      const disabled = env({ targetTypes: false, hdText });
+      assert.equal(disabled.COLO_TARGET_TYPES, '0');
+      assert.equal(disabled.COLO_HD_TEXT, mode);
+    }
+  }
+});
+
 test('quick moves and quick status effects are on unless turned off, and off leaves them to the game', () => {
   const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
   const saved = [process.env.COLO_QUICK_MOVES, process.env.COLO_FAST_STATUS];
@@ -602,8 +621,8 @@ test('nature mints are on unless turned off, in both games, whatever the battle 
   }
 });
 
-test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned on; XD has the first two', () => {
-  const keys = { infiniteTms: 'COLO_INFINITE_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
+test('Infinite TMs, historical TMs, Exp All and C-Stick movement default off in supported games', () => {
+  const keys = { infiniteTms: 'COLO_INFINITE_TMS', historicalTms: 'COLO_HISTORICAL_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
   const saved = Object.fromEntries([...Object.values(keys), 'COLO_EXP_ALL'].map(key => [key, process.env[key]]));
   for (const key of [...Object.values(keys), 'COLO_EXP_ALL']) delete process.env[key];
   const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
