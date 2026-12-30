@@ -136,6 +136,11 @@ function numberSetting(value, fallback, lo, hi) {
   return Number.isFinite(number) ? Math.min(hi, Math.max(lo, Math.round(number))) : fallback;
 }
 function choiceSetting(value, choices, fallback) { return choices.includes(value) ? value : fallback; }
+// The old switch showed names when enabled. Preserve both saved positions.
+function targetTypeSetting(value) {
+  if (typeof value === 'boolean') return value ? 'labels' : 'off';
+  return choiceSetting(value, ['labels', 'icons', 'off'], 'labels');
+}
 // The shiny odds the Gameplay list offers, 1 in each: the games' own first.
 const SHINY_ODDS = [8192, 4096, 1365, 512, 128, 32];
 // Prize money and Poké Coupons (host/rewards.c): what a battle's prize and the coupons the game gives are multiplied by.
@@ -221,7 +226,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     battleSpeed: battleSpeedSetting(input.battleSpeed),
     // In battle, Z (R1 or RB on other controllers) opens the moves and A, B, X or Y uses one at once; on unless turned off.
     quickMoves: input.quickMoves !== false,
-    targetTypes: input.targetTypes !== false,
+    targetTypes: targetTypeSetting(input.targetTypes),
     // Status conditions and stat changes show over the move that caused them, and the battle moves on; on unless turned off.
     quickStatus: input.quickStatus !== false,
     // How Quick moves shows each move's button (src/prompts.js): as the controller or keyboard in use (auto), or one style.
@@ -658,7 +663,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   if (settings.skipBattleAnimations) env.COLO_BATTLE_SPEED = 'skip';
   else if (settings.battleSpeed !== 1) env.COLO_BATTLE_SPEED = String(settings.battleSpeed);
   if (settings.quickMoves) env.COLO_QUICK_MOVES = '1';
-  env.COLO_TARGET_TYPES = settings.targetTypes === false ? '0' : '1';
+  env.COLO_TARGET_TYPES = { icons: 'icons', labels: '1', off: '0' }[targetTypeSetting(settings.targetTypes)];
   if (settings.quickStatus) env.COLO_FAST_STATUS = '1';
   // The pictures themselves are the launcher's (main.js: SMS_BUTTON_PROMPT_DIR).
   env.SMS_BUTTON_PROMPTS = prompts.normalizeStyle(settings.buttonPrompts);
