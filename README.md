@@ -110,6 +110,12 @@ With **Update automatically** on, launcher updates download by themselves and in
 
 Beta has the newest launcher and the newest game before they are released, and it is for testing, so it may break. Open **Settings → Launcher** and set **Launcher updates** to **Beta**. To leave, set it back to **Stable**. Portable launchers don't have this setting.
 
+### Add to the Linux app menu
+
+Open the AppImage, choose a game and click **▾** beside **Play** → **Add to app menu**. In KDE, open **Games** or search for the game's name. Repeat for the other game to give each its own shortcut. The game starts with your settings. If setup or an automatic update is needed, the launcher opens first.
+
+After moving the AppImage, open it from its new location and choose **Update app menu shortcut** in the same menu. **Remove from app menu** removes only that shortcut and its icon. These entries are per user and live in `$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`).
+
 ### Add to Steam
 
 On Windows and Linux, **Add to Steam** on the main screen adds the game to your Steam library as a non-Steam game, with artwork from [SteamGridDB](https://www.steamgriddb.com), so it starts from Big Picture and Game Mode. The artwork is not part of the launcher: it downloads when you choose Add to Steam and is saved only in Steam's artwork folder. Steam closes for a moment while the launcher saves its shortcut. Your other non-Steam games stay as they are, and the launcher keeps a copy of Steam's list from before.

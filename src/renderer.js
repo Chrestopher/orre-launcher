@@ -922,16 +922,23 @@ function renderPlayMenu(data) {
   const later = [update ? 'update' : '', hd ? 'HD visuals' : ''].filter(Boolean).join(' and ');
   $('menu-play-now-detail').textContent = `${later.charAt(0).toUpperCase()}${later.slice(1)} later`;
   $('play-menu-note').hidden = !update;
+  const shortcut = data.appMenuAction;
+  $('menu-app').hidden = !shortcut;
+  $('menu-app-label').textContent = shortcut === 'remove' ? 'Remove from app menu'
+    : shortcut === 'update' ? 'Update app menu shortcut' : 'Add to app menu';
+  $('menu-app-detail').textContent = shortcut === 'remove' ? 'Remove only the shortcut under Games'
+    : shortcut === 'update' ? 'Use this AppImage for the shortcut under Games' : `Start ${chosenGame(data).name} from Games`;
   const others = Object.entries({ 'menu-update-play': 'Update & play', 'menu-update-only': $('menu-update-only-label').textContent, 'menu-play-now': 'Play now' })
     .filter(([id]) => !$(id).hidden).map(([, item]) => item);
+  if (shortcut && shortcut !== 'remove') others.push($('menu-app-label').textContent);
   // ▾ only when the menu has more than Play itself
-  const offered = data.romReady && wizardStep === 0 && others.length > 0;
+  const offered = data.romReady && wizardStep === 0 && (others.length > 0 || shortcut === 'remove');
   $('play-more').hidden = !offered;
   $('play').classList.toggle('has-more', offered);
   $('play-more').disabled = Boolean(data.active) || setupPending;
   if (playMenuOpen && (!offered || $('play-more').disabled)) $('play-menu').hidePopover();
-  $('play-more-hint').hidden = !offered || Boolean(data.active);
-  $('play-more-hint').textContent = `▾ for ${others.join(' or ')}`;
+  $('play-more-hint').hidden = !offered || !others.length || Boolean(data.active);
+  $('play-more-hint').textContent = `▾ for ${new Intl.ListFormat('en', { type: 'disjunction' }).format(others)}`;
 }
 
 // A task shows its progress under Play and in the status bar; the activity log opens by itself only
@@ -2238,6 +2245,7 @@ async function prepareOnly() {
 $('play-menu').addEventListener('beforetoggle', event => {
   if (event.newState !== 'open') return;
   const anchor = $('play').getBoundingClientRect();
+  $('play-menu').style.maxHeight = `${anchor.top - 20}px`;
   $('play-menu').style.left = `${anchor.left}px`;
   $('play-menu').style.bottom = `${window.innerHeight - anchor.top + 10}px`;
 });
@@ -2263,8 +2271,29 @@ for (const [id, run] of Object.entries({
   'menu-default': () => $('play').click(),
   'menu-update-play': () => runWizardAction('updateAndPlay'),
   'menu-update-only': prepareOnly,
-  'menu-play-now': () => action('play')
+  'menu-play-now': () => action('play'),
+  'menu-app': changeAppMenu
 })) $(id).addEventListener('click', () => { $('play-menu').hidePopover(); run(); });
+
+async function changeAppMenu() {
+  const { id, name } = chosenGame(current), change = current.appMenuAction;
+  try {
+    await window.colo.changeAppMenu(id, change);
+    setMessage(change === 'remove' ? `Removed ${name} from your app menu.`
+      : `Find ${name} under Games in your app menu.`);
+  } catch (error) { showError(error); }
+  await sync().catch(showError);
+}
+
+// Already running: use the same game picker and installed game as Play now.
+// Leave setup and downloads to the player, just like a cold --play start.
+window.colo.onAppMenuPlay?.(async id => {
+  if (!current || current.active || setupPending || choosingGame || document.querySelectorAll('.launcher-modal[open]').length) return;
+  showPage('play');
+  await chooseGame(id);
+  if (chosenGame(current).id === id && current.romReady && !current.active && !needsBuild('launchGame'))
+    await action('play');
+});
 
 // --- Changelog: changelog.json in the launcher repository (src/changelog.js). Each release lists its
 // launcher changes and the game it pins. After an update it opens once on the newest release since the last.
