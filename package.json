@@ -1,6 +1,7 @@
 {
   "name": "colosseum-launcher",
-  "version": "0.7.1",
+  "productName": "Orre Launcher",
+  "version": "0.8.0",
   "private": true,
   "author": "colosseum-port contributors",
   "license": "MIT",
@@ -20,7 +21,6 @@
   },
   "build": {
     "appId": "dev.chasem.colosseumlauncher",
-    "productName": "Colosseum Launcher",
     "files": [
       "src/**/*",
       "scripts/bootstrap-build-tools.js",
@@ -56,14 +56,14 @@
         "AppImage"
       ],
       "category": "Game",
-      "artifactName": "Colosseum-Launcher.${ext}",
+      "artifactName": "Orre-Launcher.${ext}",
       "syncDesktopName": true,
       "executableArgs": [
         "--no-sandbox"
       ]
     },
     "mac": {
-      "artifactName": "Colosseum-Launcher-${version}-mac-${arch}.${ext}",
+      "artifactName": "Orre-Launcher-${version}-mac-${arch}.${ext}",
       "target": [
         "dmg",
         "zip"
@@ -77,9 +77,10 @@
       ]
     },
     "portable": {
-      "artifactName": "Colosseum-Launcher-${version}-win-portable.${ext}"
+      "artifactName": "Orre-Launcher-${version}-win-portable.${ext}"
     },
     "nsis": {
+      "artifactName": "Orre-Launcher-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     }

@@ -4,6 +4,7 @@
 // and preview files, but the launcher owns the command, paths and environment.
 const fs = require('node:fs');
 const path = require('node:path');
+const { launcherScript } = require('./port');
 const { engineFor, recipe } = require('./project-catalog');
 
 function present(file) {
@@ -49,8 +50,7 @@ function complete(root, project) {
 function script(root, env, action, run, label, expected, platform = process.platform) {
   if (!['build', 'play'].includes(action)) throw new Error('Unknown Orre SDK action.');
   const command = platform === 'win32' ? path.win32.join(env.MSYS2_ROOT, 'usr', 'bin', 'bash.exe') : 'bash';
-  const scripts = __dirname.includes('app.asar') ? path.join(process.resourcesPath, 'scripts') : path.resolve(__dirname, '../scripts');
-  const cwd = path.join(scripts, 'managed');
+  const cwd = path.dirname(launcherScript('managed/run.sh'));
   const folder = platform === 'win32' ? root.replaceAll('\\', '/') : root;
   const args = ['--noprofile', '--norc', './run.sh', action, folder, expected.commit, recipe(expected)];
   return run(command, args, { cwd, env, argv0: 'bash' }, label, action === 'play');

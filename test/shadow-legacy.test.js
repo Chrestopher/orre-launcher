@@ -127,6 +127,22 @@ test('Windows resolves managed UCRT64 tools and passes relative script arguments
   }, 'win32');
 });
 
+test('portable Windows builds and plays campaigns from the persistent launcher scripts', t => {
+  const { home, paths, write } = fixture(t);
+  const source = path.join(home, 'resources', 'scripts');
+  write(path.join(source, 'managed', 'run.sh'), 'runner');
+  const scripts = portable.copyScripts(source, home);
+  port.useLauncherScripts(scripts);
+  t.after(() => port.useLauncherScripts(null));
+  fs.rmSync(source, { recursive: true });
+  for (const action of ['build', 'play']) {
+    legacy.script(paths.root, { MSYS2_ROOT: paths.tools }, action, (command, args, { cwd }) => {
+      assert.equal(cwd, path.join(scripts, 'managed'));
+      assert.equal(fs.readFileSync(path.join(cwd, args[2]), 'utf8'), 'runner');
+    }, 'win32');
+  }
+});
+
 test('rejects unsupported SDK projects and mismatched requirements before running any project code', async t => {
   const { config, paths, write, manifest } = fixture(t);
   t.mock.method(require('../src/usum-rom'), 'validate', file => ({ file, ultra: true }));
