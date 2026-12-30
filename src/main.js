@@ -6693,10 +6693,7 @@ function registerHandlers() {
     return result;
   });
   ipcMain.handle('show-path-folder', () => { const problem = blockedPath || pathProblem(); if (problem) shell.showItemInFolder(problem.folder); });
-  ipcMain.handle('open-backups', () => {
-    fs.mkdirSync(saves.backupRoot(), { recursive: true, mode: 0o700 });
-    return shell.openPath(saves.backupRoot());
-  });
+  ipcMain.handle('open-backups', () => shell.openPath(saves.ensureBackupRoot()));
   ipcMain.handle('open-languages', () => {
     // (the chosen game's own folder)
     fs.mkdirSync(languageFolder(), { recursive: true });
