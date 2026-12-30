@@ -367,11 +367,32 @@ print(json.dumps(out))
   assert.equal(result[2].effect, 'cut');
 });
 
+test('Weezing’s vent masks draw only at the gas points, with no solid connectors', { skip: !python }, () => {
+  run(`
+import ast
+tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_gas_billboards'
+        or isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'RESTING_SMOKE']
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
+point = lambda mat: (0, 'mesh', mat, (1,2,3), 5, 12, 2, ((5,1.0),))
+attack = point('FireGeomA')
+vents = [point('FireGeomB1'), point('FireGeomB2')]
+out, omit = _gas_billboards(vents + [attack])
+assert omit == {'FireCoreB1', 'FireCoreB2'}
+assert out[-1] == attack and len(out) == 17
+for vent in vents:
+    masks = [p for p in out if p[2] == vent[2]]
+    assert [p[6] for p in masks] == list(range(8))
+    assert all(p[:6] == vent[:6] and p[7] == vent[7] for p in masks)
+assert _gas_billboards([attack]) == ([attack], set())
+`);
+});
+
 test('3DS smoke combines independent idle cycles and hides Weezing’s vents on the original frames', { skip: !python }, () => {
   run(`
 import ast, math, gfmotion
 tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
-body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_smoke_idle']
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_smoke_idle', '_gas_cells', '_cell_value')]
 exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
 bone = lambda n: dict(tracks=[[(0, 1, 0), (n//2, 2, 0), (n, 1, 0)]] * 3 + [[]] * 6)
 idle = dict(frames=80, bones={'Body': bone(80)}, visibility={'attack': [False]*81})
@@ -380,10 +401,20 @@ vents = {k: mask for k in ('FireGeomB1', 'FireGeomB2', 'FireCoreB1', 'FireCoreB2
 effect = dict(frames=100, bones={k: bone(100) for k in ('FeelerX', 'FeelerY')}, visibility=vents)
 combined = _smoke_idle(idle, effect)
 assert combined['frames'] == 400 and combined['visibility']['attack'] == [False]*401
+# Keep the particle's trajectory, including its outward motion on the frame
+# when it disappears. Hiding it by folding the parent back produces a streak.
 for name in ('FeelerX', 'FeelerY'):
     for track in combined['bones'][name]['tracks'][:3]:
-        assert [v > 0.01 for _,v,_ in track] == mask[:-1]*4 + [False]
-        assert track[1][1] == track[101][1] and track[1][1] > 1
+        assert gfmotion.evaluate_track(track, 16, 1) > gfmotion.evaluate_track(track, 15, 1)
+effect['uv'] = {mesh: {0: [[], [], [], [(0,0,0),(3,-0.125,0),(5,-0.25,0)], []]}
+                for mesh in ('FireGeomB1', 'FireGeomB2')}
+for mesh in ('FireGeomB1', 'FireGeomB2'):
+    cells = _gas_cells(combined, effect, mesh, mesh, range(401))
+    assert [cell is not None for cell in cells] == mask[:-1]*4 + [False]
+    assert cells[:6] == cells[100:106] == [None, 0, 0, 1, 1, 2]
+    assert cells[15:17] == [2,None]
+    # Non-looping moves read their own keys at the retimed frame.
+    assert _gas_cells(effect, None, mesh, mesh, [16,15.5,4,1]) == [None, 2, 1, 0]
 assert [f for f,v,_ in combined['bones']['Body']['tracks'][0] if v == 2] == [40,120,200,280,360]
 assert len(effect['bones']['FeelerX']['tracks'][0]) == 3
 assert _smoke_idle(idle, dict(frames=300, bones={}, visibility={})) is idle
@@ -425,6 +456,7 @@ assert _puff_position(skin, fields, 0, (2,3,0), [(0,3),(1,1)]) == [0,5,0]
 
 test('both smoke fixes rebuild on Ultra Sun and Ultra Moon as well as Sun and Moon', () => {
   const { version, remade } = require('../scripts/3ds2pkx/remade.json');
-  assert.ok(version >= 47);
+  assert.ok(version >= 48);
+  assert.deepEqual(remade[48], [110]);
   for (const number of [110, 324]) assert.ok(remade[47].includes(number));
 });
