@@ -255,7 +255,7 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
 
 test('target types keep old switch choices and support icons, names and off in both games', () => {
   for (const [input, saved, mode] of [
-    [undefined, 'icons', 'icons'], ['invalid', 'icons', 'icons'], [true, 'labels', '1'], [false, 'off', '0'],
+    [undefined, 'labels', '1'], ['invalid', 'labels', '1'], [true, 'labels', '1'], [false, 'off', '0'],
     ['icons', 'icons', 'icons'], ['labels', 'labels', '1'], ['off', 'off', '0']
   ]) {
     const settings = port.normalizeSettings({ targetTypes: input, quickMoves: false });

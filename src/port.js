@@ -139,7 +139,7 @@ function choiceSetting(value, choices, fallback) { return choices.includes(value
 // The old switch showed names when enabled. Preserve both saved positions.
 function targetTypeSetting(value) {
   if (typeof value === 'boolean') return value ? 'labels' : 'off';
-  return choiceSetting(value, ['icons', 'labels', 'off'], 'icons');
+  return choiceSetting(value, ['labels', 'icons', 'off'], 'labels');
 }
 // The shiny odds the Gameplay list offers, 1 in each: the games' own first.
 const SHINY_ODDS = [8192, 4096, 1365, 512, 128, 32];

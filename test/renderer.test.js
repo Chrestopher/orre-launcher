@@ -621,8 +621,8 @@ test('Show Pokémon types saves the selected style in the Battles pane', async (
   for (const game of ['colosseum', 'xd']) {
     const ui = await renderer({ ...state(), currentGame: games.summary(game) });
     const select = ui.elements.get('targetTypes');
-    assert.equal(select.value, 'icons');
-    for (const choice of ['labels', 'off', 'icons']) {
+    assert.equal(select.value, 'labels');
+    for (const choice of ['icons', 'off', 'labels']) {
       select.value = choice;
       select.dispatch('change');
       await new Promise(setImmediate);
