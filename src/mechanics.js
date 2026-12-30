@@ -69,7 +69,10 @@
     { id: 'gen7Items', bit: 23, generation: 7, engine: true, name: 'Gen 7 items',
       note: 'The held items of generation 7 can be held, in the team builder and online: the Terrain Seeds, Terrain Extender, Protective Pads, Adrenaline Orb and Silvally\'s Memories. Figy, Wiki, Mago, Aguav and Iapapa Berries restore half the HP at a quarter, and Soul Dew boosts Latias and Latios\' Psychic and Dragon moves.' },
     { id: 'megaSpeed', bit: 24, generation: 7, engine: true, name: 'Mega Evolution speed at once',
-      note: 'A Pokémon that Mega Evolves moves at its new Speed in the same turn, as in generation 7.' }
+      note: 'A Pokémon that Mega Evolves moves at its new Speed in the same turn, as in generation 7.' },
+    // Leave 25 and 26 for the separate Gen 8/9 move and TM options.
+    { id: 'dynamicSpeed', bit: 27, generation: 8, engine: true, name: 'Dynamic Speed',
+      note: 'Speed changes affect the rest of the turn. Tailwind can let your partner move before a faster opponent. Move priority still comes first.' }
   ];
   const byId = new Map(MECHANICS.map(each => [each.id, each]));
   // The generations whose battle rules there are: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6), Sun and Moon's (7)

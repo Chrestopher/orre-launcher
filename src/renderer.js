@@ -1796,7 +1796,7 @@ function renderDependents(busy = false) {
 // mechanic the generation 4 engine plays isn't listed under Colosseum's rules. Changing the rules starts again from
 // their preset.
 const MECHANICS = window.coloMechanics;
-const GENERATION_NAMES = { 4: 'Gen 4', 5: 'Gen 5', 6: 'Gen 6' };
+const GENERATION_NAMES = { 4: 'Gen 4', 5: 'Gen 5', 6: 'Gen 6', 8: 'Gen 8+' };
 function renderMechanics(settings) {
   const rules = Number(settings.battleRules) || 3, chosen = new Set(settings.mechanics || []);
   renderRulesNote(rules);
