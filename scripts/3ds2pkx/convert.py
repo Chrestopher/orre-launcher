@@ -1394,8 +1394,8 @@ def _puffs(gf, gf_mats, tex_dict, skip):
     shell. The GameCube has no geometry shader, and drawn as triangles they were streaks, so they were left out and
     Weezing's smoke stood still. [(mesh index, mesh name, material name, point (cm), its bone (the skeleton's index),
     size (cm), first picture 0-7, skin weights)]: the size by the point's grey, the first picture by its alpha (eighths), or by its
-    U where its alpha is whole (B puffs: U in eighths). Meshes in `skip` (hidden in every motion) are left out, and
-    FireGeom parts that mark no smoke's stencil (Cosmog's and Cosmoem's added sparkles, another sheet)."""
+    U where its alpha is whole (B puffs: U in eighths). Meshes in `skip` (hidden in every motion) are left out.
+    Additive sheets use their own colour and alpha rather than marking a stencil."""
     out = []
     for mi, mesh in enumerate(gf['meshes']):
         if mesh['name'] in skip:
@@ -1404,13 +1404,21 @@ def _puffs(gf, gf_mats, tex_dict, skip):
             m = gf_mats.get(sm['name'])
             if not m or not (m.get('fsh') or '').lower().startswith('firegeom') or not sm.get('has_color'):
                 continue
-            if not m.get('stencil') or m['stencil'][0] != 1:
-                continue   # (a smoke's puffs mark its stencil for its shell; Cosmog's added sparkles mark none)
+            additive = m.get('blend_enabled') and (m.get('blend_src'), m.get('blend_dst')) == (6, 1)
+            if not additive and not (m.get('stencil') and m['stencil'][0] == 1):
+                continue
             units = m.get('tex_coords') or []
             if not units or units[0]['name'].lower() not in tex_dict:
                 continue
             # FireGeom consumes points, not triangles. Weezing's B1 and B2 have four and five indices.
             points = sorted({v for v in sm['point_indices'] if v < len(sm['positions'])})
+            # Additive particles are sized relative to the local emitter.
+            # A fixed half metre can cover the entire model on small emitters.
+            size = PUFF_SIZE * 100.0
+            if additive and points:
+                span = max(max(axis) - min(axis) for axis in zip(*(sm['positions'][v] for v in points)))
+                if span:
+                    size = min(size, span)
             for v in points:
                 weights = sm['weights'][v] if v < len(sm.get('weights') or []) else []
                 if not weights:
@@ -1419,21 +1427,31 @@ def _puffs(gf, gf_mats, tex_dict, skip):
                 c = sm['colors'][v]
                 frame = int(round(c[3] * 8)) % 8 if c[3] < 0.99 else int(round(sm['uv0'][v][0] * 8)) % 8
                 out.append((mi, mesh['name'], sm['name'], tuple(sm['positions'][v]), bone,
-                            max(0.05, float(c[0])) * PUFF_SIZE * 100.0, frame, tuple(tuple(w) for w in weights)))
+                            max(0.05, float(c[0])) * size, frame, tuple(tuple(w) for w in weights)))
     return out
 
 
-# Battle motion 25 runs alongside the idle. Torkoal's is a material-only
-# loop, which _select_battle_motions would otherwise discard. Weezing's
-# also moves the vents and turns the gas on and off.
-RESTING_SMOKE = {110: ('FireGeomB1', 'FireGeomB2'), 324: ('FireGeomA',)}
+def _idle_effect(blobs):
+    """The parallel loop in battle slot 25 can contain only material keys.
+    The main motion selector deliberately ignores those for body actions."""
+    if len(blobs) > 25 and blobs[25]:
+        clip = gfmotion.read_gfmotion(blobs[25])
+        if clip and clip['loop'] and clip['frames'] > 0:
+            return clip
+
+
+def _vent_materials(points, effect):
+    """A timed vent has both a visibility gate and a sheet animation.
+    Clouds with no gate keep their enclosing core."""
+    return {mat for _, mesh, mat, *_ in points
+            if mesh in effect['visibility'] and mat in effect['uv']}
 
 
 def _cloud_shading(gf, mats, textures):
     """Bake the shell's vertical mask and its light/dark colours onto both
     parts of the stencil. A single colour per puff leaves visible seams."""
     shell = mats.get('FireStenA')
-    if not shell or 'cotoise' not in shell['shader'].lower() or len(shell['tex_coords']) < 3:
+    if not shell or len(shell['tex_coords']) < 3 or len(shell.get('constant_of') or []) < 4 or not shell.get('constants'):
         return None
     unit = shell['tex_coords'][2]
     mask = textures.get(unit['name'].lower())
@@ -1458,7 +1476,7 @@ def _cloud_shading(gf, mats, textures):
     return shade
 
 
-def _smoke_idle(body, effect):
+def _effect_idle(body, effect):
     """Combine independently looping skeletal and visibility tracks without
     restarting the effect each time the body loops. Texture animations have
     their own end frame in HSD, so a UV-only effect needs no extra poses."""
@@ -1488,30 +1506,130 @@ def _smoke_idle(body, effect):
     return dict(body, frames=duration, bones=bones, visibility=visibility)
 
 
-def _smoke_tracks(geometry, motion, timeline, loop):
-    """Use the sheet cells and scrolling core masks keyed by the game.
-    The attack and hit clips supply their own timing, including retimed hits."""
+def _effect_tracks(layers, effect, motion, timeline, loop):
+    """Map source units to the layers actually exported. Sheets change cells
+    instantly. Scrolling textures interpolate. On leaving idle, use the action's
+    own keys or reset that layer so the idle cannot keep playing over a hit."""
     tracks = []
-    for _, mat, fields in geometry:
-        puff = mat.startswith('FireGeom')
-        if not puff and not mat.startswith('FireCore'):
-            continue
-        channels = motion.get('uv', {}).get(mat, {}).get(0)
-        if not channels:
-            continue
-        if puff:
-            at = lambda f: _cell_value(channels[3], f, 0.0)
-            keys = _uv_keys(_expression_keys(timeline)(at))
-            uv = IRTextureUVTrack(texture_index=0, translation_u=keys)
-        else:
-            # Only the first texture is the moving mask. The second is black.
-            if fields['id'].endswith('_f1'):
+    for mesh, mat, index, unit, sheet in layers:
+        source = unit['unit']
+        idle = effect['uv'].get(mat, {}).get(source)
+        channels = motion.get('uv', {}).get(mat, {}).get(source)
+        offsets = {}
+        for axis, field in enumerate(('translation_u', 'translation_v')):
+            k = 3 + axis
+            if not ((idle and len(idle[k]) > 1) or (channels and len(channels[k]) > 1)):
                 continue
-            values = gfmotion.evaluate_timeline(channels[4], timeline, 0.0)
-            keys = channel_keys(values, 0.0001, 0.0, needed=True)
-            uv = IRTextureUVTrack(texture_index=0, translation_v=keys)
-        tracks.append(IRMaterialTrack(material_mesh_name=fields['id'], loop=loop, texture_uv_tracks=[uv]))
+            rest, scale = unit['translation'][axis], unit['scale'][axis]
+            keys = channels[k] if channels else []
+            if sheet:
+                at = lambda f: scale * (_cell_value(keys, f, rest) - rest)
+                offsets[field] = _uv_keys(_expression_keys(timeline)(at))
+            else:
+                values = [scale * (v - rest) for v in gfmotion.evaluate_timeline(keys, timeline, rest)]
+                offsets[field] = channel_keys(values, 0.0001, 0.0, needed=True)
+        if offsets:
+            uv = IRTextureUVTrack(texture_index=index, **offsets)
+            tracks.append(IRMaterialTrack(material_mesh_name=mesh, loop=loop, texture_uv_tracks=[uv]))
     return tracks
+
+
+def _effect_colours(mats, effect, textures, shaders):
+    """Translate animated combiner constants to GX material channels.
+    An alpha constant can control RGB instead of opacity (e.g. a pulsing
+    light). Evaluate the shader with representative texture samples, keeping
+    per-pixel detail in the textures. Use white alpha to isolate opacity."""
+    out = {}
+    if not effect:
+        return out
+    for name, changes in effect.get('constants', {}).items():
+        m = mats.get(name)
+        regs = shaders.get(m['fsh']) if m else None
+        if not regs or not m.get('constants'):
+            continue
+        samples = [(1.0,) * 4] * 3
+        for unit in m['tex_coords'][:3]:
+            tex = textures.get(unit['name'].lower())
+            if tex and unit['unit'] < 3:
+                samples[unit['unit']] = _average(tex)[:3] + (1.0,)
+        colours = []
+        for frame in range(effect['frames'] + 1):
+            ks = list(m['constants'])
+            for k, channels in changes.items():
+                if 0 <= k < len(ks):
+                    ks[k] = tuple(gfmotion.evaluate_track(c, frame, v) for c, v in zip(channels, ks[k]))
+            colours.append(tev.run(tev.program(regs, dict(m, constants=ks)), samples))
+        curves = {}
+        for i, (attr, values) in enumerate(zip(('diffuse_r', 'diffuse_g', 'diffuse_b', 'alpha'), zip(*colours))):
+            peak = max(values)
+            if peak - min(values) < 1 / 255:
+                continue
+            if i == 3:
+                if not m.get('blend_enabled'):
+                    continue
+                # HSD stores transparency. The exporter multiplies by 255.
+                values = [(1.0 - v) / 255.0 for v in values]
+            else:
+                values = [v / peak for v in values]
+            curves[attr] = channel_keys(values, 0.00001, 0.0, needed=True)
+        if curves:
+            out[name] = curves
+    return out
+
+
+def _effect_masks(mat, effect, used, textures, regs):
+    """Secondary texture units discarded by a single-texture material.
+    Approximate the combiner's response to a scrolling mask on GX. Measure
+    the change from black to white with the other inputs held at mid-grey.
+    Never slide the base texture to stand in for a moving highlight."""
+    if not regs or not mat:
+        return
+    shader = regs.get(mat.get('fsh'))
+    if not shader:
+        return
+    for tc in mat['tex_coords']:
+        idx = tc['unit']
+        channels = effect['uv'].get(mat['name'], {}).get(idx)
+        if idx in used or idx >= 3 or not channels or not any(len(c) > 1 for c in channels[3:]):
+            continue
+        if tc['mapping'] != 0 or tc['name'].lower() not in textures:
+            continue
+        inputs = [(0.5,) * 4] * 3
+        prog = tev.program(shader, mat)
+        inputs[idx] = (0.0,) * 4
+        low = tev.run(prog, inputs)
+        inputs[idx] = (1.0,) * 4
+        high = tev.run(prog, inputs)
+        if max(high[:3]) < 0.001 and max(low[:3]) < 0.001:
+            continue
+        if high[3] > low[3] and low[3] < 0.001 and mat.get('blend_enabled'):
+            yield tc, 'alpha'
+        elif max(low[:3]) < 0.001:
+            yield tc, None  # the mask gates the entire glow
+        elif max(b - a for a, b in zip(low[:3], high[:3])) > 0.001:
+            yield tc, tuple(max(0, b - a) for a, b in zip(low[:3], high[:3]))
+
+
+def _mask_layer(tc, gain, index, textures, images, max_size):
+    tex = textures[tc['name'].lower()]
+    key = (tex['name'], gain)
+    if key not in images:
+        pixels = bytearray(tex['rgba_flipped'])
+        if gain == 'alpha':
+            pixels[3::4] = pixels[0::4]
+        elif gain:
+            for k in range(3):
+                pixels[k::4] = pixels[k::4].translate(bytes(round(i * gain[k]) for i in range(256)))
+        name = 'Moving%d.tga' % len(images)
+        images[key] = _make_ir_image(dict(tex, name=name, rgba_flipped=pixels), 0x7000 + len(images), max_size)
+    return IRTextureLayer(
+        image=images[key], coord_type=CoordType.UV, uv_index=index,
+        rotation=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), translation=(0.0, 0.0, 0.0),
+        wrap_s=PICA_WRAP.get(tc['wrap_u'], WrapMode.REPEAT), wrap_t=PICA_WRAP.get(tc['wrap_v'], WrapMode.REPEAT),
+        repeat_s=1, repeat_t=1, interpolation=None,
+        color_blend=LayerBlendMode.PASS if gain == 'alpha' else LayerBlendMode.ADD if gain else LayerBlendMode.MULTIPLY,
+        alpha_blend=LayerBlendMode.MULTIPLY if gain == 'alpha' else LayerBlendMode.PASS,
+        blend_factor=1.0, lightmap_channel=LightmapChannel.DIFFUSE, is_bump=False, combiner=None)
 
 
 def _puff_scale(skin):
@@ -1533,14 +1651,14 @@ def _puff_position(skin, fields, parent, point, weights):
     return mat4.apply(mat4.inv(world), center)
 
 
-def _gas_billboards(points):
-    """Weezing's two vent groups use crossed stencil triangles between
+def _gas_billboards(points, vents):
+    """Timed vent groups use crossed stencil triangles between
     each point and its vent. Retain their colours for the puffs, but omit
     the triangles themselves. The separate attack cloud keeps its core."""
     out, omit = [], set()
     for point in points:
         mi, mesh, mat, xyz, bone, size, first, weights = point
-        if mat not in RESTING_SMOKE[110]:
+        if mat not in vents:
             out.append(point)
             continue
         omit.add(mat.replace('Geom', 'Core'))
@@ -1574,7 +1692,6 @@ def _round_puffs(skeleton, order, fields, sampled, motions, timelines, puffs, we
     if not parents:
         return
     vents = {(mesh, mat) for mesh, mat, _ in gas.values()}
-    gas_parents = {fields[i]['parent_index'] for i in gas}
     for idx, timeline in timelines.items():
         scales = {p: [] for p in parents}
         cells = {(mesh, mat): _gas_cells(motions[idx], effect if idx in IDLE_SLOTS else None, mesh, mat, timeline)
@@ -1585,13 +1702,7 @@ def _round_puffs(skeleton, order, fields, sampled, motions, timelines, puffs, we
             for i, (point, weights) in weighted.items():
                 positions[i].append(_puff_position(skin, fields, fields[i]['parent_index'], point, weights))
             for p in parents:
-                x, y, _ = mat4.column_lengths(skin[p])
-                # An expanding vent moves the gas away from the body. Its
-                # sheet already animates the size, so don't enlarge it twice.
-                if p in gas_parents and min(x, y) > 0.05:
-                    scales[p].append((1 / x, 1 / y))
-                else:
-                    scales[p].append(_puff_scale(skin[p]))
+                scales[p].append(_puff_scale(skin[p]))
         for i in puffs:
             b = fields[i]
             if any(t.bone_index == i for t in sampled[idx]):
@@ -1615,11 +1726,11 @@ def _round_puffs(skeleton, order, fields, sampled, motions, timelines, puffs, we
                 rest_position=b['position'], rest_scale=b['scale'], end_frame=float(len(timeline) - 1)))
 
 
-def _puff_blending(mat, national):
+def _puff_blending(mat, soft_edges):
     # Keep the puffs out of the shadow pass, where each would cast a square shadow.
     mat.is_translucent = True
     mat.no_depth_update = True
-    if national in RESTING_SMOKE:
+    if soft_edges:
         # Keep the original stencil mask and blend only its filtered edge.
         # The flame cutout treats every nonzero texel as solid. Other sheets (notably
         # Gastly's very faint gas) still need that cutout to remain visible.
@@ -3231,12 +3342,14 @@ def _face_tracks(faces, keys_of, loop):
 
 
 def _merged(tracks):
-    """Material tracks for the same mesh as one (its alpha and its texture slides)."""
+    """Combine each mesh’s visibility, tint and texture animation into one material track."""
     out = {}
     for t in tracks:
         if t.material_mesh_name in out:
             first = out[t.material_mesh_name]
-            first.alpha = first.alpha or t.alpha
+            for attr in ('alpha', 'diffuse_r', 'diffuse_g', 'diffuse_b'):
+                if not getattr(first, attr):
+                    setattr(first, attr, getattr(t, attr))
             first.texture_uv_tracks = first.texture_uv_tracks + t.texture_uv_tracks
         else:
             out[t.material_mesh_name] = copy.copy(t)
@@ -3270,7 +3383,7 @@ def _clone_sampled(sampled):
 
 
 def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
-          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False, posed=None, pose_motions=(), national=None):
+          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False, posed=None, pose_motions=()):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
@@ -3311,22 +3424,36 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         timelines = reuse['timelines']
         plan = reuse['plan']
         fire_layers = reuse['fire_layers']
+        soft_masks = reuse['soft_masks']
+        extra_layers = reuse['extra_layers']
+        curves = reuse['curves']
+        gf_mats.update(reuse['lit_effects'])
         portrait_cache = reuse.get('portrait_cache')
     else:
         portrait_cache = {} if portraits is not None else None
         parsed_motions, slot_actions, used_indices = _select_battle_motions(battle_blobs, mega)
-        effect = None
-        if national in RESTING_SMOKE and len(battle_blobs) > 25 and battle_blobs[25]:
-            clip = gfmotion.read_gfmotion(battle_blobs[25])
-            if clip and clip['loop'] and all(m in clip['uv'] for m in RESTING_SMOKE[national]):
-                effect = clip
-                for idx in used_indices:
-                    if idx in IDLE_SLOTS:
-                        parsed_motions[idx] = _smoke_idle(parsed_motions[idx], effect)
+        effect = _idle_effect(battle_blobs)
+        if effect:
+            for idx in used_indices:
+                if idx in IDLE_SLOTS:
+                    parsed_motions[idx] = _effect_idle(parsed_motions[idx], effect)
         _stand_on_floor(gf, parsed_motions, idle_box, log)
         order, orig_to_pos, unique_names, bone_fields = _prepare_skeleton(gf['skeleton'])
         gf_mats = _iris_eyes(_shiny_materials(_idle_materials(gf_mats, parsed_motions, slot_actions), shiny_constants), tex_dict,
                              smoke_regs)
+        curves = _effect_colours(gf_mats, effect, tex_dict, smoke_regs or shader_regs or {})
+        lit_effects = {}
+        for mat, channels in curves.items():
+            if 'alpha' in channels and _draws_nothing(gf_mats[mat]):
+                # A glow can be off in frame zero. Build it at peak intensity
+                # and let its animation control visibility.
+                m = gf_mats[mat]
+                ks = list(m['constants'])
+                for index, keys in effect['constants'][mat].items():
+                    if 0 <= index < len(ks) and keys[3]:
+                        ks[index] = ks[index][:3] + (max(v for _, v, _ in keys[3]),)
+                lit_effects[mat] = dict(m, constants=ks)
+        gf_mats.update(lit_effects)
         if not used_indices:
             # Create a minimal 2-frame static idle animation if a model has no motions
             parsed_motions = {0: {'frames': 1, 'loop': True, 'bones': {}, 'visibility': {}}}
@@ -3358,11 +3485,15 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         geometry = []
         fire_layers = {}
         shells, fire = _stencil_fires(gf, gf_mats, tex_dict, smoke_regs)
-        shade = _cloud_shading(gf, gf_mats, tex_dict) if effect and national == 324 else None
+        points = _puffs(gf, gf_mats, tex_dict, always_hidden)
+        vents = _vent_materials(points, effect) if effect else set()
+        shade = (_cloud_shading(gf, gf_mats, tex_dict) if effect and 'FireGeomA' in effect['uv']
+                 and 'FireStenA' in effect['uv'] else None)
+        soft_masks = vents | ({'FireGeomA'} if shade else set())
         if effect:
             for mi, si in fire:
                 part = gf['meshes'][mi]['submeshes'][si]
-                if national == 110 and part['name'] in ('FireCoreB1', 'FireCoreB2'):
+                if part['name'].replace('Core', 'Geom') in vents:
                     # The gas uses one shell colour across its entire masked silhouette.
                     shell = gf_mats.get(part['name'].replace('Core', 'Sten'))
                     if shell:
@@ -3370,16 +3501,15 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                         fire[mi, si] = [color] * len(part['positions'])
                 if shade and part['name'] == 'FireCoreA':
                     fire[mi, si] = [shade(p[1]) for p in part['positions']]
-        points = _puffs(gf, gf_mats, tex_dict, always_hidden)
         omit_cores = set()
         if effect:
             points = list(dict.fromkeys(points))  # the same point at a UV seam
-            if national == 110:
-                points, omit_cores = _gas_billboards(points)
+            points, omit_cores = _gas_billboards(points, vents)
         clouds = _enclosing_cores(gf, gf_mats, fire)
         plan = _flat_plan(gf, gf_mats, tex_dict, smoke_regs or shader_regs or {})
         plan.update(_bake_plan(gf, {n: m for n, m in gf_mats.items() if _baked_anyway(m)}, tex_dict, smoke_regs or {}))
         plan.update(_bake_plan(gf, gf_mats, tex_dict, shader_regs or {}))
+        effect_layers, extra_layers = [], {}
         for mi, mesh in enumerate(gf['meshes']):
             mn = mesh['name']
             if mn in always_hidden and mn not in pictured_names:
@@ -3392,7 +3522,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 if (not sm['triangles'] or not sm['positions'] or sm['name'] in shells or _draws_nothing(gf_mats.get(sm['name']))
                         or (plan.get(sm['name']) or ('',))[0] == 'nothing'
                         or _tested_away(gf_mats.get(sm['name']), smoke_regs or shader_regs or {},
-                                        [parsed_motions[i] for i in used_indices])):
+                                        [parsed_motions[i] for i in used_indices] + ([effect] if effect else []))):
                     continue
                 gf_mat = gf_mats.get(sm['name'])
                 tc, _ = _pick_diffuse_texcoord(gf_mat, tex_dict)
@@ -3500,7 +3630,26 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                     cull_back=cull_back,
                     cull_front=cull_front,
                 )
-                if glow and mn in hideable and len(gf_mat['tex_coords']) > 1:
+                split = glow and mn in hideable and len(gf_mat['tex_coords']) > 1
+                if effect and sm['name'] in effect['uv'] and not spots:
+                    # A split flame has one moving mask on each copy. Goo and
+                    # outlined materials put the second source unit first.
+                    for layer, unit in enumerate((tc, mask and mask[0])):
+                        if unit and unit['unit'] in effect['uv'][sm['name']]:
+                            target = '%s_f%d' % (mesh_id, layer) if split else mesh_id
+                            effect_layers.append((target, sm['name'], 0 if split else layer, unit, False))
+                    if not glow and not (goo or outlined or detailed):
+                        used = {u['unit'] for u in (tc, mask and mask[0]) if u}
+                        for unit, gain in _effect_masks(gf_mat, effect, used, tex_dict, smoke_regs or shader_regs):
+                            layer = len(fields['uv_layers'])
+                            raw = sm.get('uv%d' % unit['unit']) or sm['uv0']
+                            if len(raw) != n_verts or layer >= 3:
+                                continue
+                            coords = [_apply_uv_transform(*raw[v], unit) for face in faces for v in face]
+                            fields['uv_layers'].append(IRUVLayer(name='UVMap.%d' % layer, uvs=coords))
+                            extra_layers.setdefault(mesh_id, []).append((unit, gain, layer))
+                            effect_layers.append((mesh_id, sm['name'], layer, unit, False))
+                if split:
                     # a flame shown only in some motions (Salandit's and Salazzle's): drawn twice, each cut out by
                     # one of its textures under the material's alpha, which hides it (_fire_core_material)
                     for k in (0, 1):
@@ -3533,13 +3682,16 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         puff_start = len(bone_fields)
         weighted, gas = {}, {}
         for k, (mi, mn, mat_name, point, bone, size, first, weights) in enumerate(points):
-            parent = orig_to_pos.get(bone)
+            # Keep a timed sheet on the root. Baking its centre from the
+            # vent's skin avoids multiplying an interpolated near-zero parent
+            # scale by a stepped reciprocal during a cell change.
+            parent = 0 if mat_name in vents else orig_to_pos.get(bone)
             if parent is None:
                 continue
             world = mat4.translation([point[0] * UNIT, point[1] * UNIT, point[2] * UNIT])
             local = mat4.mul(mat4.inv(bone_fields[parent]['world_matrix']), world)
             t, r, sc = take_apart(local)
-            if effect and len(weights) > 1:
+            if mat_name in vents or (effect and len(weights) > 1):
                 weighted[len(bone_fields)] = ([v * UNIT for v in point], [(orig_to_pos[j], w) for j, w in weights])
             name_ = '%s_puff%d' % (mn, k)
             while name_ in unique_names:
@@ -3556,17 +3708,18 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             # Preserve the source shading from the vent up to the lit cloud.
             colour = tuple(sum(c[i] for c in cols) / len(cols) for i in range(3)) + (1.0,)
             h = size * UNIT / 2
-            if effect and mat_name in RESTING_SMOKE[national]:
+            if mat_name in soft_masks:
                 # Approximate the geometry shader's expansion in view space.
                 # Torkoal's sheet covers the cloud, Weezing's covers one vent.
-                h *= 2 if national == 324 else 1.5
-                if national == 110:
+                h *= 1.5 if mat_name in vents else 2
+                if mat_name in vents:
                     gas[len(bone_fields) - 1] = (mn, mat_name, first)
             x, y, z = (point[0] * UNIT, point[1] * UNIT, point[2] * UNIT)
             u0, u1 = first / 8.0, (first + 1) / 8.0
             corners = [(x - h, y - h, z), (x + h, y - h, z), (x + h, y + h, z), (x - h, y + h, z)]
             uvc = [(u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0)]
             faces = [[0, 1, 2], [0, 2, 3]]
+            additive = gf_mats[mat_name].get('blend_dst') == 1
             shades = [colour] * 4
             if shade and mat_name == 'FireGeomA':
                 shades = [shade(p[1] / UNIT) for p in corners]
@@ -3574,12 +3727,15 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             fields = dict(
                 name=mesh_id, id=mesh_id, vertices=corners, faces=faces,
                 uv_layers=[IRUVLayer(name='UVMap', uvs=[uvc[i] for f in faces for i in f])],
-                color_layers=[IRColorLayer(name='color_0', colors=[shades[i] for f in faces for i in f])],
+                color_layers=[] if additive else [IRColorLayer(name='color_0', colors=[shades[i] for f in faces for i in f])],
                 normals=None, bone_weights=IRBoneWeights(type=SkinType.RIGID, bone_name=name_),
                 parent_bone_index=len(bone_fields) - 1, cull_back=False, cull_front=False,
             )
             geometry.append((mn, mat_name, fields))
             puff_ids.append((mesh_id, mat_name))
+            if effect and fields['parent_bone_index'] not in gas:
+                unit = dict(unit=0, scale=(1, 1), translation=(0, 0))
+                effect_layers.append((mesh_id, mat_name, 0, unit, True))
         if puff_ids:
             log('  puffs: %d, turned to the camera' % len(puff_ids))
 
@@ -3593,14 +3749,19 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         )
         _round_puffs(gf['skeleton'], order, bone_fields, sampled, parsed_motions, timelines,
                      range(puff_start, len(bone_fields)), weighted, gas, effect)
-        if effect:
-            moving = [g for g in geometry if g[2]['parent_bone_index'] not in gas]
         for mot_idx in used_indices:
             loop = mot_idx in IDLE_SLOTS
             if effect:
                 motion = effect if loop else parsed_motions[mot_idx]
                 timeline = range(effect['frames'] + 1) if loop else timelines[mot_idx]
-                mat_tracks[mot_idx].extend(_smoke_tracks(moving, motion, timeline, loop))
+                mat_tracks[mot_idx].extend(_effect_tracks(effect_layers, effect, motion, timeline, loop))
+                for _, mat, fields in geometry:
+                    if mat in curves:
+                        keys = curves[mat]
+                        if not loop:
+                            keys = {k: channel_keys([v[0].value] * len(timeline), 0, 0, needed=True)
+                                    for k, v in keys.items()}
+                        mat_tracks[mot_idx].append(IRMaterialTrack(material_mesh_name=fields['id'], loop=loop, **keys))
             else:
                 mat_tracks[mot_idx].extend(_puff_tracks(puff_ids, lengths[mot_idx], loop))
 
@@ -3612,14 +3773,27 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
     strengths = _added_strengths(gf_mats, tex_dict, smoke_regs or shader_regs or {},
                                  {g[1] for g in geometry + pictured} - set(plan) - set(glows), parsed_motions.get(idle_slot))
     for mn, mat_name, fields in geometry + pictured:
-        kind = plan.get(mat_name)
+        puff = re.search(r'_puff\d+$', fields['id'])
+        kind = None if puff else plan.get(mat_name)
         ir_mat = _material_of(gf_mats.get(mat_name), tex_dict, images, max_texture, mn in hideable,
                               fire=fire_layers.get(fields['id'], True) if fields.get('color_layers') else False,
                               baked=(kind[0], (shader_regs or smoke_regs)[gf_mats[mat_name]['fsh']], kind[1], kind[2])
                               if kind and kind[0] in ('unlit', 'lit') else None, glow=glows.get(mat_name),
                               strength=strengths.get(mat_name))
-        puff = re.search(r'_puff\d+$', fields['id'])
-        core = mat_name.startswith('FireCore') and mat_name.replace('Core', 'Geom') in RESTING_SMOKE.get(national, ())
+        if mat_name in curves:
+            if 'alpha' in curves[mat_name]:
+                ir_mat.is_translucent = True
+            if any(k.startswith('diffuse_') for k in curves[mat_name]) and ir_mat.texture_layers:
+                ir_mat.texture_layers[0].color_blend = LayerBlendMode.MULTIPLY
+        for unit, gain, layer in extra_layers.get(fields['id'], ()):
+            ir_mat.texture_layers.append(_mask_layer(unit, gain, layer, tex_dict, images, max_texture))
+        if puff and not fields['color_layers']:
+            # Additive billboards have RGBA artwork, with no stencil core.
+            ir_mat.lighting = LightingModel.UNLIT
+            if gf_mats[mat_name].get('constants'):
+                ir_mat.alpha = max(_stage_constant(gf_mats[mat_name], 0)[:3])
+            _puff_blending(ir_mat, False)
+        core = mat_name.startswith('FireCore') and mat_name.replace('Core', 'Geom') in soft_masks
         if (puff or core) and fields.get('color_layers'):
             # The add-on omits a constant vertex colour. Carry it on the material.
             colours = fields['color_layers'][0].colors
@@ -3627,7 +3801,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 ir_mat.color_source = ColorSource.MATERIAL
                 ir_mat.diffuse_color = tuple(colours[0])
             # A stencil does not occlude the adjacent sheet that also writes to it.
-            _puff_blending(ir_mat, national)
+            _puff_blending(ir_mat, core or mat_name in soft_masks)
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
@@ -3751,6 +3925,10 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             'mat_tracks': mat_tracks,
             'plan': plan,
             'fire_layers': fire_layers,
+            'soft_masks': soft_masks,
+            'extra_layers': extra_layers,
+            'curves': curves,
+            'lit_effects': lit_effects,
             'lengths': lengths,
             'timelines': timelines,
             'portrait_cache': portrait_cache,
@@ -3775,7 +3953,7 @@ def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False
     tex_blobs = slot_data['shiny_tex_pc'] if shiny else slot_data['normal_tex_pc']
     regs = tev.shaders(slot_data['model_pc'][1:])
     return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log,
-                 shader_regs=regs if bake else None, smoke_regs=regs, idle_box=idle_box(slot_data), national=slot_data.get('national'),
+                 shader_regs=regs if bake else None, smoke_regs=regs, idle_box=idle_box(slot_data),
                  shiny_constants=slot_data.get('shiny_constants') if shiny else None)[0]
 
 
@@ -3792,13 +3970,13 @@ def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portra
     pose_motions = {pose[0] for p in posed if p for pose in (p['face'], p['body']) if pose}
     first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
                         smoke_regs=every, idle_box=idle_box(slot_data), mega=mega, posed=posed[0],
-                        pose_motions=pose_motions, national=slot_data.get('national'))
+                        pose_motions=pose_motions)
     # (a shiny with colours of its own besides its textures' is made afresh: they can be on its points, as a flame's are)
     recoloured = slot_data.get('shiny_constants')
     second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log,
                       reuse=None if recoloured else made, portraits=shiny, shader_regs=regs, smoke_regs=every,
                       idle_box=idle_box(slot_data) if recoloured else None, shiny_constants=recoloured, mega=mega,
-                      posed=posed[1], pose_motions=pose_motions, national=slot_data.get('national'))
+                      posed=posed[1], pose_motions=pose_motions)
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second
