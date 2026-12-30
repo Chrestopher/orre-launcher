@@ -90,6 +90,11 @@ async function renderer(data = state(), copyError = null, notes = { releases: []
     openReleasesPage: async () => { calls.push('openReleasesPage'); },
     updateChannels: async () => [{ id: 'stable', label: 'Stable' }, { id: 'beta', label: 'Beta' }],
     setGameSource: async value => { calls.push(['setGameSource', value]); return data; },
+    onAppMenuPlay(callback) { listeners.appMenuPlay = callback; },
+    changeAppMenu: async (id, action) => {
+      calls.push(['changeAppMenu', id, action]);
+      data.appMenuAction = action === 'remove' ? 'add' : 'remove';
+    },
     selectGame: async id => { calls.push(['selectGame', id]); data.currentGame = games.summary(id); return data; },
     prepareGame: async () => {
       calls.push('prepareGame'); Object.assign(data, { binaryReady: true, hdVisualsReady: true }); data.game = { ...data.game, needsUpdate: false, installedVersion: data.game.availableVersion };
@@ -497,6 +502,47 @@ test('Customize saves pronouns, disables them outside English and restores the c
   assert.equal(pronouns.value, 'they');
   const busy = await renderer({ ...state(), active: { label: 'Playing' } });
   assert.equal(busy.elements.get('pronouns').disabled, true);
+});
+
+test('the Play arrow manages the chosen game in the app menu even without updates or Steam', async () => {
+  const data = state();
+  data.game.needsUpdate = false;
+  data.currentGame = games.summary('xd');
+  data.appMenuAction = 'add';
+  const ui = await renderer(data);
+  assert.equal(ui.elements.get('play-more').hidden, false);
+  assert.equal(ui.elements.get('menu-app').hidden, false);
+  assert.equal(ui.elements.get('menu-app-label').textContent, 'Add to app menu');
+  assert.match(ui.elements.get('menu-app-detail').textContent, /Pokémon XD/);
+  ui.elements.get('play-menu').showPopover();
+  await ui.click('menu-app');
+  assert.equal(ui.elements.get('play-menu').open, false);
+  assert.deepEqual(ui.calls, [['changeAppMenu', 'xd', 'add']]);
+  assert.match(ui.elements.get('message-text').textContent, /Pokémon XD.*Games/);
+  assert.equal(ui.elements.get('menu-app-label').textContent, 'Remove from app menu');
+  assert.equal(ui.elements.get('play-more').hidden, false);
+  await ui.click('menu-app');
+  assert.deepEqual(ui.calls[1], ['changeAppMenu', 'xd', 'remove']);
+  data.appMenuAction = 'update';
+  await ui.refresh();
+  assert.equal(ui.elements.get('menu-app-label').textContent, 'Update app menu shortcut');
+  data.appMenuAction = null;
+  await ui.refresh();
+  assert.equal(ui.elements.get('menu-app').hidden, true);
+  assert.equal(ui.elements.get('play-more').hidden, true);
+});
+
+test('app menu requests in an open launcher respect the chosen game, updates and active tasks', async () => {
+  const data = state();
+  const ui = await renderer(data);
+  await ui.listeners.appMenuPlay('xd');
+  assert.deepEqual(ui.calls, [['selectGame', 'xd']]); // automatic update waiting
+  data.game.needsUpdate = false;
+  await ui.listeners.appMenuPlay('xd');
+  assert.deepEqual(ui.calls.at(-1), 'play');
+  data.active = { label: 'Playing' };
+  await ui.listeners.appMenuPlay('colosseum');
+  assert.equal(ui.calls.length, 2);
 });
 
 test('a waiting update makes Update & play the default, with Update only and Play now under ▾', async () => {
@@ -1353,8 +1399,10 @@ test('setup says where the build tools download, which is not the install locati
   const ui = await renderer(fresh);
   assert.equal(ui.elements.get('tool-location-note').textContent,
     `Build tools (a few GB) download to ${folder}, not to the install location.`);
-  const portable = await renderer({ ...fresh, portable: true });
-  assert.match(portable.elements.get('tool-location-note').textContent, /Colosseum-Launcher-Portable folder/);
+  for (const portableFolder of ['Orre-Launcher-Portable', 'Colosseum-Launcher-Portable']) {
+    const portable = await renderer({ ...fresh, portable: true, portableFolder });
+    assert.ok(portable.elements.get('tool-location-note').textContent.includes(`${portableFolder} folder`));
+  }
 });
 
 test('Manage game offers Remove build tools on Windows once the game is built, and nowhere else', async () => {

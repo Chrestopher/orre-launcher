@@ -951,7 +951,8 @@ test('a Windows folder too deep to build in is found before the build, with what
   assert.equal(problem.folder, folder);
   assert.ok(problem.length > problem.limit);
   assert.match(problem.message, /C:\\Games/);
-  const portable = port.longPathProblem(`${folder}\\game`, { platform: 'win32', folder, portable: true });
+  const usb = path.win32.join(folder, 'Colosseum-Launcher-Portable');
+  const portable = port.longPathProblem(usb + '\\game', { platform: 'win32', folder: usb, portable: true });
   assert.match(portable.message, /Colosseum-Launcher-Portable/);
 });
 

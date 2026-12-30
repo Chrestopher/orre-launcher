@@ -42,6 +42,7 @@ const { createSessionLog } = require('./session-log');
 const displayScale = require('./display-scale');
 const windowMode = require('./window-mode');
 const steam = require('./steam');
+const appMenu = require('./app-menu');
 const crashReports = require('./crash-reports');
 const heldGameCheck = require('./held-game');
 const discCheck = require('./disc-check');
@@ -143,11 +144,7 @@ let updater = null;
 // Before anything reads userData: the single-instance lock is keyed on it too,
 // so each portable folder runs independently of an installed launcher.
 const portableRoot = portable.root();
-if (portableRoot) {
-  fs.mkdirSync(portableRoot, { recursive: true });
-  app.setPath('userData', portableRoot);
-  app.setPath('sessionData', path.join(portableRoot, 'Electron'));
-}
+require('./launcher-paths').configureApp(app, portableRoot);
 // The Pokédex's HD sprites (pokedexList): registered before the app is ready, as Electron requires.
 protocol.registerSchemesAsPrivileged([{ scheme: 'colo-texture', privileges: { standard: true, secure: true } }]);
 const activityLog = createActivityLog();
@@ -164,7 +161,13 @@ const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 else if (portableRoot && app.isPackaged)
   port.useLauncherScripts(portable.copyScripts(path.join(process.resourcesPath, 'scripts'), portableRoot));
-app.on('second-instance', () => showWindow());
+app.on('second-instance', (_event, argv) => {
+  showWindow();
+  // A menu entry can be opened while the launcher is still on another game.
+  if (process.platform !== 'linux' || !process.env.APPIMAGE) return;
+  const game = games.ids().find(id => argv.includes(`--play=${id}`));
+  if (game) broadcast('app-menu-play', game);
+});
 
 function showWindow() {
   if (!window || window.isDestroyed()) return;
@@ -542,6 +545,10 @@ async function downloadImage(url) {
     if (!response.ok) throw httpError(`${url}: HTTP ${response.status}`, response.status);
     return Buffer.from(await response.arrayBuffer());
   });
+}
+
+function appMenuShortcut() {
+  return process.platform === 'linux' ? appMenu.shortcut(config.game, launcherExe()) : null;
 }
 
 // The file Steam starts: the installed launcher, or the AppImage on Linux.
@@ -5563,7 +5570,7 @@ function state() {
   const rPlanned = randomizer.plannedRun(config.settings, randomizerCapabilities(config.repo, repoReady));
   const rCanApply = Boolean(rSave.exists && (rPlanned ? rReady : true) && !randomizer.runsEqual(rSave.run, rPlanned));
   return {
-    config, platform: info,
+    config, platform: info, appMenuAction: appMenu.status(appMenuShortcut()),
     newSettings: SETTING_NOTICES.filter(id => !config.settingsSeen.includes(id)),
     // the setup guide is still to be shown (a new player's Begin setup, or anyone's next Play)
     setupGuideDue: setupGuideDue(),
@@ -5572,7 +5579,8 @@ function state() {
     // The game chosen on the Play page, the others to choose from, and what the chosen one has of the launcher's
     // features; and its release's repositories, for Game source's placeholders.
     currentGame: { ...games.summary(config.game), release: { repository: release.repository, branch: release.branch,
-      decompRepository: release.decompRepository } }, repoReady, portable: Boolean(portableRoot), pathProblem: blockedPath || pathProblem(),
+      decompRepository: release.decompRepository } }, repoReady, portable: Boolean(portableRoot),
+    portableFolder: portableRoot && path.basename(portableRoot), pathProblem: blockedPath || pathProblem(),
     // Where the build tools download: the launcher's data folder, wherever the game is installed.
     toolsFolder: path.dirname(buildTools.rootFor(app.getPath('userData'))),
     romReady: Boolean(config.rom) && !romError, romError,
@@ -6726,6 +6734,10 @@ function registerHandlers() {
   ipcMain.handle('open-changelog-page', () => shell.openExternal(changelog.PAGE_URL));
   // Only this fixed invite opens: the page never chooses a URL.
   ipcMain.handle('open-discord', () => shell.openExternal(DISCORD_INVITE));
+  ipcMain.handle('change-app-menu', (_event, game, action) => {
+    if (game !== config.game) throw new Error('Choose the game again before changing its shortcut.');
+    appMenu.change(appMenuShortcut(), action);
+  });
   ipcMain.handle('steam-status', () => steamStatus());
   ipcMain.handle('steam-offered', (_event, prompt) => markSteamOffered(prompt));
   ipcMain.handle('setup-guide-seen', () => markSetupGuideSeen());

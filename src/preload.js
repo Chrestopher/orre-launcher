@@ -164,6 +164,8 @@ contextBridge.exposeInMainWorld('colo', {
   markChangelogSeen: () => ipcRenderer.invoke('changelog-seen'),
   openChangelogPage: () => ipcRenderer.invoke('open-changelog-page'),
   openDiscord: () => ipcRenderer.invoke('open-discord'),
+  changeAppMenu: (game, action) => ipcRenderer.invoke('change-app-menu', game, action),
+  onAppMenuPlay: callback => ipcRenderer.on('app-menu-play', (_event, game) => callback(game)),
   steamStatus: () => ipcRenderer.invoke('steam-status'),
   steamOffered: prompt => ipcRenderer.invoke('steam-offered', prompt),
   setupGuideSeen: () => ipcRenderer.invoke('setup-guide-seen'),

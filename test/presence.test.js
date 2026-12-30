@@ -33,7 +33,7 @@ test('in the field: the place, its area\'s picture and the lead Pokémon', () =>
   assert.equal(activity.assets.large_image, 'outskirt_stand');
   assert.equal(activity.assets.large_text, 'Outskirt Stand');
   assert.deepEqual(activity.timestamps, { start: 1000 });
-  assert.equal(activity.assets.small_image, 'https://raw.githubusercontent.com/chasem-dev/colosseum-launcher/main/build/icon.png');
+  assert.equal(activity.assets.small_image, 'https://raw.githubusercontent.com/chasem-dev/orre-launcher/main/build/icon.png');
 });
 
 test('a short place name is written out, and a place inside an area gets the area\'s picture', () => {

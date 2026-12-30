@@ -711,9 +711,10 @@ function longPathProblem(root, { platform = process.platform, portable = false,
   const limit = Math.min(...[[root, WINDOWS_GAME_PATH_LIMIT], [msys, WINDOWS_MSYS2_PATH_LIMIT]]
     .filter(([file]) => file && inside(file)).map(([file, most]) => most - (file.length - folder.length)));
   if (folder.length <= limit) return null;
-  const name = portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+  const portableName = portable && path.win32.basename(folder);
+  const name = portable ? `The ${portableName} folder` : 'The folder holding the setup files';
   const fix = portable
-    ? 'Move the launcher and its Colosseum-Launcher-Portable folder together to a short folder such as C:\\Games, and open it from there.'
+    ? `Move the launcher and its ${portableName} folder together to a short folder such as C:\\Games, and open it from there.`
     : 'Choose a shorter folder for Setup files in Settings, such as C:\\Games.';
   return { folder, length: folder.length, limit, deepest: WINDOWS_MAX_PATH - limit, portable,
     message: `${name}'s path is ${folder.length} characters long, more than the ${limit} Windows can build ` +
@@ -736,12 +737,13 @@ function pathCharacterProblem(root, { platform = process.platform, portable = fa
   const characters = [...new Set(root.match(WINDOWS_BUILD_UNSAFE) || [])];
   if (!characters.length) return null;
   // The game folder below the chosen one can have the character in its own name.
+  const portableName = portable && path.win32.basename(folder || path.win32.dirname(root));
   if (!folder || !characters.some(character => folder.includes(character))) folder = root;
   const listed = characters.join(' or ');
   const name = folder === root ? 'The game folder'
-    : portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+    : portable ? `The ${portableName} folder` : 'The folder holding the setup files';
   const fix = portable
-    ? `Move the launcher and its Colosseum-Launcher-Portable folder together to a folder without ${listed} in its path, such as C:\\Games, and open it from there.`
+    ? `Move the launcher and its ${portableName} folder together to a folder without ${listed} in its path, such as C:\\Games, and open it from there.`
     : `Choose a folder without ${listed} in its path for Setup files in Settings, such as C:\\Games.`;
   return { kind: 'characters', folder, characters, portable, name,
     message: `${name}'s path has ${listed} in it, so the build would fail: Windows' command prompt reads ` +
@@ -762,12 +764,13 @@ function nonAsciiPathProblem(root, { platform = process.platform, portable = fal
   folder = path.win32.dirname(root) } = {}) {
   if (platform !== 'win32' || !root || !root.match(NON_ASCII) || linksFromGameFolder(root)) return null;
   const characters = [...new Set(root.match(NON_ASCII))];
+  const portableName = portable && path.win32.basename(folder || path.win32.dirname(root));
   if (!folder || !characters.some(character => folder.includes(character))) folder = root;
   const listed = characters.join(' or ');
   const name = folder === root ? 'The game folder'
-    : portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+    : portable ? `The ${portableName} folder` : 'The folder holding the setup files';
   const fix = portable
-    ? `Move the launcher and its Colosseum-Launcher-Portable folder together to a folder whose path has only plain letters (A to Z), digits and spaces, such as C:\\Games, and open it from there.`
+    ? `Move the launcher and its ${portableName} folder together to a folder whose path has only plain letters (A to Z), digits and spaces, such as C:\\Games, and open it from there.`
     : 'Choose a folder whose path has only plain letters (A to Z), digits and spaces for Setup files in Settings, such as C:\\Games.';
   return { kind: 'non-ascii', folder, characters, portable, name,
     message: `${name}'s path has ${listed} in it, and this version of the game can't be built there on Windows: ` +
