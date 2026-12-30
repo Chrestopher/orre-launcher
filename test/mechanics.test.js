@@ -42,9 +42,32 @@ test('Dynamic Speed uses its own bit and leaves all existing presets unchanged',
     const chosen = settings({ battleRules, mechanicChanges: changes });
     const base = mechanics.preset(battleRules);
     assert.ok(!base.includes('dynamicSpeed'));
-    assert.equal(mechanics.features(chosen.mechanics) ^ mechanics.features(base), battleRules >= 4 ? 1 << 27 : 0);
+    const linked = battleRules >= 4 ? (1 << 27) | (1 << 24) : 0;
+    assert.equal(mechanics.features(chosen.mechanics), mechanics.features(base) | linked);
     assert.deepEqual(chosen.mechanicChanges, battleRules >= 4 ? changes : {});
     assert.deepEqual(settings(JSON.parse(JSON.stringify(chosen))).mechanics, chosen.mechanics);
     assert.deepEqual(formats.chosenMechanics({ battleRules, mechanics: changes }), chosen.mechanics);
+  }
+});
+
+test('Dynamic Speed uses immediate Mega Speed and restores the standalone setting after a reload', () => {
+  const settings = require('../src/port').normalizeSettings;
+  const parties = require('../src/parties'), formats = require('../src/formats');
+  for (const battleRules of [4, 6, 7]) for (const megaSpeed of [false, true]) {
+    const changes = { megaSpeed, dynamicSpeed: true };
+    const story = settings({ battleRules, mechanicChanges: changes });
+    const room = parties.normalize({ battleRules, mechanics: changes, fairy: battleRules >= 6 });
+    const active = formats.chosenMechanics(parties.roomRules(room));
+    assert.deepEqual(active, story.mechanics);
+    assert.ok(active.includes('megaSpeed') && active.includes('dynamicSpeed'));
+    assert.equal(active.includes('megaEvolution'), battleRules >= 6);
+    for (const saved of [story.mechanicChanges, room.mechanics]) {
+      const reloaded = JSON.parse(JSON.stringify(saved));
+      // Turning off Dynamic Speed leaves the disabled Mega Speed box checked until the next render.
+      const next = mechanics.changesFrom(battleRules, active.filter(id => id !== 'dynamicSpeed'), reloaded);
+      const restored = mechanics.choose(battleRules, next);
+      assert.equal(restored.includes('megaSpeed'), megaSpeed);
+      assert.ok(!restored.includes('dynamicSpeed'));
+    }
   }
 });

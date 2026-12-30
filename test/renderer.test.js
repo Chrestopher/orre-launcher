@@ -1939,6 +1939,10 @@ test('Customize rules offers Dynamic Speed only under later battle rules and rea
     assert.match(label.children[1].textContent, /Gen 8\+.*Tailwind/);
     assert.equal(input.checked, on);
     assert.equal(input.disabled, false);
+    const mega = ui.elements.get('mechanics-list').replaced.find(row => row.children[1].dataset.mechanic === 'megaSpeed');
+    assert.equal(mega.children[1].checked, on || battleRules === 7);
+    assert.equal(mega.children[1].disabled, on);
+    if (on) assert.match(mega.children[0].children[1].textContent, /Included with Dynamic Speed/);
   }
 });
 
