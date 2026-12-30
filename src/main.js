@@ -109,6 +109,7 @@ const { Arrivals } = require('./arrivals');
 const tradeConvert = require('./trade-convert');
 const { arrivalLines } = require('./arrival-show');
 
+const LAUNCHER_ICON = path.join(__dirname, 'assets', 'brand-mark.png');
 const DISCORD_INVITE = 'https://discord.gg/pkVwBrSwsZ';
 // The game chosen on the Play page (games.js): its checkout, disc and game source are config's own fields.
 const activeGame = () => games.get(config?.game);
@@ -194,6 +195,7 @@ function openJukeboxWindow(snapshot = null) {
   jukeboxReport = null;
   const opened = new BrowserWindow({
     width: 1100, height: 760, minWidth: 640, minHeight: 480, backgroundColor: '#1a1420', title: 'Orre Launcher: Jukebox',
+    icon: LAUNCHER_ICON,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   jukeboxWindow = opened;
@@ -6759,6 +6761,7 @@ function createWindow() {
   window = new BrowserWindow({
     ...displayScale.scaledSize(WINDOW_SIZE, zoom),
     frame: false, backgroundColor: '#1a1420', title: 'Orre Launcher',
+    icon: LAUNCHER_ICON,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   const userZoom = () => ((previewUiScale ?? config?.settings?.uiScale ?? 100) / 100);
