@@ -3,7 +3,7 @@
     "launcher": [
       "Turn on Historical TM compatibility under Settings → Gameplay to include moves a Pokémon learned by TM or Move Tutor in other generations.",
       "Choose which generations of items to shuffle into item boxes under Settings → Randomizer.",
-      "Turn Show Pokémon types on or off under Settings → Battles for Colosseum and XD.",
+      "Under Settings → Battles, set Show Pokémon types to Compact icons, Type names or Off for Colosseum and XD.",
       "Run Make 3DS Pokémon assets again to fix Torkoal’s smoke stretching into thin streaks.",
       "Fixed pixelated party and PC box icons for female Butterfree and other imported 3DS forms with HD textures on.",
       "The Pokémon tab and Edit Pokémon open faster and pick up changes to custom sprites when you reopen them.",
@@ -80,7 +80,7 @@
     "game": [
       "With Historical TM compatibility on, both games check the move each TM teaches, including moves changed in the Story editor.",
       "Randomized item boxes keep their quantities and respect Story editor rewards, key items, Master Balls and Time Flutes.",
-      "When you choose a move’s target, each Pokémon’s current types appear below its HP bar in both games.",
+      "When you choose a move’s target in Colosseum or XD, each Pokémon’s current types can appear below its HP bar as round icons or names.",
       "Use Pomeg, Kelpsy, Qualot, Hondew, Grepa and Tamato Berries from the bag to lower one effort value by up to 10 and raise friendship in both games.",
       "In XD, the Relic Stone offers to purify all eligible party Pokémon together when at least two are ready, except Lugia.",
       "In XD, added move names now line up with the original moves in the TM list.",

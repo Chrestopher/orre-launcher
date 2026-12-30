@@ -253,21 +253,20 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
   }
 });
 
-test('target type badges default to on in both games and can be hidden independently of Quick moves and HD text', () => {
-  assert.equal(port.normalizeSettings({}).targetTypes, true);
-  const saved = port.normalizeSettings({ targetTypes: false });
-  assert.equal(port.normalizeSettings(saved).targetTypes, false);
-  for (const game of ['colosseum', 'xd']) {
-    const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
-    assert.equal(env({}).COLO_TARGET_TYPES, '1');
-    assert.equal(env(saved).COLO_TARGET_TYPES, '0');
-    for (const [hdText, mode] of [['off', '0'], ['upscaled', 'upscaled']]) {
-      const enabled = env({ targetTypes: true, quickMoves: false, hdText });
-      assert.equal(enabled.COLO_TARGET_TYPES, '1');
-      assert.equal(enabled.COLO_HD_TEXT, mode);
-      const disabled = env({ targetTypes: false, hdText });
-      assert.equal(disabled.COLO_TARGET_TYPES, '0');
-      assert.equal(disabled.COLO_HD_TEXT, mode);
+test('target types keep old switch choices and support icons, names and off in both games', () => {
+  for (const [input, saved, mode] of [
+    [undefined, 'icons', 'icons'], ['invalid', 'icons', 'icons'], [true, 'labels', '1'], [false, 'off', '0'],
+    ['icons', 'icons', 'icons'], ['labels', 'labels', '1'], ['off', 'off', '0']
+  ]) {
+    const settings = port.normalizeSettings({ targetTypes: input, quickMoves: false });
+    assert.equal(settings.targetTypes, saved);
+    assert.equal(port.normalizeSettings(settings).targetTypes, saved);
+    for (const game of ['colosseum', 'xd']) {
+      for (const [hdText, font] of [['on', undefined], ['off', '0'], ['upscaled', 'upscaled']]) {
+        const env = port.buildEnvironment({ ...settings, hdText }, 'disc', '/port', { game });
+        assert.equal(env.COLO_TARGET_TYPES, mode);
+        assert.equal(env.COLO_HD_TEXT, font);
+      }
     }
   }
 });

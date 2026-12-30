@@ -617,6 +617,22 @@ test('skipping battle animations, or a running task, greys out their speed', asy
   assert.equal((await renderer(busy)).elements.get('battleSpeed').disabled, true);
 });
 
+test('Show Pokémon types saves the selected style in the Battles pane', async () => {
+  for (const game of ['colosseum', 'xd']) {
+    const ui = await renderer({ ...state(), currentGame: games.summary(game) });
+    const select = ui.elements.get('targetTypes');
+    assert.equal(select.value, 'icons');
+    for (const choice of ['labels', 'off', 'icons']) {
+      select.value = choice;
+      select.dispatch('change');
+      await new Promise(setImmediate);
+      assert.equal(ui.calls.at(-1)[0], 'saveSettings');
+      assert.equal(ui.calls.at(-1)[1].targetTypes, choice);
+      assert.equal(select.value, choice);
+    }
+  }
+});
+
 test('installed play is unavailable before setup, without a disc, or while busy', async () => {
   for (const patch of [{ binaryReady: false, config: { ...state().config, completedSetup: false } }, { romReady: false }]) {
     const ui = await renderer({ ...state(), ...patch });
