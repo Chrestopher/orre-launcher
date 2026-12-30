@@ -170,14 +170,14 @@ print(json.dumps({'pancham': hole(iris('Iris2.tga')), 'no hole': hole(iris('Iris
   assert.deepEqual(out, { pancham: 'iris2.tga', 'no hole': null, dummy: null, 'own place': null });
 });
 
-test('3DS models: a smoke\'s geometry-shader points become puffs that step through their sheet (Weezing)', { skip: !python }, () => {
+test('3DS models: smoke keeps all the geometry shader’s points and cycles only burst textures on Weezing and Torkoal', { skip: !python }, () => {
   const out = JSON.parse(run(`
 import ast, json
 from types import SimpleNamespace as NS
 src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
 want = {'_puffs', '_puff_tracks'}
 body = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in want)
-        or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('PUFF_SIZE', 'PUFF_STEP') for t in n.targets))]
+        or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('PUFF_SIZE', 'PUFF_STEP', 'RESTING_SMOKE') for t in n.targets))]
 class K(NS): pass
 scope = {'IRKeyframe': lambda **k: K(**k), 'IRMaterialTrack': lambda **k: K(**k), 'IRTextureUVTrack': lambda **k: K(**k),
          'Interpolation': NS(CONSTANT='C')}
@@ -190,7 +190,12 @@ sm = lambda name: {'name': name, 'has_color': True, 'triangles': [(0, 1, 2)], 'p
                    'uv0': [(0, 0), (0, 0), (0.75, 0), (0, 0)], 'weights': [[(12, 255.0)]] * 4}
 gf = {'meshes': [{'name': 'Smoke', 'submeshes': [sm('A')]}, {'name': 'Sparkle', 'submeshes': [sm('S')]}]}
 puffs = scope['_puffs'](gf, {'A': smoke, 'S': sparkle}, {'firegeoma.tga': {}}, set())
-tracks = scope['_puff_tracks']([('Smoke_0_puff0', 2)], 40, True)
+for number, idle, burst in [(110, ['FireGeomB1','FireGeomB2'], 'FireGeomA'), (324, ['FireGeomA'], 'FireGeomB')]:
+    parts = [(name, name) for name in idle + [burst]]
+    assert not scope['_puff_tracks'](parts, 81, True, number)
+    attack = scope['_puff_tracks'](parts, 76, False, number)
+    assert [t.material_mesh_name for t in attack] == [burst] and not attack[0].loop
+tracks = scope['_puff_tracks']([('Smoke_0_puff0', 'FireGeomA')], 40, True, 92)
 keys = tracks[0].texture_uv_tracks[0].translation_u
 print(json.dumps({'puffs': [[p[1], p[3], p[4], round(p[5], 1), p[6]] for p in puffs],
                   'keys': [[k.frame, round(k.value, 3)] for k in keys][:10], 'hidden': len(scope['_puffs'](gf, {'A': smoke}, {'firegeoma.tga': {}}, {'Smoke'}))}))
@@ -343,17 +348,18 @@ assert _puff_scale(mat4.scaling((0, 0, 1))) == (1, 1)
 `);
 });
 
-test('Torkoal blends the puff sheet alpha without changing Gastly’s cutout', { skip: !python }, () => {
+test('Torkoal and Weezing blend the puff sheet alpha without changing Gastly’s cutout', { skip: !python }, () => {
   const result = JSON.parse(run(`
 import ast, json
 from types import SimpleNamespace as NS
 tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
 scope = dict(FragmentBlending=NS, OutputBlendEffect=NS(ALPHA_BLEND='blend'),
              BlendFactor=NS(SRC_ALPHA='alpha', INV_SRC_ALPHA='inverse'))
-body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_drawn_as', '_puff_blending')]
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_drawn_as', '_puff_blending')
+        or isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'RESTING_SMOKE']
 exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
 out = []
-for species in (324, 92):
+for species in (324, 110, 92):
     mat = NS(fragment_blending=NS(effect='cut'))
     scope['_puff_blending'](mat, species)
     assert mat.is_translucent and mat.no_depth_update and mat.fragment_blending.no_depth_update
@@ -362,10 +368,11 @@ print(json.dumps(out))
 `));
   assert.deepEqual(result[0], { effect: 'blend', source_factor: 'alpha', dest_factor: 'inverse',
     alpha_test_threshold_0: 7, alpha_test_threshold_1: 7, alpha_test_op: 0, depth_compare: 3, no_depth_update: true });
-  assert.equal(result[1].effect, 'cut');
+  assert.deepEqual(result[1], result[0]);
+  assert.equal(result[2].effect, 'cut');
 });
 
-test('Torkoal’s eight binary smoke masks soften independently and fade as they age', { skip: !python }, () => {
+test('the eight smoke masks have soft edges without changing brightness between identical cells', { skip: !python }, () => {
   const values = JSON.parse(run(`
 import ast, json, math
 tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
@@ -379,6 +386,38 @@ assert tex['rgba_flipped'][0] == 255
 print(json.dumps(list(row[16::32])))
 `));
   assert.equal(values.length, 8);
-  assert.ok(values[3] > values[0] && values[7] < values[0]);
-  assert.deepEqual(values.slice(3), values.slice(3).sort((a, b) => b - a));
+  assert.equal(new Set(values).size, 1);
+});
+
+test('smoke follows the original vents and keeps the attack meshes separate', { skip: !python }, () => {
+  run(`
+import ast, math
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+want = {'_smoke_points', '_vent_root', '_replace_smoke_cores'}
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in want
+        or isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'RESTING_SMOKE']
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
+core = dict(name='FireCoreB1', positions=[(0,0,0), (20,0,0), (20,1,0)],
+            uv0=[(1,0.75), (0,1), (1,1)], triangles=[(0,1,2)])
+gf = dict(meshes=[dict(submeshes=[core])], skeleton=[dict(name='FeelerA3')])
+a = (0, 'shell', 'FireGeomA', (0,70,0), 0, 15, 2)
+b = (1, 'vent', 'FireGeomB1', (20,0,0), 1, 12, 3)
+points = _smoke_points(gf, [a,b], 110)
+assert points[0] == a
+assert len(points) > 2 and all(0 < p[3][0] < 20 and p[4] == 1 for p in points[1:])
+geometry = [('cone', 'FireCoreA', {}), ('jet', 'FireCoreB1', {})]
+_replace_smoke_cores(gf, geometry, points, 110)
+assert [m for _,m,_ in geometry] == ['FireCoreA']
+cloud = _smoke_points(gf, [a]*6, 324)
+assert len(cloud) == 1
+_replace_smoke_cores(gf, geometry, cloud, 324)
+assert not geometry and all(p[1] == 'cone' for p in cloud[1:]) and len(cloud) > 1
+assert _smoke_points(gf, [a,b], 92) == [a,b]
+`);
+});
+
+test('both smoke fixes rebuild on Ultra Sun and Ultra Moon as well as Sun and Moon', () => {
+  const { version, remade } = require('../scripts/3ds2pkx/remade.json');
+  assert.ok(version >= 46);
+  for (const number of [110, 324]) assert.ok(remade[46].includes(number));
 });

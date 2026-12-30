@@ -829,20 +829,24 @@ def _enclosing_cores(gf, gf_mats, fire):
 
 
 def _smoke_sheet(tex):
-    # Eight binary silhouettes. Feather each one separately so that the
-    # adjacent frames never bleed into each other as the sheet scrolls.
+    # The source uses binary masks to write a stencil. Soften the silhouette
+    # inside each cell independently. The opacity of a resting cloud should
+    # not depend on which of the eight silhouettes a point uses.
     w, h = tex['width'], tex['height']
     cell = w // 8
     if not cell or w % 8:
         return tex
     pixels = bytearray(tex['rgba_flipped'])
-    for y in range(h):
-        for x in range(w):
-            frame, u = divmod(x, cell)
-            r = math.hypot((u + 0.5) / cell - 0.5, (y + 0.5) / h - 0.5)
-            fade = (0.47, 0.62, 0.76, 0.85, 0.78, 0.58, 0.34, 0.14)[frame]
-            i = (y * w + x) * 4
-            pixels[i] = round(pixels[i] * fade * max(0.0, 1 - (r / 0.48) ** 2))
+    for x0 in range(0, w, cell):
+        mask = [[pixels[(y * w + x0 + x) * 4] for x in range(cell)] for y in range(h)]
+        # Two box filters, with transparent padding outside the cell.
+        for _ in range(2):
+            for _axis in range(2):
+                mask = [[sum(row[max(0, i-2):i+3]) / 5 for i in range(len(row))] for row in zip(*mask)]
+        for y, row in enumerate(mask):
+            for x, coverage in enumerate(row):
+                r2 = ((x + 0.5) / cell - 0.5) ** 2 + ((y + 0.5) / h - 0.5) ** 2
+                pixels[(y * w + x0 + x) * 4] = round(coverage * 0.63 * max(0.0, 1 - 4.5 * r2))
     return dict(tex, rgba_flipped=pixels)
 
 
@@ -1441,6 +1445,74 @@ def _puffs(gf, gf_mats, tex_dict, skip):
     return out
 
 
+# These are visible throughout the 3DS idle. The other emitters are bursts
+# (Torkoal B/C, Weezing A) with their own visibility and motion tracks.
+RESTING_SMOKE = {110: ('FireGeomB1', 'FireGeomB2'), 324: ('FireGeomA',)}
+
+
+def _vent_root(gf, core, point):
+    # The tip shares a position with the original gas particle. The vertex
+    # nearest the vent has the smallest V coordinate on the same triangle.
+    for mesh in gf['meshes']:
+        for sm in mesh['submeshes']:
+            if sm['name'] != core or len(sm['uv0']) != len(sm['positions']):
+                continue
+            for tri in sm['triangles']:
+                if max(tri) < len(sm['positions']) and any(math.dist(sm['positions'][j], point) < 0.01 for j in tri):
+                    return sm['positions'][min(tri, key=lambda j: sm['uv0'][j][1])]
+    return None
+
+
+def _smoke_points(gf, points, national):
+    """Keep the cloud on the animated joints. Emit shared seam points once."""
+    if national not in RESTING_SMOKE:
+        return points
+    out = []
+    seen = set()
+    for entry in points:
+        mi, mn, mat, point, bone, size, first = entry
+        if mat not in RESTING_SMOKE[national]:
+            out.append(entry)
+            continue
+        if entry in seen:
+            continue
+        seen.add(entry)
+        if national == 110:
+            # Weezing's B cores are pairs of crossed triangles running from
+            # a vent to each puff. Fill the gap with mist along the same axis.
+            root = _vent_root(gf, mat.replace('Geom', 'Core'), point)
+            if root is not None:
+                for t, scale in ((0.25, 0.86), (0.48, 1.18), (0.68, 1.48)):
+                    x, y, z = (a + t * (b - a) for a, b in zip(root, point))
+                    center = (x, y + t * t * size * 0.6, z)
+                    out.append((mi, mn, mat, center, bone, size * scale, first))
+                continue
+        out.append((mi, mn, mat, point, bone, size * 1.26, first))
+    return out
+
+
+def _replace_smoke_cores(gf, geometry, points, national):
+    # The 3DS cores just write the stencil. Drawing the actual triangles
+    # leaves spikes between Weezing's vents and its gas and a hard funnel
+    # under Torkoal's cloud. Cover the same volume with soft billboards.
+    for mat in RESTING_SMOKE.get(national, ()):
+        source = next((p for p in points if p[2] == mat), None)
+        if source is None:
+            continue
+        core = mat.replace('Geom', 'Core')
+        if national == 324:
+            # Follow the center of the shell plume, including its own
+            # visibility when the outer puffs switch off during attacks.
+            joint = next((i for i, b in enumerate(gf['skeleton']) if b['name'] == 'FeelerA3'), None)
+            mesh = next((mn for mn, name, fields in geometry if name == core), None)
+            if joint is None or mesh is None:
+                continue
+            # Bind-pose height and diameter in cm, from the opening to the cloud.
+            for y, diameter in ((35, 8), (39, 9), (43, 10), (47, 11), (52, 15), (57, 25), (63, 35)):
+                points.append((source[0], mesh, mat, (0, y, 0), joint, diameter, 4))
+        geometry[:] = [part for part in geometry if part[1] != core]
+
+
 def _puff_scale(skin):
     """Billboards retain their world matrix's column lengths. Keep their area but undo the
     stretch of the smoke joint (almost 4:1 on Torkoal's idle). Leave collapsed puffs hidden."""
@@ -1479,7 +1551,7 @@ def _puff_blending(mat, national):
     # Keep the puffs out of the shadow pass, where each would cast a square shadow.
     mat.is_translucent = True
     mat.no_depth_update = True
-    if national == 324:
+    if national in RESTING_SMOKE:
         # _alpha_image maps the softened sheet's red channel to alpha.
         # The flame cutout treats every nonzero texel as solid. Other sheets (notably
         # Gastly's very faint gas) still need that cutout to remain visible.
@@ -1489,11 +1561,17 @@ def _puff_blending(mat, national):
         mat.fragment_blending.no_depth_update = True
 
 
-def _puff_tracks(puff_ids, frames, loop):
-    """IRMaterialTracks that step each puff (mesh id, first picture) through its sheet's 8 pictures over a motion of
-    `frames` frames, PUFF_STEP frames each: the sheet's U moves an eighth a step (its coordinates read the first)."""
+def _puff_tracks(puff_ids, frames, loop, national=None):
+    """Scroll the eight-cell sheet for bursts. Resting smoke moves with
+    the model's joints and stays on the cell chosen by the source point.
+    Cycling it too would give the cloud an unrelated 32-frame pulse."""
+    resting = RESTING_SMOKE.get(national, ())
+    if resting and loop:
+        return []  # The remaining bursts are hidden throughout idle.
     tracks = []
-    for mesh_id, first in puff_ids:
+    for mesh_id, material in puff_ids:
+        if material in resting:
+            continue
         keys = []
         for k, f in enumerate(range(0, max(frames, 2), PUFF_STEP)):
             keys.append(IRKeyframe(frame=float(f), value=-((k % 8) / 8.0), interpolation=Interpolation.CONSTANT))
@@ -3153,8 +3231,8 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         _window_cores(gf, gf_mats)
     tex_dict = _decode_texture_pack(tex_blobs)
 
-    if national == 324:
-        key = 'pm0324_00_firegeom.tga'
+    if national in RESTING_SMOKE:
+        key = 'pm0324_00_firegeom.tga' if national == 324 else 'pm0110_00_firegeoma.tga'
         sheet = tex_dict.get(key)
         if sheet:
             tex_dict[key] = _smoke_sheet(sheet)
@@ -3292,13 +3370,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                             mu, mv = raw_mask_uv[vi] if vi < len(raw_mask_uv) else (0.0, 0.0)
                             mask_uvs.append(_apply_uv_transform(mu, mv, mask[0]))
                         if glow:
-                            colour = glow[vi]
-                            if national == 324 and sm['name'] == 'FireCoreA':
-                                # The plume rises from the shell at 32 cm. Fade the solid cone
-                                # before it fans out at 55 cm, leaving the animated puffs above.
-                                alpha = min(0.58, max(0.0, (55 - sm['positions'][vi][1]) / 35))
-                                colour = (*colour[:3], alpha)
-                            colours.append(colour)
+                            colours.append(glow[vi])
                         if core_mask:
                             core_mask_uvs.append(_apply_uv_transform(u, v, core_mask[0]))
                 if not faces:
@@ -3370,13 +3442,18 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         # The puffs (_puffs): each on a joint of its own at its point, turned to the camera (JOBJ_BILLBOARD), a square
         # picture coloured as its smoke's cores are
         core_colours = collections.defaultdict(list)
+        core_positions = collections.defaultdict(list)
         for (mi, si), cols in fire.items():
             st = (gf_mats.get(gf['meshes'][mi]['submeshes'][si]['name']) or {}).get('stencil')
             if st:
                 core_colours[st[1]] += cols
+                core_positions[st[1]] += gf['meshes'][mi]['submeshes'][si]['positions']
         puff_ids = []
         puff_start = len(bone_fields)
-        for k, (mi, mn, mat_name, point, bone, size, first) in enumerate(_puffs(gf, gf_mats, tex_dict, always_hidden)):
+        points = _puffs(gf, gf_mats, tex_dict, always_hidden)
+        points = _smoke_points(gf, points, national)
+        _replace_smoke_cores(gf, geometry, points, national)
+        for k, (mi, mn, mat_name, point, bone, size, first) in enumerate(points):
             parent = orig_to_pos.get(bone)
             if parent is None:
                 continue
@@ -3395,7 +3472,12 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                                     scale_correction=as_list(mat4.eye()), accumulated_scale=(1.0, 1.0, 1.0)))
             st = (gf_mats.get(mat_name) or {}).get('stencil')
             cols = core_colours.get(st[1] if st else None) or [(0.6, 0.6, 0.6, 1.0)]
+            # Preserve the source shading from the vent up to the lit cloud.
             colour = tuple(sum(c[i] for c in cols) / len(cols) for i in range(3)) + (1.0,)
+            if mat_name in RESTING_SMOKE.get(national, ()) and st and core_positions[st[1]]:
+                positions = core_positions[st[1]]
+                nearest = cols[min(range(len(positions)), key=lambda i: math.dist(positions[i], point))]
+                colour = tuple((a + b) * 0.5 for a, b in zip(colour, nearest))
             h = size * UNIT / 2
             x, y, z = (point[0] * UNIT, point[1] * UNIT, point[2] * UNIT)
             u0, u1 = first / 8.0, (first + 1) / 8.0
@@ -3411,7 +3493,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                 parent_bone_index=len(bone_fields) - 1, cull_back=False, cull_front=False,
             )
             geometry.append((mn, mat_name, fields))
-            puff_ids.append((mesh_id, first))
+            puff_ids.append((mesh_id, mat_name))
         if puff_ids:
             log('  puffs: %d, turned to the camera' % len(puff_ids))
 
@@ -3421,9 +3503,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             hit_motion=hit if hit == HIT_MOTION else None
         )
         _round_puffs(gf['skeleton'], order, bone_fields, sampled, parsed_motions, timelines, range(puff_start, len(bone_fields)))
-        for mot_idx in used_indices:   # (the puffs swell and fade on through every motion)
-            mat_tracks[mot_idx] = list(mat_tracks.get(mot_idx, [])) + _puff_tracks(puff_ids, lengths[mot_idx],
-                                                                                    mot_idx in IDLE_SLOTS)
+        for mot_idx in used_indices:
+            loop = mot_idx in IDLE_SLOTS
+            mat_tracks[mot_idx].extend(_puff_tracks(puff_ids, lengths[mot_idx], loop, national))
 
     bones = [IRBone(**bf) for bf in bone_fields]
     images = {}
@@ -3443,9 +3525,6 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             # (one colour on every point: the add-on writes none such as point colours, so the material carries it)
             ir_mat.color_source = ColorSource.MATERIAL
             ir_mat.diffuse_color = tuple(fields['color_layers'][0].colors[0])
-            _puff_blending(ir_mat, national)
-        elif national == 324 and mat_name == 'FireCoreA':
-            ir_mat.alpha_source = ColorSource.VERTEX
             _puff_blending(ir_mat, national)
         meshes.append(IRMesh(material=ir_mat, **fields))
 
