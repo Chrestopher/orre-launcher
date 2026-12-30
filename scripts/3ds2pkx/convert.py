@@ -1457,6 +1457,20 @@ def _round_puffs(skeleton, order, fields, sampled, motions, timelines, puffs):
                 rest_position=b['position'], rest_scale=b['scale'], end_frame=float(len(timeline) - 1)))
 
 
+def _puff_blending(mat, national):
+    # Keep the puffs out of the shadow pass, where each would cast a square shadow.
+    mat.is_translucent = True
+    mat.no_depth_update = True
+    if national == 324:
+        # Torkoal's sheet carries the fade in red, mapped to alpha by _alpha_image.
+        # The flame cutout treats every nonzero texel as solid. Other sheets (notably
+        # Gastly's very faint gas) still need that cutout to remain visible.
+        mat.fragment_blending = _drawn_as(OutputBlendEffect.ALPHA_BLEND, BlendFactor.SRC_ALPHA,
+                                          BlendFactor.INV_SRC_ALPHA, 3)
+    if mat.fragment_blending is not None:
+        mat.fragment_blending.no_depth_update = True
+
+
 def _puff_tracks(puff_ids, frames, loop):
     """IRMaterialTracks that step each puff (mesh id, first picture) through its sheet's 8 pictures over a motion of
     `frames` frames, PUFF_STEP frames each: the sheet's U moves an eighth a step (its coordinates read the first)."""
@@ -3099,7 +3113,7 @@ def _clone_sampled(sampled):
 
 
 def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print, reuse=None, portraits=None, shader_regs=None,
-          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False, posed=None, pose_motions=()):
+          smoke_regs=None, idle_box=None, shiny_constants=None, mega=False, posed=None, pose_motions=(), national=None):
     """Build a Colosseum .pkx from GFModel bytes, texture pack blobs, and battle motion blobs.
 
     Returns (pkx_bytes, made_cache) where `made_cache` can be passed as `reuse=` when converting
@@ -3399,13 +3413,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             # (one colour on every point: the add-on writes none such as point colours, so the material carries it)
             ir_mat.color_source = ColorSource.MATERIAL
             ir_mat.diffuse_color = tuple(fields['color_layers'][0].colors[0])
-            # drawn see-through without updating the depth, in the XLU pass alone: the game's shadow pass draws every
-            # part of the others as its plain shape (HSD_ShadowRender), and each puff cast a square shadow
-            # (still cut out where its sheet's red is over nothing: Gastly's sheet is faint, and blended it was clear)
-            ir_mat.is_translucent = True
-            ir_mat.no_depth_update = True
-            if ir_mat.fragment_blending is not None:
-                ir_mat.fragment_blending.no_depth_update = True
+            _puff_blending(ir_mat, national)
         meshes.append(IRMesh(material=ir_mat, **fields))
 
     faces, tables = _face_layers(geometry, gf_mats, tex_dict, battle_blobs)
@@ -3553,7 +3561,7 @@ def convert(slot_data, name, shiny=False, max_texture=256, log=print, bake=False
     tex_blobs = slot_data['shiny_tex_pc'] if shiny else slot_data['normal_tex_pc']
     regs = tev.shaders(slot_data['model_pc'][1:])
     return build(slot_data['model_pc'][0], tex_blobs, slot_data['battle_motions'], name, max_texture, log,
-                 shader_regs=regs if bake else None, smoke_regs=regs, idle_box=idle_box(slot_data),
+                 shader_regs=regs if bake else None, smoke_regs=regs, idle_box=idle_box(slot_data), national=slot_data.get('national'),
                  shiny_constants=slot_data.get('shiny_constants') if shiny else None)[0]
 
 
@@ -3570,13 +3578,13 @@ def convert_pair(slot_data, name, shiny_name, max_texture=256, log=print, portra
     pose_motions = {pose[0] for p in posed if p for pose in (p['face'], p['body']) if pose}
     first, made = build(model_data, slot_data['normal_tex_pc'], battle, name, max_texture, log, portraits=normal, shader_regs=regs,
                         smoke_regs=every, idle_box=idle_box(slot_data), mega=mega, posed=posed[0],
-                        pose_motions=pose_motions)
+                        pose_motions=pose_motions, national=slot_data.get('national'))
     # (a shiny with colours of its own besides its textures' is made afresh: they can be on its points, as a flame's are)
     recoloured = slot_data.get('shiny_constants')
     second, _ = build(model_data, slot_data['shiny_tex_pc'], battle, shiny_name, max_texture, log,
                       reuse=None if recoloured else made, portraits=shiny, shader_regs=regs, smoke_regs=every,
                       idle_box=idle_box(slot_data) if recoloured else None, shiny_constants=recoloured, mega=mega,
-                      posed=posed[1], pose_motions=pose_motions)
+                      posed=posed[1], pose_motions=pose_motions, national=slot_data.get('national'))
     if portraits is not None:
         portraits['normal'], portraits['shiny'] = normal, shiny
     return first, second

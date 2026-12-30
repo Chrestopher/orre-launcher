@@ -342,3 +342,25 @@ for x, y in [(2, 0.5), (0.4, 1.5), (0.06, 0.06)]:
 assert _puff_scale(mat4.scaling((0, 0, 1))) == (1, 1)
 `);
 });
+
+test('Torkoal blends the puff sheet alpha without changing Gastly’s cutout', { skip: !python }, () => {
+  const result = JSON.parse(run(`
+import ast, json
+from types import SimpleNamespace as NS
+tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
+scope = dict(FragmentBlending=NS, OutputBlendEffect=NS(ALPHA_BLEND='blend'),
+             BlendFactor=NS(SRC_ALPHA='alpha', INV_SRC_ALPHA='inverse'))
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('_drawn_as', '_puff_blending')]
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
+out = []
+for species in (324, 92):
+    mat = NS(fragment_blending=NS(effect='cut'))
+    scope['_puff_blending'](mat, species)
+    assert mat.is_translucent and mat.no_depth_update and mat.fragment_blending.no_depth_update
+    out.append(vars(mat.fragment_blending))
+print(json.dumps(out))
+`));
+  assert.deepEqual(result[0], { effect: 'blend', source_factor: 'alpha', dest_factor: 'inverse',
+    alpha_test_threshold_0: 7, alpha_test_threshold_1: 7, alpha_test_op: 0, depth_compare: 3, no_depth_update: true });
+  assert.equal(result[1].effect, 'cut');
+});

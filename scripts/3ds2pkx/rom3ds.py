@@ -401,6 +401,7 @@ class Rom3DS:
         # (its shiny's colours go with the model they colour: another form's, where this one has none of its own)
         look_pc = meta_pc if asset_slot == slot else parse_mini(g.get_entry(base + 8))
         return {
+            'national': national,
             'slot': slot,
             'asset_slot': asset_slot,
             'model_pc': model_pc[1] if model_pc else [],
