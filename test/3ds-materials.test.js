@@ -170,7 +170,7 @@ print(json.dumps({'pancham': hole(iris('Iris2.tga')), 'no hole': hole(iris('Iris
   assert.deepEqual(out, { pancham: 'iris2.tga', 'no hole': null, dummy: null, 'own place': null });
 });
 
-test('3DS models: smoke keeps all the geometry shader’s points and cycles only burst textures on Weezing and Torkoal', { skip: !python }, () => {
+test('3DS smoke keeps trailing points and uses fallback timing for models without an effects clip', { skip: !python }, () => {
   const out = JSON.parse(run(`
 import ast, json
 from types import SimpleNamespace as NS
@@ -190,12 +190,7 @@ sm = lambda name: {'name': name, 'has_color': True, 'triangles': [(0, 1, 2)], 'p
                    'uv0': [(0, 0), (0, 0), (0.75, 0), (0, 0)], 'weights': [[(12, 255.0)]] * 4}
 gf = {'meshes': [{'name': 'Smoke', 'submeshes': [sm('A')]}, {'name': 'Sparkle', 'submeshes': [sm('S')]}]}
 puffs = scope['_puffs'](gf, {'A': smoke, 'S': sparkle}, {'firegeoma.tga': {}}, set())
-for number, idle, burst in [(110, ['FireGeomB1','FireGeomB2'], 'FireGeomA'), (324, ['FireGeomA'], 'FireGeomB')]:
-    parts = [(name, name) for name in idle + [burst]]
-    assert not scope['_puff_tracks'](parts, 81, True, number)
-    attack = scope['_puff_tracks'](parts, 76, False, number)
-    assert [t.material_mesh_name for t in attack] == [burst] and not attack[0].loop
-tracks = scope['_puff_tracks']([('Smoke_0_puff0', 'FireGeomA')], 40, True, 92)
+tracks = scope['_puff_tracks']([('Smoke_0_puff0', 'FireGeomA')], 40, True)
 keys = tracks[0].texture_uv_tracks[0].translation_u
 print(json.dumps({'puffs': [[p[1], p[3], p[4], round(p[5], 1), p[6]] for p in puffs],
                   'keys': [[k.frame, round(k.value, 3)] for k in keys][:10], 'hidden': len(scope['_puffs'](gf, {'A': smoke}, {'firegeoma.tga': {}}, {'Smoke'}))}))
@@ -372,52 +367,64 @@ print(json.dumps(out))
   assert.equal(result[2].effect, 'cut');
 });
 
-test('the eight smoke masks have soft edges without changing brightness between identical cells', { skip: !python }, () => {
-  const values = JSON.parse(run(`
-import ast, json, math
+test('3DS smoke combines independent idle cycles and hides Weezing’s vents on the original frames', { skip: !python }, () => {
+  run(`
+import ast, math, gfmotion
 tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
-body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_smoke_sheet']
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_smoke_idle']
 exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
-tex = dict(width=256, height=32, rgba_flipped=bytes([255,0,0,255]) * (256 * 32))
-row = _smoke_sheet(tex)['rgba_flipped'][16*256*4:17*256*4:4]
-assert all(row[x] == row[x+31] == 0 for x in range(0, 256, 32))
-assert 0 < row[6] < row[16] < 255
-assert tex['rgba_flipped'][0] == 255
-print(json.dumps(list(row[16::32])))
-`));
-  assert.equal(values.length, 8);
-  assert.equal(new Set(values).size, 1);
+bone = lambda n: dict(tracks=[[(0, 1, 0), (n//2, 2, 0), (n, 1, 0)]] * 3 + [[]] * 6)
+idle = dict(frames=80, bones={'Body': bone(80)}, visibility={'attack': [False]*81})
+mask = [1 <= f % 25 <= 15 for f in range(101)]
+vents = {k: mask for k in ('FireGeomB1', 'FireGeomB2', 'FireCoreB1', 'FireCoreB2')}
+effect = dict(frames=100, bones={k: bone(100) for k in ('FeelerX', 'FeelerY')}, visibility=vents)
+combined = _smoke_idle(idle, effect)
+assert combined['frames'] == 400 and combined['visibility']['attack'] == [False]*401
+for name in ('FeelerX', 'FeelerY'):
+    for track in combined['bones'][name]['tracks'][:3]:
+        assert [v > 0.01 for _,v,_ in track] == mask[:-1]*4 + [False]
+        assert track[1][1] == track[101][1] and track[1][1] > 1
+assert [f for f,v,_ in combined['bones']['Body']['tracks'][0] if v == 2] == [40,120,200,280,360]
+assert len(effect['bones']['FeelerX']['tracks'][0]) == 3
+assert _smoke_idle(idle, dict(frames=300, bones={}, visibility={})) is idle
+`);
 });
 
-test('smoke follows the original vents and keeps the attack meshes separate', { skip: !python }, () => {
+test('3DS smoke reads the original puff cells and mask offsets at the sampled frame', { skip: !python }, () => {
   run(`
-import ast, math
-src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
-want = {'_smoke_points', '_vent_root', '_replace_smoke_cores'}
-body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in want
-        or isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'RESTING_SMOKE']
+import ast, gfmotion
+from types import SimpleNamespace as NS
+tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
+want = {'_smoke_tracks', '_cell_value', '_expression_keys', '_uv_keys', 'channel_keys', 'thin'}
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+IRTextureUVTrack = IRKeyframe = IRMaterialTrack = NS
+Interpolation = NS(CONSTANT='C', LINEAR='L')
 exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
-core = dict(name='FireCoreB1', positions=[(0,0,0), (20,0,0), (20,1,0)],
-            uv0=[(1,0.75), (0,1), (1,1)], triangles=[(0,1,2)])
-gf = dict(meshes=[dict(submeshes=[core])], skeleton=[dict(name='FeelerA3')])
-a = (0, 'shell', 'FireGeomA', (0,70,0), 0, 15, 2)
-b = (1, 'vent', 'FireGeomB1', (20,0,0), 1, 12, 3)
-points = _smoke_points(gf, [a,b], 110)
-assert points[0] == a
-assert len(points) > 2 and all(0 < p[3][0] < 20 and p[4] == 1 for p in points[1:])
-geometry = [('cone', 'FireCoreA', {}), ('jet', 'FireCoreB1', {})]
-_replace_smoke_cores(gf, geometry, points, 110)
-assert [m for _,m,_ in geometry] == ['FireCoreA']
-cloud = _smoke_points(gf, [a]*6, 324)
-assert len(cloud) == 1
-_replace_smoke_cores(gf, geometry, cloud, 324)
-assert not geometry and all(p[1] == 'cone' for p in cloud[1:]) and len(cloud) > 1
-assert _smoke_points(gf, [a,b], 92) == [a,b]
+geo = [('a','FireGeomA',dict(id='puff')), ('b','FireCoreA',dict(id='core')), ('c','Body',dict(id='body'))]
+clip = dict(uv={'FireGeomA': {0: [[], [], [], [(0,0,0),(3,-0.125,0),(5,-0.25,0)], []]},
+                'FireCoreA': {0: [[], [], [], [], [(0,0,0),(10,1,0)]]}})
+puff, core = _smoke_tracks(geo, clip, [0, 2, 3, 5, 10], False)
+assert not puff.loop and not core.loop
+assert [(k.frame, k.value) for k in puff.texture_uv_tracks[0].translation_u] == [(0,0),(2,-0.125),(3,-0.25),(4,-0.25)]
+assert core.texture_uv_tracks[0].translation_v[-1].value == 1
+assert not _smoke_tracks(geo, dict(uv={}), range(4), True)
+`);
+});
+
+test('3DS smoke follows all weighted joints in the animated billboard parent’s space', { skip: !python }, () => {
+  run(`
+import ast, mat4
+tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_puff_position']
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
+fields = [dict(world_matrix=mat4.translation((1,0,0)))]
+skin = [mat4.translation((4,0,0)), mat4.translation((0,8,0))]
+assert _puff_position(skin, fields, 0, (2,3,0), [(0,3),(1,1)]) == [0,5,0]
 `);
 });
 
 test('both smoke fixes rebuild on Ultra Sun and Ultra Moon as well as Sun and Moon', () => {
   const { version, remade } = require('../scripts/3ds2pkx/remade.json');
-  assert.ok(version >= 46);
-  for (const number of [110, 324]) assert.ok(remade[46].includes(number));
+  assert.ok(version >= 47);
+  for (const number of [110, 324]) assert.ok(remade[47].includes(number));
 });

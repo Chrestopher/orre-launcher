@@ -4,7 +4,7 @@
       "Turn on Historical TM compatibility under Settings → Gameplay to include moves a Pokémon learned by TM or Move Tutor in other generations.",
       "Choose which generations of items to shuffle into item boxes under Settings → Randomizer.",
       "Turn Show Pokémon types on or off under Settings → Battles for Colosseum and XD.",
-      "Run Make 3DS Pokémon assets again to fix Torkoal’s smoke and Weezing’s gas pulsing in a loop while they idle.",
+      "Run Make 3DS Pokémon assets again to restore Torkoal’s defined smoke cloud and the pauses between Weezing’s gas puffs.",
       "Fixed pixelated party and PC box icons for female Butterfree and other imported 3DS forms with HD textures on.",
       "The Pokémon tab and Edit Pokémon open faster and pick up changes to custom sprites when you reopen them.",
       "Refreshing the Pokémon tab picks up changes to your save and custom Pokémon.",
