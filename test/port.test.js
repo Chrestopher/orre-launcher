@@ -1188,3 +1188,21 @@ test('the XD disc converts to the 36 aligned WZX entries expected by Colosseum',
   for (const byte of data) hash = Math.imul(hash ^ byte, 16777619);
   assert.equal(hash >>> 0, 0x7e41d5a7);
 });
+
+test('Switch HIDAPI is opt-in on macOS and respects an explicit SDL override', t => {
+  const key = 'SDL_JOYSTICK_HIDAPI_SWITCH';
+  const original = process.env[key];
+  t.after(() => {
+    if (original === undefined) delete process.env[key];
+    else process.env[key] = original;
+  });
+  delete process.env[key];
+  const driver = (platform, switchHidapi) => port.buildEnvironment(
+    port.normalizeSettings({ switchHidapi }, platform), 'disc', '/port')[key];
+  assert.equal(driver('darwin'), undefined);
+  assert.equal(driver('darwin', true), '1');
+  assert.equal(driver('linux', true), undefined);
+  assert.equal(driver('win32', true), undefined);
+  process.env[key] = '0';
+  assert.equal(driver('darwin', true), '0');
+});

@@ -74,6 +74,7 @@
       "Fixed the HD texture download failing with \"unknown encoding: idna\" on Windows when Smart App Control or antivirus blocked part of the launcher's tools: the message now says what blocked it and what to do.",
       "Fixed XD's Pokédex leaving Generation 4 to 7 Pokémon out without a word when Colosseum's disc isn't set up: it now says to set up Colosseum's disc on the Play page first.",
       "Fixed Deoxys, Shaymin and Hoopa trying to learn every form's level-up moves regardless of their current form.",
+      "On macOS, turn on Use SDL for Switch controllers under Controls if the game misses your 8BitDo controller in Switch mode.",
       "Fixed Steam Deck's on-screen keyboard typing doubled letters in Steam Game Mode and controller buttons switching tabs or scrolling the launcher while typing in a text field.",
       "Fixed a crash report on Linux and the Steam Deck when you closed the game with Stop in Steam, which 0.3.0 still showed. The launcher now runs from its own copy of about 300 MB in your cache folder, made the first time it opens after each update."
     ],
@@ -174,6 +175,7 @@
       "When Pokémon XD or Colosseum stops responding, it now always leaves a note saying where it stopped for the bug report, even when the game is stuck inside a write or a crash.",
       "Pokémon follow you: a Pokémon from your party walks behind you in Colosseum and XD, as in HeartGold and SoulSilver, and nothing bumps into it. It follows your first Pokémon by default, or you can pick any Pokémon in your party with FOLLOW in the Party menu. Every Pokémon has a walk and a run of its own, taken from the 3DS games when you've chosen your 3DS ROM. Optional: turn it on under Settings → Gameplay, or in the game's own Settings.",
       "Nature mints: the vitamin shops in Colosseum's Agate Village and XD's Phenac City also sell Sword and Shield's 21 mints, which change a Pokémon's nature and its stats but not its size, gender or shininess.",
+      "On macOS, the activity log now distinguishes trying a Switch controller driver from opening a controller.",
       "Fixed Colosseum and XD freezing for many seconds at a time on Windows, until Windows called them Not Responding, when a controller stopped answering, as a Switch Pro controller can while Steam is open.",
       "Fixed a crash in XD's split-screen co-op when player 2 changed from the same character as player 1, including an imported character, to another one.",
       "Fixed the Game Corner's Dusk, Heal, Quick and Cherish Balls and the TMs from TM51 on showing no item picture in the Bag, and in XD their names and descriptions were drawn larger than other items', so the Heal Ball's description ran out of its box.",
