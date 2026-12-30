@@ -18,19 +18,49 @@ function fields(data, edit) {
   const version = se.normalizeVersion({ species: { 197: edit } }, data);
   return se.compileEdits(data,version);
 }
-test('a Story can pin the disc TM list and reset it to restore historical rules', () => {
-  const data = sample(), original = baseline.compat;
+function tmEditor(data, current) {
   data.later.historicalTms = true;
   data.later.profiles = { 197: baseline };
   data.species[1].name = 'Umbreon';
-  const current = { species: {} };
   const source = fs.readFileSync(require.resolve('../src/story-species-page.js'), 'utf8');
   const document = { getElementById: () => ({ scrollTop: 0, querySelector: () => null }), querySelector: () => null };
   const editor = require('node:vm').runInNewContext(source.replace('export function', 'function') + '\nspeciesEditor', { document, structuredClone });
-  const panel = editor({ data, lookup: { species: new Map(data.species.map(s => [s.id,s])), moves: new Map() },
+  const panel = editor({ data, lookup: { species: new Map(data.species.map(s => [s.id,s])), moves: new Map(data.moves.map(m => [m.id,m])) },
     current: () => current, editable: () => current, changed() {}, renderDetail() {}, sprite: () => '', escape: String });
   const click = spAction => panel.click({ dataset: { spAction } });
   click('tab.3');
+  return { panel, click };
+}
+
+test('TM search follows edited moves, expands extra matches and preserves checkbox edits', () => {
+  const data = sample(), current = { species: {}, tms: { 17: 247 } };
+  data.tms = [{ id: 17, name: 'TM17', move: 33 }, { id: 24, name: 'TM24', move: 33 }];
+  data.moves = [{ id: 33, name: 'Tackle' }, { id: 247, name: 'Shadow Ball' }];
+  data.later.items = [{ id: 1200, group: 'machines', name: 'TM51 · Roost', available: true }];
+  const { panel } = tmEditor(data, current);
+  const search = value => {
+    const nextElementSibling = {};
+    panel.searchTms({ value, nextElementSibling });
+    return nextElementSibling.innerHTML;
+  };
+  assert.match(search('shadowball'), /TM17/);
+  assert.doesNotMatch(search('Tackle'), /TM17/);
+  assert.match(search('tm 051'), /data-sp-extra open/);
+  assert.doesNotMatch(search('ROOST'), /TM24/);
+  assert.match(search('999'), /No TMs match/);
+  assert.deepEqual(current.species, {});
+  assert.match(search('17'), /Shadow Ball/);
+  panel.change({ type: 'checkbox', checked: true, dataset: { sp: 'compat.16' }, hasAttribute: () => false });
+  assert.match(panel.detail(), /data-sp-search[^>]*value="17"/);
+  const all = search('');
+  assert.match(all, /compat.16" checked/);
+  assert.match(all, /compat.23" checked/);
+  assert.doesNotMatch(all, /data-sp-extra open/);
+});
+
+test('a Story can pin the disc TM list and reset it to restore historical rules', () => {
+  const data = sample(), original = baseline.compat, current = { species: {} };
+  const { panel, click } = tmEditor(data, current);
   assert.match(panel.detail(), /Use only checked TMs/);
   click('use.compat');
   assert.match(se.compileEdits(data, se.normalizeVersion(current, data)).text, /species 197 compat/);

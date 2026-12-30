@@ -1414,6 +1414,7 @@ function wire() {
   });
   $('story-detail').addEventListener('input', event => {
     const input = event.target;
+    if (input.matches('[data-sp-search]')) { speciesPanel.searchTms(input); return; }
     if (input.matches('[data-sp^="stats."]')) { speciesPanel.stat(input); return; }
     if (input.matches('.se-bulk-search')) {
       const q = input.value.trim().toLowerCase();

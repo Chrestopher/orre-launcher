@@ -2,7 +2,7 @@
   "beta": {
     "launcher": [
       "The Pokédex shows base stats, types and abilities from your active Story version, including pack Pokémon. XD skips edits that require unavailable battle rules.",
-      "In Story editor → Base Pokémon, change base stats, types, abilities, level-up moves, Egg Moves and TM compatibility for a whole species and share them with your version. Pack edits follow the Pokémon when its slot changes. You can restrict TM01–50 to the checked moves even with historical compatibility enabled.",
+      "In Story editor → Base Pokémon, change base stats, types, abilities, level-up moves, Egg Moves and TM compatibility for a whole species and share them with your version. Pack edits follow the Pokémon when its slot changes. Search TMs by number or move name. You can restrict TM01–50 to the checked moves even with historical compatibility enabled.",
       "Turn on Historical TM compatibility under Settings → Gameplay to include moves a Pokémon learned by TM or Move Tutor in other generations.",
       "Choose which generations of items to shuffle into item boxes under Settings → Randomizer.",
       "Turn Show Pokémon types on or off under Settings → Battles for Colosseum and XD.",

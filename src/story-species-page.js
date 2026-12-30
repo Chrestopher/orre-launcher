@@ -66,10 +66,27 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
       ${p.eggs.length ? '' : '<p class="helper">No Egg Moves for this species.</p>'}
       <div class="sp-line">${action('add.eggs','+ Add move',p.eggs.length >= 32)}</div></div>`;
   }
-  let extraOpen = false;
+  let extraOpen = false, tmQuery = '';
+  function searchTms(input) {
+    if (!tmQuery.trim()) extraOpen = Boolean(document.querySelector('[data-sp-extra]')?.open);
+    tmQuery = input.value;
+    input.nextElementSibling.innerHTML = tmResults(effective(selection));
+  }
   function machines(p) {
-    const extra = (later.items || []).filter(item => item.id >= 1200 && item.id < 1334 && item.group === 'machines');
-    const expanded = !extra.length ? '' : `<details class="se-card" data-sp-extra ${extraOpen ? 'open' : ''}>
+    return `<input type="search" class="pokedex-search" data-sp-search placeholder="Search by TM number or move name" aria-label="Search by TM number or move name" value="${escape(tmQuery)}">
+      <div class="sp-tm-results">${tmResults(p)}</div>`;
+  }
+  function tmResults(p) {
+    const q = tmQuery.trim().toLowerCase().replace(/[\s-]+/g, '');
+    const number = q.match(/^(?:tm)?(\d+)$/);
+    const matches = (id, name) => number ? id === Number(number[1])
+      : name.toLowerCase().replace(/[\s-]+/g, '').includes(q);
+    const taught = tm => lookup.moves.get(current()?.tms?.[tm.id] || tm.move)?.name || '—';
+    const regular = data.tms.filter(tm => matches(tm.id, tm.name + ' ' + taught(tm)));
+    const extra = (later.items || []).filter(item => item.id >= 1200 && item.id < 1334 && item.group === 'machines'
+      && matches(item.id - 1200 + 51, item.name));
+    if (q && !regular.length && !extra.length) return '<p role="status" class="helper">No TMs match your search.</p>';
+    const expanded = !extra.length ? '' : `<details class="se-card" data-sp-extra ${q || extraOpen ? 'open' : ''}>
       <summary>TM51–184 · ${p.machines.filter(Boolean).length} overrides</summary>
       <small>Default uses the game's usual learners. These choices only apply when the move is available.</small>
       ${p.machines.some(Boolean) ? action('reset.machines','Reset extra TMs') : ''}
@@ -78,14 +95,15 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
         return `<label class="sp-extra"><span>${escape(item.name)}${item.available ? '' : ' (off)'}</span>
           ${select('machines.'+i, 'TM'+(51+i), p.machines[i], [[0,'Default'],[1,'Allow'],[2,'Block']])}</label>`;
       }).join('')}</div></details>`;
+    if (q && !regular.length) return expanded;
     return `<div class="se-card">${title('TM compatibility','compat',p.compat.filter(Boolean).length + ' / 50')}
       ${edits(selection)?.compat
         ? '<small>Only the checked TMs in TM01–50 can be learned. Reset to use the game’s rules.</small>'
         : later.historicalTms
           ? `<small>Historical compatibility can add moves to this list. Editing it overrides that rule for TM01–50.</small> ${action('use.compat','Use only checked TMs')}`
           : '<small>Choose which TMs this species can learn. Change what they teach in the TMs tab.</small>'}
-      <div class="sp-machines">${data.tms.map(tm => `<label><input type="checkbox" data-sp="compat.${tm.id-1}" ${p.compat[tm.id-1] ? 'checked' : ''}>
-        <b>${tm.name}</b> ${escape(lookup.moves.get(current()?.tms?.[tm.id] || tm.move)?.name || '—')}</label>`).join('')}</div></div>${expanded}`;
+      <div class="sp-machines">${regular.map(tm => `<label><input type="checkbox" data-sp="compat.${tm.id-1}" ${p.compat[tm.id-1] ? 'checked' : ''}>
+        <b>${tm.name}</b> ${escape(taught(tm))}</label>`).join('')}</div></div>${expanded}`;
   }
   function detail() {
     const s = lookup.species.get(selection);
@@ -131,7 +149,7 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     document.querySelector('[data-sp-action="reset"]').disabled = !edits(selection);
   }
   function change(input) {
-    extraOpen = Boolean(document.querySelector('[data-sp-extra]')?.open);
+    if (!tmQuery.trim()) extraOpen = Boolean(document.querySelector('[data-sp-extra]')?.open);
     const path = input.dataset.sp;
     if (!path) return;
     const [field,index,key] = path.split('.');
@@ -195,6 +213,6 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     return [...p.abilities,p.hidden].map((n,slot) => n ? { slot, name: names[n] || 'Ability #' + n, hidden: slot === 2 } : null)
       .filter((a,i,all) => a && (i !== 1 || a.name !== all[0]?.name));
   }
-  return { list, detail, change, stat, click, abilityChoices, count: roster.length, select(id) { selection = id; },
+  return { list, detail, change, stat, click, searchTms, abilityChoices, count: roster.length, select(id) { selection = id; },
     learnset: id => effective(id).learnset };
 }
