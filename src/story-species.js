@@ -57,7 +57,7 @@ function valid(field, value, data, ids, playing) {
     case 'stats': return list(value, 6, n => range(n, 1, 255));
     case 'types': return list(value, 2, typing);
     case 'abilities': return list(value, 2, (n, i) => (i === 1 && n === 0) || ability(n));
-    case 'hidden': return value === 0 || ability(value);
+    case 'hidden': return (!playing || later?.hidden?.on !== false) && (value === 0 || ability(value));
     case 'machines': return list(value, 134, n => range(n, 0, 2));
     case 'compat': return list(value, 50, n => n === 0 || n === 1);
     case 'eggs': return Array.isArray(value) && value.length <= 32 && value.every(move) && unique(value);
