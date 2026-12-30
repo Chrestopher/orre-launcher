@@ -4,9 +4,9 @@
 // line whenever what the player is doing changes (the port's host/presence.c); this turns the latest
 // one into a Discord activity. Image keys are art assets uploaded to the Discord application
 // (Rich Presence > Art Assets), one for each area of Orre.
-const LAUNCHER_URL = 'https://github.com/chasem-dev/colosseum-launcher/releases/latest';
+const LAUNCHER_URL = 'https://github.com/chasem-dev/orre-launcher/releases/latest';
 // Both games share this badge. Their location artwork still comes from each Discord app.
-const LAUNCHER_ICON = 'https://raw.githubusercontent.com/chasem-dev/colosseum-launcher/main/build/icon.png';
+const LAUNCHER_ICON = 'https://raw.githubusercontent.com/chasem-dev/orre-launcher/main/build/icon.png';
 const DISCORD_URL = 'https://discord.gg/pkVwBrSwsZ';
 const PREFIX = '[presence] ';
 const GAME = 'Pokémon Colosseum';

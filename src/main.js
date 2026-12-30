@@ -143,11 +143,7 @@ let updater = null;
 // Before anything reads userData: the single-instance lock is keyed on it too,
 // so each portable folder runs independently of an installed launcher.
 const portableRoot = portable.root();
-if (portableRoot) {
-  fs.mkdirSync(portableRoot, { recursive: true });
-  app.setPath('userData', portableRoot);
-  app.setPath('sessionData', path.join(portableRoot, 'Electron'));
-}
+require('./launcher-paths').configureApp(app, portableRoot);
 // The Pokédex's HD sprites (pokedexList): registered before the app is ready, as Electron requires.
 protocol.registerSchemesAsPrivileged([{ scheme: 'colo-texture', privileges: { standard: true, secure: true } }]);
 const activityLog = createActivityLog();
@@ -5572,7 +5568,8 @@ function state() {
     // The game chosen on the Play page, the others to choose from, and what the chosen one has of the launcher's
     // features; and its release's repositories, for Game source's placeholders.
     currentGame: { ...games.summary(config.game), release: { repository: release.repository, branch: release.branch,
-      decompRepository: release.decompRepository } }, repoReady, portable: Boolean(portableRoot), pathProblem: blockedPath || pathProblem(),
+      decompRepository: release.decompRepository } }, repoReady, portable: Boolean(portableRoot),
+    portableFolder: portableRoot && path.basename(portableRoot), pathProblem: blockedPath || pathProblem(),
     // Where the build tools download: the launcher's data folder, wherever the game is installed.
     toolsFolder: path.dirname(buildTools.rootFor(app.getPath('userData'))),
     romReady: Boolean(config.rom) && !romError, romError,

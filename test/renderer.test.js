@@ -1337,8 +1337,10 @@ test('setup says where the build tools download, which is not the install locati
   const ui = await renderer(fresh);
   assert.equal(ui.elements.get('tool-location-note').textContent,
     `Build tools (a few GB) download to ${folder}, not to the install location.`);
-  const portable = await renderer({ ...fresh, portable: true });
-  assert.match(portable.elements.get('tool-location-note').textContent, /Colosseum-Launcher-Portable folder/);
+  for (const portableFolder of ['Orre-Launcher-Portable', 'Colosseum-Launcher-Portable']) {
+    const portable = await renderer({ ...fresh, portable: true, portableFolder });
+    assert.ok(portable.elements.get('tool-location-note').textContent.includes(`${portableFolder} folder`));
+  }
 });
 
 test('Manage game offers Remove build tools on Windows once the game is built, and nowhere else', async () => {

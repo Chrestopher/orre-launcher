@@ -870,7 +870,7 @@ function showWizardStep(data) {
   $('mac-tools-settings').hidden = data.platform.id !== 'macos';
   // The build tools go to the launcher's data folder, not the install location: say where.
   $('tool-location-note').textContent = data.portable
-    ? 'Setup files and tools download to the Colosseum-Launcher-Portable folder beside the launcher.'
+    ? `Setup files and tools download to the ${data.portableFolder} folder beside the launcher.`
     : needsMacTools ? 'This Mac needs Apple’s tools first. Open Mac setup help to get started.'
       : `Build tools (a few GB) download to ${data.toolsFolder || "the launcher's own folder"}${data.repoReady ? '' : ', not to the install location'}.`;
   if (needsMacTools) {
@@ -1613,7 +1613,7 @@ function renderMacTools(tools) {
 function showPathProblem() {
   const problem = current?.pathProblem;
   if (!problem) return false;
-  const folderName = problem.portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+  const folderName = problem.portable ? `The ${current.portableFolder} folder` : 'The folder holding the setup files';
   const characters = problem.kind === 'characters';
   const listed = characters ? problem.characters.join(' or ') : '';
   $('path-too-long-title').textContent = characters ? `Move the launcher to a folder without ${listed}` : 'Move the launcher to a shorter folder';
@@ -1645,7 +1645,7 @@ function showPathProblem() {
   const place = characters ? `a folder without ${listed} in its path` : 'a shorter folder';
   $('path-steps').replaceChildren(...(problem.portable ? [
     'Close the launcher.',
-    `Move the launcher and its Colosseum-Launcher-Portable folder together to ${characters ? place : 'a short folder'}, such as C:\\Games.`,
+    `Move the launcher and its ${current.portableFolder} folder together to ${characters ? place : 'a short folder'}, such as C:\\Games.`,
     'Open the launcher from there. Your saves, settings and downloads come with it.'
   ] : [`Open Settings and choose ${place} for Setup files, such as C:\\Games.`]).map(text => {
     const item = document.createElement('li');
