@@ -79,7 +79,11 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
           ${select('machines.'+i, 'TM'+(51+i), p.machines[i], [[0,'Default'],[1,'Allow'],[2,'Block']])}</label>`;
       }).join('')}</div></details>`;
     return `<div class="se-card">${title('TM compatibility','compat',p.compat.filter(Boolean).length + ' / 50')}
-      <small>Choose which TMs this species can learn. Change what they teach in the TMs tab.</small>
+      ${edits(selection)?.compat
+        ? '<small>Only the checked TMs in TM01–50 can be learned. Reset to use the game’s rules.</small>'
+        : later.historicalTms
+          ? `<small>Historical compatibility can add moves to this list. Editing it overrides that rule for TM01–50.</small> ${action('use.compat','Use only checked TMs')}`
+          : '<small>Choose which TMs this species can learn. Change what they teach in the TMs tab.</small>'}
       <div class="sp-machines">${data.tms.map(tm => `<label><input type="checkbox" data-sp="compat.${tm.id-1}" ${p.compat[tm.id-1] ? 'checked' : ''}>
         <b>${tm.name}</b> ${escape(lookup.moves.get(current()?.tms?.[tm.id] || tm.move)?.name || '—')}</label>`).join('')}</div></div>${expanded}`;
   }
@@ -98,7 +102,9 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     const version = editable(), book = version.species ||= {};
     const key = editKey(selection);
     const edit = book[key] = edits(selection) || {};
-    if (value === undefined || JSON.stringify(value) === JSON.stringify(base(selection)[field])) delete edit[field];
+    // With historical TMs on, even the unchanged disc list can block extra learners.
+    const pin = field === 'compat' && later.historicalTms;
+    if (value === undefined || (!pin && JSON.stringify(value) === JSON.stringify(base(selection)[field]))) delete edit[field];
     else edit[field] = value;
     if (!Object.keys(edit).some(k => k !== 'pack')) delete book[key];
     else if (lookup.species.get(selection).pack) edit.pack = lookup.species.get(selection).pack;
@@ -154,7 +160,9 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
   function click(button) {
     const [op,field,index] = button.dataset.spAction.split('.');
     if (op === 'tab') { section = Number(field); refresh(); return; }
-    if (op === 'reset') {
+    if (op === 'use' && field === 'compat') {
+      update(field, [...effective(selection).compat]);
+    } else if (op === 'reset') {
       if (field) update(field);
       else { delete current().species[editKey(selection)]; changed(); }
     } else {

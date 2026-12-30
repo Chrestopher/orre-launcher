@@ -253,6 +253,25 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
   }
 });
 
+test('target type badges default to on in both games and can be hidden independently of Quick moves and HD text', () => {
+  assert.equal(port.normalizeSettings({}).targetTypes, true);
+  const saved = port.normalizeSettings({ targetTypes: false });
+  assert.equal(port.normalizeSettings(saved).targetTypes, false);
+  for (const game of ['colosseum', 'xd']) {
+    const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
+    assert.equal(env({}).COLO_TARGET_TYPES, '1');
+    assert.equal(env(saved).COLO_TARGET_TYPES, '0');
+    for (const [hdText, mode] of [['off', '0'], ['upscaled', 'upscaled']]) {
+      const enabled = env({ targetTypes: true, quickMoves: false, hdText });
+      assert.equal(enabled.COLO_TARGET_TYPES, '1');
+      assert.equal(enabled.COLO_HD_TEXT, mode);
+      const disabled = env({ targetTypes: false, hdText });
+      assert.equal(disabled.COLO_TARGET_TYPES, '0');
+      assert.equal(disabled.COLO_HD_TEXT, mode);
+    }
+  }
+});
+
 test('quick moves and quick status effects are on unless turned off, and off leaves them to the game', () => {
   const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port');
   const saved = [process.env.COLO_QUICK_MOVES, process.env.COLO_FAST_STATUS];
@@ -602,8 +621,8 @@ test('nature mints are on unless turned off, in both games, whatever the battle 
   }
 });
 
-test('Infinite TMs, Exp All and the C-Stick as the stick are off unless turned on; XD has the first two', () => {
-  const keys = { infiniteTms: 'COLO_INFINITE_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
+test('Infinite TMs, historical TMs, Exp All and C-Stick movement default off in supported games', () => {
+  const keys = { infiniteTms: 'COLO_INFINITE_TMS', historicalTms: 'COLO_HISTORICAL_TMS', cstickMove: 'COLO_CSTICK_MOVE' };
   const saved = Object.fromEntries([...Object.values(keys), 'COLO_EXP_ALL'].map(key => [key, process.env[key]]));
   for (const key of [...Object.values(keys), 'COLO_EXP_ALL']) delete process.env[key];
   const env = (settings, game) => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', game ? { game } : undefined);
@@ -1124,4 +1143,48 @@ test('XD Shadow damage follows the parent switch without losing the preference',
     assert.equal(port.buildEnvironment(settings, 'disc', '/port').COLO_XD_SHADOW_DAMAGE, xdShadowMoves && xdShadowDamage ? '1' : '0');
     assert.equal(port.buildEnvironment(settings, 'disc', '/port', { game: 'xd' }).COLO_XD_SHADOW_DAMAGE, undefined);
   }
+});
+
+test('XD Shadow animations need a converted pack, the parent switch and Colosseum, independently of damage', () => {
+  const key = 'COLO_XD_SHADOW_ANIMATIONS';
+  for (const xdShadowMoves of [true, false]) for (const xdShadowAnimations of [true, false, undefined]) {
+    for (const xdShadowDamage of [true, false]) {
+      const settings = port.normalizeSettings({ xdShadowMoves, xdShadowAnimations, xdShadowDamage });
+      assert.equal(settings.xdShadowAnimations, Boolean(xdShadowAnimations));
+      const env = (game, shadowAnimations) => port.buildEnvironment(settings, 'disc', '/port', { game, shadowAnimations });
+      assert.equal(env('colosseum', 'effects.bin')[key], xdShadowMoves && xdShadowAnimations ? 'effects.bin' : undefined);
+      assert.equal(env('colosseum', null)[key], undefined);
+      assert.equal(env('xd', 'effects.bin')[key], undefined);
+    }
+  }
+});
+
+test('XD Shadow animations fall back when the disc is missing, wrong or incomplete', t => {
+  const animations = require('../src/xd-shadow-animations');
+  const folder = temporary(t), logs = [];
+  assert.equal(animations.prepare('', folder, note => logs.push(note)), null);
+  assert.equal(animations.prepare(path.join(folder, 'missing.iso'), folder, note => logs.push(note)), null);
+  assert.equal(logs.length, 2);
+  assert.throws(() => animations.pack({ gameId: 'GC6E01' }), /North American/);
+  assert.throws(() => animations.pack({ gameId: 'GXXE01', file: () => Buffer.alloc(0) }), /original disc/);
+  assert.deepEqual(fs.readdirSync(folder), []);
+});
+
+test('the XD disc converts to the 36 aligned WZX entries expected by Colosseum', { skip: !process.env.TEST_XD_DISC }, t => {
+  const animations = require('../src/xd-shadow-animations');
+  const file = animations.prepare(process.env.TEST_XD_DISC, temporary(t), message => assert.fail(message));
+  const data = fs.readFileSync(file);
+  assert.equal(data.toString('ascii', 0, 4), 'XWZ1');
+  assert.equal(data.length, 7422240);
+  let previous = 0;
+  for (let i = 0; i < 36; i++) {
+    const offset = data.readUInt32BE(4 + 4 * i);
+    assert.ok(offset > previous && offset % 32 === 0 && offset + 160 <= data.length);
+    assert.equal(data.readUInt32BE(offset + 104), 2);
+    assert.ok(data.readUInt32BE(offset + 116) > 1);
+    previous = offset;
+  }
+  let hash = 2166136261;
+  for (const byte of data) hash = Math.imul(hash ^ byte, 16777619);
+  assert.equal(hash >>> 0, 0x7e41d5a7);
 });

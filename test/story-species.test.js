@@ -18,6 +18,30 @@ function fields(data, edit) {
   const version = se.normalizeVersion({ species: { 197: edit } }, data);
   return se.compileEdits(data,version);
 }
+test('a Story can pin the disc TM list and reset it to restore historical rules', () => {
+  const data = sample(), original = baseline.compat;
+  data.later.historicalTms = true;
+  data.later.profiles = { 197: baseline };
+  data.species[1].name = 'Umbreon';
+  const current = { species: {} };
+  const source = fs.readFileSync(require.resolve('../src/story-species-page.js'), 'utf8');
+  const document = { getElementById: () => ({ scrollTop: 0, querySelector: () => null }), querySelector: () => null };
+  const editor = require('node:vm').runInNewContext(source.replace('export function', 'function') + '\nspeciesEditor', { document, structuredClone });
+  const panel = editor({ data, lookup: { species: new Map(data.species.map(s => [s.id,s])), moves: new Map() },
+    current: () => current, editable: () => current, changed() {}, renderDetail() {}, sprite: () => '', escape: String });
+  const click = spAction => panel.click({ dataset: { spAction } });
+  click('tab.3');
+  assert.match(panel.detail(), /Use only checked TMs/);
+  click('use.compat');
+  assert.match(se.compileEdits(data, se.normalizeVersion(current, data)).text, /species 197 compat/);
+  const toggle = checked => panel.change({ type: 'checkbox', checked, dataset: { sp: 'compat.16' }, hasAttribute: () => false });
+  toggle(true);
+  toggle(false);
+  assert.deepEqual([...current.species[197].compat], original);
+  click('reset.compat');
+  assert.equal(current.species[197], undefined);
+});
+
 test('a species version survives storage and sharing, using game byte order and full field lengths', () => {
   const d = sample();
   const v = se.normalizeVersion({id:'sample', species:{197:baseline}},d);

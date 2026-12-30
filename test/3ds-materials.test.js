@@ -184,7 +184,7 @@ scope = {'IRKeyframe': lambda **k: K(**k), 'IRMaterialTrack': lambda **k: K(**k)
 exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'), scope)
 smoke = {'fsh': 'FireGeom_lizardonGRE', 'stencil': (1, 120, 2), 'tex_coords': [{'name': 'FireGeomA.tga'}]}
 sparkle = {'fsh': 'FireGeom_pm0872mayu_BillbordGRE', 'stencil': None, 'tex_coords': [{'name': 'FireGeomA.tga'}]}
-sm = lambda name: {'name': name, 'has_color': True, 'triangles': [(0, 1, 2)],
+sm = lambda name: {'name': name, 'has_color': True, 'triangles': [(0, 1, 2)], 'point_indices': [0, 1, 2, 3],
                    'positions': [(1, 2, 3), (4, 5, 6), (7, 8, 9), (0, 0, 0)],
                    'colors': [(0.4, 0.4, 0.4, 0.25), (0.3, 0.3, 0.3, 0.0), (0.3, 0.3, 0.3, 1.0), (1, 1, 1, 1)],
                    'uv0': [(0, 0), (0, 0), (0.75, 0), (0, 0)], 'weights': [[(12, 255.0)]] * 4}
@@ -195,9 +195,9 @@ keys = tracks[0].texture_uv_tracks[0].translation_u
 print(json.dumps({'puffs': [[p[1], p[3], p[4], round(p[5], 1), p[6]] for p in puffs],
                   'keys': [[k.frame, round(k.value, 3)] for k in keys][:10], 'hidden': len(scope['_puffs'](gf, {'A': smoke}, {'firegeoma.tga': {}}, {'Smoke'}))}))
 `));
-  // one puff a point of its triangles (the fourth point is in none), sized by its grey, first picture by its alpha in
+  // one puff per index, including the fourth point outside the triangle, sized by its grey, first picture by its alpha in
   // eighths (or its U where its alpha is whole); Cosmog's sparkles (no stencil) make none; a hidden mesh's none
-  assert.deepEqual(out.puffs, [['Smoke', [1, 2, 3], 12, 20, 2], ['Smoke', [4, 5, 6], 12, 15, 0], ['Smoke', [7, 8, 9], 12, 15, 6]]);
+  assert.deepEqual(out.puffs, [['Smoke', [1, 2, 3], 12, 20, 2], ['Smoke', [4, 5, 6], 12, 15, 0], ['Smoke', [7, 8, 9], 12, 15, 6], ['Smoke', [0, 0, 0], 12, 50, 0]]);
   assert.deepEqual(out.keys, [[0, -0], [4, -0.125], [8, -0.25], [12, -0.375], [16, -0.5], [20, -0.625], [24, -0.75], [28, -0.875], [32, -0], [36, -0.125]]);
   assert.equal(out.hidden, 0);
 });
@@ -327,4 +327,18 @@ print(json.dumps({'attack': {m: [[f, list(o)] for f, o in keys(off)] for m, ((_,
   assert.deepEqual(out.hit, [[0, [0, 0]], [4, [-1, 0]], [5, [0, 0]]]);
   // the blinks move only the layers a face table names
   assert.deepEqual(out.blink, ['eye']);
+});
+
+test('3DS smoke puffs stay round when Torkoal stretches its smoke joints', { skip: !python }, () => {
+  run(`
+import ast, math, mat4
+src = open(sys.argv[1] + '/convert.py', encoding='utf-8').read()
+body = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == '_puff_scale']
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
+for x, y in [(2, 0.5), (0.4, 1.5), (0.06, 0.06)]:
+    skin = mat4.mul(mat4.euler((0.4, 1, 2)), mat4.scaling((x, y, 1)))
+    a, b = _puff_scale(skin)
+    assert math.isclose(x*a, y*b) and math.isclose(a*b, 1)
+assert _puff_scale(mat4.scaling((0, 0, 1))) == (1, 1)
+`);
 });

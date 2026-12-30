@@ -1409,7 +1409,8 @@ def _puffs(gf, gf_mats, tex_dict, skip):
             units = m.get('tex_coords') or []
             if not units or units[0]['name'].lower() not in tex_dict:
                 continue
-            points = sorted({v for tri in sm['triangles'] for v in tri if v < len(sm['positions'])})
+            # FireGeom consumes points, not triangles. Weezing's B1 and B2 have four and five indices.
+            points = sorted({v for v in sm['point_indices'] if v < len(sm['positions'])})
             for v in points:
                 weights = sm['weights'][v] if v < len(sm.get('weights') or []) else []
                 if not weights:
@@ -1420,6 +1421,40 @@ def _puffs(gf, gf_mats, tex_dict, skip):
                 out.append((mi, mesh['name'], sm['name'], tuple(sm['positions'][v]), bone,
                             max(0.05, float(c[0])) * PUFF_SIZE * 100.0, frame))
     return out
+
+
+def _puff_scale(skin):
+    """Billboards retain their world matrix's column lengths. Keep their area but undo the
+    stretch of the smoke joint (almost 4:1 on Torkoal's idle). Leave collapsed puffs hidden."""
+    x, y, _ = mat4.column_lengths(skin)
+    if min(x, y) < 1e-4:
+        return (1.0, 1.0)
+    return (math.sqrt(y / x), math.sqrt(x / y))
+
+
+def _round_puffs(skeleton, order, fields, sampled, motions, timelines, puffs):
+    # The puff's bind world is a translation, so its animated axes are its parent's skinning
+    # matrix columns. Sample once per parent, including neutral keys to reset between motions.
+    parents = {fields[i]['parent_index'] for i in puffs}
+    if not parents:
+        return
+    for idx, timeline in timelines.items():
+        scales = {p: [] for p in parents}
+        for frame in timeline:
+            skin = _posed(skeleton, order, fields, motions[idx], frame)
+            for p in parents:
+                scales[p].append(_puff_scale(skin[p]))
+        for i in puffs:
+            b = fields[i]
+            if any(t.bone_index == i for t in sampled[idx]):
+                continue  # _put_away already hid this puff
+            xy = scales[b['parent_index']]
+            keys = [channel_keys([v[k] * b['scale'][k] for v in xy], 0.001, b['scale'][k], needed=True)
+                    for k in range(2)]
+            sampled[idx].append(IRBoneTrack(
+                bone_name=b['name'], bone_index=i, rotation=[[], [], []], location=[[], [], []],
+                scale=keys + [[]], rest_local_matrix=b['local_matrix'], rest_rotation=b['rotation'],
+                rest_position=b['position'], rest_scale=b['scale'], end_frame=float(len(timeline) - 1)))
 
 
 def _puff_tracks(puff_ids, frames, loop):
@@ -2294,7 +2329,7 @@ def _posed(gf_skel, order, bone_fields, motion, frame):
 
 
 def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_actions, portrait_cache=None,
-               pose=None, faces=(), eyes=None, crop=None, mirror=False, only=None):
+               pose=None, faces=(), eyes=None, crop=None, mirror=False, only=None, body_eye_center=None):
     """The model's body and face pictures (portrait.render), posed as its idle animation's first frame shows it
     (meshes it hides there, such as closed eyes, are left out). Its face is what its Head bone carries.
     `pose`: (battle motion, frame, degrees turned, degrees tilted towards the viewer) to draw it in instead, with the
@@ -2456,6 +2491,9 @@ def _portraits(gf, order, meshes, geometry, bone_fields, parsed_motions, slot_ac
 
     def uvs_of(gi, layer):
         uvs, by = meshes[gi].uv_layers[layer].uvs, slid.get((geometry[gi][2]['id'], layer))
+        if body_eye_center is not None and by is not None:
+            # Reflect the open half of Crabrawler’s idle eye and its iris masks across the tile center.
+            uvs = [(body_eye_center + abs(u - body_eye_center), v) for u, v in uvs]
         return [(u - by[0], v - by[1]) for u, v in uvs] if by and any(by) else uvs
 
     parts = []
@@ -2512,7 +2550,9 @@ def _menu_pictures(draw, posed, portrait_cache, log):
             body, face = draw(pose=posed['face'], crop=posed['crop'], mirror=posed['mirror'], eyes=posed['eyes'],
                               only='face' if posed['body'] else None)
             if posed['body']:
-                body = draw(pose=posed['body'], eyes=posed['eyes'], only='body')[0]
+                center = posed.get('body_eye_center')
+                body = draw(pose=posed['body'], eyes=(0, 0) if center is not None else posed['eyes'],
+                            only='body', body_eye_center=center)[0]
             return {'body': body, 'face': face}
         except Exception as error:
             log('  posed portraits: %s' % error)
@@ -3291,6 +3331,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             if st:
                 core_colours[st[1]] += cols
         puff_ids = []
+        puff_start = len(bone_fields)
         for k, (mi, mn, mat_name, point, bone, size, first) in enumerate(_puffs(gf, gf_mats, tex_dict, always_hidden)):
             parent = orig_to_pos.get(bone)
             if parent is None:
@@ -3335,6 +3376,7 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             gf['skeleton'], order, bone_fields, unique_names, parsed_motions, used_indices, geometry, hideable,
             hit_motion=hit if hit == HIT_MOTION else None
         )
+        _round_puffs(gf['skeleton'], order, bone_fields, sampled, parsed_motions, timelines, range(puff_start, len(bone_fields)))
         for mot_idx in used_indices:   # (the puffs swell and fade on through every motion)
             mat_tracks[mot_idx] = list(mat_tracks.get(mot_idx, [])) + _puff_tracks(puff_ids, lengths[mot_idx],
                                                                                     mot_idx in IDLE_SLOTS)
