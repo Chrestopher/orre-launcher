@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="build/icon.svg" width="112" height="112" alt="">
-</p>
-
-<h1 align="center">Orre Launcher</h1>
+<h1 align="center">
+  <a href="docs/brand/"><img src="docs/brand/banner.png" width="100%" alt="Orre Launcher"></a>
+</h1>
 
 <p align="center"><strong>Pokémon Colosseum + XD</strong></p>
 
@@ -10,7 +8,7 @@
   <a href="https://github.com/chasem-dev/colosseum-launcher/releases/latest"><img src="docs/download-button.svg" width="248" height="60" alt="Download Orre Launcher from the latest release"></a>&nbsp;&nbsp;<a href="https://discord.gg/pkVwBrSwsZ"><img src="docs/discord-button.svg" width="248" height="60" alt="Join the Pokémon Colosseum Port Discord server"></a>
 </p>
 
-<img width="1512" height="943" alt="image" src="https://github.com/user-attachments/assets/a513d488-33c6-4249-9792-5fb9c79a0b1b" />
+<img src="docs/launcher.png" alt="Orre Launcher with Pokémon Colosseum ready to play and Pokémon XD available on the right">
 
 
 Orre Launcher (formerly Colosseum Launcher) sets up and plays the native PC port of Pokémon Colosseum, and of Pokémon XD: Gale of Darkness, on **Windows, macOS, and Linux**. The launcher guides you through setup, downloads the tools it needs, and gives you one big **Play** button when you're ready.
