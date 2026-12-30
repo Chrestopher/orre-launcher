@@ -364,3 +364,21 @@ print(json.dumps(out))
     alpha_test_threshold_0: 7, alpha_test_threshold_1: 7, alpha_test_op: 0, depth_compare: 3, no_depth_update: true });
   assert.equal(result[1].effect, 'cut');
 });
+
+test('Torkoal’s eight binary smoke masks soften independently and fade as they age', { skip: !python }, () => {
+  const values = JSON.parse(run(`
+import ast, json, math
+tree = ast.parse(open(sys.argv[1] + '/convert.py', encoding='utf-8').read())
+body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_smoke_sheet']
+exec(compile(ast.Module(body=body, type_ignores=[]), 'convert.py', 'exec'))
+tex = dict(width=256, height=32, rgba_flipped=bytes([255,0,0,255]) * (256 * 32))
+row = _smoke_sheet(tex)['rgba_flipped'][16*256*4:17*256*4:4]
+assert all(row[x] == row[x+31] == 0 for x in range(0, 256, 32))
+assert 0 < row[6] < row[16] < 255
+assert tex['rgba_flipped'][0] == 255
+print(json.dumps(list(row[16::32])))
+`));
+  assert.equal(values.length, 8);
+  assert.ok(values[3] > values[0] && values[7] < values[0]);
+  assert.deepEqual(values.slice(3), values.slice(3).sort((a, b) => b - a));
+});

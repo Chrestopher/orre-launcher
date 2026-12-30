@@ -828,6 +828,24 @@ def _enclosing_cores(gf, gf_mats, fire):
     return out
 
 
+def _smoke_sheet(tex):
+    # Eight binary silhouettes. Feather each one separately so that the
+    # adjacent frames never bleed into each other as the sheet scrolls.
+    w, h = tex['width'], tex['height']
+    cell = w // 8
+    if not cell or w % 8:
+        return tex
+    pixels = bytearray(tex['rgba_flipped'])
+    for y in range(h):
+        for x in range(w):
+            frame, u = divmod(x, cell)
+            r = math.hypot((u + 0.5) / cell - 0.5, (y + 0.5) / h - 0.5)
+            fade = (0.47, 0.62, 0.76, 0.85, 0.78, 0.58, 0.34, 0.14)[frame]
+            i = (y * w + x) * 4
+            pixels[i] = round(pixels[i] * fade * max(0.0, 1 - (r / 0.48) ** 2))
+    return dict(tex, rgba_flipped=pixels)
+
+
 def _alpha_image(tex, images, max_size):
     """The texture's red as the alpha of a white image (a flame's core is cut out by its textures' red)."""
     key = tex['name'].lower() + '#red'
@@ -1462,7 +1480,7 @@ def _puff_blending(mat, national):
     mat.is_translucent = True
     mat.no_depth_update = True
     if national == 324:
-        # Torkoal's sheet carries the fade in red, mapped to alpha by _alpha_image.
+        # _alpha_image maps the softened sheet's red channel to alpha.
         # The flame cutout treats every nonzero texel as solid. Other sheets (notably
         # Gastly's very faint gas) still need that cutout to remain visible.
         mat.fragment_blending = _drawn_as(OutputBlendEffect.ALPHA_BLEND, BlendFactor.SRC_ALPHA,
@@ -3135,6 +3153,12 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
         _window_cores(gf, gf_mats)
     tex_dict = _decode_texture_pack(tex_blobs)
 
+    if national == 324:
+        key = 'pm0324_00_firegeom.tga'
+        sheet = tex_dict.get(key)
+        if sheet:
+            tex_dict[key] = _smoke_sheet(sheet)
+
     if reuse:
         order = reuse['order']
         orig_to_pos = reuse['orig_to_pos']
@@ -3268,7 +3292,13 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
                             mu, mv = raw_mask_uv[vi] if vi < len(raw_mask_uv) else (0.0, 0.0)
                             mask_uvs.append(_apply_uv_transform(mu, mv, mask[0]))
                         if glow:
-                            colours.append(glow[vi])
+                            colour = glow[vi]
+                            if national == 324 and sm['name'] == 'FireCoreA':
+                                # The plume rises from the shell at 32 cm. Fade the solid cone
+                                # before it fans out at 55 cm, leaving the animated puffs above.
+                                alpha = min(0.58, max(0.0, (55 - sm['positions'][vi][1]) / 35))
+                                colour = (*colour[:3], alpha)
+                            colours.append(colour)
                         if core_mask:
                             core_mask_uvs.append(_apply_uv_transform(u, v, core_mask[0]))
                 if not faces:
@@ -3413,6 +3443,9 @@ def build(model_data, tex_blobs, battle_blobs, name, max_texture=256, log=print,
             # (one colour on every point: the add-on writes none such as point colours, so the material carries it)
             ir_mat.color_source = ColorSource.MATERIAL
             ir_mat.diffuse_color = tuple(fields['color_layers'][0].colors[0])
+            _puff_blending(ir_mat, national)
+        elif national == 324 and mat_name == 'FireCoreA':
+            ir_mat.alpha_source = ColorSource.VERTEX
             _puff_blending(ir_mat, national)
         meshes.append(IRMesh(material=ir_mat, **fields))
 
