@@ -103,10 +103,13 @@ function create(campaign, personalKey) {
     // Do not inherit unrelated project paths from the process environment.
     for (const key of ['ORRE_XD', 'ORRE_COLOSSEUM', 'ORRE_ULTRA', 'LEGACY_COLO', 'LEGACY_3DS', 'BASH_ENV', 'ENV', 'CDPATH',
       'PYTHONPATH', 'PYTHONHOME', 'NODE_OPTIONS', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_OBJECT_DIRECTORY',
-      'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_REPLACE_REF_BASE', 'ORRE_ENGINE_REPO', 'ORRE_TREE', 'ORRE_VENV', 'XD_DECOMP']) delete env[key];
+      'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_REPLACE_REF_BASE', 'ORRE_ENGINE_REPO', 'ORRE_TREE', 'ORRE_VENV', 'XD_DECOMP', 'LEGACY_MAC_LIB']) delete env[key];
     if (selected.colosseum) env.ORRE_COLOSSEUM = native(selected.colosseum.file);
     if (selected.xd) env.ORRE_XD = native(selected.xd.file);
     env.ORRE_PROFILE = native(paths.profile);
+    // The Mac linker can select the managed libc++ next to the PNG libraries.
+    // Pass its directory through bash and set dyld's search path only at game launch.
+    if (!building && isShadow && platform === 'darwin') env.LEGACY_MAC_LIB = path.join(paths.tools, 'env', 'lib');
     if (building) {
       if (selected.ultra) env.ORRE_ULTRA = native(selected.ultra.file);
       env.ORRE_DEPS = native(paths.deps);

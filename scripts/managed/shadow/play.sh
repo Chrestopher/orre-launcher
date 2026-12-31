@@ -23,4 +23,8 @@ if [[ -n $LEGACY_WIN ]]; then pack_sep=';'; fi
 export SMS_TEXTURE_PACKS="$(winpath "$game/rider")${pack_sep}$(winpath "$game/agate/stone")${pack_sep}$(winpath "$game/oasis/stone")${pack_sep}$(winpath "$game/renewal")"
 export SMS_GX_SCALE=${SMS_GX_SCALE:-2} SMS_MSAA=${SMS_MSAA:-2} SMS_ANISO=16
 cd "$game"
+# The signed preview can depend on @rpath/libc++.1.dylib from the build tools.
+if [[ -n ${LEGACY_MAC_LIB:-} ]]; then
+    export DYLD_LIBRARY_PATH="$LEGACY_MAC_LIB${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
 exec "./$exe" "$disc"
