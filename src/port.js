@@ -136,6 +136,11 @@ function numberSetting(value, fallback, lo, hi) {
   return Number.isFinite(number) ? Math.min(hi, Math.max(lo, Math.round(number))) : fallback;
 }
 function choiceSetting(value, choices, fallback) { return choices.includes(value) ? value : fallback; }
+// The old switch showed names when enabled. Preserve both saved positions.
+function targetTypeSetting(value) {
+  if (typeof value === 'boolean') return value ? 'labels' : 'off';
+  return choiceSetting(value, ['labels', 'icons', 'off'], 'labels');
+}
 // The shiny odds the Gameplay list offers, 1 in each: the games' own first.
 const SHINY_ODDS = [8192, 4096, 1365, 512, 128, 32];
 // Prize money and Poké Coupons (host/rewards.c): what a battle's prize and the coupons the game gives are multiplied by.
@@ -221,7 +226,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     battleSpeed: battleSpeedSetting(input.battleSpeed),
     // In battle, Z (R1 or RB on other controllers) opens the moves and A, B, X or Y uses one at once; on unless turned off.
     quickMoves: input.quickMoves !== false,
-    targetTypes: input.targetTypes !== false,
+    targetTypes: targetTypeSetting(input.targetTypes),
     // Status conditions and stat changes show over the move that caused them, and the battle moves on; on unless turned off.
     quickStatus: input.quickStatus !== false,
     // How Quick moves shows each move's button (src/prompts.js): as the controller or keyboard in use (auto), or one style.
@@ -316,6 +321,7 @@ function normalizeSettings(input = {}, platform = process.platform, arch = gameA
     // The game's language: English, or a language pack's code (language-packs.js).
     language: languagePacks.normalizeLanguage(input.language),
     pronouns: choiceSetting(input.pronouns, ['he', 'she', 'they'], 'he'),
+    switchHidapi: platform === 'darwin' && input.switchHidapi === true,
     // Controllers keep playing while another window has focus; off unless chosen.
     backgroundInput: Boolean(input.backgroundInput),
     // Each controller its own player (Battle Mode), or every controller player 1.
@@ -559,6 +565,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   spread = false, fullBand = false, itemBoxes = false, game = games.DEFAULT } = {}) {
   if (!root) throw new Error('The port folder is required to configure texture packs.');
   const env = {
+    ...(settings.switchHidapi ? { SDL_JOYSTICK_HIDAPI_SWITCH: '1' } : {}),
     // The game never takes typed text, but SDL starts text input with its window, and on a Steam Deck
     // that opens Steam's on-screen keyboard over the game. A player's own setting stands.
     SDL_ENABLE_SCREEN_KEYBOARD: '0',
@@ -656,7 +663,7 @@ function buildEnvironment(settings, disc, root, { shadowAnimations = null, custo
   if (settings.skipBattleAnimations) env.COLO_BATTLE_SPEED = 'skip';
   else if (settings.battleSpeed !== 1) env.COLO_BATTLE_SPEED = String(settings.battleSpeed);
   if (settings.quickMoves) env.COLO_QUICK_MOVES = '1';
-  env.COLO_TARGET_TYPES = settings.targetTypes === false ? '0' : '1';
+  env.COLO_TARGET_TYPES = { icons: 'icons', labels: '1', off: '0' }[targetTypeSetting(settings.targetTypes)];
   if (settings.quickStatus) env.COLO_FAST_STATUS = '1';
   // The pictures themselves are the launcher's (main.js: SMS_BUTTON_PROMPT_DIR).
   env.SMS_BUTTON_PROMPTS = prompts.normalizeStyle(settings.buttonPrompts);
@@ -704,9 +711,10 @@ function longPathProblem(root, { platform = process.platform, portable = false,
   const limit = Math.min(...[[root, WINDOWS_GAME_PATH_LIMIT], [msys, WINDOWS_MSYS2_PATH_LIMIT]]
     .filter(([file]) => file && inside(file)).map(([file, most]) => most - (file.length - folder.length)));
   if (folder.length <= limit) return null;
-  const name = portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+  const portableName = portable && path.win32.basename(folder);
+  const name = portable ? `The ${portableName} folder` : 'The folder holding the setup files';
   const fix = portable
-    ? 'Move the launcher and its Colosseum-Launcher-Portable folder together to a short folder such as C:\\Games, and open it from there.'
+    ? `Move the launcher and its ${portableName} folder together to a short folder such as C:\\Games, and open it from there.`
     : 'Choose a shorter folder for Setup files in Settings, such as C:\\Games.';
   return { folder, length: folder.length, limit, deepest: WINDOWS_MAX_PATH - limit, portable,
     message: `${name}'s path is ${folder.length} characters long, more than the ${limit} Windows can build ` +
@@ -729,12 +737,13 @@ function pathCharacterProblem(root, { platform = process.platform, portable = fa
   const characters = [...new Set(root.match(WINDOWS_BUILD_UNSAFE) || [])];
   if (!characters.length) return null;
   // The game folder below the chosen one can have the character in its own name.
+  const portableName = portable && path.win32.basename(folder || path.win32.dirname(root));
   if (!folder || !characters.some(character => folder.includes(character))) folder = root;
   const listed = characters.join(' or ');
   const name = folder === root ? 'The game folder'
-    : portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+    : portable ? `The ${portableName} folder` : 'The folder holding the setup files';
   const fix = portable
-    ? `Move the launcher and its Colosseum-Launcher-Portable folder together to a folder without ${listed} in its path, such as C:\\Games, and open it from there.`
+    ? `Move the launcher and its ${portableName} folder together to a folder without ${listed} in its path, such as C:\\Games, and open it from there.`
     : `Choose a folder without ${listed} in its path for Setup files in Settings, such as C:\\Games.`;
   return { kind: 'characters', folder, characters, portable, name,
     message: `${name}'s path has ${listed} in it, so the build would fail: Windows' command prompt reads ` +
@@ -755,12 +764,13 @@ function nonAsciiPathProblem(root, { platform = process.platform, portable = fal
   folder = path.win32.dirname(root) } = {}) {
   if (platform !== 'win32' || !root || !root.match(NON_ASCII) || linksFromGameFolder(root)) return null;
   const characters = [...new Set(root.match(NON_ASCII))];
+  const portableName = portable && path.win32.basename(folder || path.win32.dirname(root));
   if (!folder || !characters.some(character => folder.includes(character))) folder = root;
   const listed = characters.join(' or ');
   const name = folder === root ? 'The game folder'
-    : portable ? 'The Colosseum-Launcher-Portable folder' : 'The folder holding the setup files';
+    : portable ? `The ${portableName} folder` : 'The folder holding the setup files';
   const fix = portable
-    ? `Move the launcher and its Colosseum-Launcher-Portable folder together to a folder whose path has only plain letters (A to Z), digits and spaces, such as C:\\Games, and open it from there.`
+    ? `Move the launcher and its ${portableName} folder together to a folder whose path has only plain letters (A to Z), digits and spaces, such as C:\\Games, and open it from there.`
     : 'Choose a folder whose path has only plain letters (A to Z), digits and spaces for Setup files in Settings, such as C:\\Games.';
   return { kind: 'non-ascii', folder, characters, portable, name,
     message: `${name}'s path has ${listed} in it, and this version of the game can't be built there on Windows: ` +

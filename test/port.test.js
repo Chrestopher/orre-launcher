@@ -253,21 +253,20 @@ test('shiny odds are the games\' own 1 in 8192 unless chosen, in both games', ()
   }
 });
 
-test('target type badges default to on in both games and can be hidden independently of Quick moves and HD text', () => {
-  assert.equal(port.normalizeSettings({}).targetTypes, true);
-  const saved = port.normalizeSettings({ targetTypes: false });
-  assert.equal(port.normalizeSettings(saved).targetTypes, false);
-  for (const game of ['colosseum', 'xd']) {
-    const env = settings => port.buildEnvironment(port.normalizeSettings(settings), 'disc', '/port', { game });
-    assert.equal(env({}).COLO_TARGET_TYPES, '1');
-    assert.equal(env(saved).COLO_TARGET_TYPES, '0');
-    for (const [hdText, mode] of [['off', '0'], ['upscaled', 'upscaled']]) {
-      const enabled = env({ targetTypes: true, quickMoves: false, hdText });
-      assert.equal(enabled.COLO_TARGET_TYPES, '1');
-      assert.equal(enabled.COLO_HD_TEXT, mode);
-      const disabled = env({ targetTypes: false, hdText });
-      assert.equal(disabled.COLO_TARGET_TYPES, '0');
-      assert.equal(disabled.COLO_HD_TEXT, mode);
+test('target types keep old switch choices and support icons, names and off in both games', () => {
+  for (const [input, saved, mode] of [
+    [undefined, 'labels', '1'], ['invalid', 'labels', '1'], [true, 'labels', '1'], [false, 'off', '0'],
+    ['icons', 'icons', 'icons'], ['labels', 'labels', '1'], ['off', 'off', '0']
+  ]) {
+    const settings = port.normalizeSettings({ targetTypes: input, quickMoves: false });
+    assert.equal(settings.targetTypes, saved);
+    assert.equal(port.normalizeSettings(settings).targetTypes, saved);
+    for (const game of ['colosseum', 'xd']) {
+      for (const [hdText, font] of [['on', undefined], ['off', '0'], ['upscaled', 'upscaled']]) {
+        const env = port.buildEnvironment({ ...settings, hdText }, 'disc', '/port', { game });
+        assert.equal(env.COLO_TARGET_TYPES, mode);
+        assert.equal(env.COLO_HD_TEXT, font);
+      }
     }
   }
 });
@@ -952,7 +951,8 @@ test('a Windows folder too deep to build in is found before the build, with what
   assert.equal(problem.folder, folder);
   assert.ok(problem.length > problem.limit);
   assert.match(problem.message, /C:\\Games/);
-  const portable = port.longPathProblem(`${folder}\\game`, { platform: 'win32', folder, portable: true });
+  const usb = path.win32.join(folder, 'Colosseum-Launcher-Portable');
+  const portable = port.longPathProblem(usb + '\\game', { platform: 'win32', folder: usb, portable: true });
   assert.match(portable.message, /Colosseum-Launcher-Portable/);
 });
 
@@ -1187,4 +1187,22 @@ test('the XD disc converts to the 36 aligned WZX entries expected by Colosseum',
   let hash = 2166136261;
   for (const byte of data) hash = Math.imul(hash ^ byte, 16777619);
   assert.equal(hash >>> 0, 0x7e41d5a7);
+});
+
+test('Switch HIDAPI is opt-in on macOS and respects an explicit SDL override', t => {
+  const key = 'SDL_JOYSTICK_HIDAPI_SWITCH';
+  const original = process.env[key];
+  t.after(() => {
+    if (original === undefined) delete process.env[key];
+    else process.env[key] = original;
+  });
+  delete process.env[key];
+  const driver = (platform, switchHidapi) => port.buildEnvironment(
+    port.normalizeSettings({ switchHidapi }, platform), 'disc', '/port')[key];
+  assert.equal(driver('darwin'), undefined);
+  assert.equal(driver('darwin', true), '1');
+  assert.equal(driver('linux', true), undefined);
+  assert.equal(driver('win32', true), undefined);
+  process.env[key] = '0';
+  assert.equal(driver('darwin', true), '0');
 });

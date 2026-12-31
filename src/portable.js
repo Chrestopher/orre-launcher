@@ -2,17 +2,20 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const channels = require('./update-channel');
+const { profile } = require('./launcher-paths');
 const { baseVersion, compareVersions } = require('./changelog');
 
 // The Windows portable build keeps everything in this folder beside its .exe.
-const FOLDER = 'Colosseum-Launcher-Portable';
+const FOLDER = 'Orre-Launcher-Portable';
+const OLD_FOLDER = 'Colosseum-Launcher-Portable';
 const PATH_KEYS = ['repo', 'rom', 'pbrDisc', 'usumRom', 'installRoot', 'saveDirectory'];
 
 // electron-builder's portable stub runs the app from a temporary copy and
 // passes the folder the .exe was opened from.
 function root(env = process.env, platform = process.platform) {
   const directory = env.PORTABLE_EXECUTABLE_DIR;
-  return platform === 'win32' && directory ? path.join(directory, FOLDER) : null;
+  return platform === 'win32' && directory ? profile(directory, FOLDER, OLD_FOLDER) : null;
 }
 
 function inside(base, file) {
@@ -24,6 +27,13 @@ function mapPaths(saved, convert) {
   if (!saved || typeof saved !== 'object') return saved;
   const mapped = { ...saved };
   for (const key of PATH_KEYS) if (typeof mapped[key] === 'string' && mapped[key]) mapped[key] = convert(mapped[key]);
+  if (mapped.legacyFiles && typeof mapped.legacyFiles === 'object')
+    mapped.legacyFiles = Object.fromEntries(Object.entries(mapped.legacyFiles).map(([key, value]) =>
+      [key, typeof value === 'string' && value ? convert(value) : value]));
+  if (mapped.expandedFiles && typeof mapped.expandedFiles === 'object')
+    mapped.expandedFiles = Object.fromEntries(Object.entries(mapped.expandedFiles).map(([id, files]) =>
+      [id, Object.fromEntries(Object.entries(files || {}).map(([key, file]) =>
+        [key, typeof file === 'string' && file ? convert(file) : file]))]));
   if (mapped.previousInstall) mapped.previousInstall = mapPaths(mapped.previousInstall, convert);
   // Each other game's own folder, disc and earlier version (games.js).
   if (mapped.games && typeof mapped.games === 'object')
@@ -56,7 +66,8 @@ function resolvedPaths(saved, base) {
 function relocated(file, base) {
   if (!base || typeof file !== 'string' || !(path.isAbsolute(file) || path.win32.isAbsolute(file)) || fs.existsSync(file)) return file;
   const parts = file.split(/[\\/]+/);
-  const index = parts.map(part => part.toLowerCase()).lastIndexOf(FOLDER.toLowerCase());
+  const index = parts.findLastIndex(part =>
+    part.toLowerCase() === FOLDER.toLowerCase() || part.toLowerCase() === OLD_FOLDER.toLowerCase());
   if (index < 0) return file;
   const moved = path.join(base, ...parts.slice(index + 1));
   return fs.existsSync(moved) ? moved : file;
@@ -75,6 +86,27 @@ function findDisc(base, validate) {
     }
   }
   return null;
+}
+
+// Portable previews follow the same Windows feed as the installed launcher.
+// Read only the version. The browser link always goes to the known channel.
+function releasesPage(current) {
+  const preview = channels.previewBuild(current);
+  return 'https://github.com/' + channels.REPOSITORY + '/releases/' + (preview ? 'tag/' + preview.channel : 'latest');
+}
+
+async function checkUpdate(current, fetch) {
+  const preview = channels.previewBuild(current);
+  const url = preview ? channels.feedFor(preview.channel).url + '/latest.yml'
+    : 'https://api.github.com/repos/' + channels.REPOSITORY + '/releases/latest';
+  const response = await fetch(url, { cache: 'no-cache', credentials: 'omit', signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  if (!preview) return updateNotice(current, (await response.json()).tag_name);
+  const version = /^version: *([^\s]+)\s*$/m.exec(await response.text())?.[1];
+  const next = channels.previewBuild(version);
+  if (!next || next.channel !== preview.channel) throw new Error('Unexpected launcher preview version.');
+  if (next.run <= preview.run) return { state: 'current', message: 'Portable launcher is up to date.' };
+  return { state: 'available', latest: version, message: `Launcher ${version} is available. Choose Update ready to download it.` };
 }
 
 // A portable launcher never updates itself (the updater would swap it for the
@@ -118,4 +150,4 @@ function copyFolder(from, to) {
   }
 }
 
-module.exports = { FOLDER, root, inside, storedPaths, resolvedPaths, relocated, findDisc, updateNotice, copyScripts };
+module.exports = { FOLDER, root, inside, storedPaths, resolvedPaths, relocated, findDisc, updateNotice, releasesPage, checkUpdate, copyScripts };

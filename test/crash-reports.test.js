@@ -32,7 +32,7 @@ test('reports are looked for where the game writes them', () => {
 test('the portable launcher looks in its own folder, where its game writes them', () => {
   const env = { LOCALAPPDATA: 'C:\\Users\\Ash\\AppData\\Local', PORTABLE_EXECUTABLE_DIR: 'D:\\Games' };
   assert.equal(crashReports.directory({ platform: 'win32', env }),
-    'D:\\Games\\Colosseum-Launcher-Portable\\cache\\colo-port\\crashes');
+    'D:\\Games\\Orre-Launcher-Portable\\cache\\colo-port\\crashes');
   // The same folder the game is told about, whatever it is.
   const game = { ...env, ...saves.gameDataEnvironment(env, 'win32') };
   assert.equal(crashReports.directory({ platform: 'win32', env }), path.win32.join(game.LOCALAPPDATA, 'colo-port', 'crashes'));
@@ -67,4 +67,16 @@ test('a report is read as it is, and a huge file is cut short', t => {
   const root = folder(t);
   assert.equal(crashReports.read(report(root, 'crash-1.log', 1000, 'floor 12\n')), 'floor 12\n');
   assert.match(crashReports.read(report(root, 'crash-2.log', 2000, 'x'.repeat(2 * 1024 * 1024))), /\[cut short\]\n$/);
+});
+
+test('a recovered hang written last does not hide the crash from the same game', t => {
+  const root = folder(t);
+  const since = 5000000;
+  report(root, 'crash-old.log', since - 1000);
+  const hang = report(root, 'crash-20261230-222724-hang.log', since + 600000);
+  assert.equal(crashReports.newestSince(root, since).file, hang, 'no crash since launch');
+  const crash = report(root, 'crash-20261230-223617.log', since + 599990);
+  assert.equal(crashReports.newestSince(root, since).file, crash);
+  report(root, path.basename(crash), since + 600000);
+  assert.equal(crashReports.list(root)[0].file, crash, 'prefer a crash on equal timestamps');
 });
