@@ -219,3 +219,36 @@ test('the bundled SDK starts Shadow Legacy with XD and its existing profile', { 
     require('node:child_process').execFileSync(command, args, { ...options, encoding: 'utf8' }));
   assert.deepEqual(result.trimEnd().split('\n'), [config.rom, config.games.colosseum.rom, path.join(paths.profile, 'data')]);
 });
+
+test('Shadow Legacy finds the managed Mac runtime even on an existing build', { skip: process.platform === 'win32' }, t => {
+  const { home, config, paths, write } = fixture(t);
+  const selected = legacy.status(paths, config).files;
+  const base = { ...process.env, LEGACY_MAC_LIB: '/unrelated' };
+  delete base.DYLD_LIBRARY_PATH;
+  const lib = path.join(paths.tools, 'env', 'lib');
+  const env = legacy.environment(paths, selected, false, 'darwin', base);
+  assert.equal(env.LEGACY_MAC_LIB, lib);
+  assert.equal(env.DYLD_LIBRARY_PATH, undefined);
+  assert.equal(legacy.environment(paths, selected, true, 'darwin', base).LEGACY_MAC_LIB, undefined);
+  assert.equal(legacy.environment(paths, selected, false, 'linux', base).LEGACY_MAC_LIB, undefined);
+
+  const exe = path.join(paths.root, 'preview', 'shadow-legacy-xd');
+  const { execFileSync } = require('node:child_process');
+  if (process.platform === 'darwin') {
+    // Give a real Mach-O executable the same missing @rpath dependency as the reported build.
+    fs.mkdirSync(lib, { recursive: true });
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    const dylib = path.join(lib, 'liborretest.dylib');
+    const src = write(path.join(home, 'lib.c'), 'int ready(void) { return 1; }');
+    const main = write(path.join(home, 'main.c'), '#include <stdio.h>\nint ready(void); int main(void) { if (ready()) puts("ready"); }');
+    execFileSync('/usr/bin/clang', ['-dynamiclib', src, '-install_name', '@rpath/liborretest.dylib', '-o', dylib]);
+    execFileSync('/usr/bin/clang', [main, dylib, '-o', exe]);
+  } else {
+    write(exe, '#!/bin/sh\n[ "$DYLD_LIBRARY_PATH" = "$LEGACY_MAC_LIB:/existing" ] && echo ready\n');
+    fs.chmodSync(exe, 0o755);
+    env.DYLD_LIBRARY_PATH = '/existing';
+  }
+  const result = legacy.script(paths.root, env, 'play', (command, args, options) =>
+    execFileSync(command, args, { ...options, encoding: 'utf8' }), 'darwin');
+  assert.equal(result.trim(), 'ready');
+});
