@@ -1046,7 +1046,7 @@ function mirror(trainer, partner, k) {
 
 // What it knows at `level` from leveling up: its last four moves learned by then
 function levelUpMoves(speciesId, level) {
-  const learned = (speciesPanel.learnset(speciesId) || lookup.species.get(speciesId)?.learnset || []).filter(([at]) => at <= level).map(([, move]) => move);
+  const learned = speciesPanel.learnset(speciesId).filter(([at]) => at <= level).map(([, move]) => move);
   const moves = [...new Set(learned.reverse())].slice(0, 4).reverse();
   while (moves.length < 4) moves.push(0);
   return moves;

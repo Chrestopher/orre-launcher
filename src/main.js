@@ -4815,7 +4815,7 @@ function onlineFeatures(root, id = config.game) {
         storyEdits: bytes.includes('story edits: '), storyLater: bytes.includes('story edits: shadows and later species'),
         // The extra battle and field edits and the prices the editor gives items.
         storyExtras: bytes.includes('story edits: encounters:'),
-        storySpecies: bytes.includes('story edits: species overrides:'), storyPrices: bytes.includes('story edits: prices'), storyHidden: bytes.includes('story edits: hidden abilities'),
+        storySpecies: bytes.includes('story edits: species overrides: individual TMs'), storyPrices: bytes.includes('story edits: prices'), storyHidden: bytes.includes('story edits: hidden abilities'),
         // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
         storyTeams: bytes.includes('story teams: '),
         // the nature mints (host/mints.c, both games)

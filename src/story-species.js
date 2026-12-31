@@ -59,7 +59,7 @@ function valid(field, value, data, ids, playing) {
     case 'abilities': return list(value, 2, (n, i) => (i === 1 && n === 0) || ability(n));
     case 'hidden': return (!playing || later?.hidden?.on !== false) && (value === 0 || ability(value));
     case 'machines': return list(value, 134, n => range(n, 0, 2));
-    case 'compat': return list(value, 50, n => n === 0 || n === 1);
+    case 'regular': return list(value, 50, n => range(n, 0, 2));
     case 'eggs': return Array.isArray(value) && value.length <= 32 && value.every(move) && unique(value);
     case 'learnset': return Array.isArray(value) && value.length > 0 && value.length <= 60 &&
       value.every(e => Array.isArray(e) && e.length === 2 && range(e[0], 1, 100) && move(e[1])) && unique(value);
@@ -67,7 +67,7 @@ function valid(field, value, data, ids, playing) {
   }
 }
 
-const sizes = { stats: 12, types: 2, abilities: 2, hidden: 1, compat: 50, machines: 134, learnset: 240, eggs: 64 };
+const sizes = { stats: 12, types: 2, abilities: 2, hidden: 1, regular: 50, machines: 134, learnset: 240, eggs: 64 };
 function normalize(input, data, ids) {
   const out = {};
   for (const [key, edit] of Object.entries(input || {})) {
@@ -82,6 +82,10 @@ function normalize(input, data, ids) {
     const fields = {};
     for (const f of Object.keys(sizes)) if (Object.hasOwn(edit, f) && valid(f, edit[f], data, ids, false))
       fields[f] = f === 'learnset' ? [...edit[f]].sort((a, b) => a[0] - b[0]) : edit[f];
+    // Legacy versions stored an explicit yes/no for every TM01–50. There is
+    // no record of which boxes were touched. Preserve that exact list.
+    if (!fields.regular && list(edit.compat, 50, n => n === 0 || n === 1))
+      fields.regular = edit.compat.map(flag => flag ? 1 : 2);
     if (Object.keys(fields).length) {
       if (pack) fields.pack = pack;
       out[pack ? 'pack:' + pack : key] = fields;

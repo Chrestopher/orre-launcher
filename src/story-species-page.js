@@ -104,9 +104,10 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
   function tmResults(p) {
     const q = tmQuery.trim().toLowerCase().replace(/[\s-]+/g, '');
     const number = q.match(/^(?:tm)?(\d+)$/);
-    const edit = edits(selection), flags = edit?.compat || regularDefaults();
+    const edit = edits(selection), flags = regularDefaults();
+    edit?.regular?.forEach((choice, i) => { if (choice) flags[i] = choice === 1; });
     const rows = data.tms.map(tm => ({ id: tm.id, name: taught(tm)?.name || '—', off: taught(tm)?.available === false,
-      field: 'compat.' + (tm.id - 1), checked: flags[tm.id - 1] }));
+      field: 'regular.' + (tm.id - 1), checked: flags[tm.id - 1] }));
     for (const item of extra) {
       const i = item.id - 1200, choice = p.machines[i];
       rows.push({ id: 51 + i, name: item.moveName, off: !item.available, field: 'machines.' + i,
@@ -116,7 +117,7 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
       : ('tm' + String(row.id).padStart(2, '0') + row.name).toLowerCase().replace(/[\s-]+/g, '').includes(q));
     if (!matches.length) return '<p role="status" class="helper">No TMs match your search.</p>';
     return `<div class="se-card"><div class="sp-title"><h3>TM Learning</h3><small>${rows.filter(row => row.checked).length} / ${rows.length}</small>
-      ${edit?.compat || edit?.machines ? action('reset.tms','Reset') : ''}</div>
+      ${edit?.regular || edit?.machines ? action('reset.tms','Reset') : ''}</div>
       <div class="sp-machines">${matches.map(row => `<label><input type="checkbox" data-sp="${row.field}" ${row.checked ? 'checked' : ''}>
         <b>TM${String(row.id).padStart(2, '0')}</b> ${escape(row.name)}${row.off ? ' (off)' : ''}</label>`).join('')}</div></div>`;
   }
@@ -135,7 +136,7 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     const version = editable(), book = version.species ||= {};
     const key = editKey(selection);
     const edit = book[key] = edits(selection) || {};
-    const defaults = field === 'compat' ? regularDefaults() : base(selection)[field];
+    const defaults = field === 'regular' ? Array(50).fill(0) : base(selection)[field];
     if (value === undefined || JSON.stringify(value) === JSON.stringify(defaults)) delete edit[field];
     else edit[field] = value;
     if (!Object.keys(edit).some(k => k !== 'pack')) delete book[key];
@@ -168,11 +169,12 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     const [field,index,key] = path.split('.');
     const p = effective(selection);
     let value = structuredClone(p[field]), n = input.type === 'checkbox' ? Number(input.checked) : Number(input.value);
-    if (field === 'compat' && !edits(selection)?.compat) value = regularDefaults();
-    if (field === 'machines') {
-      const item = extra.find(item => item.id === 1200 + Number(index));
-      // Keep unedited entries on the game default so changing settings still works.
-      n = Boolean(n) === learns(item.national) ? 0 : n ? 1 : 2;
+    if (field === 'regular' || field === 'machines') {
+      // 0 follows the current game settings, 1 allows, 2 blocks.
+      const learned = field === 'regular' ? regularDefaults()[index]
+        : learns(extra.find(item => item.id === 1200 + Number(index)).national);
+      value ??= Array(50).fill(0);
+      n = Boolean(n) === Boolean(learned) ? 0 : n ? 1 : 2;
     }
     if (input.type === 'number') n = Math.min(Number(input.max),Math.max(1,Math.round(n || 1)));
     if (field === 'stats') { input.value = n; stat(input); return; }
@@ -200,7 +202,7 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     if (op === 'reset') {
       if (field === 'tms') {
         const edit = edits(selection);
-        delete edit.compat;
+        delete edit.regular;
         update('machines');
       } else if (field) update(field);
       else { delete current().species[editKey(selection)]; changed(); }
@@ -229,11 +231,30 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
   }
   function abilityChoices(id) {
     const edit = edits(id);
-    if (!edit?.abilities && edit?.hidden === undefined) return null;
-    const p = effective(id);
-    return [...p.abilities,p.hidden].map((n,slot) => n ? { slot, name: names[n] || 'Ability #' + n, hidden: slot === 2 } : null)
+    if (!edit || later.speciesEdits === false) return null;
+    // The game accepts the two regular slots together, and the hidden slot
+    // independently. Keep disabled choices in the species editor only.
+    const regular = edit.abilities?.every(n => !n || active.has(n));
+    const hidden = edit.hidden !== undefined && later.hidden?.on !== false && (!edit.hidden || active.has(edit.hidden));
+    if (!regular && !hidden) return null;
+    const original = base(id);
+    if (!original) return null;
+    const slots = regular ? edit.abilities : original.abilities;
+    const hiddenSlot = later.hidden?.on === false ? 0 : hidden ? edit.hidden : original.hidden;
+    return [...slots, hiddenSlot].map((n,slot) => n ? { slot, name: names[n] || 'Ability #' + n, hidden: slot === 2 } : null)
       .filter((a,i,all) => a && (i !== 1 || a.name !== all[0]?.name));
   }
-  return { list, detail, change, stat, click, searchTms, abilityChoices, count: roster.length, select(id) { selection = id; },
-    learnset: id => effective(id).learnset };
+  function learnset(id) {
+    // The compiler skips an entire learnset if any of its moves is off.
+    // Select the playable list before picking a trainer's last four moves.
+    const rows = edits(id)?.learnset;
+    const playable = ([, move]) => {
+      const entry = lookup.moves.get(move);
+      return entry && !entry.shadow && entry.available !== false;
+    };
+    if (later.speciesEdits !== false && rows?.every(playable)) return rows;
+    return (base(id)?.learnset || lookup.species.get(id)?.learnset || []).filter(playable);
+  }
+  return { list, detail, change, stat, click, searchTms, abilityChoices, learnset, count: roster.length,
+    select(id) { selection = id; } };
 }
