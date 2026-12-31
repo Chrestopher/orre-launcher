@@ -19,6 +19,7 @@ test('Classics keeps the two discs in place and enlarges only the selected disc'
   assert.equal(get('game-colosseum').inert, false);
   assert.equal(get('game-xd').inert, false);
   assert.equal(get('game-legacy').inert, true);
+  assert.equal(get('github-open').inert, true);
   assert.equal(get('classics')['aria-pressed'], 'true');
   assert.equal(get('game-next').hidden, false);
   assert.deepEqual(moves.filter(m => m.id.startsWith('disc-')).map(m => m.id), ['disc-colosseum', 'disc-xd']);
@@ -26,6 +27,8 @@ test('Classics keeps the two discs in place and enlarges only the selected disc'
   assert.equal(get('game-colosseum').inert, true);
   assert.equal(get('game-xd').inert, true);
   assert.equal(get('game-legacy').inert, false);
+  assert.equal(get('github-open').inert, false);
+  assert.deepEqual(moves.find(m => m.id === 'github-open').frames, shelfPath(true));
   assert.equal(get('game-next').hidden, true);
   assert.equal(get('expanded')['aria-pressed'], 'true');
 });
@@ -80,6 +83,7 @@ test('reduced motion cancels an unfinished switch and leaves only the selected g
   select('legacy', true);
   select('colosseum', false);
   assert.ok(moves.every(move => move.cancelled));
+  assert.equal(get('github-open').inert, true);
   for (const id of ids) {
     assert.equal(get('game-art-' + id).classList.selected, id === 'colosseum');
     assert.equal(get('game-mark-' + id).classList.selected, id === 'colosseum');

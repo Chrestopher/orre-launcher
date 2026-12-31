@@ -1285,7 +1285,6 @@ function renderGame(data) {
   for (const id of GAME_IDS) $(`game-${id}`).disabled = locked;
   $('game-prev').disabled = $('game-next').disabled = locked;
   $('collections').hidden = false;
-  $('github-open').hidden = !legacySelected;
   $('github-open').disabled = locked;
   $('game-prev').hidden = $('game-next').hidden = legacySelected && data.shadowLegacy.projects.length < 2;
   $('classics').disabled = $('expanded').disabled = locked;

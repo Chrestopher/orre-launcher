@@ -43,6 +43,8 @@
       $('classics').setAttribute('aria-pressed', String(!expanded));
       $('expanded').setAttribute('aria-pressed', String(expanded));
       $('game-prev').hidden = $('game-next').hidden = expanded;
+      // The GitHub disc opens a dialog and never becomes the selected game.
+      $('github-open').inert = !expanded;
       for (const name of ids) {
         const tab = $('game-' + name), active = name === id;
         tab.inert = (name === 'legacy') !== expanded;
@@ -51,6 +53,7 @@
         $('game-mark-' + name).classList.toggle('selected', active);
       }
       if (!tween) return;
+      if (switching) animate($('github-open'), shelfPath(expanded));
       const newDisc = $('disc-' + id).getBoundingClientRect();
       const title = $('game-titles').getBoundingClientRect();
       for (const name of ids) {

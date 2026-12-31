@@ -85,7 +85,7 @@ Windows portable previews follow their own pull request or Beta channel. Choose 
 
 ### Try an adventure from GitHub
 
-In **Play → Orre Expanded**, choose **Add from GitHub**. Paste the public repository URL, such as `https://github.com/chasem-dev/orre-launcher-sdk` for the starter project, then select **Check**. The launcher reads the SDK manifest without downloading or running the game. Check the author, engine, version and commit, then choose an available channel.
+In **Play → Orre Expanded**, select the **Add from GitHub** disc beside your adventure. If no adventures are available, opening Orre Expanded takes you directly to the repository dialog. Paste the public repository URL, such as `https://github.com/chasem-dev/orre-launcher-sdk` for the starter project, then select **Check**. The launcher reads the SDK manifest without downloading or running the game. Check the author, engine, version and commit, then choose an available channel.
 
 Unofficial adventures run native code with your permissions. Only add a repository if you trust the author and future updates. Confirm your choice and select **Add adventure**. Choose **Set up** on its shelf to build it. Private repositories, individual files, forks without a compatible manifest and custom build commands are unsupported.
 

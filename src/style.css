@@ -129,7 +129,7 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .game-art-side { opacity: 0; }
 .game-art-side.selected { opacity: 1; z-index: 1; }
 .game-art-scene { background: var(--painting) center / cover; }
-#expanded-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#expanded-name { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #expanded-mark { overflow-wrap: anywhere; }
 #scene-legacy { background-position: center 12%; }
 .game-art::after { content: ''; z-index: 2; background: linear-gradient(0deg, #090819ee, #0c0c2588 35%, #0d092633 68%, transparent); }
@@ -216,8 +216,9 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .game-arrow:hover:not(:disabled) { background: #ffffff36; }
 .game-tab { position: absolute; left: 50%; translate: -50% 0; width: var(--step); height: 100%; display: flex; align-items: center;
   flex-direction: column; gap: 14px; background: none; border: none; padding: 0; color: white; text-shadow: 0 2px 5px #090619; }
-#game-colosseum { transform: translateX(-50%); }
-#game-xd { transform: translateX(50%); }
+#game-colosseum, #game-legacy { transform: translateX(-50%); }
+#game-xd, #github-open { transform: translateX(50%); }
+.game-picker:has(#game-legacy:not([inert])) { --step: max(150px, calc(var(--disc) + 32px)); }
 .game-tab[inert] { visibility: hidden; }
 #game-legacy[aria-pressed="true"] { color: #ddc8ff; filter: drop-shadow(0 0 9px #c79dff50); }
 #game-legacy .game-disc::before { border-color: #ddc8ff; box-shadow: 0 0 15px #c79dff60; }
@@ -286,10 +287,23 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 #adventure-updates .binding-modes { flex: none; margin: 0; }
 #adventure-updates button:disabled { opacity: .5; }
 @media (max-width: 460px) { #adventure-updates { flex-wrap: wrap; } }
-#github-open { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 11px auto 0; padding: 6px 13px;
-  border: 1px solid #e0ccff69; border-radius: 18px; background: #180f30a8; color: #f5edff; font-size: 12px; }
-#github-open:hover:enabled { background: #3c245e; border-color: #ddc8ff; }
+#github-open { color: #ede7ff; }
+#github-open .game-disc { transform: translateY(11%) scale(.78); }
+#github-open .disc-print {
+  background: radial-gradient(circle, transparent 44%, #e3d6ff35 45%, transparent 46%),
+    conic-gradient(from 20deg, #2d244f, #7060a6 15%, #282242 30%, #443574 48%, #7b6cae 63%, #262144 78%, #2d244f);
+  box-shadow: inset 0 0 0 2px #221b40, inset 0 0 0 4px #d3c4ff5e;
+}
 #github-open svg, .github-identity svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+#github-open .disc-print svg { position: absolute; width: 25%; height: 25%; top: 12%; left: 37.5%; }
+#github-open .disc-print strong { position: absolute; top: 62%; left: 0; width: 100%; font-size: calc(var(--disc) * .145); letter-spacing: -.04em; }
+.disc-add { position: absolute; display: grid; place-items: center; bottom: 1%; right: 1%; width: 30%; aspect-ratio: 1;
+  color: #23183f; background: #e3d6ff; border: 2px solid #281c45; border-radius: 50%; box-shadow: 0 2px 8px #08052088; }
+#github-open .disc-add svg { width: 88%; height: 88%; stroke-width: 2.4; }
+#github-open:is(:hover:enabled, :focus-visible) .game-disc { transform: translateY(6%) scale(.88); }
+@media (prefers-reduced-motion: no-preference) {
+  #github-open .game-disc { transition: transform .18s ease; }
+}
 #github-adventure { width: min(566px, calc(100% - 36px)); }
 #github-adventure .modal-body { padding: 22px 24px; font-size: 14px; }
 #github-adventure label[for] { display: block; font-weight: 700; }

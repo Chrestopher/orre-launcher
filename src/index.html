@@ -80,9 +80,6 @@
           <div class="launch-primary"><button id="play" class="play">Continue</button><button id="play-more" class="play-more" popovertarget="play-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More ways to play" title="More ways to play" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"/></svg></button>
             <button id="legacy-manage" aria-label="Game files and rebuild" title="Game files &amp; rebuild" aria-haspopup="dialog" aria-controls="legacy-setup" hidden>•••</button>
           </div>
-          <button id="github-open" aria-haspopup="dialog" aria-controls="github-adventure" hidden>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>Add from GitHub
-          </button>
           <button id="play-source" class="play-source" title="Change it under Settings → Manage game → Game source" hidden><span class="play-source-dot" aria-hidden="true"></span><strong>Custom Game Source</strong><span id="play-source-detail"></span></button><p id="play-more-hint" class="play-more-hint" hidden></p><div id="play-menu" class="play-menu" popover role="menu" aria-label="Ways to play"><button id="menu-default" class="play-menu-item" role="menuitem" data-kind="update"><svg viewBox="0 0 20 20" aria-hidden="true" class="for-update"><path d="M15.5 8.5A6 6 0 0 0 4.6 6.2M4.5 3v3.4h3.4M4.5 11.5a6 6 0 0 0 10.9 2.3M15.5 17v-3.4h-3.4"/></svg><svg viewBox="0 0 20 20" aria-hidden="true" class="for-play"><path d="M6.5 4.5v11l9-5.5z"/></svg><svg viewBox="0 0 20 20" aria-hidden="true" class="for-hd"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><path d="M6 8v4M9 8v4M6 10h3M11.5 8v4h1.3a2 2 0 0 0 0-4z"/></svg><span><strong id="menu-default-label">Update &amp; play</strong><small id="menu-default-detail"></small></span><em>Default</em></button><button id="menu-update-play" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 8.5A6 6 0 0 0 4.6 6.2M4.5 3v3.4h3.4M4.5 11.5a6 6 0 0 0 10.9 2.3M15.5 17v-3.4h-3.4"/></svg><span><strong>Update &amp; play</strong><small id="menu-update-play-detail"></small></span></button><button id="menu-update-only" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.5M6 8.8l4 4 4-4M4 16.5h12"/></svg><span><strong id="menu-update-only-label">Update only</strong><small id="menu-update-only-detail"></small></span></button><button id="menu-play-now" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg><span><strong>Play now</strong><small id="menu-play-now-detail"></small></span></button>
             <button id="menu-app" class="play-menu-item" role="menuitem" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/></svg>
@@ -103,6 +100,16 @@
           <button id="game-legacy" class="game-tab" data-game="legacy" inert aria-pressed="false" aria-label="Orre Expanded">
             <span id="disc-legacy" class="game-disc" aria-hidden="true"><span class="disc-face"><span class="disc-print" id="disc-print-legacy"><img id="disc-logo-legacy" alt="" hidden></span></span></span>
             <span class="disc-name" id="expanded-name"></span>
+          </button>
+          <button id="github-open" class="game-tab" inert aria-haspopup="dialog" aria-controls="github-adventure">
+            <span class="game-disc" aria-hidden="true">
+              <span class="disc-face"><span class="disc-print">
+                <svg viewBox="0 0 24 24"><path d="M6 8v8m12-8c0 7-12 2-12 8"/><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="19" r="3"/></svg>
+                <strong>GitHub</strong>
+              </span></span>
+              <span class="disc-add"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg></span>
+            </span>
+            <span class="disc-name">Add from GitHub</span>
           </button>
           <button id="game-next" class="game-arrow" aria-label="Next game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
         </div>

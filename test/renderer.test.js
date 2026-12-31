@@ -2478,6 +2478,24 @@ test('Orre Expanded shows the adventure channel and only offers available builds
   assert.ok(el('legacy-setup').open);
 });
 
+test('the Add from GitHub disc keeps the adventure selected and locks during a task', async () => {
+  const data = expandedUpdate();
+  const ui = await renderer(data);
+  const el = id => ui.elements.get(id);
+  assert.equal(el('github-open').inert, false);
+  assert.equal(el('game-next').hidden, true);
+  await ui.click('github-open');
+  assert.equal(el('github-adventure').open, true);
+  el('github-adventure').close();
+  assert.equal(el('game-legacy')['aria-pressed'], 'true');
+  assert.equal(ui.calls.some(call => call[0] === 'selectGame'), false);
+  data.active = { label: 'Build game', startedAt: Date.now() };
+  await ui.refresh();
+  assert.equal(el('github-open').disabled, true);
+  await ui.click('github-open');
+  assert.equal(el('github-adventure').open, false);
+});
+
 test('GitHub adventures require an explicit opt-in for the displayed preview and can be removed', async () => {
   const data = state();
   data.shadowLegacy = null;
