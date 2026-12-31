@@ -66,9 +66,34 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
       ${p.eggs.length ? '' : '<p class="helper">No Egg Moves for this species.</p>'}
       <div class="sp-line">${action('add.eggs','+ Add move',p.eggs.length >= 32)}</div></div>`;
   }
-  let extraOpen = false, tmQuery = '';
+  let tmQuery = '';
+  const extra = (later.items || []).filter(item => item.id >= 1200 && item.id < 1334 && item.group === 'machines');
+  const taught = tm => lookup.moves.get(current()?.tms?.[tm.id] || tm.move);
+  function learns(move) {
+    const species = lookup.species.get(selection);
+    let n = species.national;
+    if (!n || n > 807) return false;
+    if (later.historicalTms) {
+      // Form indices in host/tms.c use Colosseum row numbers.
+      const id = data.game === 'xd' && selection >= 415 ? selection - 2 : selection;
+      if (id >= 748 && id <= 791) n = 808 + id - 748;
+      if (id >= 878 && id <= 887) n = 852 + id - 878;
+    }
+    return Boolean(later.tmLearners?.[move]?.[n >>> 5] & (1 << (n & 31)));
+  }
+  function regularDefaults() {
+    const flags = [...base(selection).compat];
+    if (!later.historicalTms || lookup.species.get(selection).pack) return flags;
+    for (const tm of data.tms) {
+      // When an assigned move is off, the game retains the disc assignment.
+      const move = taught(tm)?.available === false ? tm.move : current()?.tms?.[tm.id] || tm.move;
+      const offset = data.game === 'xd' ? 20 : 3;
+      if (move >= 355 && (move < 355 + offset || (data.game !== 'xd' && move >= 800 && move <= 817))) continue;
+      if (learns(move < 355 ? move : move - offset)) flags[tm.id - 1] = 1;
+    }
+    return flags;
+  }
   function searchTms(input) {
-    if (!tmQuery.trim()) extraOpen = Boolean(document.querySelector('[data-sp-extra]')?.open);
     tmQuery = input.value;
     input.nextElementSibling.innerHTML = tmResults(effective(selection));
   }
@@ -79,31 +104,21 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
   function tmResults(p) {
     const q = tmQuery.trim().toLowerCase().replace(/[\s-]+/g, '');
     const number = q.match(/^(?:tm)?(\d+)$/);
-    const matches = (id, name) => number ? id === Number(number[1])
-      : name.toLowerCase().replace(/[\s-]+/g, '').includes(q);
-    const taught = tm => lookup.moves.get(current()?.tms?.[tm.id] || tm.move)?.name || '—';
-    const regular = data.tms.filter(tm => matches(tm.id, tm.name + ' ' + taught(tm)));
-    const extra = (later.items || []).filter(item => item.id >= 1200 && item.id < 1334 && item.group === 'machines'
-      && matches(item.id - 1200 + 51, item.name));
-    if (q && !regular.length && !extra.length) return '<p role="status" class="helper">No TMs match your search.</p>';
-    const expanded = !extra.length ? '' : `<details class="se-card" data-sp-extra ${q || extraOpen ? 'open' : ''}>
-      <summary>TM51–184 · ${p.machines.filter(Boolean).length} overrides</summary>
-      <small>Default uses the game's usual learners. These choices only apply when the move is available.</small>
-      ${p.machines.some(Boolean) ? action('reset.machines','Reset extra TMs') : ''}
-      <div class="sp-machines">${extra.map(item => {
-        const i = item.id - 1200;
-        return `<label class="sp-extra"><span>${escape(item.name)}${item.available ? '' : ' (off)'}</span>
-          ${select('machines.'+i, 'TM'+(51+i), p.machines[i], [[0,'Default'],[1,'Allow'],[2,'Block']])}</label>`;
-      }).join('')}</div></details>`;
-    if (q && !regular.length) return expanded;
-    return `<div class="se-card">${title('TM compatibility','compat',p.compat.filter(Boolean).length + ' / 50')}
-      ${edits(selection)?.compat
-        ? '<small>Only the checked TMs in TM01–50 can be learned. Reset to use the game’s rules.</small>'
-        : later.historicalTms
-          ? `<small>Historical compatibility can add moves to this list. Editing it overrides that rule for TM01–50.</small> ${action('use.compat','Use only checked TMs')}`
-          : '<small>Choose which TMs this species can learn. Change what they teach in the TMs tab.</small>'}
-      <div class="sp-machines">${regular.map(tm => `<label><input type="checkbox" data-sp="compat.${tm.id-1}" ${p.compat[tm.id-1] ? 'checked' : ''}>
-        <b>${tm.name}</b> ${escape(taught(tm))}</label>`).join('')}</div></div>${expanded}`;
+    const edit = edits(selection), flags = edit?.compat || regularDefaults();
+    const rows = data.tms.map(tm => ({ id: tm.id, name: taught(tm)?.name || '—', off: taught(tm)?.available === false,
+      field: 'compat.' + (tm.id - 1), checked: flags[tm.id - 1] }));
+    for (const item of extra) {
+      const i = item.id - 1200, choice = p.machines[i];
+      rows.push({ id: 51 + i, name: item.moveName, off: !item.available, field: 'machines.' + i,
+        checked: choice ? choice === 1 : learns(item.national) });
+    }
+    const matches = rows.filter(row => number ? row.id === Number(number[1])
+      : ('tm' + String(row.id).padStart(2, '0') + row.name).toLowerCase().replace(/[\s-]+/g, '').includes(q));
+    if (!matches.length) return '<p role="status" class="helper">No TMs match your search.</p>';
+    return `<div class="se-card"><div class="sp-title"><h3>TM Learning</h3><small>${rows.filter(row => row.checked).length} / ${rows.length}</small>
+      ${edit?.compat || edit?.machines ? action('reset.tms','Reset') : ''}</div>
+      <div class="sp-machines">${matches.map(row => `<label><input type="checkbox" data-sp="${row.field}" ${row.checked ? 'checked' : ''}>
+        <b>TM${String(row.id).padStart(2, '0')}</b> ${escape(row.name)}${row.off ? ' (off)' : ''}</label>`).join('')}</div></div>`;
   }
   function detail() {
     const s = lookup.species.get(selection);
@@ -120,9 +135,8 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     const version = editable(), book = version.species ||= {};
     const key = editKey(selection);
     const edit = book[key] = edits(selection) || {};
-    // With historical TMs on, even the unchanged disc list can block extra learners.
-    const pin = field === 'compat' && later.historicalTms;
-    if (value === undefined || (!pin && JSON.stringify(value) === JSON.stringify(base(selection)[field]))) delete edit[field];
+    const defaults = field === 'compat' ? regularDefaults() : base(selection)[field];
+    if (value === undefined || JSON.stringify(value) === JSON.stringify(defaults)) delete edit[field];
     else edit[field] = value;
     if (!Object.keys(edit).some(k => k !== 'pack')) delete book[key];
     else if (lookup.species.get(selection).pack) edit.pack = lookup.species.get(selection).pack;
@@ -149,12 +163,17 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
     document.querySelector('[data-sp-action="reset"]').disabled = !edits(selection);
   }
   function change(input) {
-    if (!tmQuery.trim()) extraOpen = Boolean(document.querySelector('[data-sp-extra]')?.open);
     const path = input.dataset.sp;
     if (!path) return;
     const [field,index,key] = path.split('.');
     const p = effective(selection);
     let value = structuredClone(p[field]), n = input.type === 'checkbox' ? Number(input.checked) : Number(input.value);
+    if (field === 'compat' && !edits(selection)?.compat) value = regularDefaults();
+    if (field === 'machines') {
+      const item = extra.find(item => item.id === 1200 + Number(index));
+      // Keep unedited entries on the game default so changing settings still works.
+      n = Boolean(n) === learns(item.national) ? 0 : n ? 1 : 2;
+    }
     if (input.type === 'number') n = Math.min(Number(input.max),Math.max(1,Math.round(n || 1)));
     if (field === 'stats') { input.value = n; stat(input); return; }
     if (!Number.isInteger(n) || (input.hasAttribute('data-species-move') && !n)) { refresh(); return; }
@@ -178,10 +197,12 @@ export function speciesEditor({ data, lookup, current, editable, changed, render
   function click(button) {
     const [op,field,index] = button.dataset.spAction.split('.');
     if (op === 'tab') { section = Number(field); refresh(); return; }
-    if (op === 'use' && field === 'compat') {
-      update(field, [...effective(selection).compat]);
-    } else if (op === 'reset') {
-      if (field) update(field);
+    if (op === 'reset') {
+      if (field === 'tms') {
+        const edit = edits(selection);
+        delete edit.compat;
+        update('machines');
+      } else if (field) update(field);
       else { delete current().species[editKey(selection)]; changed(); }
     } else {
       const rows = structuredClone(effective(selection)[field]);

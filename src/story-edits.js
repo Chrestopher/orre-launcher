@@ -35,24 +35,14 @@ const NATURES = ['Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty', 'Bold', 'Doci
   'Serious', 'Jolly', 'Naive', 'Modest', 'Mild', 'Quiet', 'Bashful', 'Rash', 'Calm', 'Gentle', 'Sassy', 'Careful', 'Quirky'];
 // The game's permanent TM51–184 assignments (host/tm_items.inc), in National move
 // numbers. The Bag IDs start at 1200 in both games, independent of the eight HM slots.
-const CORNER_MOVES = [
-  355, 411, 412, 206, 362, 374, 451, 203, 406, 409, 261, 318, 373, 153, 421, 371,
-  278, 416, 397, 148, 444, 419, 86, 360, 14, 446, 244, 445, 399, 157, 404, 214,
-  363, 398, 138, 447, 207, 365, 369, 164, 430, 433, 468, 473, 474, 477, 479, 482,
-  488, 490, 496, 497, 502, 503, 507, 510, 511, 512, 514, 521, 522, 523, 524, 525,
-  526, 528, 249, 555, 611, 267, 612, 605, 590, 141, 693, 684, 694, 19, 57, 127,
-  29, 270, 100, 69, 492, 9, 161, 7, 8, 200, 120, 583, 276, 72, 6, 529,
-  224, 5, 13, 18, 25, 32, 34, 36, 38, 61, 55, 66, 68, 99, 82, 90,
-  102, 117, 118, 121, 129, 130, 135, 143, 149, 223, 174, 205, 192, 230, 173, 196,
-  225, 189, 111, 197, 210, 171
-];
+const tmTables = require('./generations/story-tms.json');
 function cornerItems(data, laterMoves, supported) {
   const moves = new Map([...data.moves, ...laterMoves].map(move => [move.id, move]));
   const first = data.items.find(item => item.id === 289);
-  const machines = CORNER_MOVES.map((national, i) => {
+  const machines = tmTables.extra.map(([national, label], i) => {
     const id = national < 355 ? national : national + (data.game === 'xd' ? 20 : 3);
     const move = moves.get(id);
-    return { id: 1200 + i, name: `TM${51 + i}${move ? ' · ' + move.name : ''}`, group: 'machines', bagOnly: true,
+    return { id: 1200 + i, national, moveName: move?.name || label, name: `TM${51 + i}${move ? ' · ' + move.name : ''}`, group: 'machines', bagOnly: true,
       price: first?.price ?? 3000, coupons: first?.coupons ?? 0, available: supported && Boolean(move) && move.available !== false };
   });
   // Bag item IDs differ from the ball byte stored on a caught Pokémon.
@@ -649,8 +639,30 @@ function trainerModels(disc, game) {
 }
 
 // What the renderer shows: everything but the raw rows and where the models are
-function view(data) {
+// Mirror colo_gamecorner_generations and colo_tm_generation_learns. The
+// renderer looks up moves as they change, without rewriting the disc profiles.
+function tmLearners(later, run) {
+  if (later.historicalTms) return tmTables.history;
+  let available = 7;
+  for (const s of later.species || []) {
+    if (!s.generation || !s.available || !s.national) continue;
+    available |= s.national <= 386 ? 0 : s.national <= 493 ? 8 : s.national <= 649 ? 16 : s.national <= 721 ? 32 : s.national <= 807 ? 64 : 0;
+  }
+  const active = available & (run ? run.generations : ~3);
+  const learners = {};
+  for (const [gen, table] of Object.entries(tmTables.generations)) {
+    if (!(active & (1 << (gen - 1)))) continue;
+    for (const [move, bits] of Object.entries(table)) {
+      const row = (learners[move] ??= []);
+      bits.forEach((word, i) => { row[i] |= word; });
+    }
+  }
+  return learners;
+}
+
+function view(data, run) {
   const { raw, trainerModels: _models, ...rest } = data;
+  if (data.later) rest.later = { ...data.later, tmLearners: tmLearners(data.later, run) };
   return rest;
 }
 

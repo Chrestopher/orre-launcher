@@ -6398,7 +6398,8 @@ function registerHandlers() {
     // A nested pokemon.json or the save's registry can change without touching
     // the packs root. Reuse the preview only within this editor session.
     storyLaterMade = null;
-    return { ...storyEditorState(), data: storyEdits.view(storyDiscData()) };
+    const editor = storyEditorState();
+    return { ...editor, data: storyEdits.view(storyDiscData(), editor.teams.run) };
   });
   // A trainer's battle model by its number (story-edits.js trainerModels), for the portrait on its card; null for none
   ipcMain.handle('story-trainer-model', (_event, model) => {

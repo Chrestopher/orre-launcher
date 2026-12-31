@@ -18,9 +18,10 @@ function fields(data, edit) {
   const version = se.normalizeVersion({ species: { 197: edit } }, data);
   return se.compileEdits(data,version);
 }
-function tmEditor(data, current) {
-  data.later.historicalTms = true;
-  data.later.profiles = { 197: baseline };
+function tmEditor(data, current, run) {
+  data = se.view(data, run);
+  data.species[1].national ??= 197;
+  data.later.profiles = { 197: { ...baseline, machines: Array(134).fill(0) } };
   data.species[1].name = 'Umbreon';
   const source = fs.readFileSync(require.resolve('../src/story-species-page.js'), 'utf8');
   const document = { getElementById: () => ({ scrollTop: 0, querySelector: () => null }), querySelector: () => null };
@@ -36,7 +37,7 @@ test('TM search follows edited moves, expands extra matches and preserves checkb
   const data = sample(), current = { species: {}, tms: { 17: 247 } };
   data.tms = [{ id: 17, name: 'TM17', move: 33 }, { id: 24, name: 'TM24', move: 33 }];
   data.moves = [{ id: 33, name: 'Tackle' }, { id: 247, name: 'Shadow Ball' }];
-  data.later.items = [{ id: 1200, group: 'machines', name: 'TM51 · Roost', available: true }];
+  data.later.items = [{ id: 1200, group: 'machines', name: 'TM51 · Roost', moveName: 'Roost', national: 355, available: true }];
   const { panel } = tmEditor(data, current);
   const search = value => {
     const nextElementSibling = {};
@@ -45,7 +46,7 @@ test('TM search follows edited moves, expands extra matches and preserves checkb
   };
   assert.match(search('shadowball'), /TM17/);
   assert.doesNotMatch(search('Tackle'), /TM17/);
-  assert.match(search('tm 051'), /data-sp-extra open/);
+  assert.match(search('tm 051'), /TM51<\/b> Roost/);
   assert.doesNotMatch(search('ROOST'), /TM24/);
   assert.match(search('999'), /No TMs match/);
   assert.deepEqual(current.species, {});
@@ -55,21 +56,72 @@ test('TM search follows edited moves, expands extra matches and preserves checkb
   const all = search('');
   assert.match(all, /compat.16" checked/);
   assert.match(all, /compat.23" checked/);
-  assert.doesNotMatch(all, /data-sp-extra open/);
+  assert.match(all, /TM51<\/b> Roost/);
 });
 
-test('a Story can pin the disc TM list and reset it to restore historical rules', () => {
-  const data = sample(), original = baseline.compat, current = { species: {} };
+test('TM Learning starts from game flags and keeps other moves when editing either range', () => {
+  const data = sample(), current = { species: {} };
+  data.tms = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, move: i === 16 ? 182 : 33 }));
+  data.later.items = se.cornerItems(data, [], true);
+  data.later.historicalTms = true;
   const { panel, click } = tmEditor(data, current);
-  assert.match(panel.detail(), /Use only checked TMs/);
-  click('use.compat');
-  assert.match(se.compileEdits(data, se.normalizeVersion(current, data)).text, /species 197 compat/);
-  const toggle = checked => panel.change({ type: 'checkbox', checked, dataset: { sp: 'compat.16' }, hasAttribute: () => false });
-  toggle(true);
-  toggle(false);
-  assert.deepEqual([...current.species[197].compat], original);
-  click('reset.compat');
+  const toggle = (sp, checked) => panel.change({ type: 'checkbox', checked, dataset: { sp }, hasAttribute: () => false });
+  const html = panel.detail();
+  assert.equal(html.match(/type="checkbox"/g).length, 184);
+  assert.doesNotMatch(html, /historical|<details|Use only checked|<select/i);
+  assert.match(html, /compat.16" checked/);
+  assert.match(html, /machines.7" checked/); // Endure
+  assert.deepEqual(current.species, {});
+  toggle('compat.23', false);
+  assert.equal(current.species[197].compat[16], 1);
+  toggle('machines.0', true); // Roost is off, but the selection survives.
+  toggle('machines.7', false);
+  assert.match(panel.detail(), /machines.0" checked[^]*?Roost \(off\)/);
+  assert.deepEqual(Array.from(current.species[197].machines.slice(0,8)), [1,0,0,0,0,0,0,2]);
+  assert.match(se.compileEdits(data, se.normalizeVersion(current, data)).text, /species 197 machines 0100000000000002/);
+  toggle('machines.7', true);
+  assert.equal(current.species[197].machines[7], 0);
+  click('reset.tms');
   assert.equal(current.species[197], undefined);
+  assert.match(panel.detail(), /compat.23" checked/);
+  assert.match(panel.detail(), /machines.7" checked/);
+  toggle('compat.16', false);
+  assert.equal(current.species[197].compat[16], 0);
+  toggle('compat.16', true);
+  assert.equal(current.species[197], undefined);
+});
+
+test('TM defaults track generation settings, run filters and the current move assignment', () => {
+  const data = sample(), current = { species: {} };
+  data.tms = [{ id: 17, move: 182 }];
+  data.later.items = se.cornerItems(data, [], true);
+  const html = run => tmEditor(data, current, run).panel.detail();
+  assert.doesNotMatch(html(), /compat.16" checked|machines.7" checked/);
+  data.later.species.push({ generation: 4, national: 388, available: true });
+  assert.match(html(), /machines.7" checked/);
+  assert.doesNotMatch(html({ generations: 4 }), /machines.7" checked/);
+  data.later.historicalTms = true;
+  assert.match(html(), /compat.16" checked/);
+  current.tms = { 17: 33 };
+  assert.doesNotMatch(html(), /compat.16" checked/);
+  current.tms = { 17: 182 };
+  data.species[1].pack = 'custom';
+  assert.doesNotMatch(html(), /compat.16" checked/);
+});
+
+test('Ice Beam follows Alolan Vulpix’s form row in both games', () => {
+  for (const game of ['colosseum', 'xd']) {
+    const data = sample(game), id = game === 'xd' ? 781 : 779;
+    data.species[1].national = 37;
+    data.species.push({ id, national: 37, name: 'Alolan Vulpix', profile: baseline });
+    data.tms = [{ id: 13, move: 58 }];
+    data.later.historicalTms = true;
+    const { panel } = tmEditor(data, { species: {} });
+    panel.select(197);
+    assert.doesNotMatch(panel.detail(), /compat.12" checked/);
+    panel.select(id);
+    assert.match(panel.detail(), /compat.12" checked/);
+  }
 });
 
 test('a species version survives storage and sharing, using game byte order and full field lengths', () => {
