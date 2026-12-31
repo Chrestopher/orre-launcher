@@ -954,7 +954,7 @@ async function ensureBuildTools({ repair = false, compared = null } = {}) {
 }
 
 // The build tools, set up again once a run of the launcher when they are damaged: their compiler crashed at the same
-// places in two builds (build-tools.js buildSteadily), or their Python is missing part of its own library
+// places in two builds (build-tools.js buildSteadily), or their Python repeatedly crashes configuring XD or is missing part of its own library
 // (ensureToolPython). `problem(details)` is the error to throw when it can't be done, or was before
 // (compilerCrashError, damagedPythonError); `again` says what runs next. Returns the files that had changed on the
 // disk (build-tools.js changedPrograms), or null where they can't be compared.
@@ -972,6 +972,13 @@ async function setUpToolsAgain(problem, again) {
   else log(changed ? `None of the build tools' files had changed on the disk. ${again} with the fresh ones…`
     : `The build tools are set up again. ${again}…`);
   return changed;
+}
+
+async function repairBuildPython(error) {
+  await setUpToolsAgain(({ failed }) => Object.assign(new Error(
+    'Python crashed repeatedly while setting up the XD build.' +
+    (failed ? ` The launcher could not set up the build tools again. ${failed}` : '')),
+  { buildHint: 'repeated-build-failure', output: error.output }), 'Building again with one job at a time');
 }
 
 async function repairBuildTools(error) {
@@ -1260,7 +1267,8 @@ async function build(forceFresh = false) {
     const steady = { jobs: Number(env.JOBS) || 2, failures: [] };
     const compileSteadily = buildEnv => buildTools.buildSteadily(jobs => compile({ ...buildEnv, JOBS: String(jobs) }), steady,
       { stopped: wasStopped, toolsMissing: () => Boolean(buildTools.missingTools(app.getPath('userData'))?.length), log, dllRetries: DLL_INIT_RETRIES,
-        repairTools: repairBuildTools, folder: buildToolsFolder() });
+        repairTools: repairBuildTools, folder: buildToolsFolder(),
+        repairPython: process.platform === 'win32' && !toolsRepaired && toolsStatus().mode === 'private' ? repairBuildPython : null });
     const startedAt = Date.now();
     try { result = await compileSteadily(env); }
     catch (error) {
