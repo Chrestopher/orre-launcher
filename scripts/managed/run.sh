@@ -14,7 +14,7 @@ case $4 in
         sdk="$runner/sdk"
         here="$project/src"
         . "$sdk/campaign.sh"
-        # The launcher has already validated the beta.2 manifest and published commit.
+        # The launcher has already validated the SDK manifest and published commit.
         orre_manifest() {
             case $1 in
                 engine) echo xd ;;

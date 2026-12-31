@@ -7,7 +7,7 @@ const path = require('node:path');
 const url = 'https://raw.githubusercontent.com/chasem-dev/orre-launcher/main/projects.json';
 const inputs = ['colosseum', 'xd', 'ultra'];
 const limit = 256 * 1024;
-const release = '1.0.0-beta.2';
+const sdkReleases = new Set(['1.0.0-beta.2', '1.0.0-beta.3']);
 const shadowRepo = 'https://git.softwareauralabs.com/chase/shadow-legacy.git';
 
 function engineFor({ engine = 'xd' }) {
@@ -28,7 +28,7 @@ function validHash(value) {
 }
 
 function recipe(item) {
-  check(item.sdkRelease === release, 'unsupported SDK release');
+  check(sdkReleases.has(item.sdkRelease), 'unsupported SDK release');
   check(validHash(item.commit), 'use a full commit SHA');
   if (!isShadow(item)) return 'campaign';
   check(validHash(item.sourceTree), 'Shadow Legacy needs an approved source tree');

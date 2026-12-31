@@ -81,7 +81,9 @@ def project(root):
     artwork_paths(data)
     require(type(data["sdkVersion"]) is int and data["sdkVersion"] == API, f"Expected sdkVersion {API}")
     check_release(data["sdkRelease"])
-    require(data["sdkRelease"] == VERSION, f"Expected SDK {VERSION}")
+    # Beta 3 adds optional artwork without changing the Beta 2 game recipe.
+    compatible = VERSION == "1.0.0-beta.3" and data["sdkRelease"] == "1.0.0-beta.2"
+    require(data["sdkRelease"] == VERSION or compatible, f"Expected SDK {VERSION}")
     require(data["engine"] in ("xd", "colosseum") and data["recipe"] == "game",
             "Expected a registered XD or Colosseum game recipe")
     require(isinstance(data["id"], str) and re.fullmatch(ID, data["id"]) and len(data["id"]) <= 64, "Invalid project id")

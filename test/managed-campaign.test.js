@@ -28,6 +28,30 @@ test('only the bundled SDK runs, with no ambient shell hooks or campaign working
   }
 });
 
+test('the launcher and bundled SDK accept the same Beta 2 and Beta 3 projects', { skip: !python }, t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-pins-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src/game.c'), '// fixture');
+  const listing = { id: 'test-quest', repository: 'https://github.com/example/quest.git', engine: 'xd', enabled: true };
+  const record = { repository: listing.repository, branch: 'main', commit: 'a'.repeat(40) };
+  const resolve = () => require('../src/project-releases').resolve({ ...listing, channel: 'beta' }, record);
+  for (const sdkRelease of ['1.0.0-beta.2', '1.0.0-beta.3', '1.0.0-beta.1', '1.0.0-beta.4', '1.0.0']) {
+    record.manifest = { id: listing.id, name: 'Test Quest', version: '1.0.0', status: 'development',
+      engine: 'xd', recipe: 'game', sdkVersion: 1, sdkRelease, inputs: { check: [], build: ['xd'], play: ['xd'] }, outputs: [] };
+    fs.writeFileSync(path.join(root, 'orre.json'), JSON.stringify(record.manifest));
+    const result = spawnSync(python, ['-I', '-B', 'sdk/sdk.py', 'engine', root], { cwd: runner, encoding: 'utf8' });
+    if (['1.0.0-beta.2', '1.0.0-beta.3'].includes(sdkRelease)) {
+      assert.equal(resolve().sdkRelease, sdkRelease);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), 'xd');
+    } else {
+      assert.throws(resolve, /unsupported SDK release/);
+      assert.match(result.stderr, /Expected SDK/);
+    }
+  }
+});
+
 test('fetching Git objects cannot install project scripts, startup settings or a prebuilt game', { skip: !python }, async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "Orre's SDK "));
   t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 4 }));
