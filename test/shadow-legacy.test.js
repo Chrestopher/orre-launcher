@@ -7,8 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const expanded = require('../src/expanded');
 // Use a fixed fixture so disabling or removing a listing doesn't break the suite.
-const shadow = { id: 'shadow-legacy', name: 'Shadow Legacy', enabled: true, commit: '3fb33fd7f8dcea398e2ccb4769d1d5f0d03749d0',
-  repository: 'https://git.softwareauralabs.com/chase/shadow-legacy.git', version: '0.1.0', status: 'early-access',
+const shadow = { id: 'shadow-legacy', name: 'Shadow Legacy', enabled: true, commit: 'a'.repeat(40), sourceTree: 'b'.repeat(40),
+  repository: 'https://git.softwareauralabs.com/chase/shadow-legacy.git', version: '2.3.4', status: 'early-access',
   sdkRelease: '1.0.0-beta.2', build: ['colosseum', 'xd', 'ultra'], play: ['colosseum', 'xd'] };
 const legacy = expanded.create(shadow);
 const portable = require('../src/portable');
@@ -32,7 +32,7 @@ function fixture(t) {
       'pokemon.bin', 'walks.bin', 'places.bin', 'depot.bin', 'item-icons/item-icons-version.txt'])
       write(path.join(paths.root, 'preview', item), 'ok');
   }
-  const manifest = { sdkVersion: 1, sdkRelease: '1.0.0-beta.2', id: 'shadow-legacy', name: 'Shadow Legacy', version: '0.1.0',
+  const manifest = { sdkVersion: 1, sdkRelease: '1.0.0-beta.2', id: 'shadow-legacy', name: 'Shadow Legacy', version: '2.3.4',
     status: 'early-access', engine: 'xd', recipe: 'game',
     inputs: { check: ['colosseum', 'xd'], build: ['colosseum', 'xd', 'ultra'], play: ['colosseum', 'xd'] },
     outputs: ['pokemon.bin', 'walks.bin', 'places.bin', 'depot.bin', 'item-icons/item-icons-version.txt'] };
@@ -69,7 +69,7 @@ test('builds validate all inputs and publish only a complete build at the reques
   await assert.rejects(legacy.build(paths, config, { run: async () => {} }), /finish installing/);
   assert.equal(legacy.status(paths, config).installed, false);
   await legacy.build(paths, config, { run: async (_command, args, options, label, isGame) => {
-    assert.deepEqual(args, ['--noprofile', '--norc', './run.sh', 'build', paths.root.replaceAll('\\', '/'), shadow.commit, 'shadow']);
+    assert.deepEqual(args, ['--noprofile', '--norc', './run.sh', 'build', paths.root.replaceAll('\\', '/'), shadow.commit, 'shadow', shadow.sourceTree]);
     assert.equal(options.cwd, path.resolve(__dirname, '../scripts/managed'));
     assert.equal(options.env.ORRE_ULTRA, config.usumRom.replaceAll('\\', '/'));
     assert.equal(options.env.ORRE_MANAGED_PNG, '1');
@@ -123,7 +123,7 @@ test('Windows resolves managed UCRT64 tools and passes relative script arguments
     assert.equal(command, path.win32.join(msys, 'usr', 'bin', 'bash.exe'));
     assert.equal(options.argv0, 'bash');
     assert.equal(options.cwd, path.resolve(__dirname, '../scripts/managed'));
-    assert.deepEqual(args, ['--noprofile', '--norc', './run.sh', 'build', paths.root.replaceAll('\\', '/'), shadow.commit, 'shadow']);
+    assert.deepEqual(args, ['--noprofile', '--norc', './run.sh', 'build', paths.root.replaceAll('\\', '/'), shadow.commit, 'shadow', shadow.sourceTree]);
   }, 'win32');
 });
 
@@ -171,15 +171,15 @@ test('Play requires every output but no project entry point', t => {
   assert.equal(legacy.status(paths, config).installed, true);
 });
 
-test('the first-party adapter cannot be assigned to a different revision or repository', () => {
-  for (const patch of [{ engine: 'colosseum' }, { commit: 'f'.repeat(40) }, { repository: 'https://github.com/test/campaign.git' },
+test('the first-party adapter cannot be assigned to a different repository or used without a tree approval', () => {
+  for (const patch of [{ engine: 'colosseum' }, { sourceTree: undefined }, { repository: 'https://github.com/test/campaign.git' },
     { sdkRelease: '1.0.0-beta.1' }, { id: 'rogue' }])
     assert.throws(() => expanded.create({ ...shadow, ...patch }), /Invalid Orre Expanded/);
 });
 
 test('the previous build prompts an upgrade across identical versions and never authorizes play', async t => {
   const { config, paths, outputs, write, manifest } = fixture(t);
-  const old = '0e0b76b312c8f805a52ff1cd90deeca795eca3ea';
+  const old = 'c'.repeat(40);
   const previous = path.join(path.dirname(paths.root), old);
   const save = write(path.join(paths.profile, 'data', 'campaign.sav'), 'saved at Gateon');
   const status = () => legacy.status(paths, config);
@@ -199,7 +199,7 @@ test('the previous build prompts an upgrade across identical versions and never 
   await assert.rejects(legacy.build(paths, config, { run: async () => { throw new Error('Interrupted'); } }), /Interrupted/);
   assert.equal(status().needsUpdate, true);
   await legacy.build(paths, config, { run: async (_command, args) => {
-    assert.equal(args.at(-2), shadow.commit);
+    assert.equal(args.at(-3), shadow.commit);
     outputs();
   } });
   assert.equal(status().installedCommit, shadow.commit);

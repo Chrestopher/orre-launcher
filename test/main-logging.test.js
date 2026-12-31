@@ -21,6 +21,13 @@ function main(t, { platform = process.platform, childProcess, projects, previous
   const localRequire = createRequire(filename);
   const appEvents = {}, processEvents = {}, consoleEvents = {}, handlers = {}, copied = [];
   const electron = { ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
+    net: { fetch: async url => {
+      if (url.includes('/releases?')) return Response.json([{ tag_name: 'v1.2.3' }]);
+      if (url.includes('/commits/')) return Response.json({ sha: 'a'.repeat(40) });
+      const id = new URL(url).pathname.split('/')[2];
+      return Response.json({ id, name: id, version: '1.2.3', status: 'development', sdkVersion: 1,
+        sdkRelease: '1.0.0-beta.2', engine: 'xd', recipe: 'game', outputs: [], inputs: { check: [], build: ['xd'], play: ['xd'] } });
+    } },
     clipboard: { writeText: text => copied.push(text) },
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
     app: { requestSingleInstanceLock: () => true, commandLine: { appendSwitch() {}, hasSwitch: () => false }, on: (name, handler) => { appEvents[name] = handler; },
@@ -46,7 +53,7 @@ function main(t, { platform = process.platform, childProcess, projects, previous
     } }),
     setTimeout, setInterval, module: { exports: {} } };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') +
-    '\nmodule.exports = { launch, capture, repairBuildTools, runToolScript, offerOpengl, loadConfig, state, getConfig: () => config, getOffer: () => openglOffer, getReportOffer: () => reportOffer, heldGameForPlay, heldGameError, getCloseGameOffer: () => closeGameOffer, checkDisc, getDiscNotice: () => discNotice, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
+    '\nmodule.exports = { loadProjects, launch, capture, repairBuildTools, runToolScript, offerOpengl, loadConfig, state, getConfig: () => config, getOffer: () => openglOffer, getReportOffer: () => reportOffer, heldGameForPlay, heldGameError, getCloseGameOffer: () => closeGameOffer, checkDisc, getDiscNotice: () => discNotice, exclusive, createWindow, registerHandlers, log, logOutput, activityLog, makeSaveBackup, preparePlayPacks, teamDiscReady, setConfig: value => { config = value; }, saveLog: file => sessionLog.save(file, [...partialOutput.values()]) };', context, { filename });
   return { ...context.module.exports, root, paths, appEvents, processEvents, consoleEvents, handlers, copied };
 }
 
@@ -613,13 +620,13 @@ test('a disc that isn\'t the original is told once and logged, and still plays',
   assert.deepEqual(cache.discs.map(entry => entry.noticed), [true]);
 });
 
-test('only enabled manual registrations are selectable and the last project survives restarting', t => {
-  const example = { name: 'Example', version: '0.1.0', status: 'development', sdkRelease: '1.0.0-beta.2',
-    repository: 'https://github.com/example/campaign.git', commit: 'a'.repeat(40), build: ['xd'], play: ['xd'] };
-  const projects = { revision: 1, projects: [{ ...example, id: 'first', enabled: true },
-    { ...example, id: 'second', enabled: true }, { ...example, id: 'retired', enabled: false }] };
+test('only enabled manual registrations are selectable and the last project survives restarting', async t => {
+  const projects = { revision: 1, projects: ['first', 'second', 'retired'].map(id => ({
+    id, repository: 'https://github.com/example/' + id + '.git', engine: 'xd', enabled: id !== 'retired'
+  })) };
   const runtime = main(t, { projects });
   runtime.loadConfig();
+  await runtime.loadProjects();
   runtime.registerHandlers();
   const choose = id => runtime.handlers['select-game'](null, id);
   assert.throws(() => choose('expanded:retired'), /not listed/);

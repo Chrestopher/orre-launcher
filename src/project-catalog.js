@@ -8,23 +8,31 @@ const url = 'https://raw.githubusercontent.com/chasem-dev/orre-launcher/main/pro
 const inputs = ['colosseum', 'xd', 'ultra'];
 const limit = 256 * 1024;
 const release = '1.0.0-beta.2';
-// Listings published before engine selection all use XD.
+const shadowRepo = 'https://git.softwareauralabs.com/chase/shadow-legacy.git';
+
 function engineFor({ engine = 'xd' }) {
   check(engine === 'xd' || engine === 'colosseum', 'unsupported engine');
   return engine;
 }
 
-// This first-party adapter has executable generators. Extending it requires a
-// launcher change, even when someone approves a different revision in the catalog.
+// An adventure cannot select an adapter or change its repository or engine.
+function isShadow(item) {
+  if (item.id !== 'shadow-legacy' && item.repository !== shadowRepo) return false;
+  check(engineFor(item) === 'xd' && item.id === 'shadow-legacy' && item.repository === shadowRepo,
+    'invalid Shadow Legacy listing');
+  return true;
+}
+
+function validHash(value) {
+  return typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) && !/^0+$/.test(value);
+}
+
 function recipe(item) {
-  if (item.id === 'shadow-legacy' || item.repository === 'https://git.softwareauralabs.com/chase/shadow-legacy.git') {
-    check(engineFor(item) === 'xd' && item.id === 'shadow-legacy' && item.repository === 'https://git.softwareauralabs.com/chase/shadow-legacy.git' &&
-      item.commit === '3fb33fd7f8dcea398e2ccb4769d1d5f0d03749d0' && item.sdkRelease === release,
-      'Shadow Legacy needs a launcher-reviewed source revision');
-    return 'shadow';
-  }
   check(item.sdkRelease === release, 'unsupported SDK release');
-  return 'campaign';
+  check(validHash(item.commit), 'use a full commit SHA');
+  if (!isShadow(item)) return 'campaign';
+  check(validHash(item.sourceTree), 'Shadow Legacy needs an approved source tree');
+  return 'shadow';
 }
 
 function check(ok, reason) {
@@ -36,15 +44,16 @@ function validId(id) {
     !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|colosseum|xd|legacy|constructor)$/.test(id);
 }
 
-function checkSource(repository, commit) {
+function checkRepository(repository) {
   check(typeof repository === 'string' && repository.length <= 300 &&
     /^https:\/\/(?:github\.com|gitlab\.com|git\.softwareauralabs\.com)\/(?:[\w-][\w.-]*\/)+[\w-][\w.-]*\.git$/.test(repository),
     'use a public HTTPS GitHub or GitLab clone URL ending in .git');
-  check(typeof commit === 'string' && /^[a-f0-9]{40}$/.test(commit) && !/^0+$/.test(commit), 'use a full commit SHA');
+  if (repository.startsWith('https://github.com/')) check(repository.split('/').length === 5, 'invalid GitHub repository');
 }
 
 function rawBase(repository, commit) {
-  checkSource(repository, commit);
+  checkRepository(repository);
+  check(validHash(commit), 'use a full commit SHA');
   const base = repository.slice(0, -4);
   return base.startsWith('https://github.com/')
     ? base.replace('https://github.com/', 'https://raw.githubusercontent.com/') + '/' + commit
@@ -65,16 +74,13 @@ function validate(catalog) {
   for (const item of catalog.projects) {
     check(validId(item?.id) && !ids.has(item.id), 'invalid or duplicate project ID');
     ids.add(item.id);
-    checkSource(item.repository, item.commit);
+    checkRepository(item.repository);
     check(typeof item.enabled === 'boolean', 'set enabled to true or false');
-    check(typeof item.name === 'string' && item.name.trim() && item.name.length <= 65 && !/[\x00-\x1f]/.test(item.name),
-      'invalid name');
-    check(typeof item.version === 'string' && /^\d+\.\d+\.\d+$/.test(item.version), 'invalid campaign version');
-    check(['development', 'early-access', 'stable'].includes(item.status), 'invalid status');
-    recipe(item);
-    const engine = engineFor(item);
-    check(validInputs(item.build, engine) && validInputs(item.play, engine) && !item.play.includes('ultra') &&
-      item.play.every(key => item.build.includes(key)), 'invalid image requirements');
+    check(Object.keys(item).every(key => ['id', 'repository', 'enabled', 'engine', 'channel', 'description', 'logo', 'background'].includes(key)),
+      'only list repositories and artwork here, release details come from orre.json');
+    check(item.engine === 'xd' || item.engine === 'colosseum', 'unsupported engine');
+    check(item.channel === undefined || item.channel === 'beta' || item.channel === 'stable', 'unsupported channel');
+    isShadow(item);
     check(item.description === undefined || (typeof item.description === 'string' && item.description.length <= 160),
       'invalid description');
     for (const file of [item.logo, item.background]) {
@@ -83,6 +89,24 @@ function validate(catalog) {
     }
   }
   return catalog;
+}
+
+// Only pick the fields the SDK defines. The manifest has no say in the
+// repository, selected commit, source tree or enabled state.
+function resolveProject(listing, { commit, sourceTree }, manifest) {
+  validate({ revision: 1, projects: [listing] });
+  check(manifest?.id === listing.id && manifest.engine === listing.engine, 'campaign ID or engine changed');
+  const item = { ...listing, commit, sourceTree, name: manifest.name, version: manifest.version,
+    status: manifest.status, sdkRelease: manifest.sdkRelease, build: manifest.inputs?.build, play: manifest.inputs?.play };
+  check(typeof item.name === 'string' && item.name.trim() && item.name.length <= 65 && !/[\x00-\x1f]/.test(item.name),
+    'invalid name');
+  check(typeof item.version === 'string' && /^\d{1,12}\.\d{1,12}\.\d{1,12}$/.test(item.version), 'invalid campaign version');
+  check(['development', 'early-access', 'stable'].includes(item.status), 'invalid status');
+  recipe(item);
+  const engine = engineFor(item);
+  check(validInputs(item.build, engine) && validInputs(item.play, engine) && !item.play.includes('ultra') &&
+    item.play.every(key => item.build.includes(key)), 'invalid image requirements');
+  return item;
 }
 
 function decode(bytes) {
@@ -142,4 +166,4 @@ async function refresh(file, current, fetch) {
   return next;
 }
 
-module.exports = { engineFor, recipe, inputs, validId, rawBase, validate, cached, refresh, artwork };
+module.exports = { isShadow, resolveProject, validHash, bytes, engineFor, recipe, inputs, validId, rawBase, validate, cached, refresh, artwork };

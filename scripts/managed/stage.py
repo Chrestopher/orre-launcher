@@ -8,19 +8,15 @@ import sys
 import tempfile
 
 
-# The early access port uses first-party Python, Node and native asset generators.
-# No catalog or project may opt a new revision into this exception.
-SHADOW_TREE = "8d2d16f5caa6e425decd3c95c64f5bb92f415fa2"
-
-
-def stage(root, commit, shadow):
+def stage(root, commit, shadow, source_tree):
     git = ["git", "--no-replace-objects", "-C", str(root)]
     def read(*args):
         return subprocess.check_output([*git, *args])
 
     if not re.fullmatch("[a-f0-9]{40}", commit) or read("rev-parse", "HEAD").decode().strip() != commit:
         raise ValueError("Unexpected campaign revision")
-    if shadow and read("rev-parse", commit + ":src").decode().strip() != SHADOW_TREE:
+    if shadow and (not re.fullmatch("[a-f0-9]{40}", source_tree) or
+                   read("rev-parse", commit + ":src").decode().strip() != source_tree):
         raise ValueError("Unrecognized Shadow Legacy tools. Update the launcher.")
     entries = read("ls-tree", "-rz", commit, "--", "src").split(b"\0")
     # Stream the actual blobs. Git attributes, export substitutions, smudge
@@ -65,4 +61,4 @@ def stage(root, commit, shadow):
 
 
 if __name__ == "__main__":
-    stage(Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "shadow")
+    stage(Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "shadow", sys.argv[4] if len(sys.argv) > 4 else "")

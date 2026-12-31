@@ -4,7 +4,7 @@ runner=$(dirname "$(realpath "$0")")
 cd "$runner"
 project=$(realpath "$2")
 case $1 in
-    build) python3 -I -B "$runner/stage.py" "$project" "$3" "$4" ;;
+    build) python3 -I -B "$runner/stage.py" "$project" "$3" "$4" "${5:-}" ;;
     play) ;;
     *) exit 2 ;;
 esac
@@ -14,7 +14,7 @@ case $4 in
         sdk="$runner/sdk"
         here="$project/src"
         . "$sdk/campaign.sh"
-        # The launcher has already validated the beta.2 manifest and exact pin.
+        # The launcher has already validated the beta.2 manifest and published commit.
         orre_manifest() {
             case $1 in
                 engine) echo xd ;;

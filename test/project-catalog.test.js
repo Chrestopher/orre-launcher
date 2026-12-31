@@ -14,7 +14,8 @@ const { gcm } = require('./disc-fixture');
 const project = { id: 'my-quest', name: 'My Quest', version: '0.1.0', status: 'development',
   sdkRelease: '1.0.0-beta.2', build: ['xd'], play: ['xd'], enabled: true,
   repository: 'https://github.com/creator/my-quest.git', commit: '1'.repeat(40) };
-const first = { revision: 1, projects: [project] };
+const listing = { id: project.id, repository: project.repository, enabled: true, engine: 'xd' };
+const first = { revision: 1, projects: [listing] };
 const response = data => new Response(JSON.stringify(data));
 
 function folder(t) {
@@ -29,44 +30,21 @@ test('the packaged catalog is valid and ships with the launcher', () => {
   assert.ok(JSON.stringify(list).length < 256 * 1024);
 });
 
-test('registration inspects only the exact public commit and preserves a disabled listing on updates', async () => {
-  const { id, name, version, status, sdkRelease } = project;
-  const manifest = { id, name, version, status, sdkRelease, outputs: [], inputs: { check: [], build: project.build, play: project.play },
-    engine: 'xd', recipe: 'game', sdkVersion: 1 };
-  const commit = '2'.repeat(40);
-  const old = { ...project, enabled: false, description: 'Adventure' };
-  const visited = [];
-  const next = await register({ revision: 4, projects: [old] }, project.repository, commit, async (url, options) => {
-    assert.equal(options.credentials, 'omit');
-    assert.equal(options.redirect, 'error');
-    visited.push(url);
-    return response(manifest);
-  });
-  for (const patch of [{ recipe: 'campaign' }, { recipe: 'shadow' }, { command: 'anything' },
-    { play: 'anything' }, { outputs: ['assets/launch.exe'] }, { outputs: ['../setup.sh'] }])
-    await assert.rejects(register(first, project.repository, commit, () => response({ ...manifest, ...patch })), /Orre SDK/);
-  const base = 'https://raw.githubusercontent.com/creator/my-quest/' + commit;
-  assert.deepEqual(visited, [base + '/orre.json']);
-  assert.deepEqual(JSON.parse(JSON.stringify(next)), { revision: 5, projects: [{ ...old, commit, engine: 'xd' }] });
-  await assert.rejects(register(first, project.repository, 'main', () => assert.fail('network')), /commit/);
-  await assert.rejects(register(first, project.repository, commit, () => new Response(null, { status: 403 })), /403/);
-});
-
-test('invalid IDs, duplicates, credentials, unsupported releases and unsafe sources fail closed', () => {
+test('invalid IDs, duplicates, credentials, embedded versions and unsafe sources fail closed', () => {
   for (const patch of [{ engine: 'other' }, { engine: null }, { id: '../other' }, { id: 'xd' }, { id: 'con' }, { id: 'constructor' }, { enabled: 'false' },
     { repository: 'file:///tmp/a.git' }, { repository: 'https://github.com@other.org/owner/project.git' },
     { repository: 'https://gitlab.com/x/../q.git' }, { repository: 'https://github.com/x/project.git?ref=main' },
-    { commit: 'main' }, { sdkRelease: '2.0.0' }, { build: ['xd', 'xd'] }, { play: ['xd', 'ultra'] }]) {
-    assert.throws(() => catalog.validate({ revision: 1, projects: [{ ...project, ...patch }] }), /Invalid/);
+    { commit: 'main' }, { version: '1.2.3' }, { sdkRelease: '2.0.0' }, { build: ['xd', 'xd'] }, { play: ['xd', 'ultra'] }]) {
+    assert.throws(() => catalog.validate({ revision: 1, projects: [{ ...listing, ...patch }] }), /Invalid/);
   }
-  assert.throws(() => catalog.validate({ revision: 1, projects: [project, project] }), /duplicate/);
+  assert.throws(() => catalog.validate({ revision: 1, projects: [listing, listing] }), /duplicate/);
   assert.throws(() => expanded.create({ ...project, enabled: false }), /disabled/);
 });
 
 test('a newer catalog can disable and remove projects, including offline and across stale updates', async t => {
   const file = path.join(folder(t), 'projects.json');
   assert.equal(catalog.cached(file, first), first);
-  const disabled = { revision: 2, projects: [{ ...project, enabled: false }] };
+  const disabled = { revision: 2, projects: [{ ...listing, enabled: false }] };
   const next = await catalog.refresh(file, first, (url, options) => {
     assert.equal(url, 'https://raw.githubusercontent.com/chasem-dev/orre-launcher/main/projects.json');
     assert.equal(options.redirect, 'error');
@@ -113,7 +91,7 @@ test('an XD-only campaign has separate paths, input settings and saves across re
 test('optional paintings and logos resolve only to PNGs in the reviewed commit', async () => {
   const item = { ...project, repository: 'https://gitlab.com/group/team/game.git',
     logo: 'src/art/mark.png', background: 'src/art/night.png' };
-  catalog.validate({ revision: 1, projects: [item] });
+  catalog.validate({ revision: 1, projects: [{ ...listing, logo: item.logo, background: item.background }] });
   const fetched = [];
   const images = await catalog.artwork(item, (url, opts) => {
     assert.equal(opts.credentials, 'omit');
@@ -130,7 +108,7 @@ test('optional paintings and logos resolve only to PNGs in the reviewed commit',
   assert.match(images.logo, /^data:image\/png;base64,/);
   assert.equal(images.background, null);
   for (const logo of ['https://elsewhere.org/image.png', '../private.png', 'x.svg'])
-    assert.throws(() => catalog.validate({ revision: 1, projects: [{ ...project, logo }] }), /PNG/);
+    assert.throws(() => catalog.validate({ revision: 1, projects: [{ ...listing, logo }] }), /PNG/);
 });
 
 test('registered Colosseum campaigns require only GC6E01 and keep the engine fixed across updates', async t => {
@@ -138,12 +116,12 @@ test('registered Colosseum campaigns require only GC6E01 and keep the engine fix
   const { id, name, version, status, sdkRelease } = project;
   const manifest = { id, name, version, status, sdkRelease, sdkVersion: 1, engine: 'colosseum', recipe: 'game',
     inputs: { check: [], build: ['colosseum'], play: ['colosseum'] }, outputs: [] };
-  const add = current => register(current, project.repository, project.commit, () => response(manifest));
-  const { projects: [entry] } = await add({ revision: 1, projects: [] });
+  const colo = { ...listing, engine: 'colosseum' };
+  const entry = catalog.resolveProject(colo, project, manifest);
   assert.equal(entry.engine, 'colosseum');
-  await assert.rejects(add(first), /changing engines/);
+  await assert.rejects(register(first, id, project.repository, 'colosseum'), /changing engines/);
   for (const patch of [{ build: ['colosseum', 'xd'] }, { play: ['xd'] }, { build: ['colosseum', 'ultra'] }])
-    assert.throws(() => catalog.validate({ revision: 2, projects: [{ ...entry, ...patch }] }), /image requirements/);
+    assert.throws(() => catalog.resolveProject(colo, project, { ...manifest, inputs: { ...manifest.inputs, ...patch } }), /image requirements/);
 
   const campaign = expanded.create(entry);
   const paths = campaign.folders(home);

@@ -11,6 +11,7 @@ const port = require('./port');
 const gameSettings = require('./game-settings');
 const games = require('./games');
 const catalog = require('./project-catalog');
+const projectReleases = require('./project-releases');
 const expanded = require('./expanded');
 const pbrDisc = require('./pbr-disc');
 const usumRom = require('./usum-rom');
@@ -5587,7 +5588,7 @@ function otherGameState() {
 }
 
 const bundledProjects = catalog.validate(require('../projects.json'));
-let projects = bundledProjects.projects.filter(item => item.enabled).map(expanded.create);
+let projects = [];
 let projectsReady;
 function selectedProject() {
   return projects.find(item => item.id === config?.expandedId) || projects[0];
@@ -5610,8 +5611,10 @@ async function loadProjects() {
     try { list = await catalog.refresh(file, list, (...args) => net.fetch(...args)); }
     catch (error) { log(`Using the saved Orre Expanded catalog. ${error.message}`); }
   }
+  const resolved = await projectReleases.load(path.join(app.getPath('userData'), 'expanded-releases'),
+    list, (...args) => net.fetch(...args), log);
   if (operation || active) return;
-  projects = list.projects.filter(item => item.enabled).map(expanded.create);
+  projects = resolved.map(expanded.create);
   if (!projects.some(item => item.id === config.expandedId)) {
     config.legacySelected = false;
     config.expandedId = projects[0]?.id || '';

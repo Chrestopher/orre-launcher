@@ -1,25 +1,12 @@
 {
-  "revision": 9,
+  "revision": 10,
   "projects": [
     {
       "id": "shadow-legacy",
       "repository": "https://git.softwareauralabs.com/chase/shadow-legacy.git",
-      "commit": "3fb33fd7f8dcea398e2ccb4769d1d5f0d03749d0",
       "engine": "xd",
+      "channel": "beta",
       "enabled": true,
-      "name": "Shadow Legacy",
-      "version": "0.1.0",
-      "status": "early-access",
-      "sdkRelease": "1.0.0-beta.2",
-      "build": [
-        "colosseum",
-        "xd",
-        "ultra"
-      ],
-      "play": [
-        "colosseum",
-        "xd"
-      ],
       "description": "Play the prologue through Chapter 3, then keep exploring Orre. Your save carries over when more chapters open."
     }
   ]

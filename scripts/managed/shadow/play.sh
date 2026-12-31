@@ -1,4 +1,5 @@
 # Launch only the locally built executable with the approved asset paths.
+unset LEGACY_OLIVINE
 disc=$(winpath "$ORRE_XD")
 export LEGACY_XD_DISC="$disc" LEGACY_COLO_DISC="$(winpath "$ORRE_COLOSSEUM")"
 export LEGACY_WES_BATTLE="$(winpath "$game/wes.pkx")"

@@ -53,6 +53,7 @@ function script(root, env, action, run, label, expected, platform = process.plat
   const cwd = path.dirname(launcherScript('managed/run.sh'));
   const folder = platform === 'win32' ? root.replaceAll('\\', '/') : root;
   const args = ['--noprofile', '--norc', './run.sh', action, folder, expected.commit, recipe(expected)];
+  if (action === 'build' && recipe(expected) === 'shadow') args.push(expected.sourceTree);
   return run(command, args, { cwd, env, argv0: 'bash' }, label, action === 'play');
 }
 
