@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { installWindowsPackages } = require('../scripts/bootstrap-build-tools');
+const { clearWindowsTools, installWindowsPackages } = require('../scripts/bootstrap-build-tools');
 
 const failure = 'Error: failed to retrieve the file « pacman-mirrors-20261213-1-any.pkg.tar.zst » from repo.extreme-ix.org : The requested URL returned error: 416';
 const update = 'pacman -Syu --noconfirm';
@@ -79,5 +79,45 @@ test('Windows setup respects Stop and leaves other failures alone', async () => 
       throw error;
     }, () => stopped), caught => caught === error);
     assert.equal(calls, 1);
+  }
+});
+
+test('Windows setup clears only the partial MSYS2 tree after temporary locks', async t => {
+  const { msys: root, write } = fixture(t);
+  const msys = path.join(root, 'msys64');
+  write('msys64/usr/bin/bash.exe', 'partial');
+  const archive = write('msys2-base.sfx.exe', 'verified');
+  const remove = fs.promises.rm;
+  const locks = ['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'];
+  const delays = [];
+  const messages = [];
+  t.mock.method(fs.promises, 'rm', async (folder, options) => {
+    assert.equal(folder, msys);
+    if (locks.length) throw Object.assign(new Error('locked'), { code: locks.shift() });
+    return remove(folder, options);
+  });
+  await clearWindowsTools(msys, (percent, detail) => messages.push(detail), ms => delays.push(ms));
+  assert.deepEqual(delays, [500, 1000, 1500, 2000]);
+  assert.equal(messages.length, delays.length);
+  assert.match(messages[0], /Waiting for Windows/);
+  assert.ok(!fs.existsSync(msys));
+  assert.equal(fs.readFileSync(archive, 'utf8'), 'verified');
+});
+
+test('a persistent Windows lock gives recovery steps and other errors fail immediately', async t => {
+  const msys = path.join('tools-windows-x64', 'msys64');
+  for (const code of ['EPERM', 'EIO']) {
+    const error = Object.assign(new Error('failed'), { code });
+    const remove = t.mock.method(fs.promises, 'rm', async () => { throw error; });
+    await assert.rejects(clearWindowsTools(msys, () => {}, () => {}), caught => {
+      assert.equal(caught, error);
+      if (code === 'EPERM') {
+        assert.ok(caught.message.includes(msys));
+        assert.match(caught.message, /restart Windows.*EPERM/);
+      } else assert.equal(caught.message, 'failed');
+      return true;
+    });
+    assert.equal(remove.mock.callCount(), code === 'EPERM' ? 6 : 1);
+    remove.mock.restore();
   }
 });

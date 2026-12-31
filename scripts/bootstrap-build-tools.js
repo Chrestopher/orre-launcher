@@ -4,6 +4,7 @@
 // Never install additional packages into the shared Colosseum/XD toolset.
 const fs = require('node:fs');
 const path = require('node:path');
+const { retrying } = require('../src/retry');
 const { windowsPath } = require('../src/windows-path');
 const { toolsetFor, rootFor, status, hashFile, fetchVerified } = require('../src/build-tools');
 
@@ -75,6 +76,24 @@ async function ensureArchive(archive, source, progress) {
   if (fs.existsSync(archive) && await hashFile(archive) === source.sha256) return;
   fs.rmSync(archive, { force: true });
   await fetchVerified(source.url, archive, source.sha256, progress);
+}
+
+// After an interrupted setup Windows can still have files open in the
+// partial install. Retry the whole removal with one budget for the tree.
+async function clearWindowsTools(msys, progress, wait) {
+  const busy = new Set(['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY']);
+  try {
+    await retrying(() => fs.promises.rm(msys, { recursive: true, force: true }), {
+      tries: 6, wait, delay: n => 500 * n,
+      permanent: error => !busy.has(error.code),
+      onRetry: () => progress(null, 'Waiting for Windows to release the previous build tools…')
+    });
+  } catch (error) {
+    if (busy.has(error.code))
+      error.message = `Windows couldn't remove the previous build tools in ${msys}. ` +
+        `Close any games and terminals using that folder and try again. If it still fails, restart Windows and retry. (${error.code})`;
+    throw error;
+  }
 }
 
 // Only touch the private copy unpacked for this setup. Keep the server
@@ -163,7 +182,7 @@ async function prepareFromUpstream(userData, { platform = process.platform, run,
     const archive = path.join(root, 'msys2-base.sfx.exe');
     await ensureArchive(archive, MSYS2, progress);
     const msys = path.join(root, 'msys64');
-    fs.rmSync(msys, { recursive: true, force: true });
+    await clearWindowsTools(msys, progress);
     await run(archive, ['-y', `-o${root}`], { cwd: root }, 'Unpack build tools');
     const bash = path.join(msys, 'usr', 'bin', 'bash.exe');
     if (!fs.existsSync(bash)) throw new Error('Portable MSYS2 did not unpack correctly.');
@@ -204,4 +223,4 @@ async function prepareFromUpstream(userData, { platform = process.platform, run,
 }
 
 
-module.exports = { prepareFromUpstream, installWindowsPackages, ZIG, LLVM_MINGW };
+module.exports = { prepareFromUpstream, clearWindowsTools, installWindowsPackages, ZIG, LLVM_MINGW };
