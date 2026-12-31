@@ -1,7 +1,7 @@
 {
   "name": "colosseum-launcher",
   "productName": "Orre Launcher",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "author": "colosseum-port contributors",
   "license": "MIT",
