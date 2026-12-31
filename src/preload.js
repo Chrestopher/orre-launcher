@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('colo', {
   markSettingSeen: id => ipcRenderer.invoke('setting-seen', id),
   savePrompts: images => ipcRenderer.invoke('save-prompts', images),
   expandedArtwork: id => ipcRenderer.invoke('expanded-artwork', id),
+  adventureChannel: (id, channel) => ipcRenderer.invoke('adventure-channel', id, channel),
   chooseLegacyFile: id => ipcRenderer.invoke('choose-legacy-file', id),
   buildShadowLegacy: () => ipcRenderer.invoke('build-shadow-legacy'),
   playShadowLegacy: () => ipcRenderer.invoke('play-shadow-legacy'),

@@ -337,6 +337,8 @@ function loadConfig() {
     ...games.loadGames(saved, gameFieldOptions),
     legacySelected: saved.legacySelected === true,
     expandedId: typeof saved.expandedId === 'string' ? saved.expandedId : 'shadow-legacy',
+    expandedChannels: Object.fromEntries(Object.entries(saved.expandedChannels || {}).filter(([id, channel]) =>
+      catalog.validId(id) && (channel === 'stable' || channel === 'beta'))),
     expandedFiles: Object.fromEntries(Object.entries(saved.expandedFiles || {}).filter(([id]) => catalog.validId(id))
       .map(([id, files]) => [id, Object.fromEntries(catalog.inputs.filter(key => typeof files?.[key] === 'string')
         .map(key => [key, files[key]]))])),
@@ -5589,6 +5591,7 @@ function otherGameState() {
 
 const bundledProjects = catalog.validate(require('../projects.json'));
 let projects = [];
+let projectChannels = new Map();
 let projectsReady;
 function selectedProject() {
   return projects.find(item => item.id === config?.expandedId) || projects[0];
@@ -5611,10 +5614,25 @@ async function loadProjects() {
     try { list = await catalog.refresh(file, list, (...args) => net.fetch(...args)); }
     catch (error) { log(`Using the saved Orre Expanded catalog. ${error.message}`); }
   }
-  const resolved = await projectReleases.load(path.join(app.getPath('userData'), 'expanded-releases'),
-    list, (...args) => net.fetch(...args), log);
+  const releases = await Promise.all(['stable', 'beta'].map(channel => projectReleases.load(
+    path.join(app.getPath('userData'), 'expanded-releases'),
+    { ...list, projects: list.projects.map(item => ({ ...item, channel })) },
+    (...args) => net.fetch(...args), log)));
   if (operation || active) return;
-  projects = resolved.map(expanded.create);
+  projectChannels = new Map();
+  for (const item of releases.flat()) {
+    if (!projectChannels.has(item.id)) projectChannels.set(item.id, new Map());
+    projectChannels.get(item.id).set(item.channel, expanded.create(item));
+  }
+  projects = [];
+  for (const listing of list.projects) {
+    const channels = projectChannels.get(listing.id);
+    if (!channels) continue;
+    // A failed Stable lookup must never opt a player into development builds.
+    const selected = config.expandedChannels[listing.id] || listing.channel || 'stable';
+    const project = channels.get(selected);
+    if (project) projects.push(project);
+  }
   if (!projects.some(item => item.id === config.expandedId)) {
     config.legacySelected = false;
     config.expandedId = projects[0]?.id || '';
@@ -5625,7 +5643,7 @@ function expandedState() {
   const project = selectedProject();
   if (!project) return null;
   return { ...project.status(project.folders(app.getPath('userData')), config),
-    projects: projects.map(item => item.id) };
+    channels: [...projectChannels.get(project.id).keys()], projects: projects.map(item => item.id) };
 }
 
 async function buildLegacy() {
@@ -6463,6 +6481,16 @@ function registerHandlers() {
     return state();
   });
   ipcMain.handle('update-channels', () => updateChannels());
+  ipcMain.handle('adventure-channel', (_event, id, channel) => {
+    if (operation || active) throw new Error('Finish the current task before changing adventure updates.');
+    const current = requireProject();
+    const next = projectChannels.get(current.id).get(channel);
+    if (id !== current.id || !next) throw new Error('That adventure channel is unavailable.');
+    config.expandedChannels[id] = channel;
+    projects[projects.indexOf(current)] = next;
+    saveConfig();
+    return state();
+  });
   ipcMain.handle('expanded-artwork', (_event, id) => {
     const project = requireProject();
     if (project.id !== id) throw new Error('Choose the campaign first.');

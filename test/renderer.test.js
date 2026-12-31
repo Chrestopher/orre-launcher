@@ -2400,3 +2400,29 @@ test('refresh discovers a campaign update, asks for missing images and offers th
   await ui.click('update-primary');
   assert.ok(ui.calls.includes('openReleasesPage'));
 });
+
+test('Orre Expanded shows the adventure channel and only offers available builds', async () => {
+  const data = expandedUpdate();
+  Object.assign(data.shadowLegacy, { channel: 'beta', channels: ['beta'] });
+  const ui = await renderer(data);
+  const el = id => ui.elements.get(id);
+  await ui.click('legacy-manage');
+  assert.ok(el('legacy-setup').open);
+  assert.equal(el('adventure-beta')['aria-pressed'], 'true');
+  assert.equal(el('adventure-stable').disabled, true);
+  assert.match(el('adventure-channel-note').textContent, /main.*Stable is unavailable/);
+  data.shadowLegacy.channels.push('stable');
+  await ui.refresh();
+  ui.window.colo.adventureChannel = async (id, channel) => {
+    assert.equal(id, data.shadowLegacy.id);
+    assert.equal(channel, 'stable');
+    Object.assign(data.shadowLegacy, { channel, availableCommit: '123abcd', version: '1.1.0' });
+    return data;
+  };
+  await ui.click('adventure-stable');
+  assert.equal(el('adventure-stable')['aria-pressed'], 'true');
+  assert.equal(el('adventure-beta')['aria-pressed'], 'false');
+  assert.match(el('expanded-state').textContent, /STABLE.*v1.1.0.*123abcd/);
+  assert.match(el('adventure-channel-note').textContent, /Published releases only/);
+  assert.ok(el('legacy-setup').open);
+});

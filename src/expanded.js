@@ -89,7 +89,7 @@ function create(campaign) {
     const previous = ready ? null : previousBuild(paths);
     const chosen = files(config);
     const discs = campaign.play.every(key => Boolean(chosen[key].file));
-    return { id, name, title, hasArt: Boolean(campaign.logo || campaign.background), version: campaign.version, status: campaign.status, description: campaign.description,
+    return { id, name, title, channel: campaign.channel || 'stable', hasArt: Boolean(campaign.logo || campaign.background), version: campaign.version, status: campaign.status, description: campaign.description,
       installedVersion: ready ? campaign.version : previous?.version || null,
       installedCommit: ready ? source.commit : previous?.commit || null, availableCommit: source.commit,
       needsUpdate: Boolean(previous), files: chosen, installed: ready, canBuild: campaign.build.every(key => Boolean(chosen[key].file)), discs };

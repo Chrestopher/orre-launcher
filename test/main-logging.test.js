@@ -22,6 +22,8 @@ function main(t, { platform = process.platform, childProcess, projects, previous
   const appEvents = {}, processEvents = {}, consoleEvents = {}, handlers = {}, copied = [];
   const electron = { ipcMain: { handle: (name, handler) => { handlers[name] = handler; } },
     net: { fetch: async url => {
+      if (url.includes('/example/unreleased/releases?')) return Response.json([]);
+      if (url.endsWith('/branches/main')) return Response.json({ commit: { sha: 'b'.repeat(40) } });
       if (url.includes('/releases?')) return Response.json([{ tag_name: 'v1.2.3' }]);
       if (url.includes('/commits/')) return Response.json({ sha: 'a'.repeat(40) });
       const id = new URL(url).pathname.split('/')[2];
@@ -621,7 +623,7 @@ test('a disc that isn\'t the original is told once and logged, and still plays',
 });
 
 test('only enabled manual registrations are selectable and the last project survives restarting', async t => {
-  const projects = { revision: 1, projects: ['first', 'second', 'retired'].map(id => ({
+  const projects = { revision: 1, projects: ['first', 'second', 'retired', 'unreleased'].map(id => ({
     id, repository: 'https://github.com/example/' + id + '.git', engine: 'xd', enabled: id !== 'retired'
   })) };
   const runtime = main(t, { projects });
@@ -630,8 +632,20 @@ test('only enabled manual registrations are selectable and the last project surv
   runtime.registerHandlers();
   const choose = id => runtime.handlers['select-game'](null, id);
   assert.throws(() => choose('expanded:retired'), /not listed/);
+  assert.throws(() => choose('expanded:unreleased'), /not listed/);
   assert.throws(() => choose('expanded:unknown'), /not listed/);
   assert.equal(choose('expanded:second').shadowLegacy.id, 'second');
+  const channel = (id, value) => runtime.handlers['adventure-channel'](null, id, value).shadowLegacy;
+  assert.deepEqual([...runtime.state().shadowLegacy.channels], ['stable', 'beta']);
+  assert.throws(() => channel('first', 'beta'), /unavailable/);
+  assert.throws(() => channel('second', 'main'), /unavailable/);
+  assert.equal(channel('second', 'beta').availableCommit, 'b'.repeat(40));
+  assert.equal(choose('expanded:first').shadowLegacy.channel, 'stable');
+  assert.equal(choose('expanded:second').shadowLegacy.channel, 'beta');
+  runtime.loadConfig();
+  await runtime.loadProjects();
+  assert.equal(runtime.state().shadowLegacy.channel, 'beta');
+  assert.equal(channel('second', 'stable').availableCommit, 'a'.repeat(40));
   runtime.loadConfig();
   assert.equal(runtime.state().shadowLegacy.id, 'second');
   assert.equal(runtime.getConfig().legacySelected, true);

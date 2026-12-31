@@ -97,17 +97,16 @@ test('only validated published manifests can provide an adventure version and ga
   await assert.rejects(releases.lookup(listing, () => new Response('x'.repeat(2 * 1024 * 1024 + 1))), /too large/);
 });
 
-test('a GitLab source Beta must name its commit and the Shadow Legacy adapter checks the published source tree', async t => {
+test('GitLab Beta follows main at the same version and checks the Shadow Legacy source tree', async t => {
   const dir = folder(t);
   const game = { id: 'shadow-legacy', repository: 'https://git.softwareauralabs.com/chase/shadow-legacy.git',
     enabled: true, engine: 'xd', channel: 'beta' };
   const list = { revision: 1, projects: [listing, game] };
   const tree = 'd'.repeat(40);
   const logs = [];
-  const check = (sha, time, tag = 'beta-' + sha) => releases.load(dir, list, async url => {
+  const check = sha => releases.load(dir, list, async url => {
     if (url.startsWith(api)) throw new Error('unrelated outage');
-    if (url.includes('releases?')) return response([{ tag_name: tag, commit: { id: sha }, released_at: time },
-      { tag_name: 'beta-' + '1'.repeat(40), upcoming_release: true, released_at: '2099-01-01' }]);
+    if (url.endsWith('/repository/branches/main')) return response({ commit: { id: sha } });
     if (url.includes('repository/tree?')) {
       assert.ok(url.endsWith('ref=' + sha));
       return response([{ type: 'tree', path: 'src', id: tree }]);
@@ -116,23 +115,18 @@ test('a GitLab source Beta must name its commit and the Shadow Legacy adapter ch
     return response({ ...manifest, id: game.id, name: 'Shadow Legacy',
       inputs: { check: [], build: ['xd','colosseum','ultra'], play: ['xd','colosseum'] } });
   }, msg => logs.push(msg));
-  const [first] = await check(commit, '2026-01-01');
+  const [first] = await check(commit);
   assert.equal(first.sourceTree, tree);
-  const [next] = await check('b'.repeat(40), '2026-01-02');
+  const [next] = await check('b'.repeat(40));
   assert.equal(next.version, first.version);
   assert.notEqual(next.commit, first.commit);
-  assert.deepEqual(await check(commit, '2026-01-01'), [next]);
-  assert.deepEqual(await check(commit, '2026-01-03', 'beta-' + 'c'.repeat(40)), [next]);
-  assert.ok(logs.some(msg => msg.includes('Invalid adventure release commit')));
+  assert.deepEqual(await check('main'), [next]);
+  assert.ok(logs.some(msg => msg.includes('Invalid main branch commit')));
 });
 
-test('a public Beta channel can be registered without embedding a game version', async () => {
-  const tag = 'beta-' + commit;
+test('a GitHub Beta follows main without a tag, release or embedded game version', async () => {
   const fetch = async url => {
-    if (url === api + '/releases?per_page=30') return response([
-      { tag_name: 'v9.0.0' }, { tag_name: tag, prerelease: true, published_at: '2026-01-02' }
-    ]);
-    if (url === api + '/commits/refs/tags/' + tag) return response({ sha: commit });
+    if (url === api + '/branches/main') return response({ commit: { sha: commit } });
     assert.equal(url, raw + commit + '/orre.json');
     return response(manifest);
   };
@@ -147,4 +141,26 @@ test('a release remains usable when the cache directory is unavailable', async t
   const [item] = await releases.load(file, { revision: 1, projects: [listing] }, github(), msg => logs.push(msg));
   assert.equal(item.commit, commit);
   assert.match(logs[0], /Could not save/);
+});
+
+test('Stable looks past a page of Betas and never reuses a cached main build', async t => {
+  const dir = folder(t);
+  const beta = { ...listing, channel: 'beta' };
+  const stable = { ...listing, channel: 'stable' };
+  const check = (item, fetch) => releases.load(dir, { revision: 1, projects: [item] }, fetch, () => {});
+  const [preview] = await check(beta, url => url.endsWith('/branches/main')
+    ? response({ commit: { sha: 'f'.repeat(40) } }) : response(manifest));
+  assert.equal(preview.channel, 'beta');
+  const offline = () => { throw new Error('offline'); };
+  assert.deepEqual(await check(stable, offline), []);
+  const [released] = await check(stable, async url => {
+    if (url.endsWith('?per_page=30')) return Response.json([{ tag_name: 'beta-' + commit }],
+      { headers: { 'x-next-page': '2' } });
+    if (url.endsWith('&page=2')) return response([{ tag_name: 'v' + manifest.version }]);
+    if (url.includes('/commits/')) return response({ sha: commit });
+    return response(manifest);
+  });
+  assert.equal(released.commit, commit);
+  assert.deepEqual(await check(stable, offline), [released]);
+  assert.deepEqual(await check(beta, offline), [preview]);
 });

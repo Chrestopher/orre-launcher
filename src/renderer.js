@@ -919,8 +919,9 @@ function legacyPlayable(data) {
 }
 let artworkId = null;
 function campaignArtwork(legacy) {
-  if (artworkId === legacy.id) return;
-  artworkId = legacy.id;
+  const key = legacy.id + '/' + legacy.availableCommit;
+  if (artworkId === key) return;
+  artworkId = key;
   const shadow = legacy.id === 'shadow-legacy';
   function apply(art) {
     for (const key of ['game-legacy', 'game-art-legacy']) {
@@ -935,7 +936,7 @@ function campaignArtwork(legacy) {
   }
   apply(null);
   if (legacy.hasArt) window.colo.expandedArtwork(legacy.id).then(art => {
-    if (artworkId === legacy.id) apply(art);
+    if (artworkId === key) apply(art);
   }).catch(() => { /* keep the fallback */ });
 }
 
@@ -950,8 +951,20 @@ function renderLegacy(data) {
   if (!legacy) return;
   const shadow = legacy.id === 'shadow-legacy';
   const stage = { 'early-access': 'Early access', development: 'In development', stable: 'Stable' }[legacy.status];
-  $('legacy-badge').textContent = 'Fan-made campaign · ' + stage;
-  $('expanded-state').textContent = legacy.needsUpdate ? 'UPDATE AVAILABLE' : stage.toUpperCase();
+  const beta = legacy.channel === 'beta';
+  const available = legacy.channels || ['stable'];
+  for (const channel of ['stable', 'beta']) {
+    const button = $('adventure-' + channel);
+    button.setAttribute('aria-pressed', String(channel === (legacy.channel || 'stable')));
+    button.disabled = Boolean(data.active) || !available.includes(channel);
+  }
+  const note = beta ? 'Every commit on main.' : 'Published releases only.';
+  $('adventure-channel-note').textContent = note + (!available.includes('stable') ? ' Stable is unavailable.'
+    : !available.includes('beta') ? ' Beta is unavailable.' : ' Your save is shared.');
+  const channelLabel = beta ? 'Beta' : 'Stable';
+  $('legacy-badge').textContent = 'Fan-made campaign · ' + channelLabel + (stage && stage !== 'Stable' ? ' · ' + stage : '');
+  $('expanded-state').textContent = channelLabel.toUpperCase() + (legacy.needsUpdate ? ' · UPDATE AVAILABLE' : '') +
+    ' · ' + campaignVersion(legacy.version, legacy.availableCommit);
   $('expanded-description').textContent = legacy.needsUpdate ? campaignUpdate(legacy) : legacy.description || '';
   $('legacy-title').textContent = legacy.title;
   $('expanded-name').textContent = $('expanded-mark').textContent = legacy.name;
@@ -980,7 +993,7 @@ function renderLegacy(data) {
     ? legacy.installed ? legacy.discs ? 'Ready to play.' : 'Choose the required GameCube disc images to play.'
       : 'The first build downloads the tools and approved campaign source. You can stop and resume the build.'
     : legacy.installed
-    ? legacy.discs ? 'Ready to play. Press A or Space at the title to begin, or X or V to resume.' : 'Choose both GameCube discs to play.'
+    ? legacy.discs ? 'Ready to play. Choose New Game or Continue at the title.' : 'Choose both GameCube discs to play.'
     : 'The first build downloads the tools and game source, then prepares all 807 Pokémon and the scenery. Plan for about 15 GB of free space. You can stop and resume the build.';
 }
 
@@ -998,6 +1011,18 @@ async function openLegacySetup() {
   } catch (error) { showError(error); }
 }
 $('legacy-manage').addEventListener('click', openLegacySetup);
+for (const channel of ['stable', 'beta']) {
+  $('adventure-' + channel).addEventListener('click', async () => {
+    const legacy = current.shadowLegacy;
+    if (!legacy || legacy.channel === channel || $('adventure-' + channel).disabled) return;
+    $('legacy-error').hidden = true;
+    try { refresh(await window.colo.adventureChannel(legacy.id, channel)); }
+    catch (error) {
+      $('legacy-error').textContent = errorText(error);
+      $('legacy-error').hidden = false;
+    }
+  });
+}
 for (const id of ['colosseum', 'xd', 'ultra']) {
   $(`legacy-${id}`).addEventListener('click', async () => {
     $('legacy-error').hidden = true;
