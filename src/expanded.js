@@ -138,7 +138,7 @@ function create(campaign, personalKey) {
       : 'Choose the required US disc images first.');
     if (!(process.platform === 'win32' && process.env.COLO_MSYS2_ROOT) &&
         !fs.existsSync(path.join(paths.tools, 'ready.json')))
-      await prepareFromUpstream(null, { legacyRoot: paths.tools, run, progress });
+      await prepareFromUpstream(null, { legacyRoot: paths.tools, run, stopped, progress });
     const env = environment(paths, files, true);
     if (process.platform === 'win32') {
       // Git for Windows may otherwise turn executable shell scripts into CRLF files.
