@@ -936,9 +936,11 @@ function campaignArtwork(legacy) {
   if (artworkId === key) return;
   artworkId = key;
   function apply(art) {
-    for (const key of ['game-legacy', 'game-art-legacy']) {
-      $(key).style.setProperty('--painting', art?.background ? `url("${art.background}")` : '');
-    }
+    // Chromium can drop large data URLs in CSS custom properties. Apply the
+    // image directly and clear the override to restore the default painting.
+    const painting = art?.background ? `url("${art.background}")` : '';
+    $('scene-legacy').style.backgroundImage = painting;
+    $('disc-print-legacy').style.backgroundImage = painting;
     for (const key of ['game-logo-legacy', 'disc-logo-legacy']) {
       const image = $(key);
       image.hidden = !art?.logo;

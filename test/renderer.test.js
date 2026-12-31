@@ -2347,10 +2347,8 @@ test('Expanded applies adventure artwork to the title and disc with independent 
   Object.assign(data.shadowLegacy, { id: 'my-quest', name: 'My Quest' });
   const ui = await renderer(data);
   const el = id => ui.elements.get(id);
-  const scenes = ['game-legacy', 'game-art-legacy'].map(el);
+  const scenes = ['scene-legacy', 'disc-print-legacy'].map(el);
   const logos = ['game-logo-legacy', 'disc-logo-legacy'].map(el);
-  for (const scene of scenes)
-    scene.style.setProperty = (name, value) => { scene.style[name] = value; };
   ui.run(`globalThis.Image = class {
     async decode() { if (this.src === 'broken') throw new Error('Broken PNG'); }
   }`);
@@ -2361,11 +2359,11 @@ test('Expanded applies adventure artwork to the title and disc with independent 
     await tick();
   };
   await show('broken', 'night');
-  for (const scene of scenes) assert.equal(scene.style['--painting'], 'url("night")');
+  for (const scene of scenes) assert.equal(scene.style.backgroundImage, 'url("night")');
   for (const logo of logos) assert.equal(logo.hidden, true);
   assert.equal(el('expanded-mark').textContent, 'My Quest');
   await show('title', 'broken');
-  for (const scene of scenes) assert.equal(scene.style['--painting'], '');
+  for (const scene of scenes) assert.equal(scene.style.backgroundImage, '');
   for (const logo of logos) {
     assert.equal(logo.hidden, false);
     assert.equal(logo.src, 'title');

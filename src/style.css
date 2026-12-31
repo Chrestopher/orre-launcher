@@ -237,8 +237,9 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .game-tab[aria-pressed="true"] .game-disc::before { content: ''; position: absolute; inset: -5px; border-radius: 50%;
   border: 1.5px solid #ffcf72; border-radius: 50%; box-shadow: 0 0 14px #ffbf4c51; }
 .game-tab[aria-pressed="true"] { filter: drop-shadow(0 0 9px #ffbf4c4a); }
-.disc-print, .disc-print::after, .disc-face::after { position: absolute; border-radius: 50%; }
-.disc-print { inset: 2%; background: linear-gradient(0deg,#060817ca,#13163511 46%,transparent 65%), var(--painting) 53% center / cover; }
+.disc-print, .disc-print::before, .disc-print::after, .disc-face::after { position: absolute; border-radius: 50%; }
+.disc-print { inset: 2%; background: var(--painting) 53% center / cover; }
+.disc-print::before { content: ''; inset: 0; background: linear-gradient(0deg,#060817ca,#13163511 46%,transparent 65%); }
 #game-legacy .disc-print { background-position: right center; }
 .disc-print img { width: 68%; position: absolute; left: 16%; top: 59%; filter: drop-shadow(0 1px 2px #030518); }
 .disc-print::after { content: ''; inset: 0; background: conic-gradient(from -28deg, transparent, #ffffff3d 12deg, transparent 45deg, transparent 132deg, #fff2 176deg, transparent 212deg, transparent 275deg, #fff2 296deg, transparent 333deg); }
