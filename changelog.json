@@ -1,6 +1,8 @@
 {
   "beta": {
-    "launcher": [],
+    "launcher": [
+      "On Windows, the launcher now reinstalls its build tools once if Python keeps crashing while preparing XD."
+    ],
     "game": []
   },
   "releases": [
