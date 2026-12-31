@@ -917,6 +917,19 @@ function campaignUpdate(legacy) {
 function legacyPlayable(data) {
   return data.shadowLegacy?.installed && data.shadowLegacy.discs;
 }
+// A PNG can have a valid header and still be truncated. Decode each image
+// before replacing its fallback, independently of the other image.
+async function decodedArtwork(art) {
+  async function decode(url) {
+    if (!url) return null;
+    const image = new Image();
+    image.src = url;
+    try { await image.decode(); return url; } catch { return null; }
+  }
+  const [logo, background] = await Promise.all([decode(art.logo), decode(art.background)]);
+  return { logo, background };
+}
+
 let artworkId = null;
 function campaignArtwork(legacy) {
   const key = legacy.id + '/' + legacy.availableCommit;
@@ -935,7 +948,7 @@ function campaignArtwork(legacy) {
     }
   }
   apply(null);
-  if (legacy.hasArt) window.colo.expandedArtwork(legacy.id).then(art => {
+  if (legacy.hasArt) window.colo.expandedArtwork(legacy.id).then(decodedArtwork).then(art => {
     if (artworkId === key) apply(art);
   }).catch(() => { /* keep the fallback */ });
 }

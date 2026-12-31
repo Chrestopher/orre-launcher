@@ -41,7 +41,7 @@ test('fetching Git objects cannot install project scripts, startup settings or a
     fs.writeFileSync(file, 'decoy');
     git('add', '-f', name);
   }
-  for (const name of ['src/game.c', 'src/game/levels/stops.inc', 'src/game/field.h', 'src/assets/map.bin', 'orre', 'build.sh', 'play.sh', 'local.env', 'preview/game-xd',
+  for (const name of ['src/game.c', 'src/game/levels/stops.inc', 'src/game/field.h', 'src/assets/map.bin', 'src/art/title.png', 'src/assets/map.png', 'orre', 'build.sh', 'play.sh', 'local.env', 'preview/game-xd',
     'preview/.launcher-build', 'src/orre-sdk/sdk.py', 'sitecustomize.py', '.deps/venv/bin/python']) put(name);
   async function fetch() {
     git('-c', 'user.email=test@example.invalid', '-c', 'user.name=Fixture', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
@@ -53,12 +53,16 @@ test('fetching Git objects cannot install project scripts, startup settings or a
       capture: (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8' }).trim()
     });
     assert.deepEqual(fs.readdirSync(root), ['.git']);
+    fs.writeFileSync(path.join(root, 'orre.json'), JSON.stringify({
+      logo: 'src/art/title.png', background: 'src/assets/map.png', outputs: ['assets/map.bin', 'assets/map.png']
+    }));
     return kind => execFileSync(python, ['-I', '-B', 'stage.py', root, commit, kind], { cwd: runner, stdio: 'pipe' });
   }
   const stage = await fetch();
   stage('campaign');
   const root = path.join(home, git('rev-parse', 'HEAD'));
-  assert.deepEqual(fs.readdirSync(root).sort(), ['.git', 'src']);
+  assert.deepEqual(fs.readdirSync(root).sort(), ['.git', 'orre.json', 'src']);
+  assert.equal(fs.readFileSync(path.join(root, 'src/assets/map.png'), 'utf8'), 'decoy');
   assert.equal(fs.readFileSync(path.join(root, 'src/assets/map.bin'), 'utf8'), 'decoy');
   assert.deepEqual(fs.readdirSync(path.join(root, 'src')).sort(), ['assets', 'game', 'game.c']);
   assert.equal(fs.readFileSync(path.join(root, 'src/game/levels/stops.inc'), 'utf8'), 'decoy');

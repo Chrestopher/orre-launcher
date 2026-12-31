@@ -33,12 +33,14 @@ test('preview checks the main commit anonymously, without granting a project ext
     assert.equal(url, 'https://raw.githubusercontent.com/author/quest/' + sha + '/orre.json');
     return Response.json({ ...manifest, ...patch });
   });
-  const [{ item }] = await inspect({});
+  const [{ item }] = await inspect({ logo: 'art/title.png', background: 'art/sunset.png' });
+  assert.equal(item.logo, 'art/title.png');
+  assert.equal(item.background, 'art/sunset.png');
   assert.equal(item.channel, 'beta');
   assert.equal(item.version, manifest.version);
   const local = expanded.create(item, personal.key(item));
   assert.notEqual(local.folders('data').profile, expanded.create(item).folders('data').profile);
   assert.notEqual(local.folders('data').root, expanded.create(item).folders('data').root);
   for (const patch of [{ id: 'shadow-legacy' }, { id: '../quest' }, { recipe: 'shadow' }, { command: 'build' },
-    { outputs: ['../outside'] }, { sdkRelease: 'unknown' }]) await assert.rejects(inspect(patch), /No compatible/);
+    { logo: '../outside.png' }, { outputs: ['../outside'] }, { sdkRelease: 'unknown' }]) await assert.rejects(inspect(patch), /No compatible/);
 });

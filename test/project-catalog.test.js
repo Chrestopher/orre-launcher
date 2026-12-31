@@ -98,7 +98,7 @@ test('optional paintings and logos resolve only to PNGs in the reviewed commit',
     assert.equal(opts.redirect, 'error');
     fetched.push(url);
     const png = Buffer.alloc(33);
-    png.write('89504e470d0a1a0a', 'hex');
+    png.write('89504e470d0a1a0a0000000d49484452', 'hex');
     png.writeUInt32BE(180, 16);
     png.writeUInt32BE(140, 20);
     return new Response(url.endsWith(item.logo) ? png : '<html>login</html>');

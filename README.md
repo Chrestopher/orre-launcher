@@ -91,6 +91,10 @@ Unofficial adventures run native code with your permissions. Only add a reposito
 
 Personal additions stay on your computer. They have separate saves, settings for game images, builds and caches, even when two projects use the same SDK ID. Choose **Remove from shelf** in setup or the **•••** menu to stop checking that repository. Local files and saves stay in place for when you add it again.
 
+### Adventure artwork
+
+Creators can set `"logo": "art/logo.png"` and `"background": "art/background.png"` in their adventure’s `orre.json`. Commit the PNGs alongside the manifest. The launcher reads both from the selected Stable or Beta commit, including for personal GitHub adventures. Each image is optional. A missing or unreadable image leaves the default title or scenery in place. See the [SDK artwork guide](https://github.com/chasem-dev/orre-launcher-sdk#shelf-artwork).
+
 ### Maintaining Orre Expanded
 
 Maintainers approve public repositories, project IDs, engines and default channels in [projects.json](projects.json). The launcher reads each adventure’s name, version, status and image requirements from `orre.json` at the selected commit. Compatible releases need no catalog edit or launcher update. A repository cannot list itself.
@@ -110,7 +114,7 @@ The launcher fetches the Git objects for the approved commit without checking ou
 Shadow Legacy uses first-party Python, Node and native tools. Only its approved repository can use that adapter. Before running the tools, the launcher compares the downloaded source tree with the tree reported by GitLab for that commit. It skips the project’s shell scripts and vendored SDK.
 
 1. Review the publisher, release controls and source before approval. This trusts compatible releases and commits on that publisher’s main branch to run native code with the player’s permissions. Keep each ID tied to its original owner, repository and engine to preserve save compatibility.
-2. Review the catalog diff. List entries in shelf order. Optionally add a short `description` and `logo` and `background` PNG paths relative to the approved project root, such as `src/art/title.png`. Use simple filenames with letters, digits, underscores or hyphens. Each image can be up to 8 MiB and 4096 pixels per side. Shadow Legacy includes its original launcher artwork. Other projects can use a text title and default background.
+2. Review the catalog diff. List entries in shelf order. Optionally add a short `description`. Existing catalog artwork is used when the creator omits that field from `orre.json`.
 3. Test from source with `npm start` and run `npm test`. Publish the reviewed catalog through the launcher's normal PR process. Only a newer catalog revision on the launcher's `main` branch reaches installed launchers. Increment `revision` for hand edits too, including changes to the release channel.
 
 To hide, restore or remove a listing, use one of these commands and review and publish the change as above.

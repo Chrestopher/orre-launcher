@@ -39,6 +39,24 @@ function github(data = manifest, revision = commit, visited = []) {
   };
 }
 
+test('Stable reads creator artwork from the release commit and falls back per field', async () => {
+  const entry = { ...listing, logo: 'old.png', background: 'default.png' };
+  const record = await releases.lookup(entry, github({ ...manifest, logo: 'art/title.png' }));
+  const item = releases.resolve(entry, record);
+  const seen = [];
+  const images = await expanded.create(item).artwork(async url => {
+    seen.push(url);
+    return new Response(fs.readFileSync(path.join(__dirname, '../src/assets/brand-mark.png')));
+  });
+  assert.deepEqual(seen, [raw + commit + '/art/title.png', raw + commit + '/default.png']);
+  assert.ok(images.logo && images.background);
+  assert.throws(() => require('../src/orre-project').validate({ ...record.manifest, logo: 'other.png' }, item),
+    /does not match/);
+  for (const background of [null, [], 123, 'preview/test.png', 'https://example.org/x.png', '../art.png',
+    '/art.png', 'image.svg', 'x'.repeat(157) + '.png'])
+    await assert.rejects(releases.lookup(entry, github({ ...manifest, background })), /PNG/);
+});
+
 test('registration records only the approved publisher and identity, never a version or revision', async () => {
   const visited = [];
   const old = { ...listing, enabled: false, description: 'A quest' };

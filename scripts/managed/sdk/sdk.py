@@ -16,6 +16,7 @@ RELEASE = r"([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.([1-9][0-9]
 SOURCES = {"xd": "GXXE01", "colosseum": "GC6E01", "ultra": "Ultra Sun or Ultra Moon"}
 MODULE = r"game(?:[.]c|/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:h|inc))"
 ASSET = r"assets/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:bin|dat|png|rgba)"
+ARTWORK = {"logo", "background"}
 PHASES = ("check", "build", "play")
 ID = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
 RESERVED = r"con|prn|aux|nul|com[0-9]|lpt[0-9]|colosseum|xd|legacy|constructor|shadow-legacy"
@@ -40,12 +41,44 @@ def check_release(release):
     require(int(match[1]) == API, f"Unsupported SDK release {release}. Use SDK major {API}.")
 
 
+def artwork_paths(data):
+    result = set()
+    for field in ARTWORK.intersection(data):
+        name = data[field]
+        require(isinstance(name, str) and len(name) <= 160 and
+                re.fullmatch(r"(?:[a-z0-9_-]+/)*[a-z0-9_-]+[.]png", name, re.I | re.ASCII),
+                f"Expected a relative PNG path for {field}")
+        require(name.split("/")[0].lower() not in ("discs", "preview"), "Keep artwork outside local folders")
+        result.add(name)
+    return result
+
+
+def check_artwork(root, data):
+    # The launcher stages only game sources. Check actual shelf files in the
+    # author's checkout when validating or packaging, never as build inputs.
+    paths = artwork_paths(data)
+    for name in paths:
+        file = root
+        for part in name.split("/"):
+            file = file / part
+            require(not file.is_symlink(), f"Unexpected artwork link: {name}")
+        require(file.is_file(), f"Missing artwork: {name}")
+        require(33 <= file.stat().st_size <= 8 * 1024 * 1024, f"Invalid artwork size: {name}")
+        with file.open("rb") as src:
+            header = src.read(24)
+        require(header[:16] == bytes.fromhex("89504e470d0a1a0a0000000d49484452") and
+                all(0 < int.from_bytes(header[i:i+4], "big") <= 4096 for i in (16, 20)),
+                f"Expected a PNG up to 4096 pixels per side: {name}")
+    return paths
+
+
 def project(root):
     require(not (root / "orre.json").is_symlink(), "Unexpected manifest link")
     data = json.loads((root / "orre.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
     fields = {"sdkRelease", "sdkVersion", "id", "name", "version", "status", "engine", "recipe", "inputs", "outputs"}
-    require(isinstance(data, dict) and set(data) == fields,
+    require(isinstance(data, dict) and set(data) - ARTWORK == fields,
             f"Expected fields: {', '.join(sorted(fields))}")
+    artwork_paths(data)
     require(type(data["sdkVersion"]) is int and data["sdkVersion"] == API, f"Expected sdkVersion {API}")
     check_release(data["sdkRelease"])
     require(data["sdkRelease"] == VERSION, f"Expected SDK {VERSION}")
@@ -83,12 +116,15 @@ def sources(root, data):
     base = root / "src"
     require(not base.is_symlink(), "Unexpected project link")
     require(not (root / "preview").is_symlink() and not (root / ".deps").is_symlink(), "Unexpected build link")
+    artwork = artwork_paths(data)
     for file in base.rglob("*"):
         name = file.relative_to(base).as_posix()
         if root == SDK.parent.parent and (file == SDK or SDK in file.parents):
             continue
         require(not file.is_symlink(), f"Unexpected link: {name}")
         if file.is_dir():
+            continue
+        if "src/" + name in artwork and name not in data["outputs"]:
             continue
         require(file.is_file() and (re.fullmatch(MODULE, name) or re.fullmatch(ASSET, name)),
                 f"Unsupported source: {name}")
@@ -170,14 +206,15 @@ def package(root, data):
     require(not git("rev-parse", "--show-prefix").strip(), "Initialize Git at the project root")
     commit = git("rev-parse", "--verify", "HEAD").decode().strip()
     entries = {"orre.json", "src", "README.md", ".gitignore", ".gitattributes", "LICENSE"}
+    artwork = check_artwork(root, data)
     selected = set()
     for entry in git("ls-tree", "-rz", commit).split(b"\x00"):
         if not entry:
             continue
         meta, name = entry.decode().split("\t", 1)
-        if name.split("/")[0] not in entries:
+        if name not in artwork and name.split("/")[0] not in entries:
             continue
-        if name.startswith("src/"):
+        if name.startswith("src/") and name not in artwork:
             if root == SDK.parent.parent and name.startswith("src/orre-sdk/"):
                 continue
             require(re.fullmatch(MODULE, name[4:]) or re.fullmatch(ASSET, name[4:]),
@@ -185,7 +222,8 @@ def package(root, data):
         require(meta.startswith("100644 "), f"Expected regular data: {name}")
         selected.add(name)
     require({"orre.json", "src/game.c"} <= selected, "Commit the project manifest and game entry point first")
-    require(not git("status", "--porcelain", "--", "orre.json", "src"), "Commit your project source before packaging")
+    require(artwork <= selected, "Commit the declared artwork before packaging")
+    require(not git("status", "--porcelain", "--", "orre.json", "src", *sorted(artwork)), "Commit your project source before packaging")
     stem = f'{data["id"]}-{data["version"]}'
     preview = root / "preview"
     preview.mkdir(exist_ok=True)
@@ -233,6 +271,7 @@ def main():
     if args.action in ("play", "verify"):
         verify_outputs(root, data)
     if args.action == "validate":
+        check_artwork(root, data)
         print(f'{data["name"]} {data["version"]} · Orre SDK {data["sdkRelease"]} · {"XD" if data["engine"] == "xd" else "Colosseum"} campaign')
     else:
         print(data["id"])

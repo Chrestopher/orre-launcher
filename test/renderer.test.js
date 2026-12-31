@@ -2342,6 +2342,36 @@ function expandedUpdate() {
   return data;
 }
 
+test('Expanded applies adventure artwork to the title and disc with independent decode fallbacks', async () => {
+  const data = expandedUpdate();
+  Object.assign(data.shadowLegacy, { id: 'my-quest', name: 'My Quest' });
+  const ui = await renderer(data);
+  const el = id => ui.elements.get(id);
+  const scenes = ['game-legacy', 'game-art-legacy'].map(el);
+  const logos = ['game-logo-legacy', 'disc-logo-legacy'].map(el);
+  for (const scene of scenes)
+    scene.style.setProperty = (name, value) => { scene.style[name] = value; };
+  ui.run(`globalThis.Image = class {
+    async decode() { if (this.src === 'broken') throw new Error('Broken PNG'); }
+  }`);
+  const show = async (logo, background) => {
+    ui.window.colo.expandedArtwork = async () => ({ logo, background });
+    Object.assign(data.shadowLegacy, { hasArt: true, availableCommit: logo + background });
+    await ui.refresh();
+    await tick();
+  };
+  await show('broken', 'night');
+  for (const scene of scenes) assert.equal(scene.style['--painting'], 'url("night")');
+  for (const logo of logos) assert.equal(logo.hidden, true);
+  assert.equal(el('expanded-mark').textContent, 'My Quest');
+  await show('title', 'broken');
+  for (const scene of scenes) assert.equal(scene.style['--painting'], '');
+  for (const logo of logos) {
+    assert.equal(logo.hidden, false);
+    assert.equal(logo.src, 'title');
+  }
+});
+
 test('Expanded offers the approved game update on Play and Settings without updating a Classic', async () => {
   const data = expandedUpdate(), ui = await renderer(data);
   await tick();

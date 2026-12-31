@@ -67,6 +67,13 @@ function validInputs(keys, engine) {
     keys.every(key => inputs.includes(key));
 }
 
+function checkArtwork({ logo, background }) {
+  for (const file of [logo, background]) {
+    check(file === undefined || (typeof file === 'string' && file.length <= 160 && !/^(discs|preview)\//i.test(file) &&
+      /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.png$/i.test(file)), 'expected a relative PNG path');
+  }
+}
+
 function validate(catalog) {
   check(Number.isSafeInteger(catalog?.revision) && catalog.revision > 0, 'expected a positive revision');
   check(Array.isArray(catalog.projects) && catalog.projects.length <= 100, 'expected a projects list');
@@ -83,10 +90,7 @@ function validate(catalog) {
     isShadow(item);
     check(item.description === undefined || (typeof item.description === 'string' && item.description.length <= 160),
       'invalid description');
-    for (const file of [item.logo, item.background]) {
-      check(file === undefined || (typeof file === 'string' && file.length <= 160 &&
-        /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.png$/i.test(file)), 'expected a relative PNG path');
-    }
+    checkArtwork(item);
   }
   return catalog;
 }
@@ -96,7 +100,9 @@ function validate(catalog) {
 function resolveProject(listing, { commit, sourceTree }, manifest) {
   validate({ revision: 1, projects: [listing] });
   check(manifest?.id === listing.id && manifest.engine === listing.engine, 'campaign ID or engine changed');
+  checkArtwork(manifest);
   const item = { ...listing, commit, sourceTree, name: manifest.name, version: manifest.version,
+    logo: manifest.logo ?? listing.logo, background: manifest.background ?? listing.background,
     status: manifest.status, sdkRelease: manifest.sdkRelease, build: manifest.inputs?.build, play: manifest.inputs?.play };
   check(typeof item.name === 'string' && item.name.trim() && item.name.length <= 65 && !/[\x00-\x1f]/.test(item.name),
     'invalid name');
@@ -134,9 +140,10 @@ async function bytes(response, maximum) {
   return Buffer.concat(chunks);
 }
 
-// Artwork is optional and comes from the same reviewed commit. No arbitrary
+// Artwork is optional and comes from the same commit as the manifest. No arbitrary
 // URLs or markup go to the renderer. Missing files leave the text title intact.
 async function artwork(project, fetch) {
+  checkArtwork(project);
   const base = rawBase(project.repository, project.commit);
   async function image(file) {
     if (!file) return null;
@@ -144,7 +151,8 @@ async function artwork(project, fetch) {
       const response = await fetch(base + '/' + file, { redirect: 'error', credentials: 'omit',
         signal: AbortSignal.timeout(8000) });
       const data = await bytes(response, 8 * 1024 * 1024);
-      if (data.length < 33 || data.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
+      if (data.length < 33 || data.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452' ||
+          !data.readUInt32BE(16) || !data.readUInt32BE(20) ||
           data.readUInt32BE(16) > 4096 || data.readUInt32BE(20) > 4096) return null;
       return 'data:image/png;base64,' + data.toString('base64');
     } catch { return null; }
@@ -166,4 +174,4 @@ async function refresh(file, current, fetch) {
   return next;
 }
 
-module.exports = { isShadow, resolveProject, validHash, bytes, engineFor, recipe, inputs, validId, rawBase, validate, cached, refresh, artwork };
+module.exports = { checkArtwork, isShadow, resolveProject, validHash, bytes, engineFor, recipe, inputs, validId, rawBase, validate, cached, refresh, artwork };
