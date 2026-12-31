@@ -93,7 +93,7 @@ Personal additions stay on your computer. They have separate saves, settings for
 
 ### Adventure artwork
 
-Creators can set `"logo": "art/logo.png"` and `"background": "art/background.png"` in their adventure’s `orre.json`. Commit the PNGs alongside the manifest. The launcher reads both from the selected Stable or Beta commit, including for personal GitHub adventures. Each image is optional. A missing or unreadable image leaves the default title or scenery in place. See the [SDK artwork guide](https://github.com/chasem-dev/orre-launcher-sdk#shelf-artwork).
+Creators can set `"logo": "art/logo.png"` and `"background": "art/background.png"` in their adventure’s `orre.json`. Commit the PNGs alongside the manifest. The launcher reads both from the selected Stable or Beta commit for [Shadow Legacy](https://git.softwareauralabs.com/chase/shadow-legacy/-/blob/main/orre.json), other curated adventures and personal GitHub adventures. Each image is optional. A missing or unreadable image leaves the default title or scenery in place. See the [SDK artwork guide](https://github.com/chasem-dev/orre-launcher-sdk#shelf-artwork).
 
 ### Maintaining Orre Expanded
 

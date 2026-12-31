@@ -123,13 +123,12 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 .shell { position: relative; isolation: isolate; background: #2a0b26; }
 [data-game="colosseum"] { --painting: url('assets/launcher-bg.png'); }
 [data-game="xd"] { --painting: url('assets/xd-launcher-bg.png'); }
-[data-game="legacy"] { --painting: url('assets/legacy-launcher-bg.png'); }
+[data-game="legacy"] { --painting: url('assets/expanded-horizon.svg'); }
 .game-art { position: absolute; inset: 106px 0 36px; z-index: -1; overflow: hidden; background: #11172d; }
 .game-art-side, .game-art-scene, .game-art::after { position: absolute; inset: 0; }
 .game-art-side { opacity: 0; }
 .game-art-side.selected { opacity: 1; z-index: 1; }
 .game-art-scene { background: var(--painting) center / cover; }
-[data-game="legacy"].generic-campaign { --painting: url('assets/expanded-horizon.svg'); }
 #expanded-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #expanded-mark { overflow-wrap: anywhere; }
 #scene-legacy { background-position: center 12%; }

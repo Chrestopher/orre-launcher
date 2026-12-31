@@ -131,6 +131,7 @@ test('GitLab Beta follows main at the same version and checks the Shadow Legacy 
     }
     assert.equal(url, 'https://git.softwareauralabs.com/chase/shadow-legacy/-/raw/' + sha + '/orre.json');
     return response({ ...manifest, id: game.id, name: 'Shadow Legacy',
+      logo: 'src/launcher-art/logo.png', background: 'src/launcher-art/background.png',
       inputs: { check: [], build: ['xd','colosseum','ultra'], play: ['xd','colosseum'] } });
   }, msg => logs.push(msg));
   const [first] = await check(commit);
@@ -138,6 +139,13 @@ test('GitLab Beta follows main at the same version and checks the Shadow Legacy 
   const [next] = await check('b'.repeat(40));
   assert.equal(next.version, first.version);
   assert.notEqual(next.commit, first.commit);
+  const requests = [];
+  await expanded.create(next).artwork(async url => {
+    requests.push(url);
+    return new Response(null, { status: 404 });
+  });
+  const base = 'https://git.softwareauralabs.com/chase/shadow-legacy/-/raw/' + next.commit + '/src/launcher-art/';
+  assert.deepEqual(requests, [base + 'logo.png', base + 'background.png']);
   assert.deepEqual(await check('main'), [next]);
   assert.ok(logs.some(msg => msg.includes('Invalid main branch commit')));
 });

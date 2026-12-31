@@ -935,16 +935,15 @@ function campaignArtwork(legacy) {
   const key = legacy.id + '/' + legacy.availableCommit;
   if (artworkId === key) return;
   artworkId = key;
-  const shadow = legacy.id === 'shadow-legacy';
   function apply(art) {
     for (const key of ['game-legacy', 'game-art-legacy']) {
-      $(key).classList.toggle('generic-campaign', !shadow);
       $(key).style.setProperty('--painting', art?.background ? `url("${art.background}")` : '');
     }
     for (const key of ['game-logo-legacy', 'disc-logo-legacy']) {
       const image = $(key);
-      image.hidden = !shadow && !art?.logo;
-      if (!image.hidden) image.src = art?.logo || 'assets/legacy-title.png';
+      image.hidden = !art?.logo;
+      if (art?.logo) image.src = art.logo;
+      else image.removeAttribute('src');
     }
   }
   apply(null);

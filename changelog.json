@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "Adventures in Orre Expanded can now show their creator’s own background and logo on the Play screen and game disc.",
+      "In Orre Expanded, the Play screen and game disc now show the logo and background from your selected build of Shadow Legacy or another adventure.",
       "In Play → Orre Expanded, choose Add from GitHub to try an unofficial adventure and remove it later without deleting your saves.",
       "In Play → Orre Expanded, build Shadow Legacy with your US Colosseum and XD discs and a decrypted Ultra Sun or Ultra Moon image, then play with just the two discs.",
       "Fixed a Windows issue where opening the portable launcher twice could stop Orre Expanded games from building or starting.",

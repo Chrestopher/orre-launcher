@@ -2372,6 +2372,29 @@ test('Expanded applies adventure artwork to the title and disc with independent 
   }
 });
 
+test('Shadow Legacy uses the selected adventure logo and clears it on builds without artwork', async () => {
+  const data = expandedUpdate();
+  const ui = await renderer(data);
+  const logos = ['game-logo-legacy', 'disc-logo-legacy'].map(id => ui.elements.get(id));
+  for (const logo of logos) assert.equal(logo.hidden, true);
+  ui.run('globalThis.Image = class { async decode() {} }');
+  ui.window.colo.expandedArtwork = async id => ({ logo: 'logo-for-' + id, background: null });
+  Object.assign(data.shadowLegacy, { hasArt: true, availableCommit: 'aaaaaaa' });
+  await ui.refresh();
+  await tick();
+  for (const logo of logos) {
+    assert.equal(logo.hidden, false);
+    assert.equal(logo.src, 'logo-for-shadow-legacy');
+  }
+  Object.assign(data.shadowLegacy, { hasArt: false, availableCommit: 'bbbbbbb' });
+  await ui.refresh();
+  for (const logo of logos) {
+    assert.equal(logo.hidden, true);
+    assert.equal(logo.src, undefined);
+  }
+  assert.equal(ui.elements.get('expanded-mark').textContent, 'Shadow Legacy');
+});
+
 test('Expanded offers the approved game update on Play and Settings without updating a Classic', async () => {
   const data = expandedUpdate(), ui = await renderer(data);
   await tick();
