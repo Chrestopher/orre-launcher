@@ -1,7 +1,11 @@
 {
   "beta": {
-    "launcher": [],
-    "game": []
+    "launcher": [
+      "Send logs now includes the crash report when the game recovered from an earlier startup delay."
+    ],
+    "game": [
+      "Fixed an XD co-op crash when the other player reappeared after leaving a building in Gateon Port."
+    ]
   },
   "releases": [
     {
