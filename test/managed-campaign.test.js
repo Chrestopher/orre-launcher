@@ -42,7 +42,7 @@ test('fetching Git objects cannot install project scripts, startup settings or a
     git('add', '-f', name);
   }
   for (const name of ['src/game.c', 'src/game/levels/stops.inc', 'src/game/field.h', 'src/assets/map.bin', 'orre', 'build.sh', 'play.sh', 'local.env', 'preview/game-xd',
-    'preview/.launcher-build', 'sitecustomize.py', '.deps/venv/bin/python']) put(name);
+    'preview/.launcher-build', 'src/orre-sdk/sdk.py', 'sitecustomize.py', '.deps/venv/bin/python']) put(name);
   async function fetch() {
     git('-c', 'user.email=test@example.invalid', '-c', 'user.name=Fixture', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
     const commit = git('rev-parse', 'HEAD');

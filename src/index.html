@@ -80,6 +80,9 @@
           <div class="launch-primary"><button id="play" class="play">Continue</button><button id="play-more" class="play-more" popovertarget="play-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More ways to play" title="More ways to play" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"/></svg></button>
             <button id="legacy-manage" aria-label="Game files and rebuild" title="Game files &amp; rebuild" aria-haspopup="dialog" aria-controls="legacy-setup" hidden>•••</button>
           </div>
+          <button id="github-open" aria-haspopup="dialog" aria-controls="github-adventure" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>Add from GitHub
+          </button>
           <button id="play-source" class="play-source" title="Change it under Settings → Manage game → Game source" hidden><span class="play-source-dot" aria-hidden="true"></span><strong>Custom Game Source</strong><span id="play-source-detail"></span></button><p id="play-more-hint" class="play-more-hint" hidden></p><div id="play-menu" class="play-menu" popover role="menu" aria-label="Ways to play"><button id="menu-default" class="play-menu-item" role="menuitem" data-kind="update"><svg viewBox="0 0 20 20" aria-hidden="true" class="for-update"><path d="M15.5 8.5A6 6 0 0 0 4.6 6.2M4.5 3v3.4h3.4M4.5 11.5a6 6 0 0 0 10.9 2.3M15.5 17v-3.4h-3.4"/></svg><svg viewBox="0 0 20 20" aria-hidden="true" class="for-play"><path d="M6.5 4.5v11l9-5.5z"/></svg><svg viewBox="0 0 20 20" aria-hidden="true" class="for-hd"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><path d="M6 8v4M9 8v4M6 10h3M11.5 8v4h1.3a2 2 0 0 0 0-4z"/></svg><span><strong id="menu-default-label">Update &amp; play</strong><small id="menu-default-detail"></small></span><em>Default</em></button><button id="menu-update-play" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 8.5A6 6 0 0 0 4.6 6.2M4.5 3v3.4h3.4M4.5 11.5a6 6 0 0 0 10.9 2.3M15.5 17v-3.4h-3.4"/></svg><span><strong>Update &amp; play</strong><small id="menu-update-play-detail"></small></span></button><button id="menu-update-only" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.5M6 8.8l4 4 4-4M4 16.5h12"/></svg><span><strong id="menu-update-only-label">Update only</strong><small id="menu-update-only-detail"></small></span></button><button id="menu-play-now" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg><span><strong>Play now</strong><small id="menu-play-now-detail"></small></span></button>
             <button id="menu-app" class="play-menu-item" role="menuitem" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/></svg>
@@ -1020,10 +1023,57 @@
       </div>
     </dialog>
 
+    <dialog id="github-adventure" class="launcher-modal pbr-offer" aria-labelledby="github-heading">
+      <div class="modal-head">
+        <div><p class="eyebrow">ORRE EXPANDED</p><h1 id="github-heading">Add from GitHub</h1>
+          <p>Try an unofficial adventure on this computer.</p></div>
+        <button class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <label for="github-url">Public repository URL</label>
+        <div class="github-entry">
+          <input id="github-url" type="url" autocomplete="off" spellcheck="false" maxlength="220"
+            placeholder="https://github.com/owner/adventure" aria-describedby="github-hint">
+          <button id="github-check" class="subtle">Check</button>
+        </div>
+        <p class="helper" id="github-hint" role="status">The launcher checks orre.json without running the game.</p>
+        <p id="github-error" class="pbr-offer-warning" role="alert" hidden></p>
+        <section id="github-preview" aria-label="Adventure preview" hidden>
+          <div class="github-card">
+            <div class="github-identity">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg>
+              <div><h2 id="github-name"></h2><p id="github-repo"></p></div>
+              <span>Unofficial</span>
+            </div>
+            <div class="github-details"><span id="github-engine"></span><span id="github-version"></span><code id="github-commit"></code></div>
+          </div>
+          <div class="legacy-file">
+            <div><strong>Adventure updates</strong><small class="helper" id="github-channel-note"></small></div>
+            <div class="binding-modes" role="group" aria-label="Choose adventure updates">
+              <button id="github-stable" aria-pressed="false">Stable</button>
+              <button id="github-beta" aria-pressed="false">Beta</button>
+            </div>
+          </div>
+          <label class="github-consent"><input id="github-trust" type="checkbox">
+            <span><strong>I trust this repository and its updates.</strong>
+            <small>This adventure runs native code with your permissions. Only add projects from authors you trust.</small></span>
+          </label>
+          <div class="actions pbr-offer-actions">
+            <button class="subtle" data-close-modal>Cancel</button>
+            <button class="solid" id="github-add" disabled>Add adventure</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
+
     <dialog id="legacy-setup" class="launcher-modal pbr-offer" aria-labelledby="legacy-title">
       <div class="modal-head"><div><p class="eyebrow" id="expanded-state"></p><h1 id="legacy-title"></h1>
         <p id="expanded-description"></p></div><button class="modal-close" data-close-modal aria-label="Close">×</button></div>
       <div class="modal-body">
+        <div class="legacy-file" id="personal-source" hidden>
+          <div><strong id="personal-repository"></strong><small class="helper">Removing this adventure keeps your saves and local files.</small></div>
+          <button id="personal-remove" class="subtle">Remove from shelf</button>
+        </div>
         <p class="pbr-offer-lead" id="expanded-requirements"></p>
         <div class="legacy-file" id="adventure-updates">
           <div><strong>Adventure updates</strong><small class="helper" id="adventure-channel-note"></small></div>

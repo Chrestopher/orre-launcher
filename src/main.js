@@ -12,6 +12,7 @@ const gameSettings = require('./game-settings');
 const games = require('./games');
 const catalog = require('./project-catalog');
 const projectReleases = require('./project-releases');
+const personal = require('./personal-adventures');
 const expanded = require('./expanded');
 const pbrDisc = require('./pbr-disc');
 const usumRom = require('./usum-rom');
@@ -337,6 +338,7 @@ function loadConfig() {
     ...games.loadGames(saved, gameFieldOptions),
     legacySelected: saved.legacySelected === true,
     expandedId: typeof saved.expandedId === 'string' ? saved.expandedId : 'shadow-legacy',
+    personalAdventures: personal.saved(saved.personalAdventures),
     expandedChannels: Object.fromEntries(Object.entries(saved.expandedChannels || {}).filter(([id, channel]) =>
       catalog.validId(id) && (channel === 'stable' || channel === 'beta'))),
     expandedFiles: Object.fromEntries(Object.entries(saved.expandedFiles || {}).filter(([id]) => catalog.validId(id))
@@ -5593,6 +5595,77 @@ const bundledProjects = catalog.validate(require('../projects.json'));
 let projects = [];
 let projectChannels = new Map();
 let projectsReady;
+let projectPreview;
+let approvedListings = bundledProjects.projects;
+const personalCache = key => path.join(app.getPath('userData'), 'personal-releases', key);
+function checkAdventureChange() {
+  if (operation || active) throw new Error('Finish the current task before changing adventures.');
+}
+function checkNewRepository(repository) {
+  if ([...approvedListings, ...Object.values(config.personalAdventures)].some(
+    listing => listing.repository.toLowerCase() === repository.toLowerCase()))
+    throw new Error('This repository is already registered in Orre Expanded.');
+}
+
+async function inspectAdventure(url) {
+  checkAdventureChange();
+  projectPreview = null;
+  const repository = personal.repositoryURL(url);
+  checkNewRepository(repository);
+  const options = await personal.inspect(repository, (...args) => net.fetch(...args));
+  checkAdventureChange();
+  checkNewRepository(repository);
+  const token = crypto.randomUUID();
+  projectPreview = { options, token };
+  return { token, repository: repository.slice('https://github.com/'.length, -4),
+    builds: options.map(({ item }) => ({ name: item.name, engine: item.engine, channel: item.channel,
+      version: item.version, commit: item.commit, inputs: item.build })) };
+}
+
+async function addAdventure(token, channel, trusted) {
+  await projectsReady;
+  checkAdventureChange();
+  const preview = projectPreview;
+  const chosen = preview?.options.find(option => option.item.channel === channel);
+  if (!chosen || preview.token !== token || trusted !== true)
+    throw new Error('Review this repository and confirm that you trust its author.');
+  checkNewRepository(chosen.listing.repository);
+  const key = personal.key(chosen.listing);
+  if (projectChannels.has(key)) throw new Error('This adventure is already on the shelf.');
+  const channels = new Map();
+  for (const { item, record, listing } of preview.options) {
+    projectReleases.remember(personalCache(key), listing, record);
+    channels.set(item.channel, expanded.create(item, key));
+  }
+  projectPreview = null;
+  config.personalAdventures[key] = chosen.listing;
+  config.expandedChannels[key] = channel;
+  config.expandedId = key;
+  config.legacySelected = true;
+  projectChannels.set(key, channels);
+  projects.push(channels.get(channel));
+  saveConfig();
+  return state();
+}
+
+async function removeAdventure(key) {
+  await projectsReady;
+  checkAdventureChange();
+  if (typeof key !== 'string' || !Object.hasOwn(config.personalAdventures, key))
+    throw new Error('Only personal adventures can be removed here.');
+  delete config.personalAdventures[key];
+  delete config.expandedChannels[key];
+  delete config.expandedFiles[key];
+  projectChannels.delete(key);
+  projects = projects.filter(project => project.id !== key);
+  if (config.expandedId === key) {
+    config.expandedId = projects[0]?.id || '';
+    if (!projects.length) config.legacySelected = false;
+  }
+  saveConfig();
+  return state();
+}
+
 function selectedProject() {
   return projects.find(item => item.id === config?.expandedId) || projects[0];
 }
@@ -5614,24 +5687,31 @@ async function loadProjects() {
     try { list = await catalog.refresh(file, list, (...args) => net.fetch(...args)); }
     catch (error) { log(`Using the saved Orre Expanded catalog. ${error.message}`); }
   }
-  const releases = await Promise.all(['stable', 'beta'].map(channel => projectReleases.load(
-    path.join(app.getPath('userData'), 'expanded-releases'),
-    { ...list, projects: list.projects.map(item => ({ ...item, channel })) },
-    (...args) => net.fetch(...args), log)));
+  const sources = [
+    ...list.projects.filter(item => item.enabled).map(listing => ({ listing })),
+    ...Object.entries(config.personalAdventures).map(([key, listing]) => ({ key, listing }))
+  ];
+  const results = await Promise.all(sources.map(async ({ key, listing }) => {
+    const directory = key ? personalCache(key) : path.join(app.getPath('userData'), 'expanded-releases');
+    const builds = await Promise.all(['stable', 'beta'].map(async channel => {
+      const [item] = await projectReleases.load(directory, { revision: 1, projects: [{ ...listing, channel }] },
+        (...args) => net.fetch(...args), log);
+      return item && [channel, expanded.create(item, key)];
+    }));
+    return { id: key || listing.id, listing, channels: new Map(builds.filter(Boolean)) };
+  }));
   if (operation || active) return;
+  approvedListings = list.projects;
   projectChannels = new Map();
-  for (const item of releases.flat()) {
-    if (!projectChannels.has(item.id)) projectChannels.set(item.id, new Map());
-    projectChannels.get(item.id).set(item.channel, expanded.create(item));
-  }
   projects = [];
-  for (const listing of list.projects) {
-    const channels = projectChannels.get(listing.id);
-    if (!channels) continue;
+  for (const { id, listing, channels } of results) {
     // A failed Stable lookup must never opt a player into development builds.
-    const selected = config.expandedChannels[listing.id] || listing.channel || 'stable';
+    const selected = config.expandedChannels[id] || listing.channel || 'stable';
     const project = channels.get(selected);
-    if (project) projects.push(project);
+    if (project && !projectChannels.has(id)) {
+      projectChannels.set(id, channels);
+      projects.push(project);
+    }
   }
   if (!projects.some(item => item.id === config.expandedId)) {
     config.legacySelected = false;
@@ -6481,6 +6561,9 @@ function registerHandlers() {
     return state();
   });
   ipcMain.handle('update-channels', () => updateChannels());
+  ipcMain.handle('inspect-adventure', (_event, url) => inspectAdventure(url));
+  ipcMain.handle('add-adventure', (_event, token, channel, trusted) => addAdventure(token, channel, trusted));
+  ipcMain.handle('remove-adventure', (_event, key) => removeAdventure(key));
   ipcMain.handle('adventure-channel', (_event, id, channel) => {
     if (operation || active) throw new Error('Finish the current task before changing adventure updates.');
     const current = requireProject();

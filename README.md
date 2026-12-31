@@ -83,6 +83,14 @@ The launcher checks for updates when it opens and when you press refresh. Choose
 
 Windows portable previews follow their own pull request or Beta channel. Choose **Update ready**, download the new portable executable, close the launcher and open the new file beside your existing `Orre-Launcher-Portable` or `Colosseum-Launcher-Portable` folder. Earlier portable builds need that first download by hand.
 
+### Try an adventure from GitHub
+
+In **Play → Orre Expanded**, choose **Add from GitHub**. Paste the public repository URL, such as `https://github.com/chasem-dev/orre-launcher-sdk` for the starter project, then select **Check**. The launcher reads the SDK manifest without downloading or running the game. Check the author, engine, version and commit, then choose an available channel.
+
+Unofficial adventures run native code with your permissions. Only add a repository if you trust the author and future updates. Confirm your choice and select **Add adventure**. Choose **Set up** on its shelf to build it. Private repositories, individual files, forks without a compatible manifest and custom build commands are unsupported.
+
+Personal additions stay on your computer. They have separate saves, settings for game images, builds and caches, even when two projects use the same SDK ID. Choose **Remove from shelf** in setup or the **•••** menu to stop checking that repository. Local files and saves stay in place for when you add it again.
+
 ### Maintaining Orre Expanded
 
 Maintainers approve public repositories, project IDs, engines and default channels in [projects.json](projects.json). The launcher reads each adventure’s name, version, status and image requirements from `orre.json` at the selected commit. Compatible releases need no catalog edit or launcher update. A repository cannot list itself.

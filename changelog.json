@@ -1,6 +1,7 @@
 {
   "beta": {
     "launcher": [
+      "In Play → Orre Expanded, choose Add from GitHub to try an unofficial adventure and remove it later without deleting your saves.",
       "In Play → Orre Expanded, build Shadow Legacy with your US Colosseum and XD discs and a decrypted Ultra Sun or Ultra Moon image, then play with just the two discs.",
       "Fixed a Windows issue where opening the portable launcher twice could stop Orre Expanded games from building or starting.",
       "Fixed a Shadow Legacy crash when returning to the field after changing moves in the party menu following a battle.",

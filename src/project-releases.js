@@ -85,12 +85,37 @@ async function lookup(listing, fetch, previous) {
   return record;
 }
 
+// Only for a user-requested GitHub preview. This reads JSON without cloning,
+// building or running any project code. Identity is fixed when the user adds it.
+async function inspectGithub(repository, channel, fetch) {
+  if (!repository.startsWith('https://github.com/')) throw new Error('Expected a GitHub repository.');
+  catalog.validate({ revision: 1, projects: [{ id: 'preview', repository, channel, engine: 'xd', enabled: true }] });
+  const signal = AbortSignal.timeout(10000);
+  const { release } = await source({ repository, channel }, fetch, signal);
+  const manifest = await json(catalog.rawBase(repository, release.commit) + '/orre.json', fetch, signal);
+  const listing = { repository, channel, id: manifest.id, engine: manifest.engine, enabled: true };
+  const record = { repository, ...release, manifest };
+  return { item: resolve(listing, record), record, listing };
+}
+
+function cacheFile(directory, listing) {
+  return path.join(directory, listing.id + (listing.channel === 'beta' ? '.beta.json' : '.json'));
+}
+
+function remember(directory, listing, record) {
+  resolve(listing, record);
+  const file = cacheFile(directory, listing);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(file + '.tmp', JSON.stringify(record), { mode: 0o600 });
+  fs.renameSync(file + '.tmp', file);
+}
+
 // Cache the release and its manifest as one unit. A broken or unavailable
 // repository must not take the other adventures off the shelf.
 async function load(directory, catalogData, fetch, log) {
   const enabled = catalog.validate(catalogData).projects.filter(item => item.enabled);
   const projects = await Promise.all(enabled.map(async listing => {
-    const file = path.join(directory, listing.id + (listing.channel === 'beta' ? '.beta.json' : '.json'));
+    const file = cacheFile(directory, listing);
     let previous, cached;
     try {
       const record = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -102,9 +127,7 @@ async function load(directory, catalogData, fetch, log) {
       if (record === previous) return cached;
       const item = resolve(listing, record);
       try {
-        fs.mkdirSync(directory, { recursive: true });
-        fs.writeFileSync(file + '.tmp', JSON.stringify(record), { mode: 0o600 });
-        fs.renameSync(file + '.tmp', file);
+        remember(directory, listing, record);
       } catch (error) {
         log('Could not save the release for ' + listing.id + '. ' + error.message);
       }
@@ -117,4 +140,4 @@ async function load(directory, catalogData, fetch, log) {
   return projects.filter(Boolean);
 }
 
-module.exports = { lookup, load, resolve };
+module.exports = { lookup, load, resolve, inspectGithub, remember };

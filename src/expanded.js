@@ -22,10 +22,12 @@ function validate(kind, file) {
   return rom.file;
 }
 
-function create(campaign) {
+function create(campaign, personalKey) {
   if (!campaign.enabled) throw new Error('This campaign is disabled.');
   const source = { repository: campaign.repository, commit: campaign.commit };
-  const { name, id } = campaign;
+  const { name } = campaign;
+  const id = personalKey || campaign.id;
+  const personal = personalKey ? campaign.repository.slice('https://github.com/'.length, -4) : undefined;
   const engine = engineFor(campaign);
   const isShadow = recipe(campaign) === 'shadow';
   const title = isShadow ? `Pokémon ${name}` : name;
@@ -33,7 +35,7 @@ function create(campaign) {
 
   function folders(userData) {
     // Preserve existing Shadow Legacy saves, tools and model caches.
-    const home = isShadow ? path.join(userData, id) : path.join(userData, 'expanded', id);
+    const home = isShadow ? path.join(userData, id) : path.join(userData, personalKey ? 'personal' : 'expanded', id);
     const root = path.join(home, 'managed', source.commit);
     return { root, marker: path.join(root, 'preview', '.launcher-build'), profile: path.join(home, 'profile'),
       deps: path.join(home, 'deps'), tools: path.join(home, 'tools-' + tools.platformId()) };
@@ -76,8 +78,8 @@ function create(campaign) {
         if (last && time <= last.time) continue;
         if (fs.readFileSync(marker, 'utf8') !== entry.name || game.gitRevision(root) !== entry.name) continue;
         const manifest = JSON.parse(fs.readFileSync(path.join(root, 'orre.json'), 'utf8'));
-        if (manifest.id !== id || typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) continue;
-        if (manifest.engine !== engine || !sdk.complete(root, { id, engine, outputs: [] })) continue;
+        if (manifest.id !== campaign.id || typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) continue;
+        if (manifest.engine !== engine || !sdk.complete(root, { id: campaign.id, engine, outputs: [] })) continue;
         last = { time, version: manifest.version, commit: entry.name };
       } catch { /* Partial or removed installation. */ }
     }
@@ -89,7 +91,7 @@ function create(campaign) {
     const previous = ready ? null : previousBuild(paths);
     const chosen = files(config);
     const discs = campaign.play.every(key => Boolean(chosen[key].file));
-    return { id, name, title, channel: campaign.channel || 'stable', hasArt: Boolean(campaign.logo || campaign.background), version: campaign.version, status: campaign.status, description: campaign.description,
+    return { id, name, title, personal, channel: campaign.channel || 'stable', hasArt: Boolean(campaign.logo || campaign.background), version: campaign.version, status: campaign.status, description: campaign.description,
       installedVersion: ready ? campaign.version : previous?.version || null,
       installedCommit: ready ? source.commit : previous?.commit || null, availableCommit: source.commit,
       needsUpdate: Boolean(previous), files: chosen, installed: ready, canBuild: campaign.build.every(key => Boolean(chosen[key].file)), discs };

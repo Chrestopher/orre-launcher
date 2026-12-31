@@ -851,7 +851,7 @@ function showWizardStep(data) {
   $('home-title').classList.toggle('visually-hidden', ready);
   const story = chosenGame(data).id === 'xd'
     ? 'Return to Orre and uncover the mystery of Shadow Lugia.' : 'Take on Cipher and rescue the Shadow Pokémon.';
-  $('home-description').textContent = legacySelected ? data.shadowLegacy.needsUpdate ? campaignUpdate(data.shadowLegacy) : data.shadowLegacy.description || 'An Orre Expanded campaign.'
+  $('home-description').textContent = legacySelected ? data.shadowLegacy.needsUpdate ? campaignUpdate(data.shadowLegacy) : data.shadowLegacy.personal ? 'GitHub · ' + data.shadowLegacy.personal : data.shadowLegacy.description || 'An Orre Expanded campaign.'
     : ready
     ? downloadTextures ? 'Set up HD visuals to finish setup.'
       : !data.binaryReady ? `This version of the game is not set up yet. Prepare & play gets it ready and starts it, or ▾ Prepare only gets it ready for later.`
@@ -951,6 +951,9 @@ function renderLegacy(data) {
   if (!legacy) return;
   const shadow = legacy.id === 'shadow-legacy';
   const stage = { 'early-access': 'Early access', development: 'In development', stable: 'Stable' }[legacy.status];
+  $('personal-source').hidden = !legacy.personal;
+  $('personal-repository').textContent = legacy.personal ? 'GitHub · ' + legacy.personal : '';
+  $('personal-remove').disabled = Boolean(data.active);
   const beta = legacy.channel === 'beta';
   const available = legacy.channels || ['stable'];
   for (const channel of ['stable', 'beta']) {
@@ -962,7 +965,7 @@ function renderLegacy(data) {
   $('adventure-channel-note').textContent = note + (!available.includes('stable') ? ' Stable is unavailable.'
     : !available.includes('beta') ? ' Beta is unavailable.' : ' Your save is shared.');
   const channelLabel = beta ? 'Beta' : 'Stable';
-  $('legacy-badge').textContent = 'Fan-made campaign · ' + channelLabel + (stage && stage !== 'Stable' ? ' · ' + stage : '');
+  $('legacy-badge').textContent = (legacy.personal ? 'Unofficial · ' : 'Fan-made campaign · ') + channelLabel + (stage && stage !== 'Stable' ? ' · ' + stage : '');
   $('expanded-state').textContent = channelLabel.toUpperCase() + (legacy.needsUpdate ? ' · UPDATE AVAILABLE' : '') +
     ' · ' + campaignVersion(legacy.version, legacy.availableCommit);
   $('expanded-description').textContent = legacy.needsUpdate ? campaignUpdate(legacy) : legacy.description || '';
@@ -988,14 +991,100 @@ function renderLegacy(data) {
   $('legacy-build').disabled = Boolean(data.active) || !legacy.canBuild;
   $('legacy-play').disabled = Boolean(data.active) || !(legacy.installed ? legacy.discs : legacy.canBuild);
   $('legacy-note').textContent = legacy.needsUpdate
-    ? legacy.canBuild ? 'Updating builds the approved revision on this computer.' : 'Choose the required images above to update.'
+    ? legacy.canBuild ? 'Updating builds the selected version on this computer.' : 'Choose the required images above to update.'
     : !shadow
     ? legacy.installed ? legacy.discs ? 'Ready to play.' : 'Choose the required GameCube disc images to play.'
-      : 'The first build downloads the tools and approved campaign source. You can stop and resume the build.'
+      : 'The first build downloads the tools and campaign source. You can stop and resume the build.'
     : legacy.installed
     ? legacy.discs ? 'Ready to play. Choose New Game or Continue at the title.' : 'Choose both GameCube discs to play.'
     : 'The first build downloads the tools and game source, then prepares all 807 Pokémon and the scenery. Plan for about 15 GB of free space. You can stop and resume the build.';
 }
+
+let githubPreview = null, githubChannel, githubRequest = 0;
+function resetGithubPreview() {
+  githubRequest++;
+  githubPreview = null;
+  $('github-error').hidden = $('github-preview').hidden = true;
+  $('github-trust').checked = false;
+  $('github-add').disabled = true;
+  $('github-check').disabled = !$('github-url').value.trim();
+  $('github-hint').textContent = 'The launcher checks orre.json without running the game.';
+}
+function openGithubAdventure() {
+  if (current?.active || setupPending || page !== 'play') return;
+  $('github-url').value = '';
+  resetGithubPreview();
+  $('github-adventure').showModal();
+  $('github-url').focus();
+}
+function previewGithubChannel(channel) {
+  const build = githubPreview?.builds.find(item => item.channel === channel);
+  if (!build) return;
+  githubChannel = channel;
+  $('github-name').textContent = build.name;
+  $('github-repo').textContent = githubPreview.repository;
+  $('github-engine').textContent = build.engine === 'xd' ? 'XD engine' : 'Colosseum engine';
+  $('github-version').textContent = 'v' + build.version;
+  $('github-commit').textContent = build.commit.slice(0, 7);
+  for (const key of ['beta', 'stable']) {
+    $('github-' + key).disabled = !githubPreview.builds.some(item => item.channel === key);
+    $('github-' + key).setAttribute('aria-pressed', String(key === channel));
+  }
+  $('github-channel-note').textContent = channel === 'beta'
+    ? 'Every commit on main.' + ($('github-stable').disabled ? ' No Stable release yet.' : '')
+    : 'Published releases only.';
+  $('github-trust').checked = false;
+  $('github-add').disabled = true;
+  $('github-preview').hidden = false;
+}
+function githubError(error) {
+  $('github-error').textContent = errorText(error);
+  $('github-error').hidden = false;
+}
+$('github-open').addEventListener('click', openGithubAdventure);
+$('github-url').addEventListener('input', resetGithubPreview);
+$('github-url').addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); $('github-check').click(); }
+});
+$('github-check').addEventListener('click', async () => {
+  resetGithubPreview();
+  const request = githubRequest;
+  $('github-check').disabled = true;
+  $('github-hint').textContent = 'Checking the repository for compatible builds…';
+  try {
+    const preview = await window.colo.inspectAdventure($('github-url').value);
+    if (request !== githubRequest) return;
+    githubPreview = preview;
+    $('github-hint').textContent = 'Compatible Orre SDK project found.';
+    previewGithubChannel(preview.builds.some(build => build.channel === 'stable') ? 'stable' : 'beta');
+  } catch (error) {
+    if (request === githubRequest) { resetGithubPreview(); githubError(error); }
+  }
+});
+for (const channel of ['stable', 'beta'])
+  $('github-' + channel).addEventListener('click', () => previewGithubChannel(channel));
+$('github-trust').addEventListener('change', () => {
+  $('github-add').disabled = !githubPreview || !$('github-trust').checked;
+});
+$('github-add').addEventListener('click', async () => {
+  if (!githubPreview || !$('github-trust').checked) return;
+  $('github-add').disabled = true;
+  try {
+    refresh(await window.colo.addAdventure(githubPreview.token, githubChannel, true));
+    $('github-adventure').close();
+    resetGithubPreview();
+  } catch (error) { resetGithubPreview(); githubError(error); }
+});
+$('personal-remove').addEventListener('click', async () => {
+  if (!current.shadowLegacy?.personal) return;
+  try {
+    refresh(await window.colo.removeAdventure(current.shadowLegacy.id));
+    $('legacy-setup').close();
+  } catch (error) {
+    $('legacy-error').textContent = errorText(error);
+    $('legacy-error').hidden = false;
+  }
+});
 
 function showCampaignFiles() {
   showPage('play');
@@ -1181,7 +1270,9 @@ function renderGame(data) {
   showChosenGame(choosingGame || (legacySelected ? 'legacy' : chosen.id));
   for (const id of GAME_IDS) $(`game-${id}`).disabled = locked;
   $('game-prev').disabled = $('game-next').disabled = locked;
-  $('collections').hidden = !data.shadowLegacy;
+  $('collections').hidden = false;
+  $('github-open').hidden = !legacySelected;
+  $('github-open').disabled = locked;
   $('game-prev').hidden = $('game-next').hidden = legacySelected && data.shadowLegacy.projects.length < 2;
   $('classics').disabled = $('expanded').disabled = locked;
   $('setup-disc-description').textContent = `Select a file from your own North American ${chosen.name} disc (${chosen.discId}). Use an .iso or .gcm file.`;
@@ -1326,6 +1417,7 @@ function switchGame(direction = 1, acrossCollections = false) {
   }
 }
 function chooseCollection(expanded) {
+  if (expanded && !current?.shadowLegacy) return openGithubAdventure();
   if (current?.shadowLegacy && page === 'play' && !consoleExpanded)
     return chooseGame(expanded ? 'legacy' : chosenGame(current).id);
 }
@@ -2347,7 +2439,7 @@ async function updateOnly() {
         setMessage(`Updated ${campaign.name} to ${campaignVersion(campaign.version, campaign.availableCommit)}. Your saves carry over.`);
     } else {
       setMessage(current.appUpdate?.state === 'error' ? current.appUpdate.message
-        : `${campaign.name} matches this launcher's approved build (${campaignVersion(campaign.version, campaign.availableCommit)}).`);
+        : `${campaign.name} matches the selected build (${campaignVersion(campaign.version, campaign.availableCommit)}).`);
     }
     return;
   }

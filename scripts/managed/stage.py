@@ -28,7 +28,7 @@ def stage(root, commit, shadow, source_tree):
                     continue
                 meta, name = entry.decode().split("\t", 1)
                 mode, kind, oid = meta.split()
-                if shadow and (name.endswith(".sh") or name.startswith("src/orre-sdk/") or name == "src/README.md"):
+                if name.startswith("src/orre-sdk/") or (shadow and (name.endswith(".sh") or name == "src/README.md")):
                     continue
                 if kind != "blob" or mode != "100644" or not name.startswith("src/"):
                     raise ValueError(f"Expected ordinary source files: {name}")

@@ -1,7 +1,7 @@
 'use strict';
 
-// Only the launcher maintainers' catalog authorizes a checkout. No branch,
-// project manifest, user preference or renderer request can add a source.
+// Only launcher maintainers can publish shelf listings. Personal GitHub
+// adventures stay in a separate local registry and cannot use the Shadow adapter.
 const fs = require('node:fs');
 const path = require('node:path');
 const url = 'https://raw.githubusercontent.com/chasem-dev/orre-launcher/main/projects.json';

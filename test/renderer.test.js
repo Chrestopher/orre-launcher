@@ -2426,3 +2426,56 @@ test('Orre Expanded shows the adventure channel and only offers available builds
   assert.match(el('adventure-channel-note').textContent, /Published releases only/);
   assert.ok(el('legacy-setup').open);
 });
+
+test('GitHub adventures require an explicit opt-in for the displayed preview and can be removed', async () => {
+  const data = state();
+  data.shadowLegacy = null;
+  const ui = await renderer(data);
+  const el = id => ui.elements.get(id);
+  await ui.click('expanded');
+  assert.equal(el('github-adventure').open, true);
+  const url = 'https://github.com/creator/quest';
+  el('github-url').value = url;
+  el('github-url').dispatch('input');
+  ui.window.colo.inspectAdventure = async value => {
+    assert.equal(value, url);
+    return { token: 'review-1', repository: 'creator/quest', builds: [
+      { name: 'My quest', engine: 'xd', channel: 'beta', version: '1.0.2', commit: 'a'.repeat(40) }
+    ] };
+  };
+  await ui.click('github-check');
+  assert.equal(el('github-preview').hidden, false);
+  assert.equal(el('github-add').disabled, true);
+  assert.equal(el('github-stable').disabled, true);
+  assert.equal(el('github-repo').textContent, 'creator/quest');
+  el('github-trust').checked = true;
+  el('github-trust').dispatch('change');
+  assert.equal(el('github-add').disabled, false);
+  el('github-url').dispatch('input');
+  assert.equal(el('github-preview').hidden, true);
+  assert.equal(el('github-add').disabled, true);
+  await ui.click('github-check');
+  ui.window.colo.addAdventure = async (token, channel, trusted) => {
+    assert.deepEqual([token, channel, trusted], ['review-1', 'beta', true]);
+    data.config.legacySelected = true;
+    data.shadowLegacy = { id: 'personal-1', personal: 'creator/quest', channel, channels: ['beta'], projects: ['personal-1'],
+      name: 'My quest', title: 'My quest', status: 'development', files: { xd: {} } };
+    return data;
+  };
+  el('github-trust').checked = true;
+  el('github-trust').dispatch('change');
+  await ui.click('github-add');
+  assert.equal(el('github-adventure').open, false);
+  assert.match(el('legacy-badge').textContent, /Unofficial/);
+  await ui.click('play');
+  assert.equal(el('personal-source').hidden, false);
+  ui.window.colo.removeAdventure = async key => {
+    assert.equal(key, 'personal-1');
+    data.config.legacySelected = false;
+    data.shadowLegacy = null;
+    return data;
+  };
+  await ui.click('personal-remove');
+  assert.equal(el('legacy-setup').open, false);
+  assert.equal(el('game-art').dataset.active, 'colosseum');
+});
