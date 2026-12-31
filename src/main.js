@@ -5733,8 +5733,8 @@ async function buildLegacy() {
     if (!found.appleReady) throw new Error(found.message);
   }
   return legacy.build(legacy.folders(app.getPath('userData')), config, { run: launch, capture, stopped: wasStopped,
-    progress(percent) {
-      Object.assign(operation, { detail: `Downloading ${legacy.name} build tools…`, percent });
+    progress(percent, detail = `Downloading ${legacy.name} build tools…`) {
+      Object.assign(operation, { detail, percent });
       broadcast('activity', activityState());
     } });
 }
