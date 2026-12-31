@@ -325,6 +325,7 @@ test('XD\'s disc: its decks\' trainers, Shadow Pokémon and shops', withDisc(xdD
   assert.deepEqual(data.spots.map(spot => spot.species), [[27, 207, 332], [187, 231, 311], [41, 382, 194]]);
   assert.deepEqual(data.rewards.map(({ id, species }) => [id, data.species.find(s => s.id === species).name]),
     [[12, 'Chikorita'], [13, 'Cyndaquil'], [14, 'Totodile']]);
+  assert.deepEqual(data.rewards.map(r => r.moves), [[246, 33, 45, 338], [179, 33, 43, 307], [242, 10, 43, 308]]);
   const resix = data.trainers.find(trainer => trainer.key === '1:33');
   assert.equal(`${resix.className} ${resix.name}`, 'Cipher Peon Resix');
   assert.ok(data.shadows[73].fixed, 'XD-001 keeps its species');
@@ -527,6 +528,37 @@ test('XD Mt. Battle rewards save and share independently, leaving unedited choic
   assert.equal(missing.rewards[14].pack, 'frostfang');
   assert.equal(se.compileEdits(other, missing).skipped.pokemon, 1);
   assert.doesNotMatch(se.compileEdits(other, missing).text, /reward 14 /);
+});
+
+test('XD gift details round-trip without creating trainer, Shadow or automatic move edits', () => {
+  const data = withLater({ ...coloData(), game: 'xd', decks: {}, ivRandom: false, abilityRandom: false,
+    rewards: [{ id: 12, species: 1, level: 5 }, { id: 13, species: 4, level: 5 }] });
+  const set = { species: 1, level: 5, item: 200, shiny: true, moves: [33, 85, 0, 0], ability: 0, nature: 15, gender: 1,
+    ivs: [31, 0, 31, 31, 31, 31], evs: [4, 0, 0, 252, 0, 252] };
+  const edit = se.normalizeVersion({ rewards: { 12: { ...set, addShadow: true, shadowMoves: [355] }, 13: { species: 25, ability: 1 } } }, data);
+  const copy = se.importVersion(se.exportVersion(edit, 'xd'), data);
+  assert.deepEqual(copy.rewards, { 12: set, 13: { species: 25, level: 5, ability: 1 } });
+  assert.deepEqual(se.compileEdits(data, copy).text.trim().split('\n').slice(2), [
+    'reward 12 0 5', 'rewardset 12 200 1 0 15 1 33 85 0 0 31 0 31 31 31 31 4 0 0 252 0 252',
+    'reward 13 25 5', 'rewardset 13 0 0 1 -1 -1 0 0 0 0 -1 -1 -1 -1 -1 -1 0 0 0 0 0 0'
+  ]);
+  const old = { ...data, later: { ...data.later, rewardSets: false } };
+  assert.deepEqual(se.compileEdits(old, copy).text.trim().split('\n').slice(2), ['reward 13 25 5']);
+  assert.equal(se.compileEdits({ ...data, later: { ...data.later, rewards: false } }, copy).changes, 0);
+});
+
+test('XD reward stats roll independently and unavailable held items, moves and abilities stay saved', () => {
+  const data = withLater({ ...coloData(), game: 'xd', decks: {}, ivRandom: false, abilityRandom: false,
+    rewards: [{ id: 14, species: 4, level: 5 }] }, { available: false });
+  data.moves.push({ id: 355, shadow: true });
+  const edit = se.normalizeVersion({ rewards: { 14: { species: 4, ability: 2, item: 548, gender: 0, moves: [355, 358, 85, 999],
+    ivs: [0, 1, 2, 3, 4, 5], evs: [255, 255, 1, 1, 1, 1] } } }, data);
+  const out = se.compileEdits(data, edit);
+  assert.match(out.text, /rewardset 14 0 0 0 -1 0 0 0 85 0 0 1 2 3 4 5 255 255 0 0 0 0\n/);
+  assert.deepEqual([out.skipped.moves, out.skipped.hidden, out.skipped.items], [1, 1, 1]);
+  const enabled = withLater(data);
+  enabled.later.hidden = { ok: true, on: true };
+  assert.match(se.compileEdits(enabled, edit).text, /rewardset 14 548 0 2 -1 0 0 358 85 0/);
 });
 
 test('XD Poké Spots keep pack identities, reserve special visitors and fall back to the usual pool', () => {

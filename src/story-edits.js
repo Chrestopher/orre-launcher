@@ -240,7 +240,9 @@ function fieldData(game, data, messages, dol, items) {
   const spots = xd ? xdDisc.TABLES.spots.map(([offset, countAt, name], id) => ({ id, name,
     species: Array.from({ length: Math.min(3, data.readUInt32BE(countAt)) }, (_, k) => data.readUInt16BE(offset + k * 12 + 2)) })) : [];
   // XD's scriptCatchPokemon kinds, in the order shown at the summit.
-  const rewards = xd ? [152, 155, 158].map((species, i) => ({ id: 12 + i, name: `Choice ${i + 1}`, species, level: 5 })) : [];
+  // The starters' special moves come from scriptCatchPokemon, not their level 5 learnsets.
+  const gifts = [[152, 246, 33, 45, 338], [155, 179, 33, 43, 307], [158, 242, 10, 43, 308]];
+  const rewards = xd ? gifts.map(([species, ...moves], i) => ({ id: 12 + i, name: `Choice ${i + 1}`, species, level: 5, moves })) : [];
   return { chests, tms, spots, rewards };
 }
 const chestItem = item => item && (Boolean(item.group) || [1, 2, 3, 4, 6].includes(item.kind));
@@ -702,14 +704,14 @@ const int = (value, low, high, fallback) => {
 
 // One member as an edit keeps it, checked against the disc's data and the later generations' (unknown species, moves,
 // items: refused). A pack's Pokémon is kept by its pack too, as a save's packs can number their Pokémon again.
-function normalizeMember(input, data, { shadow = 0 } = {}) {
+function normalizeMember(input, data, { shadow = 0, reward = false } = {}) {
   if (!input || typeof input !== 'object') return null;
   const { known, packs, packOf, shadowMoves } = idsOf(data);
   // (without the later generations' lists, `partial`, an edit keeps the numbers it has: none is refused)
   const lenient = Boolean(laterOf(data).partial), knows = (set, id) => set.has(id) || (lenient && id > 0);
   let species = int(input.species, 1, 0xffff, 0);
   if (typeof input.pack === 'string' && packs.has(input.pack)) species = packs.get(input.pack);
-  if (!knows(known.species, species)) return null;
+  if (!knows(known.species, species) && !(reward && input.pack)) return null;
   const moveIds = { has: id => knows(known.moves, id) }, itemIds = { has: id => knows(known.items, id) };
   const moves = Array.from({ length: 4 }, (_, i) => {
     const move = int(input.moves?.[i], 0, 0xffff, 0);
@@ -726,6 +728,17 @@ function normalizeMember(input, data, { shadow = 0 } = {}) {
     ivs: input.ivs === null ? (data.ivRandom ? null : Array(6).fill(0)) : stats(input.ivs, 31, Array(6).fill(0)),
     evs: stats(input.evs, data.evMax, Array(6).fill(0))
   };
+  // Gifts have independent rolls, unlike the random-nature flag on XD trainer rows.
+  if (reward) {
+    if (input.shiny === true) member.shiny = true;
+    member.moves = member.moves.map(move => shadowMoves.has(move) ? 0 : move);
+    member.ability = input.ability == null ? null : int(input.ability, 0, 2, null);
+    if (member.gender === 2) member.gender = null;
+    member.ivs = stats(input.ivs, 31, null);
+    let left = 510;
+    member.evs = member.evs.map(value => { const kept = Math.min(left, value); left -= kept; return kept; });
+    return member;
+  }
   if (data.game === 'xd' && member.nature === null) { member.gender = null; member.ivs = null; }
   if (!shadow && !input.addShadow && input.shiny === true) member.shiny = true;
   if (packOf.has(species)) member.pack = packOf.get(species);
@@ -831,6 +844,9 @@ function fieldPokemon(pick, ids, partial) {
   return identity ? { species, pack: identity } : { species };
 }
 
+const hasRewardSet = pick => Boolean(pick.item || pick.shiny || pick.moves || pick.ivs || pick.evs ||
+  pick.ability != null || pick.nature != null || pick.gender != null);
+
 const EXTRA_FIELDS = ['quotes', 'spots', 'rewards', 'chests', 'tms'];
 function normalizeExtras(input, version, data, trainers) {
   for (const field of EXTRA_FIELDS) {
@@ -851,9 +867,18 @@ function normalizeExtras(input, version, data, trainers) {
       const ids = idsOf(data), partial = laterOf(data).partial;
       if (field === 'rewards' && data.game === 'xd') {
         const pick = fieldPokemon(value, ids, partial);
-        const level = int(value?.level, 1, MAX_LEVEL, original.level);
-        if (pick && (pick.pack || pick.species !== original.species || level !== original.level))
-          version.rewards[key] = { ...pick, level };
+        if (!pick) continue;
+        const member = normalizeMember({ ...value, ...pick, pack: pick.pack }, data, { reward: true });
+        if (!member) continue;
+        // Keep old species/level records sparse until a property is explicitly overridden.
+        const edit = { ...pick, level: member.level };
+        if (member.item) edit.item = member.item;
+        if (member.shiny) edit.shiny = true;
+        if (member.moves.some(Boolean)) edit.moves = member.moves;
+        for (const field of ['ability', 'nature', 'gender', 'ivs']) if (member[field] !== null) edit[field] = member[field];
+        if (member.evs.some(Boolean)) edit.evs = member.evs;
+        if (pick.pack || pick.species !== original.species || member.level !== original.level || hasRewardSet(edit))
+          version.rewards[key] = edit;
       } else if (field === 'spots' && data.game === 'xd' && Array.isArray(value)) {
         const picks = new Map();
         for (const entry of value.slice(0, 32)) {
@@ -1061,7 +1086,16 @@ function compileEdits(data, version) {
       if (!pick || !canUse(pick)) continue;
       // A level-only change leaves a randomized gift's species to the run.
       const species = pick.species === reward.species ? 0 : pick.species;
+      const custom = hasRewardSet(pick) && data.later?.rewardSets !== false;
+      if (!species && pick.level === reward.level && !custom) continue;
       lines.push(`reward ${reward.id} ${species} ${pick.level}`);
+      if (custom) {
+        const set = playable({ ...pick, moves: pick.moves || [0, 0, 0, 0] }, data, skipped);
+        // host/storyedits.c reads -1 as the game's roll. Zero moves keep the original or generated set.
+        const values = [set.item || 0, Number(!!set.shiny), set.ability ?? -1, set.nature ?? -1, set.gender ?? -1,
+          ...set.moves, ...(set.ivs || Array(6).fill(-1)), ...(set.evs || Array(6).fill(0))];
+        lines.push(`rewardset ${reward.id} ${values.join(' ')}`);
+      }
     }
   }
   if (data.later?.extras !== false) {

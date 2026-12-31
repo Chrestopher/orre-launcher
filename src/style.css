@@ -2464,13 +2464,10 @@ pre { height: 120px; margin: 0; padding: 12px; overflow: auto; border-radius: 8p
 
 .se-views:has([data-view="spots"][hidden]) [data-view="tms"] { grid-column: span 2; }
 .se-views [data-view="rewards"] { grid-column: 1 / -1; }
-.se-rewards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(8px, 1vw, 16px); margin-bottom: 12px; }
-.se-reward { min-width: 0; padding: clamp(8px, 1vw, 14px); border-color: var(--dex-line); }
-.se-reward:focus-within { border-color: var(--dex-accent); }
-.se-reward header { justify-content: space-between; gap: 4px; font-size: 14px; }
-.se-reward-sprite { display: grid; place-items: center; min-height: 56px; }
-.se-reward label { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
-.se-reward select { min-width: 0; }
+.se-rewards { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+#reward-editor .se-moves .se-label { flex-wrap: wrap; row-gap: 4px; }
+#reward-editor .se-moves small { font-size: 10px; font-weight: 600; text-transform: none; }
+#reward-editor + .helper { margin-top: 10px; }
 .se-quotes { margin-top: 8px; }
 .se-quotes label { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; font-size: 12px; }
 .se-quotes .pokedex-search { min-width: 0; width: 100%; }

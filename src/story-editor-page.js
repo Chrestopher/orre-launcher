@@ -21,6 +21,7 @@ let state = null;          // { game, data, versions, active, takesEdits }
 let visible = false, loading = null, view = 'places';
 let room = null, openAreas = new Set(), shadowId = null, addedShadow = null, shopId = null;
 const fieldSelection = { spots: 0, tms: 1, chests: 1 };
+let rewardId = 12;  // one full editor below the three choices, null after Done
 const fieldView = () => view === 'rewards' || Object.hasOwn(fieldSelection, view);
 let open = null;           // the member whose fields are shown: { card, key, k }
 let showing = 'disc';      // the teams shown: 'disc' (the disc's, as the version changes them) or 'run' (the save's run, read-only)
@@ -160,21 +161,25 @@ function prepare() {
   const sorted = list => [...list].sort((a, b) => a.name.localeCompare(b.name));
   const listed = list => list.filter(each => each.available !== false);
   const speciesOptions = list => sorted(list).map(each => `<option value="${each.id}">${escape(each.name)}</option>`).join('');
+  // Only XD reserves these two rows for special Poké Spot visitors.
+  const selectable = list => listed(list).filter(each => state.data.game !== 'xd' || (each.id !== 413 && each.id !== 414));
+  const ownSpecies = selectable(state.data.species), laterSpecies = selectable(later.species);
   const laterGroups = [['Generation 4 Pokémon', each => each.generation === 4], ['Generation 5 and 6 Pokémon', each => each.generation === 6],
     ['Generation 7 Pokémon', each => each.generation === 7], ['Pokémon packs', each => each.pack]]
-    .map(([label, test]) => [label, listed(later.species).filter(test)]).filter(([, list]) => list.length);
+    .map(([label, test]) => [label, laterSpecies.filter(test)]).filter(([, list]) => list.length);
   options = {
     species: laterGroups.length
-      ? `<optgroup label="${state.data.game === 'xd' ? 'XD' : 'Colosseum'}'s Pokémon">${speciesOptions(state.data.species)}</optgroup>`
+      ? `<optgroup label="${state.data.game === 'xd' ? 'XD' : 'Colosseum'}'s Pokémon">${speciesOptions(ownSpecies)}</optgroup>`
         + laterGroups.map(([label, list]) => `<optgroup label="${escape(label)}">${speciesOptions(list)}</optgroup>`).join('')
-      : speciesOptions(state.data.species),
-    fieldSpecies: speciesOptions(listed(species).filter(each => each.id !== 413 && each.id !== 414)),
+      : speciesOptions(ownSpecies),
+    visitors: speciesOptions([...ownSpecies, ...laterSpecies]),
     chestItems: itemOptions(state.data.items.filter(item => [1, 2, 3, 4, 6].includes(item.kind)), later.items, true),
     moves: '<option value="0">—</option>' + sorted(listed(moves).filter(move => !move.shadow)).map(move => `<option value="${move.id}">${escape(move.name)}</option>`).join(''),
     shadowMoves: '<option value="0">—</option>' + sorted(moves.filter(move => move.shadow)).map(move => `<option value="${move.id}">${escape(move.name)}</option>`).join(''),
     items: itemOptions(state.data.items, later.items.filter(item => !item.bagOnly)),
     shopItems: shopItemOptions(state.data.items, later.items),
     natures: '<option value="">Random</option>' + natures.map((nature, i) => `<option value="${i}">${escape(nature)}</option>`).join(''),
+    rewardGenders: '<option value="">Automatic</option>' + genders.slice(0, 2).map((gender, i) => `<option value="${i}">${escape(gender)}</option>`).join(''),
     genders: '<option value="">Random</option>' + genders.map((gender, i) => `<option value="${i}">${escape(gender)}</option>`).join('')
   };
   // all moves for a member whose current move is a Shadow move (Colosseum's trainers don't have them)
@@ -559,31 +564,97 @@ function fieldListHtml(q) {
   }).join('') || '<p class="helper pokedex-empty">No matches.</p>';
 }
 
-function rewardHtml(entry) {
-  const edit = current()?.rewards?.[entry.id], value = edit || entry;
-  const enabled = !missingPack(value) && lookup.species.has(value.species) && speciesAvailable(value.species);
-  const name = escape(entry.name);
-  return `<article class="se-member se-reward" data-reward="${entry.id}" aria-label="${name}">
-    <header><strong>${name}</strong>
-      <button class="subtle se-small" type="button" data-field-action="reset" aria-label="Reset ${name}"${edit ? '' : ' disabled'}>Reset</button>
-    </header>
-    <div class="se-reward-sprite">${missingPack(value) ? '' : sprite(value.species, ' big')}</div>
-    <label><span class="se-label">Reward Pokémon</span>
-      <select data-field-change="species" aria-label="${name} Pokémon">
-        ${enabled ? '' : `<option disabled value="">${escape(pickName(value))} (off)</option>`}${options.fieldSpecies}
-      </select><!--value:${enabled ? value.species : ''}--></label>
-    <label><span class="se-label">Level</span>
-      <input type="number" min="1" max="100" data-field-change="level" aria-label="${name} level" value="${value.level}"></label>
-    ${enabled ? '' : '<p class="helper">Your usual reward applies until you enable this Pokémon’s generation or pack.</p>'}
-  </article>`;
+// Show the full member editor, but keep automatic moves implicit. A level-only change
+// must not copy the starter's moves onto a randomized reward.
+function rewardMember(entry) {
+  const pick = current()?.rewards?.[entry.id] || fieldOriginal(entry);
+  const moves = pick.moves || (missingPack(pick) ? [0, 0, 0, 0] : pick.species === entry.species
+    ? entry.moves : levelUpMoves(pick.species, pick.level));
+  return { item: 0, ability: null, nature: null, gender: null, ivs: null, evs: Array(6).fill(0), ...clone(pick), moves: [...moves] };
+}
+
+function rewardTile(entry) {
+  const member = rewardMember(entry), selected = rewardId === entry.id, edited = current()?.rewards?.[entry.id];
+  const off = missingPack(member) || !lookup.species.has(member.species) || !speciesAvailable(member.species);
+  return `<button type="button" data-reward="${entry.id}" aria-expanded="${selected}" aria-controls="reward-editor"
+    class="se-tile${selected ? ' open' : ''}${edited ? ' edited' : ''}${off ? ' off' : ''}">
+    ${missingPack(member) ? '' : sprite(member.species)}<span class="se-tile-text">
+      <span class="se-tile-name"><b>${escape(pickName(member))}</b> <small>Lv ${member.level}</small></span>
+      <span class="se-tile-moves">${escape(entry.name)}${member.shiny ? ' · ★ Shiny' : ''}${off ? ' · Off' : ''}</span>
+      ${member.item ? `<span class="se-tile-item">${escape(lookup.items.get(member.item)?.name || 'Unavailable item')}</span>` : ''}
+    </span></button>`;
 }
 
 function rewardsHtml() {
+  const entries = state.data.rewards, entry = entries.find(each => each.id === rewardId);
   return fillValues(`<div class="se-room-head"><h2>Mt. Battle rewards</h2></div>
-    <p class="helper se-intro">After clearing all 100 battles, you can pick one of these three Pokémon.</p>
-    <div class="se-rewards">${state.data.rewards.map(rewardHtml).join('')}</div>
-    <p class="helper">Changing only the level keeps your run’s usual Pokémon. A replacement overrides randomized gifts and knows its own moves at the chosen level.</p>
-    ${state.data.later?.rewards === false ? '<p class="helper">Update XD on the Play page to play with these rewards.</p>' : ''}`);
+    <p class="helper se-intro">Select a reward to edit it. After 100 battles, the player chooses one of the three.</p>
+    <div class="se-tiles se-rewards">${entries.map(rewardTile).join('')}</div>
+    <div id="reward-editor" class="se-editor">${entry ? memberHtml(null, entries.indexOf(entry), { reward: entry }) : ''}</div>
+    <p class="helper">The original species keeps your run’s gift. Leave moves on automatic to keep its special moves or a replacement’s level-up moves.</p>
+    ${state.data.later?.rewards === false ? '<p class="helper">Update XD on the Play page to play with these rewards.</p>'
+      : state.data.later?.rewardSets === false ? '<p class="helper">Update XD to use all reward settings. Your current build applies only species and level.</p>' : ''}`);
+}
+
+function focusReward(id) {
+  rewardId = Number(id);
+  renderDetail();
+  $('reward-editor').querySelector('[data-field="species"]')?.focus();
+}
+
+function editReward(target) {
+  const entry = state.data.rewards.find(each => each.id === rewardId);
+  if (!entry) return;
+  const { action, field } = target.dataset;
+  if (action === 'close') {
+    rewardId = null;
+    renderDetail();
+    $('story-detail').querySelector(`[data-reward="${entry.id}"]`)?.focus();
+    return;
+  }
+  const member = rewardMember(entry), before = current()?.rewards?.[entry.id];
+  const expanded = $('reward-editor').querySelector('details')?.open;
+  let redraw = true, customMoves = Boolean(before?.moves);
+  if (action === 'learnset' || action === 'competitive') {
+    const moves = action === 'learnset' ? levelUpMoves(member.species, member.level) : competitiveMoves(null, member);
+    if (!moves) { setStatus('No competitive moves are available at this level.', 'error'); return; }
+    member.moves = moves;
+    customMoves = true;
+  } else if (action === 'auto-moves') customMoves = false;
+  else if (action !== 'reset-member') {
+    if (!field || field === 'addShadow' || field === 'shadowMoves') return;
+    redraw = changeMember(target, member, null);
+    if (field === 'species') {
+      const pack = lookup.species.get(member.species)?.pack;
+      if (pack) member.pack = pack;
+      customMoves = false;
+    }
+    if (field === 'moves') customMoves = true;
+  }
+  const entries = editable().rewards;
+  const edit = { species: member.species, level: member.level };
+  if (member.pack) edit.pack = member.pack;
+  if (member.item) edit.item = member.item;
+  if (member.shiny) edit.shiny = true;
+  if (customMoves && member.moves.some(Boolean)) edit.moves = member.moves;
+  for (const name of ['ability', 'nature', 'gender', 'ivs']) if (member[name] !== null) edit[name] = member[name];
+  if (member.evs.some(Boolean)) edit.evs = member.evs;
+  if (action === 'reset-member' || same(edit, fieldOriginal(entry))) delete entries[entry.id];
+  else entries[entry.id] = edit;
+  // Keep number fields in place on blur so the next click or Tab reaches its target.
+  if (redraw || field === 'moves') {
+    renderDetail();
+    $('reward-editor').querySelector('details').open = expanded;
+    if (field) $('reward-editor').querySelector(`[data-field="${field}"]${target.dataset.i === undefined ? '' : `[data-i="${target.dataset.i}"]`}`)?.focus();
+  } else {
+    $('story-detail').querySelector(`[data-reward="${entry.id}"]`).outerHTML = rewardTile(entry);
+    $('reward-editor').querySelector('[data-action="reset-member"]').disabled = !entries[entry.id];
+    if (field === 'level' && !edit.moves) {
+      const moves = rewardMember(entry).moves;
+      $('reward-editor').querySelectorAll('[data-field="moves"]').forEach((select, i) => { select.value = moves[i]; });
+    }
+  }
+  changed();
 }
 
 function fieldHtml() {
@@ -600,7 +671,7 @@ function fieldHtml() {
       <ul class="se-shop">${picks.map((pick, i) => `<li class="se-shop-item">${sprite(pick.species)}
         <span class="se-shop-name">${escape(pickName(pick))}${speciesAvailable(pick.species) ? '' : ' (off)'}</span>
         <button type="button" class="subtle se-small" data-field-action="remove" data-index="${i}">Remove</button></li>`).join('')}</ul>
-      <div class="se-shop-add"><select aria-label="Visitor to add" data-visitor>${options.fieldSpecies}</select>
+      <div class="se-shop-add"><select aria-label="Visitor to add" data-visitor>${options.visitors}</select>
         <button type="button" data-field-action="add"${picks.length >= 32 ? ' disabled' : ''}>Add visitor</button></div>
       <p class="helper">${picks.length} of 32 visitors selected. Without an enabled visitor, this spot uses your usual settings.</p>`;
   } else if (view === 'chests') {
@@ -622,21 +693,12 @@ function fieldHtml() {
 }
 
 function changeField(target) {
-  const card = target.closest('[data-reward]');
-  const id = card ? Number(card.dataset.reward) : fieldSelection[view];
+  const id = fieldSelection[view];
   const entry = state.data[view].find(each => each.id === id);
   const action = target.dataset.fieldAction, original = fieldOriginal(entry);
   let value = current()?.[view]?.[id];
   if (action === 'reset') value = null;
-  else if (view === 'rewards') {
-    if (target.dataset.fieldChange === 'level') {
-      value = { ...(value || original), level: clamp(target.value, 1, 100) };
-    } else {
-      const species = Number(target.value), pack = lookup.species.get(species)?.pack;
-      if (!species) return;
-      value = { species, ...(pack ? { pack } : {}), level: (value || original).level };
-    }
-  } else if (view === 'spots') {
+  else if (view === 'spots') {
     value = [...(value || [])];
     if (action === 'add') {
       const species = Number($('story-detail').querySelector('[data-visitor]').value), pack = lookup.species.get(species)?.pack;
@@ -655,19 +717,8 @@ function changeField(target) {
   const entries = editable()[view];
   if (!value || (view !== 'spots' && same(value, original))) delete entries[id];
   else entries[id] = value;
-  if (card && target.dataset.fieldChange === 'level') {
-    // A blur commits the level. Keep the other controls in place for the next click or Tab.
-    target.value = value.level;
-    card.querySelector('[data-field-action="reset"]').disabled = !entries[id];
-  } else if (card) {
-    card.outerHTML = fillValues(rewardHtml(entry));
-    focusReward(id);
-  } else renderDetail();
+  renderDetail();
   changed();
-}
-
-function focusReward(id) {
-  $('story-detail').querySelector(`[data-reward="${id}"] select`)?.focus();
 }
 
 function renderDetail() {
@@ -798,23 +849,24 @@ function selectHtml(field, list, value, { label, disabled = false, k = null, i =
 }
 
 // The fields of the member at `k`: what it is, its moves, and its ability, nature and stats
-function memberHtml(trainer, k, { closable = true } = {}) {
-  const member = memberOf(trainer, k), original = trainer.team[k];
+function memberHtml(trainer, k, { closable = true, reward = null } = {}) {
+  const member = reward ? rewardMember(reward) : memberOf(trainer, k), original = reward || trainer.team[k];
   const shadow = original?.shadow ? state.data.shadows[original.shadow] : null;
-  const edited = !same(fields(originalOf(trainer, k)), fields(member));
+  const edited = reward ? Boolean(current()?.rewards?.[reward.id]) : !same(fields(originalOf(trainer, k)), fields(member));
   if (!member) return '';
   const species = lookup.species.get(member.species), xd = state.data.game === 'xd', added = Boolean(member.addShadow);
-  const abilityChoices = abilitiesOf(member.species), hiddenAbility = abilityChoices.find(each => each.slot === 2);
+  const missing = reward && (missingPack(member) || !species);
+  const abilityChoices = missing ? [] : abilitiesOf(member.species), hiddenAbility = abilityChoices.find(each => each.slot === 2);
   const abilities = abilityChoices.map(each => `<option value="${each.slot}">${escape(each.name)}${each.slot === 2 ? ` (Hidden${hiddenOff(each) ? ', off' : ''})` : ''}</option>`).join('')
     // (a slot the list leaves out, kept as the row has it)
     + (member.ability !== null && !abilityChoices.some(each => each.slot === member.ability) ? `<option value="${member.ability}">${member.ability === 2 ? 'Hidden ability' : `Ability ${member.ability + 1}`}</option>` : '');
-  const abilityList = (state.data.abilityRandom ? '<option value="">Random</option>' : '') + (abilities || '<option value="0">—</option>');
+  const abilityList = (reward || state.data.abilityRandom ? '<option value="">Random</option>' : '') + (abilities || '<option value="0">—</option>');
   const hiddenNote = member.ability !== 2 ? '' : hiddenOff(hiddenAbility) === 'game'
     ? 'This version of the game can\'t give trainers\' Pokémon their hidden ability yet. Update the game (Play page) to play with it; until then it has its first ability.'
     : hiddenOff(hiddenAbility) || !hiddenAbility
       ? `${hiddenAbility ? `${hiddenAbility.name} is ${speciesName(member.species)}'s hidden ability: it has it` : 'It has its hidden ability'} with Hidden abilities on (Settings → Later generations → Customize rules). Until then it has its first ability; the version keeps it.`
       : '';
-  const random = member.nature === null;
+  const random = !reward && member.nature === null;
   const statInputs = (field, values, max, disabled) => values === null && field === 'ivs'
     ? '' : STAT_SHORT.map((stat, i) => `<label><span>${stat}</span><input type="number" min="0" max="${max}" data-field="${field}" data-k="${k}" data-i="${i}" value="${values ? values[i] : 0}"${disabled ? ' disabled' : ''}></label>`).join('');
   // (a value the lists leave out now, of a generation or pack the settings turn off, stays chosen, marked)
@@ -823,44 +875,48 @@ function memberHtml(trainer, k, { closable = true } = {}) {
   const moveList = member.moves.some(move => lookup.moves.get(move)?.shadow) ? options.allMoves : options.moves;
   const offMoves = member.moves.filter(move => !isAvailable(lookup.moves, move));
   const movesFor = move => isAvailable(lookup.moves, move) ? moveList : kept(moveList, lookup.moves, move, 'its generation');
-  const speciesOff = !speciesAvailable(member.species), itemNeed = member.item ? itemNeeds(lookup.items.get(member.item)) : '';
-  const canShadow = !shadow && takesAddedShadow(trainer), used = addedShadows().length, full = !added && used >= addedShadowLimit();
+  const speciesOff = missing || !speciesAvailable(member.species), itemNeed = member.item ? itemNeeds(lookup.items.get(member.item)) : '';
+  const canShadow = !reward && !shadow && takesAddedShadow(trainer), used = addedShadows().length, full = !added && used >= addedShadowLimit();
   const shadowNote = !canShadow ? '' : !shadowsTaken() ? 'This version of the game can\'t play Shadow Pokémon you add yet. Update the game (Play page) to play with them.'
     : added ? 'A Shadow Pokémon you add can be snagged like the story\'s: once it is, this trainer battles with it as an ordinary Pokémon.'
       : full ? `All ${addedShadowLimit()} Shadow Pokémon the game has room for are in this version.` : '';
   const battles = shadow ? (lookup.met.get(original.shadow) || []).length : 0;
   return `<section class="se-member${shadow || added ? ' shadow' : ''}${edited ? ' edited' : ''}" data-k="${k}">
-    <header>${sprite(member.species, ' big')}<div class="se-member-title"><b>${escape(speciesName(member.species))}</b>
-      <small>${shadow ? `Shadow Pokémon #${original.shadow}${battles > 1 ? ` · the same in all ${battles} of its battles and the Snag List` : ' · the same wherever it\'s met, and in the Snag List'}` : added ? `Slot ${k + 1} · a Shadow Pokémon you added` : `Slot ${k + 1}`}</small></div>
+    <header>${missing ? '' : sprite(member.species, ' big')}<div class="se-member-title"><b>${escape(reward ? pickName(member) : speciesName(member.species))}</b>
+      <small>${reward ? escape(reward.name) : shadow ? `Shadow Pokémon #${original.shadow}${battles > 1 ? ` · the same in all ${battles} of its battles and the Snag List` : ' · the same wherever it\'s met, and in the Snag List'}` : added ? `Slot ${k + 1} · a Shadow Pokémon you added` : `Slot ${k + 1}`}</small></div>
       <span class="se-member-actions">
-        ${edited ? `<button class="subtle se-small" type="button" data-action="reset-member" data-k="${k}" title="Put back the disc's Pokémon">Undo</button>` : ''}
-        ${shadow ? '' : `<button class="subtle se-small" type="button" data-action="remove" data-k="${k}" title="Take this Pokémon out of the team">Remove</button>`}
+        ${reward ? `<button class="subtle se-small" type="button" data-action="reset-member" data-k="${k}"${edited ? '' : ' disabled'}>Undo</button>`
+          : edited ? `<button class="subtle se-small" type="button" data-action="reset-member" data-k="${k}" title="Put back the disc's Pokémon">Undo</button>` : ''}
+        ${reward || shadow ? '' : `<button class="subtle se-small" type="button" data-action="remove" data-k="${k}" title="Take this Pokémon out of the team">Remove</button>`}
         ${closable ? '<button class="subtle se-small" type="button" data-action="close" title="Hide these fields">Done</button>' : ''}
       </span></header>
     <div class="se-grid">
-      <label class="se-wide"><span>Pokémon</span>${selectHtml('species', speciesOff ? kept(options.species, lookup.species, member.species, species?.pack ? 'its pack' : 'its generation') : options.species, member.species, { label: 'Pokémon', k, disabled: Boolean(shadow?.fixed) })}</label>
+      <label class="se-wide"><span>Pokémon</span>${selectHtml('species', missing ? `<option disabled value="">${escape(pickName(member))} (off)</option>${options.species}`
+        : speciesOff ? kept(options.species, lookup.species, member.species, species?.pack ? 'its pack' : 'its generation') : options.species, missing ? '' : member.species, { label: 'Pokémon', k, disabled: Boolean(shadow?.fixed) })}</label>
       <label><span>Level</span><input type="number" min="1" max="100" data-field="level" data-k="${k}" value="${member.level}"></label>
       <label class="se-wide"><span>Held item</span>${selectHtml('item', options.items, member.item, { label: 'Held item', k })}</label>
     </div>
     ${!shadow && !added ? `<label class="se-check se-shadow-toggle"><input type="checkbox" data-field="shiny" data-k="${k}"${member.shiny ? ' checked' : ''}> <b>Shiny</b></label>` : ''}
     ${canShadow ? `<label class="se-check se-shadow-toggle"><input type="checkbox" data-field="addShadow" data-k="${k}"${added ? ' checked' : ''}${(full || !shadowsTaken()) && !added ? ' disabled' : ''}> <span><b>Shadow Pokémon</b> <small>${used} of ${addedShadowLimit()} added in this version</small></span></label>` : ''}
     ${shadowNote ? `<p class="helper se-note">${escape(shadowNote)}</p>` : ''}
-    ${speciesOff ? `<p class="helper se-note">${escape(speciesName(member.species))}'s ${species?.pack ? 'pack' : 'generation'} is off under Settings → Later generations, so the disc's Pokémon battles in its place until you turn it on.</p>` : ''}
+    ${reward && speciesOff ? '<p class="helper se-note">Your usual reward applies until this generation or pack is available.</p>'
+      : speciesOff ? `<p class="helper se-note">${escape(speciesName(member.species))}'s ${species?.pack ? 'pack' : 'generation'} is off under Settings → Later generations, so the disc's Pokémon battles in its place until you turn it on.</p>` : ''}
     ${offMoves.length ? '<p class="helper se-note">Moves marked "off" belong to battle rules turned off under Settings → Later generations: the game leaves them out until they\'re on.</p>' : ''}
     ${itemNeed ? `<p class="helper se-note">${escape(lookup.items.get(member.item).name)} is held in battle with ${escape(itemNeed)}${shadowsTaken() ? ' (Settings → Later generations)' : ''}. Until then this Pokémon holds no item; the version keeps it.</p>` : ''}
     ${shadow?.fixed ? `<p class="helper se-note">${escape(shadow.fixed)}</p>` : ''}
-    <div class="se-moves"><span class="se-label">Moves <button class="se-link" type="button" data-action="learnset" data-k="${k}" title="The moves it knows at this level from leveling up">Use level-up moves</button>${state.data.later?.sets?.species[member.species] ? ` <button class="se-link" type="button" data-action="competitive" data-k="${k}" title="The moves Pokémon Showdown's players use most on it, of those it can know at this level, as Difficulty's Competitive movesets give trainers">Use competitive moves</button>` : ''}</span>
+    <div class="se-moves"><span class="se-label">Moves <button class="se-link" type="button" data-action="learnset" data-k="${k}" title="The moves it knows at this level from leveling up">Use level-up moves</button>${!missing && state.data.later?.sets?.species[member.species] ? ` <button class="se-link" type="button" data-action="competitive" data-k="${k}" title="The moves Pokémon Showdown's players use most on it, of those it can know at this level, as Difficulty's Competitive movesets give trainers">Use competitive moves</button>` : ''}
+      ${reward ? current()?.rewards?.[reward.id]?.moves ? '<button class="se-link" type="button" data-action="auto-moves">Restore automatic moves</button>' : '<small>Automatic</small>' : ''}</span>
       ${member.moves.map((move, i) => selectHtml('moves', movesFor(move), move, { label: `Move ${i + 1}`, k, i })).join('')}</div>
     ${xd && (shadow || added) ? `<div class="se-moves"><span class="se-label">Shadow moves</span>${member.shadowMoves.map((move, i) => selectHtml('shadowMoves', options.shadowMoves, move, { label: `Shadow move ${i + 1}`, k, i })).join('')}</div>` : ''}
     <details class="se-more"><summary>Ability, nature and stats</summary>
       <div class="se-grid">
         <label><span>Ability</span>${selectHtml('ability', abilityList, member.ability, { label: 'Ability', k })}</label>
         <label><span>Nature</span>${selectHtml('nature', options.natures, member.nature, { label: 'Nature', k })}</label>
-        <label><span>Gender</span>${selectHtml('gender', options.genders, member.gender, { label: 'Gender', k, disabled: xd && random })}</label>
+        <label><span>Gender</span>${selectHtml('gender', reward ? options.rewardGenders : options.genders, member.gender, { label: 'Gender', k, disabled: xd && random })}</label>
       </div>
       ${hiddenNote ? `<p class="helper se-note">${escape(hiddenNote)}</p>` : ''}
       ${xd && random ? '<p class="helper se-note">With a random nature, XD rolls its gender, IVs and EVs too.</p>' : ''}
-      <div class="se-stats"><span class="se-label">IVs ${state.data.ivRandom ? `<label class="se-check"><input type="checkbox" data-field="ivRandom" data-k="${k}"${member.ivs === null ? ' checked' : ''}> Random</label>` : ''}</span>
+      <div class="se-stats"><span class="se-label">IVs ${reward || state.data.ivRandom ? `<label class="se-check"><input type="checkbox" data-field="ivRandom" data-k="${k}"${member.ivs === null ? ' checked' : ''}> Random</label>` : ''}</span>
         <div class="se-stat-row">${member.ivs === null ? `<span class="helper">${xd ? 'Rolled by the game.' : 'Random, as the game rolls them.'}</span>` : statInputs('ivs', member.ivs, 31, xd && random)}</div></div>
       <div class="se-stats"><span class="se-label">EVs</span><div class="se-stat-row">${statInputs('evs', member.evs, state.data.evMax, xd && random)}</div></div>
     </details>
@@ -1133,9 +1189,18 @@ function memberToChange(trainer, k) {
 function onTrainerChange(event) {
   const target = event.target, field = target.dataset.field, holder = target.closest('[data-key]');
   if (!field || target.dataset.k === undefined || !holder) return;
-  const trainer = lookup.trainers.get(holder.dataset.key), k = Number(target.dataset.k), i = Number(target.dataset.i);
+  const trainer = lookup.trainers.get(holder.dataset.key), k = Number(target.dataset.k);
   const partner = linkedPartner(trainer, k), member = memberToChange(trainer, k);
   if (!member) return;
+  const redraw = changeMember(target, member, trainer);
+  mirror(trainer, partner, k);
+  refresh(holder, { editor: redraw });
+  changed();
+}
+
+// Apply a field from the shared editor. Reward gifts roll their stats independently.
+function changeMember(target, member, trainer) {
+  const field = target.dataset.field, i = Number(target.dataset.i);
   const number = value => value === '' ? null : Number(value);
   let redraw = false;
   switch (field) {
@@ -1170,7 +1235,7 @@ function onTrainerChange(event) {
     case 'ability': member.ability = number(target.value); redraw = true; break;   // (the hidden ability's note comes or goes)
     case 'nature':
       member.nature = number(target.value);
-      if (state.data.game === 'xd') {
+      if (trainer && state.data.game === 'xd') {
         if (member.nature === null) { member.gender = null; member.ivs = null; }
         else { member.gender ??= 0; member.ivs ??= Array(6).fill(0); }
         redraw = true;
@@ -1179,12 +1244,15 @@ function onTrainerChange(event) {
     case 'gender': member.gender = number(target.value); break;
     case 'ivRandom': member.ivs = target.checked ? null : Array(6).fill(31); redraw = true; break;
     case 'ivs': member.ivs[i] = clamp(target.value, 0, 31); target.value = member.ivs[i]; break;
-    case 'evs': member.evs[i] = clamp(target.value, 0, state.data.evMax); target.value = member.evs[i]; break;
-    default: return;
+    case 'evs': {
+      const left = trainer ? state.data.evMax : 510 - member.evs.reduce((n, value, k) => k === i ? n : n + value, 0);
+      member.evs[i] = clamp(target.value, 0, Math.min(state.data.evMax, left));
+      target.value = member.evs[i];
+      break;
+    }
+    default: return false;
   }
-  mirror(trainer, partner, k);
-  refresh(holder, { editor: redraw });
-  changed();
+  return redraw;
 }
 
 // Draw a card again after a change: its tiles and head always, its fields only when asked (so typing keeps its focus)
@@ -1346,6 +1414,12 @@ function onDetailClick(event) {
     updateBulkCount(bulk);
     return;
   }
+  if (view === 'rewards') {
+    const tile = target.closest('[data-reward]'), button = target.closest('[data-action]');
+    if (tile) focusReward(tile.dataset.reward);
+    else if (button) editReward(button);
+    return;
+  }
   const action = target.closest('[data-field-action]');
   if (action) { changeField(action); return; }
   const go = target.closest('[data-goto]');
@@ -1479,6 +1553,7 @@ function wire() {
   });
   $('story-detail').addEventListener('change', event => {
     if (event.target.matches('[data-bulk-item]')) { updateBulkCount(event.target.closest('.se-shop-bulk')); return; }
+    if (event.target.closest('#reward-editor') && event.target.matches('[data-field]')) { editReward(event.target); return; }
     if (event.target.matches('[data-field-change]')) { changeField(event.target); return; }
     if (event.target.matches('[data-price-item]')) onPriceChange(event.target);
     else if (event.target.matches('.se-add-item')) shopPick = Number(event.target.value);
