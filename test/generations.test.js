@@ -641,6 +641,43 @@ test('Gen 8/9 adds only level-up moves for the available species and forms, incl
   assert.equal(changes(build(true, 'auto', 6)).size, 0);
 });
 
+test('Mt. Battle gains Life Dew and Mystical Fire for their families only under Gen 8/9', () => {
+  const game = levelUpTables();
+  const { moves, species } = generations.build(game, {
+    battleRules: 7, generationPokemon: [4, 6, 7], mechanicChanges: { gen89: true }
+  });
+  for (const generation of [3, 4, 6, 7]) {
+    const original = generations.eggMoves(generation, moves, species);
+    const eggs = generations.eggMoves(generation, moves, species, true);
+    const learners = id => [...eggs].filter(([, list]) => list.includes(id)).map(([n]) => n).sort((a, b) => a - b);
+    assert.deepEqual(learners(794), [7, 8, 9, 90, 91, 315, 406, 407, 704, 705, 706, 728, 729, 730]);
+    assert.deepEqual(learners(598), [280, 281, 282, 475]);
+    for (const [n, list] of eggs) {
+      assert.ok(list.length <= 32 && new Set(list).size === list.length);
+      assert.deepEqual(list.filter(id => id !== 794 && id !== 598), original.get(n) || []);
+    }
+    assert.deepEqual(generations.eggMoves(generation, moves, species, false), original);
+  }
+});
+
+test('Gen 8/9 TM learners respect exact forms, installed species, and game move IDs', () => {
+  const data = require('../src/generations/gen89-teaching.json');
+  assert.equal(Object.keys(data.tm).length, 13);
+  for (const list of Object.values(data.tm)) assert.ok(list.length <= 128); // host/storyedits.c
+  const species = [
+    { national: 1, id: 1 }, { national: 1, id: 252, pack: 'other' }, { national: 411, id: 437 },
+    { national: 411, id: 253, available: false }, { national: 76, id: 76 }, { national: 10787, id: 787 },
+    { national: 7, id: 7 }, { national: 90, id: 90 }
+  ];
+  const byMove = generations.gen89TmLearners(species, id => id);
+  assert.deepEqual(byMove[866], [1]);
+  assert.deepEqual(byMove[779], [76, 437, 787]);
+  assert.deepEqual(byMove[863], [437, 787]);
+  assert.ok(byMove[875].includes(7));
+  assert.equal(byMove[794], undefined);
+  assert.deepEqual(generations.gen89TmLearners(species, id => id + 17)[883], [1]);
+});
+
 test('built-in Gen 8/9 moves require Gen 7 and do not overwrite Shadow moves', () => {
   const game = tables();
   for (const generation of [4, 6, 7])

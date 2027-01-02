@@ -71,7 +71,7 @@
     { id: 'megaSpeed', bit: 24, generation: 7, engine: true, name: 'Mega Evolution speed at once',
       note: 'A Pokémon that Mega Evolves moves at its new Speed in the same turn, as in generation 7.' },
     { id: 'gen89', bit: 25, generation: 8, engine: true, name: 'Gen 8/9 moves, items, and move changes',
-      note: 'Adds 36 moves and 8 held items. Koffing and Weezing gain Neutralizing Gas. Shiftry gains Wind Rider. Eligible Pokémon learn 12 of the new moves and Mystical Fire by level. Updates Howl, Rapid Spin, Teleport and Multi-Attack. Enables Fairy types. Back up your save before turning this off or changing rules. Saving in-game without this option can permanently remove the new moves from your Pokémon.' }
+      note: 'Adds 36 moves and 8 held items. Koffing and Weezing gain Neutralizing Gas. Shiftry gains Wind Rider. Updates level-up moves, Egg Moves and compatibility with TM replacements in the Story editor. Updates Howl, Rapid Spin, Teleport and Multi-Attack. Enables Fairy types. Back up your save before turning this off or changing rules. Saving in-game without this option can permanently remove the new moves from your Pokémon.' }
   ];
   const byId = new Map(MECHANICS.map(each => [each.id, each]));
   // The generations whose battle rules there are: Colosseum's own (3), Pokémon Platinum's (4), X and Y's (6), Sun and Moon's (7)

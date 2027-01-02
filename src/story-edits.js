@@ -143,6 +143,13 @@ function playerNamed(data, key) {
   return false;
 }
 
+// Original TM01–50 compatibility bytes are at the same offset in both games.
+function tmSlots(data, at = 0) {
+  const slots = [];
+  for (let n = 0; n < 50; n++) if (data[at + 0x34 + n]) slots.push(n + 1);
+  return slots;
+}
+
 // A species' level-up moves (20 rows of level, 0, move), as [level, move] pairs: what a Pokémon added to a team knows
 function learnset(data, at) {
   const moves = [];
@@ -253,7 +260,7 @@ function readColosseum(disc) {
     if (!data.readUInt16BE(at + 0x12) || !name) continue;
     const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability)) : '');
     species.push({ id, name: clean(name), nameId: data.readUInt32BE(at + 0x18), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xba),
-      types: typesAt(data, at + 0x30), sprite: sprite(data.readUInt32BE(at + 0x110)) });
+      tmSlots: tmSlots(data, at), types: typesAt(data, at + 0x30), sprite: sprite(data.readUInt32BE(at + 0x110)) });
   }
   if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
   const moves = [];
@@ -356,7 +363,8 @@ function readXd(disc) {
     if (!data.readUInt16BE(at + 0x12) || !name) continue;
     const abilities = [data[at + 0x32], data[at + 0x33]].map(ability => ability ? clean(messages.get(3100 + ability) || '') : '');
     const stem = `body${String(id).padStart(3, '0')}`;
-    species.push({ id, name: clean(name), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xc4), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
+    species.push({ id, name: clean(name), national: data.readUInt16BE(at + 0x12), abilities, learnset: learnset(data, at + 0xc4),
+      tmSlots: tmSlots(data, at), types: typesAt(data, at + 0x30), sprite: sprite(null, stem) || sprite(null, `${stem}a`) });
   }
   if (species[0]?.name !== 'Bulbasaur') throw new Error('The Pokémon data on this disc isn\'t where it should be.');
   const moves = [];
@@ -952,6 +960,24 @@ function playable(member, data, skipped) {
   return { ...member, moves, item, ability, ...(shadowMoves ? { shadowMoves } : {}), addShadow };
 }
 
+// The save editor shows the original disc learners as well as new ones for the
+// active version. These are machine labels, never entries in the level-up list.
+function replacementTms(data, version) {
+  const result = new Map(), later = laterOf(data);
+  if (later.extras === false) return result;
+  const { available } = idsOf(data);
+  for (const [slot, move] of Object.entries(version.tms || {})) {
+    if (!available.moves.has(move)) continue;
+    const additions = new Set(later.tmLearners?.[move]);
+    for (const s of [...data.species, ...later.species]) {
+      if (!available.species.has(s.id) || (!additions.has(s.id) && !s.tmSlots?.includes(Number(slot)))) continue;
+      if (!result.has(s.id)) result.set(s.id, []);
+      result.get(s.id).push([move, 'TM' + slot.padStart(2, '0')]);
+    }
+  }
+  return result;
+}
+
 // The file host/storyedits.c reads, for `version` (normalized against `data`). Only what differs from the disc goes in.
 function compileEdits(data, version) {
   const lines = [`storyedits ${FORMAT_VERSION}`, `# ${version.name.replace(/[\r\n]/g, ' ')}`];
@@ -1055,8 +1081,9 @@ function compileEdits(data, version) {
       else skipped.goods++;
     }
     for (const [id, move] of Object.entries(version.tms || {})) {
-      if (available.moves.has(move)) lines.push(`tm ${id} ${move}`);
-      else skipped.moves++;
+      if (!available.moves.has(move)) { skipped.moves++; continue; }
+      const learners = data.later?.tmLearners?.[move] || [];
+      lines.push(['tm', id, move, ...learners].join(' '));
     }
   }
   return { text: lines.join('\n') + '\n', changes: lines.length - 2, skipped };
@@ -1189,6 +1216,6 @@ function runTeams(data, files) {
 }
 
 module.exports = { cornerItems, abilityNames, placeName, snagPair, FORMAT, FORMAT_VERSION, TEAM, MAX_SHOP_ITEMS, MAX_PRICE, MAX_VERSIONS, itemPrice, NATURES, STATS, ADDED_SHADOWS, readStoryData, view, normalizeMember,
-  addedShadowLimit, takesAddedShadow, learnset, competitiveSets, setKey,
+  addedShadowLimit, takesAddedShadow, learnset, tmSlots, replacementTms, competitiveSets, setKey,
   normalizeVersion, normalizeStore, exportVersion, importVersion, compileEdits, summarize, versionName, newId, colosseumRow, xdRow,
   RUN_DECKS, parseRunTeams, runTeams };

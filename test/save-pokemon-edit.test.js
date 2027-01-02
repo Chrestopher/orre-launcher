@@ -671,9 +671,24 @@ test('the editor adds Neutralizing Gas and Mystical Fire learn levels only to th
   }
   const learn = (species, id) => new Map(species[id].learnset).get(598);
   assert.equal(learn(on, 35), 'Lv 42');
-  assert.equal(learn(on, 394), 'Lv 1 / Lv 44');
+  assert.equal(learn(on, 394), 'Lv 1 / Lv 44 / Egg');
   assert.notEqual(learn(off, 35), 'Lv 42');
   assert.equal(learn(on, 25), learn(off, 25));
+});
+
+test('the editor shows Egg Moves and only the active Story TMs, using each game’s IDs', () => {
+  const source = edit.fallbackBattleData();
+  const labels = (on, tms, game, id) => new Map(edit.editorBattleData(source, on, tms, game).generations[7].species[id].learnset);
+  const tms = new Map([[7, [[892, 'TM10']]], [439, [[796, 'TM01']]]]);
+  const squirtle = labels(true, tms, 'xd', 7);
+  assert.equal(squirtle.get(794), 'Egg');
+  assert.equal(squirtle.get(875), 'TM10');
+  assert.equal(labels(true, tms, 'xd', 437).get(779), 'TM01');
+  assert.equal(labels(true, null, 'xd', 7).has(875), false);
+  assert.equal(labels(false, tms, 'xd', 7).has(794), false);
+  assert.equal(labels(false, tms, 'xd', 437).has(779), false);
+  const colo = new Map([[394, [[598, 'TM05']]]]);
+  assert.equal(labels(true, colo, 'colosseum', 394).get(598), 'Lv 1 / Lv 44 / Egg / TM05');
 });
 
 test('Gen 8/9 editor level labels cover disc and imported species without leaking into the cached catalog', () => {

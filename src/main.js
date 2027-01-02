@@ -2010,7 +2010,7 @@ function preparePokemonPacks(rom, folder, settings = config.settings, root = con
   const relearner = supports('moveRelearner') && settings.moveRelearner !== false;
   const chosen = generations.normalize(withFairyType(settings, root));
   const eggMoves = relearner || config.game === 'xd'
-    ? generations.eggMoves(generations.learnsetGeneration(chosen), moves, loaded.built.species) : new Map();
+    ? generations.eggMoves(generations.learnsetGeneration(chosen), moves, loaded.built.species, chosen.mechanics.includes('gen89')) : new Map();
   const ownLooks = ownModelLooks(loaded.tables);
   if (!eggMoves.size && !pokemon.length && !moves.length && !rules && !ownRows.length && !ownLooks.length && !relearner && !types && !speciesChanges.length && !formModelsFor(loaded.tables, pokemon).length) return { file: null, own: 0 };
   if (loaded.registryChanged) pokemonPacks.writeRegistry(currentSaveDirectory(), loaded.registry);
@@ -3000,12 +3000,13 @@ let storyLaterMade = null;
 const STORY_ALL_GENERATIONS = { battleRules: 7, generationPokemon: [4, 6, 7] };
 function storyLater(discData, rom, root = config.repo) {
   const game = discData.game;
-  let takes = true, priced = true, hiddenTaken = true, extras = true, mints = true, gen89Ready = true;
+  let takes = true, priced = true, hiddenTaken = true, extras = true, mints = true, gen89Ready = true, tmReady = true;
   try {
     const features = binaryReady(root, game) ? onlineFeatures(root, game) : null;
     if (features) {
       takes = features.storyLater; priced = features.storyPrices; hiddenTaken = features.storyHidden;
       extras = features.storyExtras; mints = features.mints; gen89Ready = Boolean(features.gen89);
+      tmReady = features.storyTmLearners;
     }
   } catch (_) { /* not set up yet: as the next game will */ }
   const shadows = { ok: takes, pool: storyEdits.ADDED_SHADOWS[game] }, prices = { ok: priced };
@@ -3016,7 +3017,7 @@ function storyLater(discData, rom, root = config.repo) {
   try { if (supports('pokemonPacks') || supports('generations')) disc = packsDisc(rom, 'The Story editor\'s later Pokémon are read'); } catch (_) { /* no Colosseum disc for XD's */ }
   try { packsStamp = fs.statSync(pokemonPacksDirectory()).mtimeMs; } catch (_) { /* no packs folder */ }
   const mintsOn = config.settings?.mints !== false;
-  const key = JSON.stringify([game, rom, disc, root, takes, priced, hiddenTaken, extras, mints, gen89Ready, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
+  const key = JSON.stringify([game, rom, disc, root, takes, priced, hiddenTaken, extras, mints, gen89Ready, tmReady, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
   let later = { species: [], moves: [], items: [], shadows, prices, hidden, abilities: {}, partial: !disc };
   let species = discData.species;
@@ -3024,6 +3025,10 @@ function storyLater(discData, rom, root = config.repo) {
     try {
       const { ownLearnsets, ...lists } = storyLaterLists(discData, disc, chosen, takes, gen89Ready, root);
       later = { ...lists, shadows, prices, hidden, abilities: {} };
+      if (takes && extras && gen89Ready && chosen.mechanics.includes('gen89')) {
+        later.tmLearners = tmReady ? generations.gen89TmLearners([...species, ...later.species],
+          id => tradeConvert.moveFromColosseum(game, id)) : null;
+      }
       // Use the game's level-up order for affected disc Pokémon without editing the cached disc data.
       if (ownLearnsets.size) species = species.map(each => ownLearnsets.has(each.id)
         ? { ...each, learnset: ownLearnsets.get(each.id) } : each);
@@ -3073,6 +3078,7 @@ function storyLaterLists(discData, disc, chosen, takes, gen89Ready, root = confi
       generation: each.generation || null, pack: each.generation ? null : each.key, abilities: abilities[1] ? abilities : [abilities[0]],
       setKey: each.generation ? storyEdits.setKey(each.id, each.national || each.base?.national) : 0,
       learnset: [...storyEdits.learnset(each.row, 0xba), ...(each.more?.moves || [])].map(([level, move]) => [level, moveId(move)]),
+      tmSlots: storyEdits.tmSlots(each.row),
       sprite: each.images?.body ? listImageUrl(each.images.body) : null, available: takes && nowIds.has(each.id) });
   }
   const ownMoves = new Set(discData.moves.map(move => move.id)), nowMoves = new Set((now.built.moves || []).map(move => move.id));
@@ -4246,7 +4252,17 @@ function saveEditCatalog(game, editing = true) {
     } catch (_) { /* fallback below */ }
   }
   battle ||= savePokemonEdit.fallbackBattleData();
-  battle = savePokemonEdit.editorBattleData(battle, receiver.gen89);
+  let tms;
+  if (editing && receiver.gen89 && game === config.game) {
+    const entry = readStoryStore()[game], active = entry.versions.find(v => v.id === entry.active);
+    if (active && Object.keys(active.tms).length) {
+      try {
+        const data = storyDiscData(), version = storyEdits.normalizeVersion(active, data);
+        tms = storyEdits.replacementTms(data, version);
+      } catch (error) { log(`Edit Pokémon: couldn't read Story TM replacements (${error.message}).`); }
+    }
+  }
+  battle = savePokemonEdit.editorBattleData(battle, receiver.gen89, tms, game);
 
   // Sprites, stats and pack species (all keyed by Colosseum species ID so the editor handles Colosseum and XD alike).
   const dexByColosseum = new Map();
@@ -4786,6 +4802,7 @@ function onlineFeatures(root, id = config.game) {
         storyEdits: bytes.includes('story edits: '), storyLater: bytes.includes('story edits: shadows and later species'),
         // The extra battle and field edits and the prices the editor gives items.
         storyExtras: bytes.includes('story edits: encounters:'),
+        storyTmLearners: bytes.includes('story edits: Gen 8/9 TM learners:'),
         storyPrices: bytes.includes('story edits: prices'), storyHidden: bytes.includes('story edits: hidden abilities'),
         // the trainers' Pokémon as a run battles them, for the Story editor's Your run (host/randomizer.c write_story_teams)
         storyTeams: bytes.includes('story teams: '),

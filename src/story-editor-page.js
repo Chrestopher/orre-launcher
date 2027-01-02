@@ -571,7 +571,10 @@ function fieldHtml() {
       ${isAvailable(lookup.items, value.item) ? '' : `<p class="helper">This chest keeps its original contents until you have ${escape(itemNeeds(lookup.items.get(value.item)))}.</p>`}`;
   } else {
     const enabled = lookup.moves.has(value) && isAvailable(lookup.moves, value);
-    body = `<p class="helper">Changing TM01–50 affects every copy and keeps the same learners. TM51–184 have fixed moves. Add them under Shops or Chests.</p>
+    const learners = state.data.later?.tmLearners;
+    body = `<p class="helper">Changing TM01–50 affects every copy and keeps the original learners. TM51–184 have fixed moves. Add them under Shops or Chests.</p>
+      ${learners?.[value]?.length && enabled ? '<p class="helper">Pokémon that learn this move by TM in Gen 8 or 9 can also use this TM.</p>' : ''}
+      ${learners === null ? '<p class="helper">Update the game to include Gen 8/9 TM learners.</p>' : ''}
       ${control('move', 'Move taught', options.moves.replace('<option value="0">—</option>', ''), value, enabled)}
       ${enabled ? '' : '<p class="helper">Enable this move’s generation to replace the original move.</p>'}`;
   }

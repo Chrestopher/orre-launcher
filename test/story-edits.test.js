@@ -30,6 +30,24 @@ function coloData() {
   };
 }
 
+test('Story replacements preserve native TM slots and add modern learners only for the selected move', () => {
+  const row = Buffer.alloc(0x11c);
+  for (const slot of [1, 50, 51]) row[0x34 + slot - 1] = 1;
+  const data = coloData();
+  data.species[1].tmSlots = se.tmSlots(row);
+  assert.deepEqual(data.species[1].tmSlots, [1, 50]);
+  data.tms = [{ id: 1, move: 33 }, { id: 50, move: 85 }];
+  data.later = { species: [], items: [], moves: [{ id: 866, available: true }, { id: 779, available: false }],
+    tmLearners: { 866: [1], 779: [4] } };
+  const version = se.normalizeVersion({ name: 'TMs', tms: { 1: 866, 50: 779, 51: 866 } }, data);
+  const file = () => se.compileEdits(data, version).text;
+  assert.deepEqual(file().match(/^tm .+$/gm), ['tm 1 866 1']);
+  assert.deepEqual(se.replacementTms(data, version), new Map([[1, [[866, 'TM01']]], [4, [[866, 'TM01']]]]));
+  delete data.later.tmLearners;
+  assert.deepEqual(file().match(/^tm .+$/gm), ['tm 1 866']);
+  assert.deepEqual(se.replacementTms(data, version), new Map([[4, [[866, 'TM01']]]]));
+});
+
 test('a version keeps only what the disc has: unknown species, moves, items and trainers are dropped', () => {
   const data = coloData();
   const version = se.normalizeVersion({ name: '  Hard mode  ', trainers: {

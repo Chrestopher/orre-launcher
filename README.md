@@ -171,7 +171,9 @@ A Shadow Pokémon is one Pokémon wherever you meet it, so a change to it shows 
 
 Expand **Battle quotes** on a trainer to edit their opening, victory and defeat lines. A blank line restores the original. The game still decides which scenes play. Choose **Shiny** on an individual opponent to make it shiny for that battle. Shadow Pokémon keep their usual shiny rules.
 
-**Chests** changes the item and quantity in unopened item boxes. Story keys stay in place. **TMs** lets you pick a move for each of TM01–50, including moves from enabled generations. Every copy changes, and the same Pokémon can learn it as before. TM51–184 keep their Game Corner moves. Add them or the four new Poké Balls under **Shops** or **Chests**. The Pokémon that can learn those extra TMs depend on your run’s active generations.
+**Chests** changes the item and quantity in unopened item boxes. Story keys stay in place. **TMs** lets you pick a move for each of TM01–50, including moves from enabled generations. Every copy changes and the original learners keep access. TM51–184 keep their Game Corner moves. Add them or the four new Poké Balls under **Shops** or **Chests**. The Pokémon that can learn those extra TMs depend on your run’s active generations.
+
+With **Gen 8/9 moves, items, and move changes** on, replacing a TM with one of the [13 supported moves](src/generations/gen89-teaching.json) also gives that TM to the move's Gen 8/9 TM learners. For example, assign Flip Turn to TM02 and turn on **Play with this version**. In **Edit Pokémon**, Squirtle now shows Flip Turn as TM02, Life Dew as an Egg Move and Wave Crash at level 36. The Egg Move teachers at Mt. Battle offer Life Dew and Mystical Fire to eligible families even without a Story version.
 
 In XD, **Poké Spots** lets you pick up to 32 equally likely visitors per spot. This overrides the usual pool for new visits. Munchlax and Bonsly keep their special visits. Reset a spot to use your normal settings again.
 

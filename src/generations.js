@@ -398,6 +398,24 @@ const baseNational = number => (number >= FIRST_FORM ? formFile(number)?.species
 // moves also use the usual evolution level (Delphox and Krookodile).
 const gen89MoveIds = new Map(editorMoves.map(move => [move.name, move.id]));
 gen89MoveIds.set('Mystical Fire', colosseumMove(595));
+const teaching = require('./generations/gen89-teaching.json');
+const gen89Eggs = new Map();
+for (const [name, family] of Object.entries(teaching.egg)) {
+  for (const n of family) {
+    if (!gen89Eggs.has(n)) gen89Eggs.set(n, []);
+    gen89Eggs.get(n).push(gen89MoveIds.get(name));
+  }
+}
+// A Story replacement can teach a modern move on an existing TM. Match exact
+// forms and use the game's species IDs. A pack keeps its author's TM choices.
+function gen89TmLearners(species, moveId) {
+  const ids = new Map(species.filter(s => !s.pack && s.available !== false).map(s => [s.national, s.id]));
+  const result = {};
+  for (const [name, learners] of Object.entries(teaching.tm)) {
+    result[moveId(gen89MoveIds.get(name))] = learners.map(n => ids.get(n)).filter(Boolean);
+  }
+  return result;
+}
 const gen89Learnsets = new Map();
 for (const [name, byLevel] of Object.entries(require('./generations/gen89-level-up.json'))) {
   const id = gen89MoveIds.get(name);
@@ -617,8 +635,9 @@ const withoutFairy = types => types.includes('Fairy') ? (types.filter(type => ty
 // Egg Moves follow the level-up learnset setting. A later species absent from that
 // generation uses its debut learnset file (Gen 6 includes Gen 5). Gen 4's family
 // tree also covers Gen 3, where we only walk through species present in Gen 3.
-function eggMoves(generation, moves, species = []) {
+function eggMoves(generation, moves, species = [], gen89 = false) {
   const playable = new Set(moves.map(move => move.number));
+  const loaded = new Set(moves.map(move => move.id));
   const families = new Map(), result = new Map();
   function family(gen) {
     if (!families.has(gen)) {
@@ -639,6 +658,7 @@ function eggMoves(generation, moves, species = []) {
       for (const move of learned[n]?.egg || [])
         if (move < FIRST_NEW_MOVE || playable.has(move)) list.add(colosseumMove(move));
     }
+    if (gen89) for (const move of gen89Eggs.get(national) || []) if (loaded.has(move)) list.add(move);
     if (list.size) result.set(national, [...list]);
   }
   for (let n = 1; n <= 386; n++) add(n, generation);
@@ -835,5 +855,5 @@ function oneSpecies(tables, built, number, later = laterNames(built)) {
   return { id: speciesId(number), number, generation, spec };
 }
 
-module.exports = { eggMoves, gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
+module.exports = { eggMoves, gen89Eggs, gen89TmLearners, gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
   newMoves, editorMoves, fairyMoves, fairyTypes, withFairyMoves, gen89LevelUp, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

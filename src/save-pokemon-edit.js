@@ -162,7 +162,7 @@ const editorMoves = new Map(generations.editorMoves.map(move => [move.id, move])
 
 // The disc catalog is cached and shared with the team builder. Keep these
 // changes local to the editor and keep saved moves readable when disabled.
-function editorBattleData(battle, enabled) {
+function editorBattleData(battle, enabled, tms, game = 'colosseum') {
   const result = { ...battle, editorMoves: generations.editorMoves };
   if (!enabled) return result;
   const current = battle.generations?.[7] || battle.generations?.[6] || battle.generations?.[4] || battle;
@@ -179,10 +179,18 @@ function editorBattleData(battle, enabled) {
   for (const [id, entry] of Object.entries(species)) {
     if (!entry) continue;
     const additions = generations.gen89LevelUp(entry.national);
-    if (additions) {
+    const eggs = generations.gen89Eggs.get(entry.national);
+    const machines = tms?.get(convert.speciesFromColosseum(game, Number(id)));
+    if (additions || eggs || machines) {
       const learnset = new Map(entry.learnset);
-      for (const [move, levels] of additions)
+      for (const [move, levels] of additions || [])
         learnset.set(move, levels.map(level => `Lv ${level}`).join(' / '));
+      const add = (move, how) => {
+        const methods = new Set(learnset.get(move)?.split(' / '));
+        learnset.set(move, [...methods.add(how)].join(' / '));
+      };
+      for (const move of eggs || []) add(move, 'Egg');
+      for (const [move, how] of machines || []) add(convert.moveToColosseum(game, move).id, how);
       species[id] = { ...entry, learnset: [...learnset] };
     }
     const change = gen89Abilities.assignment(entry.national, entry.name);
