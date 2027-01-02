@@ -3019,8 +3019,15 @@ function storyLater(discData, rom, root = config.repo) {
   const key = JSON.stringify([game, rom, disc, root, takes, priced, hiddenTaken, extras, mints, gen89Ready, chosen, mintsOn, packsStamp, tradeReceiver(game)]);
   if (storyLaterMade?.key === key && storyLaterMade.disc === discData) return storyLaterMade.data;
   let later = { species: [], moves: [], items: [], shadows, prices, hidden, abilities: {}, partial: !disc };
+  let species = discData.species;
   if (disc) {
-    try { later = { ...storyLaterLists(discData, disc, chosen, takes, gen89Ready, root), shadows, prices, hidden, abilities: {} }; }
+    try {
+      const { ownLearnsets, ...lists } = storyLaterLists(discData, disc, chosen, takes, gen89Ready, root);
+      later = { ...lists, shadows, prices, hidden, abilities: {} };
+      // Use the game's level-up order for affected disc Pokémon without editing the cached disc data.
+      if (ownLearnsets.size) species = species.map(each => ownLearnsets.has(each.id)
+        ? { ...each, learnset: ownLearnsets.get(each.id) } : each);
+    }
     catch (error) { log(`Story editor: the later generations' Pokémon couldn't be read (${error.message}).`); later.partial = true; }
     try { later.abilities = storyAbilities(discData, disc, later.species, chosen, gen89Ready); }
     catch (error) { log(`Story editor: the Pokémon's abilities under your battle rules couldn't be read (${error.message}).`); }
@@ -3033,7 +3040,7 @@ function storyLater(discData, rom, root = config.repo) {
       available: mints && mintsOn, needsUpdate: !mints });
   try { later.sets = storyEdits.competitiveSets(discData, later, chosen); }
   catch (error) { log(`Story editor: the competitive movesets couldn't be read (${error.message}).`); }
-  const data = { ...discData, later: { ...later, extras } };
+  const data = { ...discData, species, later: { ...later, extras } };
   storyLaterMade = { key, disc: discData, data };
   return data;
 }
@@ -3045,10 +3052,16 @@ function storyLaterLists(discData, disc, chosen, takes, gen89Ready, root = confi
   const speciesId = id => game !== 'xd' ? id : id >= 413 ? id + 2 : id;
   const moveId = id => tradeConvert.moveFromColosseum(game, id);
   const name = text => pokedexNames.displayName(String(text || '').trim());
-  const all = readPokemonPacks(disc, { ...(config.settings || {}), ...STORY_ALL_GENERATIONS }, { respectBinary: false, listing: true });
   const settings = config.settings || {};
-  const effective = gen89Ready ? settings : { ...settings, mechanicChanges: { ...settings.mechanicChanges, gen89: false } };
+  const gen89 = takes && gen89Ready && chosen.mechanics.includes('gen89');
+  const effective = gen89 ? settings : { ...settings, mechanicChanges: { ...settings.mechanicChanges, gen89: false } };
+  const all = readPokemonPacks(disc, { ...effective, ...STORY_ALL_GENERATIONS }, { respectBinary: false, listing: true });
   const now = readPokemonPacks(disc, effective, { listing: true, root });
+  const ownLearnsets = new Map();
+  if (gen89) for (const each of now.built.ownSpecies) {
+    if (generations.gen89LevelUp(each.national))
+      ownLearnsets.set(each.id, each.levelUp.map(([level, move]) => [level, moveId(move)]));
+  }
   const abilityNames = new Map([...(all.built.abilities || []), ...(now.built.abilities || [])].map(([abilityName, id]) => [id, abilityName]));
   const nowIds = new Set([...now.pokemon, ...now.generationPokemon].map(each => each.id));
   const species = [];
@@ -3090,7 +3103,7 @@ function storyLaterLists(discData, disc, chosen, takes, gen89Ready, root = confi
         available: takes && holds(item.id), needsUpdate: generation === 9 && !gen89Ready });
     }
   }
-  return { species, moves, items, partial: false };
+  return { species, moves, items, ownLearnsets, partial: false };
 }
 // Each Pokémon's abilities as the player's battle rules play them, by the game's numbers: { id: [{ slot, name, doc,
 // hidden, off }] }, slot 2 its hidden ability, the lists Edit Pokémon and the team builder offer (battle-data.js

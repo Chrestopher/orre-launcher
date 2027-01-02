@@ -676,6 +676,21 @@ test('the editor adds Neutralizing Gas and Mystical Fire learn levels only to th
   assert.equal(learn(on, 25), learn(off, 25));
 });
 
+test('Gen 8/9 editor level labels cover disc and imported species without leaking into the cached catalog', () => {
+  const source = edit.fallbackBattleData();
+  const catalog = enabled => edit.editorBattleData(source, enabled).generations[7].species;
+  const on = catalog(true), off = catalog(false);
+  for (const [id, move, label] of [
+    [35, 794, 'Lv 16'], [445, 837, 'Lv 62'], [421, 837, 'Lv 57 / Lv 66'],
+    [760, 837, 'Lv 44'], [761, 849, 'Lv 52 / Lv 77'], [886, 787, 'Lv 44']
+  ]) {
+    assert.equal(new Map(on[id].learnset).get(move), label);
+    assert.equal(new Map(off[id].learnset).has(move), false);
+  }
+  assert.equal(new Map(on[35].learnset).get(598), 'Lv 42');
+  assert.equal(new Map(on[110].learnset).has(793), false);
+});
+
 test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, items and balls without a disc', () => {
   const fb = edit.fallbackBattleData();
   assert.equal(fb.fallback, true);

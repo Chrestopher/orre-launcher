@@ -560,13 +560,18 @@ test('Neutralizing Gas adds a second slot alongside Levitate only with the Gen 8
   assert.equal(generations.abilityNumber(236), 256);
 });
 
-test('Mystical Fire adds only Gen 8/9 level-up learners, including the different sizes, without changing Gen 7', () => {
+function levelUpTables() {
   const game = tables();
   for (const generation of [4, 6, 7])
     for (const how of Object.values(generations.load(generation).colosseum.moves).filter(Boolean))
       for (const name of [how.as, how.effectAs]) if (name) game.moves.set(key(name), 33);
   for (let national = 1; national <= 386; national++)
     game.species.push({ id: national, national, row: Buffer.alloc(0x11c) });
+  return game;
+}
+
+test('Mystical Fire adds only Gen 8/9 level-up learners, including the different sizes, without changing Gen 7', () => {
+  const game = levelUpTables();
   const build = (gen89, learnsets = 'auto') => generations.build(game, {
     battleRules: 7, generationPokemon: [4, 6, 7], mechanicChanges: { gen89 }, learnsets
   });
@@ -593,6 +598,47 @@ test('Mystical Fire adds only Gen 8/9 level-up learners, including the different
   assert.equal(modern.moves.find(m => m.number === 595).name, 'MYSTICAL FIRE');
   assert.deepEqual(levels(generations.oneSpecies(game, modern, 425).spec.moves), [25]);
   assert.deepEqual(levels(generations.oneSpecies(game, base, 425).spec.moves), []);
+});
+
+test('Gen 8/9 adds only level-up moves for the available species and forms, including pack bases', () => {
+  const game = levelUpTables();
+  const build = (gen89, learnsets = 'auto', battleRules = 7) => generations.build(game, {
+    battleRules, generationPokemon: [4, 6, 7], mechanicChanges: { gen89 }, learnsets
+  });
+  const ids = new Set(generations.editorMoves.map(move => move.id));
+  const added = moves => moves.filter(([, id]) => ids.has(id));
+  const changes = built => new Map([
+    ...built.ownSpecies.map(s => [s.national, added(s.levelUp)]),
+    ...built.species.map(s => [s.number, added(s.spec.moves)])
+  ].filter(([, moves]) => moves.length));
+  const modern = build(true), rows = changes(modern);
+  assert.equal(rows.size, 68); // 63 species, plus Blue-Striped Basculin, three Therian forms and 10% Zygarde
+  const counts = {};
+  for (const moves of rows.values()) {
+    assert.deepEqual(moves, [...moves].sort((a, b) => a[0] - b[0]));
+    assert.equal(new Set(moves.map(pair => pair.join(','))).size, moves.length);
+    for (const id of new Set(moves.map(([, id]) => id))) counts[id] = (counts[id] || 0) + 1;
+  }
+  assert.deepEqual(counts, {
+    778: 1, 779: 2, 787: 21, 794: 21, 837: 10, 841: 2, 849: 2, 850: 2, 851: 2,
+    860: 3, 875: 2, 877: 1 // remapped around Colosseum's optional Shadow moves
+  });
+  assert.deepEqual(rows.get(350), [[16, 787], [20, 794]]); // Milotic
+  assert.deepEqual(rows.get(389), [[57, 841], [63, 841]]);
+  assert.deepEqual(rows.get(395), [[57, 837], [66, 837]]);
+  assert.deepEqual(rows.get(480), [[1, 860]]);
+  assert.deepEqual(rows.get(553), [[1, 787], [40, 787]]);
+  assert.deepEqual(rows.get(10760), [[44, 837]]);
+  assert.deepEqual(rows.get(10761), [[52, 849], [77, 849]]);
+  assert.deepEqual(rows.get(784), [[68, 778]]);
+  // Regional forms only (Weezing, Tauros, Articuno), Donphan and TM-only Bastiodon.
+  for (const number of [110, 128, 144, 232, 411]) assert.equal(rows.has(number), false);
+  assert.deepEqual(changes(build(true, 3)), rows);
+  assert.deepEqual(added(generations.oneSpecies(game, modern, 419).spec.moves), [[62, 837]]);
+  const base = build(false);
+  assert.deepEqual(added(generations.oneSpecies(game, base, 419).spec.moves), []);
+  assert.equal(changes(base).size, 0);
+  assert.equal(changes(build(true, 'auto', 6)).size, 0);
 });
 
 test('built-in Gen 8/9 moves require Gen 7 and do not overwrite Shadow moves', () => {

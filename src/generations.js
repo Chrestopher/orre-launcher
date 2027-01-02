@@ -393,19 +393,31 @@ const formFile = number => (available().some(each => each.generation === generat
 // a form's base's National number (FIRST_FORM on), else the number itself
 const baseNational = number => (number >= FIRST_FORM ? formFile(number)?.species[number]?.formOf || number : number);
 
-// Mystical Fire's Gen 8/9 level-up learners through #807, including Legends: Arceus
-// and Z-A. The reminder uses level 1. Keep Delphox's relearner entry and also
-// offer the move at its normal evolution level. Gardevoir has two learn levels.
-const mysticalFireLevels = {
-  35: [42], 36: [42], 122: [40], 173: [42], 280: [44], 281: [44], 282: [1, 44],
-  380: [55], 381: [55], 425: [25], 426: [25], 429: [1], 475: [1], 655: [1, 36],
-  710: [40], 711: [40], 806: [40]
-};
-const fireLevels = national => mysticalFireLevels[baseNational(national)];
-function withMysticalFire(moves, levels) {
-  const id = colosseumMove(595);
-  const added = levels.filter(level => !moves.some(([l, m]) => l === level && m === id));
-  return [...moves, ...added.map(level => [level, id])].sort((a, b) => a[0] - b[0]);
+// Gen 8/9 level-up lists through #807, including Legends: Arceus and Z-A.
+// Keep distinct levels across games. Reminder moves use level 1 and evolution
+// moves also use the usual evolution level (Delphox and Krookodile).
+const gen89MoveIds = new Map(editorMoves.map(move => [move.name, move.id]));
+gen89MoveIds.set('Mystical Fire', colosseumMove(595));
+const gen89Learnsets = new Map();
+for (const [name, byLevel] of Object.entries(require('./generations/gen89-level-up.json'))) {
+  const id = gen89MoveIds.get(name);
+  if (!id) throw new Error(`Unknown Gen 8/9 level-up move: ${name}`);
+  for (const [level, species] of Object.entries(byLevel)) {
+    for (const national of species) {
+      if (!gen89Learnsets.has(national)) gen89Learnsets.set(national, new Map());
+      const learnset = gen89Learnsets.get(national);
+      if (!learnset.has(id)) learnset.set(id, []);
+      learnset.get(id).push(Number(level));
+    }
+  }
+}
+const gen89LevelUp = national => gen89Learnsets.get(baseNational(national));
+function withGen89Moves(moves, additions) {
+  const result = [...moves];
+  for (const [id, levels] of additions)
+    for (const level of levels)
+      if (!result.some(([l, m]) => l === level && m === id)) result.push([level, id]);
+  return result.sort((a, b) => a[0] - b[0]);
 }
 
 // The generations whose Pokémon a generation's rules play (online, and the team builder's party of that generation):
@@ -724,15 +736,15 @@ function build(tables, settings) {
   if (chosen.mechanics.includes('gen89')) {
     for (const { name, id } of gen89Abilities.abilities) out.abilities.push([name, id]);
     for (const each of tables.species || []) {
-      const levels = each.national <= 386 && fireLevels(each.national);
-      if (!levels || !each.row) continue;
+      const additions = each.national <= 386 && gen89LevelUp(each.national);
+      if (!additions || !each.row) continue;
       let own = out.ownSpecies.find(entry => entry.id === each.id);
       if (!own) out.ownSpecies.push(own = { id: each.id, national: each.national, levelUp: rowLevelUp(each.row), evolutions: [] });
-      own.levelUp = withMysticalFire(own.levelUp, levels);
+      own.levelUp = withGen89Moves(own.levelUp, additions);
     }
     for (const { number, spec } of out.species) {
-      const levels = fireLevels(number);
-      if (levels) spec.moves = withMysticalFire(spec.moves, levels);
+      const additions = gen89LevelUp(number);
+      if (additions) spec.moves = withGen89Moves(spec.moves, additions);
     }
     const data = load(chosen.battleRules);
     for (const move of out.moves) {
@@ -818,10 +830,10 @@ function oneSpecies(tables, built, number, later = laterNames(built)) {
     if (fairy.species[number]) spec.types = [...fairy.species[number]];
     spec.moves = withFairyMoves(spec.moves, number);
   } else spec.types = withoutFairy(spec.types);
-  const levels = (built?.rules?.features & mechanics.features(['gen89'])) && fireLevels(number);
-  if (levels) spec.moves = withMysticalFire(spec.moves, levels);
+  const additions = (built?.rules?.features & mechanics.features(['gen89'])) && gen89LevelUp(number);
+  if (additions) spec.moves = withGen89Moves(spec.moves, additions);
   return { id: speciesId(number), number, generation, spec };
 }
 
 module.exports = { eggMoves, gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
-  newMoves, editorMoves, fairyMoves, fairyTypes, withFairyMoves, fireLevels, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };
+  newMoves, editorMoves, fairyMoves, fairyTypes, withFairyMoves, gen89LevelUp, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

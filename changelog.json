@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "Added the Gen 8/9 toggle for new items, abilities, and moves.",
+      "Added a Gen 8/9 toggle for new items, abilities, and moves.",
       "The Pokémon tab and Edit Pokémon open faster and pick up changes to custom sprites when you reopen them.",
       "Refreshing the Pokémon tab picks up changes to your save and custom Pokémon.",
       "Fixed missing base stats when comparing Pokémon in trades and imports.",

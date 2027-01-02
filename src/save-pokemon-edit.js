@@ -178,10 +178,11 @@ function editorBattleData(battle, enabled) {
   const species = { ...current.species };
   for (const [id, entry] of Object.entries(species)) {
     if (!entry) continue;
-    const levels = generations.fireLevels(entry.national);
-    if (levels) {
+    const additions = generations.gen89LevelUp(entry.national);
+    if (additions) {
       const learnset = new Map(entry.learnset);
-      learnset.set(generations.colosseumMove(595), levels.map(level => `Lv ${level}`).join(' / '));
+      for (const [move, levels] of additions)
+        learnset.set(move, levels.map(level => `Lv ${level}`).join(' / '));
       species[id] = { ...entry, learnset: [...learnset] };
     }
     const change = gen89Abilities.assignment(entry.national, entry.name);
