@@ -661,6 +661,21 @@ test('the editor gives Shiftry Wind Rider without changing the shared catalog or
   assert.deepEqual(shiftry(false), before);
 });
 
+test('the editor adds Neutralizing Gas and Mystical Fire learn levels only to the enabled catalog', () => {
+  const source = edit.fallbackBattleData();
+  const rows = enabled => edit.editorBattleData(source, enabled).generations[7].species;
+  const on = rows(true), off = rows(false);
+  for (const id of [109, 110]) {
+    assert.deepEqual(on[id].abilities.map(a => [a.slot, a.name]), [[0, 'Levitate'], [1, 'Neutralizing Gas']]);
+    assert.deepEqual(off[id].abilities.map(a => a.name), ['Levitate']);
+  }
+  const learn = (species, id) => new Map(species[id].learnset).get(598);
+  assert.equal(learn(on, 35), 'Lv 42');
+  assert.equal(learn(on, 394), 'Lv 1 / Lv 44');
+  assert.notEqual(learn(off, 35), 'Lv 42');
+  assert.equal(learn(on, 25), learn(off, 25));
+});
+
 test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, items and balls without a disc', () => {
   const fb = edit.fallbackBattleData();
   assert.equal(fb.fallback, true);

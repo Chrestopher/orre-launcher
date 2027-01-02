@@ -4728,7 +4728,7 @@ function onlineFeatures(root, id = config.game) {
         picks: xd ? bytes.includes('online: XD picks, ') : bytes.includes('online: picks, '),
         // Pokémon Platinum's battle rules (src/generations.js), from the room's rules file: Colosseum's game has always
         // played them, and XD's once it turns their later generation's numbers into its own (host/xd/online.c)
-        gen89: bytes.includes('gen89: moves, items and move changes enabled (v2) + Wind Rider'),
+        gen89: bytes.includes('gen89: moves, items and move changes enabled (v2) + Wind Rider + Neutralizing Gas'),
         platinum: !xd || bytes.includes('online: XD Platinum rules '),
         // and in a room for both games: the shared set of Pokémon (host/crossplay.c) has the fourth generation's under
         // them, in both games' builds of one commit, and generations 5 and 6's under X and Y's rules

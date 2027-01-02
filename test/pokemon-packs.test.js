@@ -32,6 +32,20 @@ function tables() {
 
 const noTarget = () => { throw new Error('no evolutions here'); };
 
+test('packs can use Neutralizing Gas by name or national number without losing Levitate on Weezing', () => {
+  const game = tables();
+  game.species[0].row.set([26, 0], 0x32);
+  for (const on of [true, false]) {
+    const source = packs.packTables(game, { moves: [], abilities: on ? [['Neutralizing Gas', 236]] : [] });
+    const ids = spec => Array.from(packs.buildRow({ base: 'Pikachu', ...spec }, source, noTarget).row.subarray(0x32, 0x34));
+    for (const spec of [{ name: 'Weezing' }, { name: 'Koffing' }, { name: 'Cloud', national: 110 }])
+      assert.deepEqual(ids(spec), on ? [26, 236] : [26, 0]);
+    for (const ability of ['Neutralizing Gas', 256])
+      assert.deepEqual(ids({ name: 'Cloud', abilities: [ability] }), on ? [236, 0] : [26, 0]);
+  }
+  assert.equal(packs.laterAbility(236), 'Neutralizing Gas');
+});
+
 test('Wind Rider applies automatically only to Shiftry or by explicit pack assignment with the rule on', () => {
   const game = tables();
   game.species[0].row.set([9, 26], 0x32);

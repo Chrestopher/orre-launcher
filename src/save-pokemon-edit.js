@@ -177,12 +177,19 @@ function editorBattleData(battle, enabled) {
   });
   const species = { ...current.species };
   for (const [id, entry] of Object.entries(species)) {
-    const change = entry && gen89Abilities.assignment(entry.national, entry.name);
+    if (!entry) continue;
+    const levels = generations.fireLevels(entry.national);
+    if (levels) {
+      const learnset = new Map(entry.learnset);
+      learnset.set(generations.colosseumMove(595), levels.map(level => `Lv ${level}`).join(' / '));
+      species[id] = { ...entry, learnset: [...learnset] };
+    }
+    const change = gen89Abilities.assignment(entry.national, entry.name);
     if (!change) continue;
     const { slot, ability } = change;
     const abilities = entry.abilities.filter(a => a.slot !== slot);
     abilities.push({ slot, id: ability.id, name: ability.name, doc: ability.doc });
-    species[id] = { ...entry, abilities: abilities.sort((a, b) => a.slot - b.slot) };
+    species[id] = { ...species[id], abilities: abilities.sort((a, b) => a.slot - b.slot) };
   }
   result.generations = { ...battle.generations, 7: { ...current, moves, species } };
   return result;

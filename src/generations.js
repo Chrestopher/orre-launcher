@@ -393,6 +393,21 @@ const formFile = number => (available().some(each => each.generation === generat
 // a form's base's National number (FIRST_FORM on), else the number itself
 const baseNational = number => (number >= FIRST_FORM ? formFile(number)?.species[number]?.formOf || number : number);
 
+// Mystical Fire's Gen 8/9 level-up learners through #807, including Legends: Arceus
+// and Z-A. The reminder uses level 1. Keep Delphox's relearner entry and also
+// offer the move at its normal evolution level. Gardevoir has two learn levels.
+const mysticalFireLevels = {
+  35: [42], 36: [42], 122: [40], 173: [42], 280: [44], 281: [44], 282: [1, 44],
+  380: [55], 381: [55], 425: [25], 426: [25], 429: [1], 475: [1], 655: [1, 36],
+  710: [40], 711: [40], 806: [40]
+};
+const fireLevels = national => mysticalFireLevels[baseNational(national)];
+function withMysticalFire(moves, levels) {
+  const id = colosseumMove(595);
+  const added = levels.filter(level => !moves.some(([l, m]) => l === level && m === id));
+  return [...moves, ...added.map(level => [level, id])].sort((a, b) => a[0] - b[0]);
+}
+
 // The generations whose Pokémon a generation's rules play (online, and the team builder's party of that generation):
 // it and each before it with Pokémon of their own (generation 6's: the fourth's, and the fifth's and sixth's)
 const pokemonGenerations = generation => available().filter(each => each.hasSpecies && each.generation <= generation).map(each => each.generation);
@@ -708,11 +723,22 @@ function build(tables, settings) {
     }
   if (chosen.mechanics.includes('gen89')) {
     for (const { name, id } of gen89Abilities.abilities) out.abilities.push([name, id]);
+    for (const each of tables.species || []) {
+      const levels = each.national <= 386 && fireLevels(each.national);
+      if (!levels || !each.row) continue;
+      let own = out.ownSpecies.find(entry => entry.id === each.id);
+      if (!own) out.ownSpecies.push(own = { id: each.id, national: each.national, levelUp: rowLevelUp(each.row), evolutions: [] });
+      own.levelUp = withMysticalFire(own.levelUp, levels);
+    }
+    for (const { number, spec } of out.species) {
+      const levels = fireLevels(number);
+      if (levels) spec.moves = withMysticalFire(spec.moves, levels);
+    }
     const data = load(chosen.battleRules);
     for (const move of out.moves) {
       if (move.number === 718) move.row.writeUInt16BE(120, MV.power); // Multi-Attack
       const full = data.moves[move.number]?.name;
-      if (full?.endsWith(' Terrain')) move.name = full.toUpperCase();
+      if (move.number === 595 || full?.endsWith(' Terrain')) move.name = full.toUpperCase();
     }
     out.moves.push(...editorMoveRows(tables, data));
   }
@@ -792,8 +818,10 @@ function oneSpecies(tables, built, number, later = laterNames(built)) {
     if (fairy.species[number]) spec.types = [...fairy.species[number]];
     spec.moves = withFairyMoves(spec.moves, number);
   } else spec.types = withoutFairy(spec.types);
+  const levels = (built?.rules?.features & mechanics.features(['gen89'])) && fireLevels(number);
+  if (levels) spec.moves = withMysticalFire(spec.moves, levels);
   return { id: speciesId(number), number, generation, spec };
 }
 
 module.exports = { eggMoves, gameName, laterNames, oneSpecies, baseNational, FIRST_FORM, FIRST_GEN7, SPECIES_OFFSET_7, numberOfSpecies, formFile, abilityNumber, generationOf, pokemonGenerations, withoutFairy, learnsetGeneration, speciesChanges, mechanicList, SAME_ABILITIES, colosseumAbility, COLOSSEUM_RULES, FIRST_NEW_MOVE, MOVE_OFFSET, SPECIES_OFFSET, FEATURES, MV, FLAGS, FAIRY_TYPE, available, load, loadFairy, normalize, build, moveCategories,
-  newMoves, editorMoves, fairyMoves, fairyTypes, withFairyMoves, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };
+  newMoves, editorMoves, fairyMoves, fairyTypes, withFairyMoves, fireLevels, rowLevelUp, rules, speciesSpec, ownSpecies, evolutionOf, learnMoveTable, colosseumMove, speciesId, isGenerationSpecies, stageOf };

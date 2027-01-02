@@ -545,6 +545,56 @@ test('Egg Moves follow learnsets and evolution families, with only playable move
   assert.ok(fallback.get(470).includes(174));
 });
 
+test('Neutralizing Gas adds a second slot alongside Levitate only with the Gen 8/9 switch', () => {
+  const game = tables();
+  for (const national of [109, 110]) {
+    const row = Buffer.alloc(0x11c);
+    row[0x32] = 26;
+    game.species.push({ id: national, national, row });
+  }
+  const slots = chosen => generations.rules(game, generations.load(7), [], chosen).species;
+  assert.deepEqual(slots([]), []);
+  assert.deepEqual(slots(['gen89']), [109, 110].map(id => ({ id, abilities: [26, 236] })));
+  assert.deepEqual(slots([]), []);
+  assert.equal(generations.colosseumAbility(256), 236);
+  assert.equal(generations.abilityNumber(236), 256);
+});
+
+test('Mystical Fire adds only Gen 8/9 level-up learners, including the different sizes, without changing Gen 7', () => {
+  const game = tables();
+  for (const generation of [4, 6, 7])
+    for (const how of Object.values(generations.load(generation).colosseum.moves).filter(Boolean))
+      for (const name of [how.as, how.effectAs]) if (name) game.moves.set(key(name), 33);
+  for (let national = 1; national <= 386; national++)
+    game.species.push({ id: national, national, row: Buffer.alloc(0x11c) });
+  const build = (gen89, learnsets = 'auto') => generations.build(game, {
+    battleRules: 7, generationPokemon: [4, 6, 7], mechanicChanges: { gen89 }, learnsets
+  });
+  const fire = generations.colosseumMove(595);
+  const levels = moves => moves.filter(([, id]) => id === fire).map(([level]) => level);
+  const learners = built => Object.fromEntries([
+    ...built.ownSpecies.map(s => [s.national, levels(s.levelUp)]),
+    ...built.species.map(s => [s.number, levels(s.spec.moves)])
+  ].filter(([, list]) => list.length));
+  const base = build(false), modern = build(true);
+  const expected = {
+    35: [42], 36: [42], 122: [40], 173: [42], 280: [44], 281: [44], 282: [1, 44],
+    380: [55], 381: [55], 425: [25], 426: [25], 429: [1], 475: [1], 655: [1, 36],
+    710: [40], 711: [40], 806: [40]
+  };
+  for (const { number, spec } of modern.species)
+    if ([710, 711].includes(spec.rowNational)) expected[number] = [40];
+  assert.equal(Object.keys(expected).length, 23);
+  assert.deepEqual(learners(modern), expected);
+  assert.deepEqual(learners(build(true, 3)), expected);
+  assert.deepEqual(learners(base), { 429: [1], 655: [1] });
+  assert.deepEqual(learners(build(false)), learners(base));
+  assert.equal(modern.moves.filter(m => m.number === 595).length, 1);
+  assert.equal(modern.moves.find(m => m.number === 595).name, 'MYSTICAL FIRE');
+  assert.deepEqual(levels(generations.oneSpecies(game, modern, 425).spec.moves), [25]);
+  assert.deepEqual(levels(generations.oneSpecies(game, base, 425).spec.moves), []);
+});
+
 test('built-in Gen 8/9 moves require Gen 7 and do not overwrite Shadow moves', () => {
   const game = tables();
   for (const generation of [4, 6, 7])
@@ -562,6 +612,8 @@ test('built-in Gen 8/9 moves require Gen 7 and do not overwrite Shadow moves', (
     const names = generations.laterNames(built);
     assert.equal(names.ability('Wind Rider').loaded, battleRules === 7);
     assert.equal(names.ability(274).id, 235);
+    assert.equal(names.ability('Neutralizing Gas').loaded, battleRules === 7);
+    assert.equal(names.ability(256).id, 236);
     assert.equal(Boolean(built.rules.features & (1 << 25)), battleRules === 7);
     if (battleRules < 7) {
       for (const move of catalog) assert.equal(names.move(move.number).loaded, false);
