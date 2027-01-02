@@ -3022,7 +3022,7 @@ function storyLater(discData, rom, root = config.repo) {
   if (disc) {
     try { later = { ...storyLaterLists(discData, disc, chosen, takes, gen89Ready, root), shadows, prices, hidden, abilities: {} }; }
     catch (error) { log(`Story editor: the later generations' Pokémon couldn't be read (${error.message}).`); later.partial = true; }
-    try { later.abilities = storyAbilities(discData, disc, later.species, chosen); }
+    try { later.abilities = storyAbilities(discData, disc, later.species, chosen, gen89Ready); }
     catch (error) { log(`Story editor: the Pokémon's abilities under your battle rules couldn't be read (${error.message}).`); }
   }
   later.items.push(...storyEdits.cornerItems(discData, later.moves, extras));
@@ -3046,8 +3046,10 @@ function storyLaterLists(discData, disc, chosen, takes, gen89Ready, root = confi
   const moveId = id => tradeConvert.moveFromColosseum(game, id);
   const name = text => pokedexNames.displayName(String(text || '').trim());
   const all = readPokemonPacks(disc, { ...(config.settings || {}), ...STORY_ALL_GENERATIONS }, { respectBinary: false, listing: true });
-  const now = readPokemonPacks(disc, config.settings || {}, { listing: true, root });
-  const abilityNames = new Map((all.built.abilities || []).map(([abilityName, id]) => [id, abilityName]));
+  const settings = config.settings || {};
+  const effective = gen89Ready ? settings : { ...settings, mechanicChanges: { ...settings.mechanicChanges, gen89: false } };
+  const now = readPokemonPacks(disc, effective, { listing: true, root });
+  const abilityNames = new Map([...(all.built.abilities || []), ...(now.built.abilities || [])].map(([abilityName, id]) => [id, abilityName]));
   const nowIds = new Set([...now.pokemon, ...now.generationPokemon].map(each => each.id));
   const species = [];
   for (const each of [...all.generationPokemon, ...now.pokemon]) {
@@ -3096,8 +3098,9 @@ function storyLaterLists(discData, disc, chosen, takes, gen89Ready, root = confi
 // generation 4's rules it has Poison Heal too, and Technician as its hidden ability. With the Hidden abilities
 // mechanic off, the hidden one is the latest generation's, `off` (an edit may keep it for when it's on). A pack's
 // Pokémon isn't here (the editor lists its pack's own).
-function storyAbilities(discData, disc, laterSpecies, chosen) {
-  const battle = battleData(disc), on = chosen.mechanics.includes('hiddenAbilities');
+function storyAbilities(discData, disc, laterSpecies, chosen, gen89Ready) {
+  const battle = savePokemonEdit.editorBattleData(battleData(disc), gen89Ready && chosen.mechanics.includes('gen89'));
+  const on = chosen.mechanics.includes('hiddenAbilities');
   const receiver = { ...tradeReceiver(discData.game), hiddenAbilities: on };
   const out = {};
   for (const each of [...discData.species, ...laterSpecies]) {
@@ -4725,7 +4728,7 @@ function onlineFeatures(root, id = config.game) {
         picks: xd ? bytes.includes('online: XD picks, ') : bytes.includes('online: picks, '),
         // Pokémon Platinum's battle rules (src/generations.js), from the room's rules file: Colosseum's game has always
         // played them, and XD's once it turns their later generation's numbers into its own (host/xd/online.c)
-        gen89: bytes.includes('gen89: moves, items and move changes enabled (v2)'),
+        gen89: bytes.includes('gen89: moves, items and move changes enabled (v2) + Wind Rider'),
         platinum: !xd || bytes.includes('online: XD Platinum rules '),
         // and in a room for both games: the shared set of Pokémon (host/crossplay.c) has the fourth generation's under
         // them, in both games' builds of one commit, and generations 5 and 6's under X and Y's rules

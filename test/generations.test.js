@@ -205,6 +205,22 @@ test('Gen 8/9 raises Rapid Spin to 50 power and preserves its cleanup effect', (
   }
 });
 
+test('Gen 8/9 changes only Shiftry’s second regular slot and maps Wind Rider into one byte', () => {
+  const game = tables(), data = generations.load(7);
+  const row = Buffer.alloc(0x11c);
+  row.set([34, 48], 0x32);
+  game.species.push({ id: 300, national: 275, row });
+  const build = chosen => generations.rules(game, data, [], chosen).species;
+  assert.deepEqual(build([]), []);
+  assert.deepEqual(build(['gen89']), [{ id: 300, abilities: [34, 235] }]);
+  assert.deepEqual(build([]), []);
+  assert.equal(generations.colosseumAbility(274), 235);
+  assert.equal(generations.colosseumAbility(234), undefined);
+  assert.equal(generations.abilityNumber(235), 274);
+  assert.equal(data.species[275].hidden, 'Pickpocket');
+  assert.deepEqual(data.species[275].abilities, ['Chlorophyll', 'Early Bird']);
+});
+
 test("Colosseum's own moves become Platinum's in every number and flag, but effects stay theirs", () => {
   const game = tables(), data = generations.load(4);
   game.moveRows[20][5] = 100;   // Bind traps, always
@@ -544,6 +560,8 @@ test('built-in Gen 8/9 moves require Gen 7 and do not overwrite Shadow moves', (
   for (const battleRules of [4, 6, 7]) {
     const built = generations.build(game, { ...settings, battleRules });
     const names = generations.laterNames(built);
+    assert.equal(names.ability('Wind Rider').loaded, battleRules === 7);
+    assert.equal(names.ability(274).id, 235);
     assert.equal(Boolean(built.rules.features & (1 << 25)), battleRules === 7);
     if (battleRules < 7) {
       for (const move of catalog) assert.equal(names.move(move.number).loaded, false);

@@ -17,6 +17,7 @@ const pokemonSize = require('./pokemon-size');
 const convert = require('./trade-convert');
 const teamSets = require('./team-sets');
 const generations = require('./generations');
+const gen89Abilities = require('./gen89-abilities');
 const saveImport = require('./save-import');
 const entries = require('./shadow-entries');
 const gen4 = require('./generations/gen4.json');
@@ -174,7 +175,16 @@ function editorBattleData(battle, enabled) {
       default: return move;
     }
   });
-  result.generations = { ...battle.generations, 7: { ...current, moves } };
+  const species = { ...current.species };
+  for (const [id, entry] of Object.entries(species)) {
+    const change = entry && gen89Abilities.assignment(entry.national, entry.name);
+    if (!change) continue;
+    const { slot, ability } = change;
+    const abilities = entry.abilities.filter(a => a.slot !== slot && !(change.single && a.slot === 1));
+    abilities.push({ slot, id: ability.id, name: ability.name, doc: ability.doc });
+    species[id] = { ...entry, abilities: abilities.sort((a, b) => a.slot - b.slot) };
+  }
+  result.generations = { ...battle.generations, 7: { ...current, moves, species } };
   return result;
 }
 

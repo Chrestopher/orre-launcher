@@ -25,6 +25,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const mechanics = require('./mechanics');
+const gen89Abilities = require('./gen89-abilities');
 
 const DIRECTORY = path.join(__dirname, 'generations');
 const COLOSSEUM_RULES = 3;
@@ -369,7 +370,8 @@ function rules(tables, data, moves, chosen = mechanicList(data)) {
     if (!entry || !each.row) continue;
     const ids = entry.abilities.map(abilityId).filter(Boolean).slice(0, 2);
     if (!ids.length) continue;
-    const wanted = [ids[0], ids[1] || 0];
+    const change = data.generation === 7 && mechanics.has(chosen, 'gen89') && gen89Abilities.assignment(each.national);
+    const wanted = change ? gen89Abilities.applySlots(ids, change) : [ids[0], ids[1] || 0];
     if (wanted[0] !== each.row[0x32] || wanted[1] !== each.row[0x33]) species.push({ id: each.id, abilities: wanted });
   }
   return { generation: data.generation, features, categories, changed, species };
@@ -546,11 +548,13 @@ function speciesSpec(tables, data, number, moves, ownAbilities, learnData = null
 // Everything the settings ask for, for the expansion file: { rules (or null), moves, species: [{ id, number, spec }],
 // ownSpecies (ownSpecies), notes }. tables: src/pokemon-packs.js readGameTables.
 // A later generation's ability by the game's number: its own, but Tangled Feet's 77 is Air Lock's in Colosseum (which keeps
-// Ruby and Sapphire's numbers, Cacophony 76 and Air Lock 77), so it's 124 (host/gen4.c), and generations 5 and 6's,
-// from Pickpocket's 124, are one past their own (125 to 192).
-const colosseumAbility = number => number === 77 ? 124 : number >= 124 ? number + 1 : number;
+// Ruby and Sapphire's numbers, Cacophony 76 and Air Lock 77), so it's 124 (host/gen4.c). Generations 5–7 are
+// offset by one. Only explicitly mapped abilities beyond Gen 7 have a slot in the game.
+const colosseumAbility = number => number > 233 ? gen89Abilities.abilities.find(a => a.number === number)?.id
+  : number === 77 ? 124 : number >= 124 ? number + 1 : number;
 // The other way: a later generation's ability number from the game's
-const abilityNumber = id => id === 124 ? 77 : id > 124 ? id - 1 : id;
+const abilityNumber = id => id > 234 ? gen89Abilities.abilities.find(a => a.id === id)?.number
+  : id === 124 ? 77 : id > 124 ? id - 1 : id;
 
 // The Pokémon's base stats, base experience and hidden abilities, where the mechanics change them (gen6Stats,
 // hiddenAbilities), from generation 6's file: [{ id, stats (6, or null), hidden (the game's ability number, or 0), exp
@@ -703,6 +707,7 @@ function build(tables, settings) {
       if (id && !out.speciesChanges.some(change => change.id === each.id)) out.speciesChanges.push({ id: each.id, stats: null, hidden: id });
     }
   if (chosen.mechanics.includes('gen89')) {
+    for (const { name, id } of gen89Abilities.abilities) out.abilities.push([name, id]);
     const data = load(chosen.battleRules);
     for (const move of out.moves) {
       if (move.number === 718) move.row.writeUInt16BE(120, MV.power); // Multi-Attack
@@ -746,6 +751,8 @@ function laterNames(built) {
         standIn: data.colosseum.abilities?.[ability.name] || null });
     }
   }
+  for (const { number, id, name } of gen89Abilities.abilities)
+    add(abilities, number, { id, name, loaded: loadedAbilities.has(id), standIn: null });
   for (const { number, id, name } of editorMoves)
     add(moves, number, { id, name, loaded: loadedMoves.has(id) });
   for (const [number, move] of Object.entries(loadFairy().newMoves))

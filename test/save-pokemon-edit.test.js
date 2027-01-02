@@ -650,6 +650,17 @@ test('editor descriptions follow the Gen 8/9 rule without changing the shared mo
   }
 });
 
+test('the editor gives Shiftry Wind Rider without changing the shared catalog or hidden slot', () => {
+  const source = edit.fallbackBattleData();
+  const shiftry = enabled => edit.editorBattleData(source, enabled).generations[7].species[300].abilities;
+  const before = structuredClone(shiftry(false));
+  assert.equal(before[1].name, 'Early Bird');
+  const changed = shiftry(true);
+  assert.deepEqual(changed.map(a => [a.slot, a.name]), [[0, 'Chlorophyll'], [1, 'Wind Rider'], [2, 'Pickpocket']]);
+  assert.match(changed[1].doc, /Tailwind/);
+  assert.deepEqual(shiftry(false), before);
+});
+
 test('fallbackBattleData provides Gen 3, 4, 5 and 6 species, moves, learnsets, items and balls without a disc', () => {
   const fb = edit.fallbackBattleData();
   assert.equal(fb.fallback, true);

@@ -18,6 +18,7 @@ const { Disc } = require('./disc');
 const fsys = require('./fsys');
 const pokedex = require('./pokedex');
 const formRows = require('./form-rows');
+const gen89Abilities = require('./gen89-abilities');
 
 const FIRST_ID = 252, LAST_ID = 276;
 // Past the gap, pack Pokémon go after the rows kept for later generations' Pokémon (src/generations.js: 413 up).
@@ -656,7 +657,9 @@ function buildRow(spec, tables, target) {
   const form = spec.form === undefined ? null : String(spec.form).trim();
   if (form === '') throw new Error('"form" can\'t be empty');
   // In capitals, as the game's own names are.
-  const name = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
+  const requested = spec.name === undefined ? (form ? base.name.toUpperCase() : null) : String(spec.name).trim().toUpperCase();
+  const change = !form && gen89Abilities.assignment(spec.national, requested);
+  const name = change?.short && requested === change.name.toUpperCase() ? change.short : requested;
   if (!name) throw new Error('"name" is missing (only a form can go without, and keep its base\'s)');
   // (A Pokémon not given a nickname keeps its species' name as its nickname, in the save too, which holds 10 letters:
   // the decomp's PokemonBios nickname, 0x16 bytes. The game's own longer later names are cut to fit, Fletchinder FLETCHINDR.)
@@ -685,6 +688,9 @@ function buildRow(spec, tables, target) {
     // (none the game has: its base's)
     const ids = [...new Set(spec.abilities.map(ability => packAbility(tables, ability)).filter(Boolean))];
     if (ids.length) { row[ROW.abilities] = ids[0]; row[ROW.abilities + 1] = ids[1] ?? 0; }
+  }
+  if (change && (tables.later?.ability(change.number)?.loaded || tables.abilities.get(key(change.ability.name)) === change.ability.id)) {
+    row.set(gen89Abilities.applySlots(row.subarray(ROW.abilities, ROW.abilities + 2), change), ROW.abilities);
   }
   for (const [field, at] of [['stats', ROW.stats], ['evYield', ROW.evYield]]) {
     if (spec[field] === undefined) continue;
@@ -1827,6 +1833,8 @@ function speciesRef(tables, id) {
 
 // A later generation's ability (77 on, which the game has under that generation's rules) by its name there
 function laterAbility(id) {
+  const modern = gen89Abilities.abilities.find(a => a.id === id);
+  if (modern) return modern.name;
   if (id <= ABILITY_COUNT) return undefined;
   try {
     const generations = require('./generations'), number = generations.abilityNumber(id);   // 124: Tangled Feet; 125 on: generations 5 and 6's
