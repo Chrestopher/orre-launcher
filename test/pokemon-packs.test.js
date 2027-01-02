@@ -32,19 +32,18 @@ function tables() {
 
 const noTarget = () => { throw new Error('no evolutions here'); };
 
-test('Wind Rider follows pack species or explicit assignments only when the rule supplies it', () => {
+test('Wind Rider applies automatically only to Shiftry or by explicit pack assignment with the rule on', () => {
   const game = tables();
   game.species[0].row.set([9, 26], 0x32);
   for (const on of [true, false]) {
     const source = packs.packTables(game, { moves: [], abilities: on ? [['Wind Rider', 235]] : [] });
     const make = spec => packs.buildRow({ base: 'Pikachu', ...spec }, source, noTarget);
     const ids = spec => Array.from(make(spec).row.subarray(0x32, 0x34));
-    for (const spec of [{ name: 'Bramblin' }, { name: 'Brambleghast' }, { name: 'Thorn', national: 947 },
-      { name: 'Gust', abilities: [274] }, { name: 'Gust', abilities: ['Wind Rider'] }])
+    for (const spec of [{ name: 'Gust', abilities: [274] }, { name: 'Gust', abilities: ['Wind Rider'] }])
       assert.deepEqual(ids(spec), on ? [235, 0] : [9, 26]);
-    assert.equal(make({ name: 'Brambleghast' }).name, 'BRAMBLGHST');
     assert.deepEqual(ids({ name: 'Shiftry' }), on ? [9, 235] : [9, 26]);
-    assert.deepEqual(ids({ name: 'Bramblin', national: 25 }), [9, 26]);
+    assert.deepEqual(ids({ name: 'Gust', national: 275 }), on ? [9, 235] : [9, 26]);
+    assert.deepEqual(ids({ name: 'Shiftry', national: 25 }), [9, 26]);
     assert.deepEqual(ids({ name: 'Pikachu' }), [9, 26]);
   }
   assert.equal(packs.laterAbility(235), 'Wind Rider');

@@ -180,7 +180,7 @@ function editorBattleData(battle, enabled) {
     const change = entry && gen89Abilities.assignment(entry.national, entry.name);
     if (!change) continue;
     const { slot, ability } = change;
-    const abilities = entry.abilities.filter(a => a.slot !== slot && !(change.single && a.slot === 1));
+    const abilities = entry.abilities.filter(a => a.slot !== slot);
     abilities.push({ slot, id: ability.id, name: ability.name, doc: ability.doc });
     species[id] = { ...entry, abilities: abilities.sort((a, b) => a.slot - b.slot) };
   }

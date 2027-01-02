@@ -1,7 +1,7 @@
 {
   "beta": {
     "launcher": [
-      "With Gen 8/9 rules on, the Pokémon and Story editors show Wind Rider for Shiftry, Bramblin and Brambleghast.",
+      "With Gen 8/9 rules on, Wind Rider replaces Early Bird in Shiftry's second ability slot in the Pokémon and Story editors.",
       "With Sun and Moon rules, find Gen 8/9 moves, items, and move changes under Settings → Later generations → Customize rules, just below Mega Evolution speed at once. The editors and local trades check the selected game build. Back up your save before disabling this option or switching rules. Saving without it can permanently remove the new moves.",
       "The Pokémon tab and Edit Pokémon open faster and pick up changes to custom sprites when you reopen them.",
       "Refreshing the Pokémon tab picks up changes to your save and custom Pokémon.",
